@@ -1,0 +1,2335 @@
+{
+  "tenantId": "demo-industrial",
+  "generatedAt": "2026-12-15T08:57:41.166Z",
+  "domain": "https://example-automation.com",
+  "hostnames": [
+    "example-automation.com",
+    "demo-industrial.localhost:3111",
+    "demo-industrial.siteforge.local"
+  ],
+  "locales": [
+    "en",
+    "zh",
+    "vi"
+  ],
+  "defaultLocale": "en",
+  "brandName": {
+    "en": "Apex Precision Automation",
+    "zh": "艾派克精密自动化",
+    "vi": "Tự động hóa Chính xác Apex"
+  },
+  "contact": {
+    "email": "sales@example-automation.com",
+    "phone": "+86-769-8888-0000",
+    "whatsapp": "+8613800000000",
+    "addresses": [
+      {
+        "label": "Manufacturing HQ",
+        "countryCode": "CN",
+        "fullAddress": {
+          "en": "No. 18 Industrial Avenue, Songshan Lake, Dongguan, Guangdong, China",
+          "zh": "中国广东省东莞市松山湖工业大道18号",
+          "vi": "Số 18 Đại lộ Công nghiệp, Hồ Tùng Sơn, Đông Quan, Quảng Đông, Trung Quốc"
+        }
+      }
+    ]
+  },
+  "designTokens": {
+    "primaryColor": "#0F172A",
+    "accentColor": "#4F46E5",
+    "surfaceColor": "#F8FAFC",
+    "neutralPalette": "slate",
+    "headingFont": "Geist",
+    "bodyFont": "Inter"
+  },
+  "navigation": {
+    "en": [
+      {
+        "label": "Home",
+        "href": "/en"
+      },
+      {
+        "label": "Equipment",
+        "href": "/en/categories/cnc-polishing-machines"
+      },
+      {
+        "label": "Factory & Quality",
+        "href": "/en/about"
+      },
+      {
+        "label": "Request Quote",
+        "href": "/en/contact"
+      }
+    ],
+    "zh": [
+      {
+        "label": "首页",
+        "href": "/zh"
+      },
+      {
+        "label": "核心设备",
+        "href": "/zh/categories/cnc-polishing-machines"
+      },
+      {
+        "label": "工厂实力与资质",
+        "href": "/zh/about"
+      },
+      {
+        "label": "获取报价",
+        "href": "/zh/contact"
+      }
+    ],
+    "vi": [
+      {
+        "label": "Trang chủ",
+        "href": "/vi"
+      },
+      {
+        "label": "Thiết bị",
+        "href": "/vi/categories/cnc-polishing-machines"
+      },
+      {
+        "label": "Nhà máy & Chứng nhận",
+        "href": "/vi/about"
+      },
+      {
+        "label": "Yêu cầu báo giá",
+        "href": "/vi/contact"
+      }
+    ]
+  },
+  "pages": [
+    {
+      "route": "/en",
+      "locale": "en",
+      "pageType": "home",
+      "title": "Apex Precision Automation | Apex Precision Automation Co., Ltd.",
+      "description": "4-station rotary indexing CNC polishing system designed for die-cast aluminum and stainless steel hardware with ±0.02 mm repeatability.",
+      "canonicalUrl": "https://example-automation.com/en",
+      "alternates": {
+        "en": "https://example-automation.com/en",
+        "zh": "https://example-automation.com/zh",
+        "vi": "https://example-automation.com/vi",
+        "x-default": "https://example-automation.com/en"
+      },
+      "blocks": [
+        {
+          "blockId": "home-en-hero",
+          "blockType": "HeroMetricsBlock",
+          "props": {
+            "badge": "ISO 9001:2015 · CE Machinery Directive 2006/42/EC",
+            "headline": "Apex Precision Automation — AP-400 4-Station Multi-Axis CNC Polishing Machine",
+            "subheadline": "4-station rotary indexing CNC polishing system designed for die-cast aluminum and stainless steel hardware with ±0.02 mm repeatability.",
+            "primaryCtaLabel": "Request Engineering Quote",
+            "primaryCtaHref": "/en/contact",
+            "secondaryCtaLabel": "Explore Equipment",
+            "secondaryCtaHref": "/en/categories/cnc-polishing-machines",
+            "heroImage": {
+              "src": "tenants/demo-industrial/raw-media/ap400-front.webp",
+              "alt": "AP-400 4-station CNC polishing machine front enclosure view",
+              "width": 1200,
+              "height": 800
+            },
+            "metrics": [
+              {
+                "label": "Plant Floor Area",
+                "value": "12,000",
+                "unit": "m²",
+                "verifiedSource": "company-profile-2026.pdf#p2"
+              },
+              {
+                "label": "Positioning Repeatability",
+                "value": "±0.02",
+                "unit": "mm",
+                "verifiedSource": "ap400-datasheet.pdf#p1"
+              },
+              {
+                "label": "Polishing Spindle Power",
+                "value": "4 × 3.7",
+                "unit": "kW",
+                "verifiedSource": "ap400-datasheet.pdf#p1"
+              },
+              {
+                "label": "Typical Cycle Time",
+                "value": "18–35",
+                "unit": "sec/pc",
+                "verifiedSource": "ap400-datasheet.pdf#p2"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "brandName",
+            "trustSignals.factoryMetrics"
+          ]
+        },
+        {
+          "blockId": "home-en-categories",
+          "blockType": "CategoryMatrixBlock",
+          "props": {
+            "heading": "Industrial Equipment Categories",
+            "categories": [
+              {
+                "slug": "cnc-polishing-machines",
+                "name": "Multi-Axis CNC Polishing Machines",
+                "description": "AP-400 4-Station Multi-Axis CNC Polishing Machine",
+                "productCount": 1,
+                "href": "/en/categories/cnc-polishing-machines"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "categories",
+            "products"
+          ]
+        },
+        {
+          "blockId": "home-en-factory",
+          "blockType": "FactoryProofGalleryBlock",
+          "props": {
+            "heading": "Manufacturing Capability & Certifications",
+            "legalName": "Apex Precision Automation Co., Ltd.",
+            "foundedYear": 2016,
+            "methodology": "",
+            "certifications": [
+              "ISO 9001:2015",
+              "CE Machinery Directive 2006/42/EC"
+            ],
+            "clientRegions": [
+              "Southeast Asia",
+              "Europe",
+              "North America"
+            ],
+            "addresses": [
+              {
+                "label": "Manufacturing HQ",
+                "countryCode": "CN",
+                "fullAddress": "No. 18 Industrial Avenue, Songshan Lake, Dongguan, Guangdong, China"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "legalName",
+            "trustSignals.certifications",
+            "contact.addresses"
+          ]
+        },
+        {
+          "blockId": "home-en-comparison",
+          "blockType": "ComparisonMatrixBlock",
+          "props": {
+            "heading": "Model Selection & Parameter Comparison",
+            "caption": "Model Selection & Parameter Comparison",
+            "specColumns": [
+              {
+                "key": "repeatability",
+                "label": "Positioning Repeatability"
+              },
+              {
+                "key": "spindle_power",
+                "label": "Polishing Spindle Power"
+              },
+              {
+                "key": "cycle_time",
+                "label": "Typical Cycle Time"
+              }
+            ],
+            "rows": [
+              {
+                "productName": "AP-400 4-Station Multi-Axis CNC Polishing Machine",
+                "sku": "AP-400",
+                "href": "/en/products/4-station-cnc-polisher-ap400",
+                "values": {
+                  "repeatability": "±0.02 mm",
+                  "spindle_power": "4 × 3.7 kW",
+                  "cycle_time": "18–35 sec/pc"
+                }
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products[].specs"
+          ]
+        },
+        {
+          "blockId": "home-en-faq",
+          "blockType": "BuyerFaqAccordionBlock",
+          "props": {
+            "heading": "Engineering & Buyer FAQs",
+            "groupName": "home-faq-en",
+            "items": [
+              {
+                "id": "4-station-cnc-polisher-ap400-faq-1",
+                "question": "What workpiece dimensions does the AP-400 support?",
+                "answer": "Each of the 4 stations accommodates workpieces up to 350 × 280 × 150 mm with quick-change pneumatic fixtures."
+              },
+              {
+                "id": "4-station-cnc-polisher-ap400-faq-2",
+                "question": "What are the key specifications of AP-400 4-Station Multi-Axis CNC Polishing Machine?",
+                "answer": "Key specifications include Positioning Repeatability: ±0.02 mm, Polishing Spindle Power: 4 × 3.7 kW, Typical Cycle Time: 18–35 sec/pc."
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products[].faqs"
+          ]
+        },
+        {
+          "blockId": "home-en-rfq",
+          "blockType": "RfqInquiryFormBlock",
+          "props": {
+            "heading": "Request a Custom Automation Solution & Quote",
+            "subheading": "Send your workpiece dimensions, material, and target cycle time.",
+            "tenantId": "demo-industrial",
+            "locale": "en",
+            "contactEmail": "sales@example-automation.com",
+            "contactPhone": "+86-769-8888-0000",
+            "whatsapp": "+8613800000000",
+            "submitEndpoint": "/api/inquiries"
+          },
+          "sourceFactRefs": [
+            "contact.email",
+            "contact.phone"
+          ]
+        }
+      ],
+      "jsonLdGraph": [
+        {
+          "@context": "https://schema.org",
+          "@type": "Organization",
+          "name": "Apex Precision Automation",
+          "legalName": "Apex Precision Automation Co., Ltd.",
+          "url": "https://example-automation.com/en",
+          "email": "sales@example-automation.com",
+          "telephone": "+86-769-8888-0000",
+          "foundingDate": "2016",
+          "address": [
+            {
+              "@type": "PostalAddress",
+              "addressCountry": "CN",
+              "streetAddress": "No. 18 Industrial Avenue, Songshan Lake, Dongguan, Guangdong, China"
+            }
+          ]
+        },
+        {
+          "@context": "https://schema.org",
+          "@type": "FAQPage",
+          "mainEntity": [
+            {
+              "@type": "Question",
+              "name": "What workpiece dimensions does the AP-400 support?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Each of the 4 stations accommodates workpieces up to 350 × 280 × 150 mm with quick-change pneumatic fixtures."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "What are the key specifications of AP-400 4-Station Multi-Axis CNC Polishing Machine?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Key specifications include Positioning Repeatability: ±0.02 mm, Polishing Spindle Power: 4 × 3.7 kW, Typical Cycle Time: 18–35 sec/pc."
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "route": "/en/categories/cnc-polishing-machines",
+      "locale": "en",
+      "pageType": "category-index",
+      "title": "Multi-Axis CNC Polishing Machines | Apex Precision Automation",
+      "description": "Multi-Axis CNC Polishing Machines technical comparison and specifications by Apex Precision Automation.",
+      "canonicalUrl": "https://example-automation.com/en/categories/cnc-polishing-machines",
+      "alternates": {
+        "en": "https://example-automation.com/en/categories/cnc-polishing-machines",
+        "zh": "https://example-automation.com/zh/categories/cnc-polishing-machines",
+        "vi": "https://example-automation.com/vi/categories/cnc-polishing-machines",
+        "x-default": "https://example-automation.com/en/categories/cnc-polishing-machines"
+      },
+      "blocks": [
+        {
+          "blockId": "cat-cnc-polishing-machines-en-matrix",
+          "blockType": "ComparisonMatrixBlock",
+          "props": {
+            "heading": "Multi-Axis CNC Polishing Machines — Model Selection & Parameter Comparison",
+            "caption": "Multi-Axis CNC Polishing Machines — Model Selection & Parameter Comparison",
+            "specColumns": [
+              {
+                "key": "repeatability",
+                "label": "Positioning Repeatability"
+              },
+              {
+                "key": "spindle_power",
+                "label": "Polishing Spindle Power"
+              },
+              {
+                "key": "cycle_time",
+                "label": "Typical Cycle Time"
+              }
+            ],
+            "rows": [
+              {
+                "productName": "AP-400 4-Station Multi-Axis CNC Polishing Machine",
+                "sku": "AP-400",
+                "href": "/en/products/4-station-cnc-polisher-ap400",
+                "values": {
+                  "repeatability": "±0.02 mm",
+                  "spindle_power": "4 × 3.7 kW",
+                  "cycle_time": "18–35 sec/pc"
+                }
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products[].specs"
+          ]
+        },
+        {
+          "blockId": "cat-cnc-polishing-machines-en-rfq",
+          "blockType": "RfqInquiryFormBlock",
+          "props": {
+            "heading": "Request a Custom Automation Solution & Quote",
+            "subheading": "Send your workpiece dimensions, material, and target cycle time.",
+            "tenantId": "demo-industrial",
+            "locale": "en",
+            "contactEmail": "sales@example-automation.com",
+            "contactPhone": "+86-769-8888-0000",
+            "whatsapp": "+8613800000000",
+            "submitEndpoint": "/api/inquiries"
+          },
+          "sourceFactRefs": [
+            "contact.email",
+            "contact.phone"
+          ]
+        }
+      ],
+      "jsonLdGraph": [
+        {
+          "@context": "https://schema.org",
+          "@type": "CollectionPage",
+          "name": "Multi-Axis CNC Polishing Machines",
+          "url": "https://example-automation.com/en/categories/cnc-polishing-machines"
+        },
+        {
+          "@context": "https://schema.org",
+          "@type": "BreadcrumbList",
+          "itemListElement": [
+            {
+              "@type": "ListItem",
+              "position": 1,
+              "name": "Home",
+              "item": "https://example-automation.com/en"
+            },
+            {
+              "@type": "ListItem",
+              "position": 2,
+              "name": "Multi-Axis CNC Polishing Machines",
+              "item": "https://example-automation.com/en/categories/cnc-polishing-machines"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "route": "/en/products/4-station-cnc-polisher-ap400",
+      "locale": "en",
+      "pageType": "product-detail",
+      "title": "AP-400 4-Station Multi-Axis CNC Polishing Machine | Apex Precision Automation",
+      "description": "4-station rotary indexing CNC polishing system designed for die-cast aluminum and stainless steel hardware with ±0.02 mm repeatability.",
+      "canonicalUrl": "https://example-automation.com/en/products/4-station-cnc-polisher-ap400",
+      "alternates": {
+        "en": "https://example-automation.com/en/products/4-station-cnc-polisher-ap400",
+        "zh": "https://example-automation.com/zh/products/4-station-cnc-polisher-ap400",
+        "vi": "https://example-automation.com/vi/products/4-station-cnc-polisher-ap400",
+        "x-default": "https://example-automation.com/en/products/4-station-cnc-polisher-ap400"
+      },
+      "blocks": [
+        {
+          "blockId": "prod-4-station-cnc-polisher-ap400-en-hero",
+          "blockType": "HeroMetricsBlock",
+          "props": {
+            "badge": "SKU: AP-400",
+            "headline": "AP-400 4-Station Multi-Axis CNC Polishing Machine",
+            "subheadline": "4-station rotary indexing CNC polishing system designed for die-cast aluminum and stainless steel hardware with ±0.02 mm repeatability.",
+            "primaryCtaLabel": "Request Engineering Quote",
+            "primaryCtaHref": "/en/contact",
+            "heroImage": {
+              "src": "tenants/demo-industrial/raw-media/ap400-front.webp",
+              "alt": "AP-400 4-station CNC polishing machine front enclosure view",
+              "width": 1200,
+              "height": 800
+            },
+            "metrics": [
+              {
+                "key": "repeatability",
+                "label": "Positioning Repeatability",
+                "value": "±0.02",
+                "unit": "mm",
+                "verifiedSource": "ap400-datasheet.pdf#p1"
+              },
+              {
+                "key": "spindle_power",
+                "label": "Polishing Spindle Power",
+                "value": "4 × 3.7",
+                "unit": "kW",
+                "verifiedSource": "ap400-datasheet.pdf#p1"
+              },
+              {
+                "key": "cycle_time",
+                "label": "Typical Cycle Time",
+                "value": "18–35",
+                "unit": "sec/pc",
+                "verifiedSource": "ap400-datasheet.pdf#p2"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products.4-station-cnc-polisher-ap400.names",
+            "products.4-station-cnc-polisher-ap400.specs"
+          ]
+        },
+        {
+          "blockId": "prod-4-station-cnc-polisher-ap400-en-spectable",
+          "blockType": "ProductSpecTableBlock",
+          "props": {
+            "heading": "Technical Specifications",
+            "caption": "AP-400 4-Station Multi-Axis CNC Polishing Machine — Technical Specifications",
+            "productName": "AP-400 4-Station Multi-Axis CNC Polishing Machine",
+            "sku": "AP-400",
+            "summary": "4-station rotary indexing CNC polishing system designed for die-cast aluminum and stainless steel hardware with ±0.02 mm repeatability.",
+            "applications": [
+              "Die-cast hardware",
+              "Automotive trim",
+              "Sanitary ware"
+            ],
+            "specs": [
+              {
+                "key": "repeatability",
+                "label": "Positioning Repeatability",
+                "value": "±0.02",
+                "unit": "mm",
+                "verifiedSource": "ap400-datasheet.pdf#p1"
+              },
+              {
+                "key": "spindle_power",
+                "label": "Polishing Spindle Power",
+                "value": "4 × 3.7",
+                "unit": "kW",
+                "verifiedSource": "ap400-datasheet.pdf#p1"
+              },
+              {
+                "key": "cycle_time",
+                "label": "Typical Cycle Time",
+                "value": "18–35",
+                "unit": "sec/pc",
+                "verifiedSource": "ap400-datasheet.pdf#p2"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products.4-station-cnc-polisher-ap400.specs"
+          ]
+        },
+        {
+          "blockId": "prod-4-station-cnc-polisher-ap400-en-factory",
+          "blockType": "FactoryProofGalleryBlock",
+          "props": {
+            "heading": "Manufacturing Capability & Certifications",
+            "legalName": "Apex Precision Automation Co., Ltd.",
+            "foundedYear": 2016,
+            "methodology": "",
+            "certifications": [
+              "ISO 9001:2015",
+              "CE Machinery Directive 2006/42/EC"
+            ],
+            "clientRegions": [
+              "Southeast Asia",
+              "Europe",
+              "North America"
+            ],
+            "addresses": [
+              {
+                "label": "Manufacturing HQ",
+                "countryCode": "CN",
+                "fullAddress": "No. 18 Industrial Avenue, Songshan Lake, Dongguan, Guangdong, China"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "legalName",
+            "trustSignals.certifications",
+            "contact.addresses"
+          ]
+        },
+        {
+          "blockId": "prod-4-station-cnc-polisher-ap400-en-faq",
+          "blockType": "BuyerFaqAccordionBlock",
+          "props": {
+            "heading": "Engineering & Buyer FAQs",
+            "groupName": "prod-faq-4-station-cnc-polisher-ap400-en",
+            "items": [
+              {
+                "id": "4-station-cnc-polisher-ap400-en-faq-1",
+                "question": "What workpiece dimensions does the AP-400 support?",
+                "answer": "Each of the 4 stations accommodates workpieces up to 350 × 280 × 150 mm with quick-change pneumatic fixtures."
+              },
+              {
+                "id": "4-station-cnc-polisher-ap400-en-faq-2",
+                "question": "What are the key specifications of AP-400 4-Station Multi-Axis CNC Polishing Machine?",
+                "answer": "Key specifications include Positioning Repeatability: ±0.02 mm, Polishing Spindle Power: 4 × 3.7 kW, Typical Cycle Time: 18–35 sec/pc."
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products.4-station-cnc-polisher-ap400.faqs"
+          ]
+        },
+        {
+          "blockId": "prod-4-station-cnc-polisher-ap400-en-rfq",
+          "blockType": "RfqInquiryFormBlock",
+          "props": {
+            "heading": "Request a Custom Automation Solution & Quote",
+            "subheading": "Send your workpiece dimensions, material, and target cycle time.",
+            "tenantId": "demo-industrial",
+            "locale": "en",
+            "contactEmail": "sales@example-automation.com",
+            "contactPhone": "+86-769-8888-0000",
+            "whatsapp": "+8613800000000",
+            "submitEndpoint": "/api/inquiries"
+          },
+          "sourceFactRefs": [
+            "contact.email",
+            "contact.phone"
+          ]
+        }
+      ],
+      "jsonLdGraph": [
+        {
+          "@context": "https://schema.org",
+          "@type": "Product",
+          "name": "AP-400 4-Station Multi-Axis CNC Polishing Machine",
+          "description": "4-station rotary indexing CNC polishing system designed for die-cast aluminum and stainless steel hardware with ±0.02 mm repeatability.",
+          "sku": "AP-400",
+          "brand": {
+            "@type": "Brand",
+            "name": "Apex Precision Automation"
+          },
+          "additionalProperty": [
+            {
+              "@type": "PropertyValue",
+              "name": "Positioning Repeatability",
+              "value": "±0.02 mm"
+            },
+            {
+              "@type": "PropertyValue",
+              "name": "Polishing Spindle Power",
+              "value": "4 × 3.7 kW"
+            },
+            {
+              "@type": "PropertyValue",
+              "name": "Typical Cycle Time",
+              "value": "18–35 sec/pc"
+            }
+          ]
+        },
+        {
+          "@context": "https://schema.org",
+          "@type": "BreadcrumbList",
+          "itemListElement": [
+            {
+              "@type": "ListItem",
+              "position": 1,
+              "name": "Home",
+              "item": "https://example-automation.com/en"
+            },
+            {
+              "@type": "ListItem",
+              "position": 2,
+              "name": "AP-400 4-Station Multi-Axis CNC Polishing Machine",
+              "item": "https://example-automation.com/en/products/4-station-cnc-polisher-ap400"
+            }
+          ]
+        },
+        {
+          "@context": "https://schema.org",
+          "@type": "FAQPage",
+          "mainEntity": [
+            {
+              "@type": "Question",
+              "name": "What workpiece dimensions does the AP-400 support?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Each of the 4 stations accommodates workpieces up to 350 × 280 × 150 mm with quick-change pneumatic fixtures."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "What are the key specifications of AP-400 4-Station Multi-Axis CNC Polishing Machine?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Key specifications include Positioning Repeatability: ±0.02 mm, Polishing Spindle Power: 4 × 3.7 kW, Typical Cycle Time: 18–35 sec/pc."
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "route": "/en/about",
+      "locale": "en",
+      "pageType": "about",
+      "title": "Factory & Quality | Apex Precision Automation",
+      "description": "Apex Precision Automation Co., Ltd. — ISO 9001:2015, CE Machinery Directive 2006/42/EC",
+      "canonicalUrl": "https://example-automation.com/en/about",
+      "alternates": {
+        "en": "https://example-automation.com/en/about",
+        "zh": "https://example-automation.com/zh/about",
+        "vi": "https://example-automation.com/vi/about",
+        "x-default": "https://example-automation.com/en/about"
+      },
+      "blocks": [
+        {
+          "blockId": "about-en-factory",
+          "blockType": "FactoryProofGalleryBlock",
+          "props": {
+            "heading": "Manufacturing Capability & Certifications",
+            "legalName": "Apex Precision Automation Co., Ltd.",
+            "foundedYear": 2016,
+            "methodology": "",
+            "certifications": [
+              "ISO 9001:2015",
+              "CE Machinery Directive 2006/42/EC"
+            ],
+            "clientRegions": [
+              "Southeast Asia",
+              "Europe",
+              "North America"
+            ],
+            "addresses": [
+              {
+                "label": "Manufacturing HQ",
+                "countryCode": "CN",
+                "fullAddress": "No. 18 Industrial Avenue, Songshan Lake, Dongguan, Guangdong, China"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "legalName",
+            "trustSignals.certifications",
+            "contact.addresses"
+          ]
+        },
+        {
+          "blockId": "about-en-rfq",
+          "blockType": "RfqInquiryFormBlock",
+          "props": {
+            "heading": "Request a Custom Automation Solution & Quote",
+            "subheading": "Send your workpiece dimensions, material, and target cycle time.",
+            "tenantId": "demo-industrial",
+            "locale": "en",
+            "contactEmail": "sales@example-automation.com",
+            "contactPhone": "+86-769-8888-0000",
+            "whatsapp": "+8613800000000",
+            "submitEndpoint": "/api/inquiries"
+          },
+          "sourceFactRefs": [
+            "contact.email",
+            "contact.phone"
+          ]
+        }
+      ],
+      "jsonLdGraph": [
+        {
+          "@context": "https://schema.org",
+          "@type": "Organization",
+          "name": "Apex Precision Automation",
+          "legalName": "Apex Precision Automation Co., Ltd.",
+          "url": "https://example-automation.com/en",
+          "email": "sales@example-automation.com",
+          "telephone": "+86-769-8888-0000",
+          "foundingDate": "2016",
+          "address": [
+            {
+              "@type": "PostalAddress",
+              "addressCountry": "CN",
+              "streetAddress": "No. 18 Industrial Avenue, Songshan Lake, Dongguan, Guangdong, China"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "route": "/en/contact",
+      "locale": "en",
+      "pageType": "contact",
+      "title": "Request Quote | Apex Precision Automation",
+      "description": "Send your workpiece dimensions, material, and target cycle time. (sales@example-automation.com / +86-769-8888-0000)",
+      "canonicalUrl": "https://example-automation.com/en/contact",
+      "alternates": {
+        "en": "https://example-automation.com/en/contact",
+        "zh": "https://example-automation.com/zh/contact",
+        "vi": "https://example-automation.com/vi/contact",
+        "x-default": "https://example-automation.com/en/contact"
+      },
+      "blocks": [
+        {
+          "blockId": "contact-en-rfq",
+          "blockType": "RfqInquiryFormBlock",
+          "props": {
+            "heading": "Request a Custom Automation Solution & Quote",
+            "subheading": "Send your workpiece dimensions, material, and target cycle time.",
+            "tenantId": "demo-industrial",
+            "locale": "en",
+            "contactEmail": "sales@example-automation.com",
+            "contactPhone": "+86-769-8888-0000",
+            "whatsapp": "+8613800000000",
+            "submitEndpoint": "/api/inquiries"
+          },
+          "sourceFactRefs": [
+            "contact.email",
+            "contact.phone"
+          ]
+        },
+        {
+          "blockId": "contact-en-factory",
+          "blockType": "FactoryProofGalleryBlock",
+          "props": {
+            "heading": "Manufacturing Capability & Certifications",
+            "legalName": "Apex Precision Automation Co., Ltd.",
+            "foundedYear": 2016,
+            "methodology": "",
+            "certifications": [
+              "ISO 9001:2015",
+              "CE Machinery Directive 2006/42/EC"
+            ],
+            "clientRegions": [
+              "Southeast Asia",
+              "Europe",
+              "North America"
+            ],
+            "addresses": [
+              {
+                "label": "Manufacturing HQ",
+                "countryCode": "CN",
+                "fullAddress": "No. 18 Industrial Avenue, Songshan Lake, Dongguan, Guangdong, China"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "legalName",
+            "trustSignals.certifications",
+            "contact.addresses"
+          ]
+        }
+      ],
+      "jsonLdGraph": [
+        {
+          "@context": "https://schema.org",
+          "@type": "Organization",
+          "name": "Apex Precision Automation",
+          "legalName": "Apex Precision Automation Co., Ltd.",
+          "url": "https://example-automation.com/en",
+          "email": "sales@example-automation.com",
+          "telephone": "+86-769-8888-0000",
+          "foundingDate": "2016",
+          "address": [
+            {
+              "@type": "PostalAddress",
+              "addressCountry": "CN",
+              "streetAddress": "No. 18 Industrial Avenue, Songshan Lake, Dongguan, Guangdong, China"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "route": "/zh",
+      "locale": "zh",
+      "pageType": "home",
+      "title": "艾派克精密自动化 | Apex Precision Automation Co., Ltd.",
+      "description": "专为铝合金压铸件与不锈钢五金设计的四工位旋转分度数控抛光系统，重复定位精度达 ±0.02 mm。",
+      "canonicalUrl": "https://example-automation.com/zh",
+      "alternates": {
+        "en": "https://example-automation.com/en",
+        "zh": "https://example-automation.com/zh",
+        "vi": "https://example-automation.com/vi",
+        "x-default": "https://example-automation.com/en"
+      },
+      "blocks": [
+        {
+          "blockId": "home-zh-hero",
+          "blockType": "HeroMetricsBlock",
+          "props": {
+            "badge": "ISO 9001:2015 · CE Machinery Directive 2006/42/EC",
+            "headline": "艾派克精密自动化 — AP-400 四工位多轴数控抛光机",
+            "subheadline": "专为铝合金压铸件与不锈钢五金设计的四工位旋转分度数控抛光系统，重复定位精度达 ±0.02 mm。",
+            "primaryCtaLabel": "获取工程技术方案与报价",
+            "primaryCtaHref": "/zh/contact",
+            "secondaryCtaLabel": "浏览设备矩阵",
+            "secondaryCtaHref": "/zh/categories/cnc-polishing-machines",
+            "heroImage": {
+              "src": "tenants/demo-industrial/raw-media/ap400-front.webp",
+              "alt": "AP-400 四工位多轴数控抛光机正面视图",
+              "width": 1200,
+              "height": 800
+            },
+            "metrics": [
+              {
+                "label": "厂房面积",
+                "value": "12,000",
+                "unit": "m²",
+                "verifiedSource": "company-profile-2026.pdf#p2"
+              },
+              {
+                "label": "重复定位精度",
+                "value": "±0.02",
+                "unit": "mm",
+                "verifiedSource": "ap400-datasheet.pdf#p1"
+              },
+              {
+                "label": "抛光主轴功率",
+                "value": "4 × 3.7",
+                "unit": "kW",
+                "verifiedSource": "ap400-datasheet.pdf#p1"
+              },
+              {
+                "label": "典型节拍时间",
+                "value": "18–35",
+                "unit": "sec/pc",
+                "verifiedSource": "ap400-datasheet.pdf#p2"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "brandName",
+            "trustSignals.factoryMetrics"
+          ]
+        },
+        {
+          "blockId": "home-zh-categories",
+          "blockType": "CategoryMatrixBlock",
+          "props": {
+            "heading": "工业自动化设备分类",
+            "categories": [
+              {
+                "slug": "cnc-polishing-machines",
+                "name": "多轴数控抛光机",
+                "description": "AP-400 四工位多轴数控抛光机",
+                "productCount": 1,
+                "href": "/zh/categories/cnc-polishing-machines"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "categories",
+            "products"
+          ]
+        },
+        {
+          "blockId": "home-zh-factory",
+          "blockType": "FactoryProofGalleryBlock",
+          "props": {
+            "heading": "生产制造实力与国际认证资质",
+            "legalName": "Apex Precision Automation Co., Ltd.",
+            "foundedYear": 2016,
+            "methodology": "",
+            "certifications": [
+              "ISO 9001:2015",
+              "CE Machinery Directive 2006/42/EC"
+            ],
+            "clientRegions": [
+              "Southeast Asia",
+              "Europe",
+              "North America"
+            ],
+            "addresses": [
+              {
+                "label": "Manufacturing HQ",
+                "countryCode": "CN",
+                "fullAddress": "中国广东省东莞市松山湖工业大道18号"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "legalName",
+            "trustSignals.certifications",
+            "contact.addresses"
+          ]
+        },
+        {
+          "blockId": "home-zh-comparison",
+          "blockType": "ComparisonMatrixBlock",
+          "props": {
+            "heading": "设备型号选型与参数对比",
+            "caption": "设备型号选型与参数对比",
+            "specColumns": [
+              {
+                "key": "repeatability",
+                "label": "重复定位精度"
+              },
+              {
+                "key": "spindle_power",
+                "label": "抛光主轴功率"
+              },
+              {
+                "key": "cycle_time",
+                "label": "典型节拍时间"
+              }
+            ],
+            "rows": [
+              {
+                "productName": "AP-400 四工位多轴数控抛光机",
+                "sku": "AP-400",
+                "href": "/zh/products/4-station-cnc-polisher-ap400",
+                "values": {
+                  "repeatability": "±0.02 mm",
+                  "spindle_power": "4 × 3.7 kW",
+                  "cycle_time": "18–35 sec/pc"
+                }
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products[].specs"
+          ]
+        },
+        {
+          "blockId": "home-zh-faq",
+          "blockType": "BuyerFaqAccordionBlock",
+          "props": {
+            "heading": "买家常见技术与交付问答 (FAQ)",
+            "groupName": "home-faq-zh",
+            "items": [
+              {
+                "id": "4-station-cnc-polisher-ap400-faq-1",
+                "question": "AP-400 支持多大尺寸的工件加工？",
+                "answer": "四个工位均可容纳最大 350 × 280 × 150 mm 的工件，并标配快换气动夹具。"
+              },
+              {
+                "id": "4-station-cnc-polisher-ap400-faq-2",
+                "question": "AP-400 四工位多轴数控抛光机 的主要技术参数有哪些？",
+                "answer": "主要参数包括重复定位精度：±0.02 mm；抛光主轴功率：4 × 3.7 kW；典型节拍时间：18–35 sec/pc。"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products[].faqs"
+          ]
+        },
+        {
+          "blockId": "home-zh-rfq",
+          "blockType": "RfqInquiryFormBlock",
+          "props": {
+            "heading": "提交工件需求 · 获取定制自动化方案",
+            "subheading": "请提供工件尺寸、材质及目标节拍要求。",
+            "tenantId": "demo-industrial",
+            "locale": "zh",
+            "contactEmail": "sales@example-automation.com",
+            "contactPhone": "+86-769-8888-0000",
+            "whatsapp": "+8613800000000",
+            "submitEndpoint": "/api/inquiries"
+          },
+          "sourceFactRefs": [
+            "contact.email",
+            "contact.phone"
+          ]
+        }
+      ],
+      "jsonLdGraph": [
+        {
+          "@context": "https://schema.org",
+          "@type": "Organization",
+          "name": "艾派克精密自动化",
+          "legalName": "Apex Precision Automation Co., Ltd.",
+          "url": "https://example-automation.com/zh",
+          "email": "sales@example-automation.com",
+          "telephone": "+86-769-8888-0000",
+          "foundingDate": "2016",
+          "address": [
+            {
+              "@type": "PostalAddress",
+              "addressCountry": "CN",
+              "streetAddress": "中国广东省东莞市松山湖工业大道18号"
+            }
+          ]
+        },
+        {
+          "@context": "https://schema.org",
+          "@type": "FAQPage",
+          "mainEntity": [
+            {
+              "@type": "Question",
+              "name": "AP-400 支持多大尺寸的工件加工？",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "四个工位均可容纳最大 350 × 280 × 150 mm 的工件，并标配快换气动夹具。"
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "AP-400 四工位多轴数控抛光机 的主要技术参数有哪些？",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "主要参数包括重复定位精度：±0.02 mm；抛光主轴功率：4 × 3.7 kW；典型节拍时间：18–35 sec/pc。"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "route": "/zh/categories/cnc-polishing-machines",
+      "locale": "zh",
+      "pageType": "category-index",
+      "title": "多轴数控抛光机 | 艾派克精密自动化",
+      "description": "多轴数控抛光机 technical comparison and specifications by 艾派克精密自动化.",
+      "canonicalUrl": "https://example-automation.com/zh/categories/cnc-polishing-machines",
+      "alternates": {
+        "en": "https://example-automation.com/en/categories/cnc-polishing-machines",
+        "zh": "https://example-automation.com/zh/categories/cnc-polishing-machines",
+        "vi": "https://example-automation.com/vi/categories/cnc-polishing-machines",
+        "x-default": "https://example-automation.com/en/categories/cnc-polishing-machines"
+      },
+      "blocks": [
+        {
+          "blockId": "cat-cnc-polishing-machines-zh-matrix",
+          "blockType": "ComparisonMatrixBlock",
+          "props": {
+            "heading": "多轴数控抛光机 — 设备型号选型与参数对比",
+            "caption": "多轴数控抛光机 — 设备型号选型与参数对比",
+            "specColumns": [
+              {
+                "key": "repeatability",
+                "label": "重复定位精度"
+              },
+              {
+                "key": "spindle_power",
+                "label": "抛光主轴功率"
+              },
+              {
+                "key": "cycle_time",
+                "label": "典型节拍时间"
+              }
+            ],
+            "rows": [
+              {
+                "productName": "AP-400 四工位多轴数控抛光机",
+                "sku": "AP-400",
+                "href": "/zh/products/4-station-cnc-polisher-ap400",
+                "values": {
+                  "repeatability": "±0.02 mm",
+                  "spindle_power": "4 × 3.7 kW",
+                  "cycle_time": "18–35 sec/pc"
+                }
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products[].specs"
+          ]
+        },
+        {
+          "blockId": "cat-cnc-polishing-machines-zh-rfq",
+          "blockType": "RfqInquiryFormBlock",
+          "props": {
+            "heading": "提交工件需求 · 获取定制自动化方案",
+            "subheading": "请提供工件尺寸、材质及目标节拍要求。",
+            "tenantId": "demo-industrial",
+            "locale": "zh",
+            "contactEmail": "sales@example-automation.com",
+            "contactPhone": "+86-769-8888-0000",
+            "whatsapp": "+8613800000000",
+            "submitEndpoint": "/api/inquiries"
+          },
+          "sourceFactRefs": [
+            "contact.email",
+            "contact.phone"
+          ]
+        }
+      ],
+      "jsonLdGraph": [
+        {
+          "@context": "https://schema.org",
+          "@type": "CollectionPage",
+          "name": "多轴数控抛光机",
+          "url": "https://example-automation.com/zh/categories/cnc-polishing-machines"
+        },
+        {
+          "@context": "https://schema.org",
+          "@type": "BreadcrumbList",
+          "itemListElement": [
+            {
+              "@type": "ListItem",
+              "position": 1,
+              "name": "首页",
+              "item": "https://example-automation.com/zh"
+            },
+            {
+              "@type": "ListItem",
+              "position": 2,
+              "name": "多轴数控抛光机",
+              "item": "https://example-automation.com/zh/categories/cnc-polishing-machines"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "route": "/zh/products/4-station-cnc-polisher-ap400",
+      "locale": "zh",
+      "pageType": "product-detail",
+      "title": "AP-400 四工位多轴数控抛光机 | 艾派克精密自动化",
+      "description": "专为铝合金压铸件与不锈钢五金设计的四工位旋转分度数控抛光系统，重复定位精度达 ±0.02 mm。",
+      "canonicalUrl": "https://example-automation.com/zh/products/4-station-cnc-polisher-ap400",
+      "alternates": {
+        "en": "https://example-automation.com/en/products/4-station-cnc-polisher-ap400",
+        "zh": "https://example-automation.com/zh/products/4-station-cnc-polisher-ap400",
+        "vi": "https://example-automation.com/vi/products/4-station-cnc-polisher-ap400",
+        "x-default": "https://example-automation.com/en/products/4-station-cnc-polisher-ap400"
+      },
+      "blocks": [
+        {
+          "blockId": "prod-4-station-cnc-polisher-ap400-zh-hero",
+          "blockType": "HeroMetricsBlock",
+          "props": {
+            "badge": "SKU: AP-400",
+            "headline": "AP-400 四工位多轴数控抛光机",
+            "subheadline": "专为铝合金压铸件与不锈钢五金设计的四工位旋转分度数控抛光系统，重复定位精度达 ±0.02 mm。",
+            "primaryCtaLabel": "获取工程技术方案与报价",
+            "primaryCtaHref": "/zh/contact",
+            "heroImage": {
+              "src": "tenants/demo-industrial/raw-media/ap400-front.webp",
+              "alt": "AP-400 四工位多轴数控抛光机正面视图",
+              "width": 1200,
+              "height": 800
+            },
+            "metrics": [
+              {
+                "key": "repeatability",
+                "label": "重复定位精度",
+                "value": "±0.02",
+                "unit": "mm",
+                "verifiedSource": "ap400-datasheet.pdf#p1"
+              },
+              {
+                "key": "spindle_power",
+                "label": "抛光主轴功率",
+                "value": "4 × 3.7",
+                "unit": "kW",
+                "verifiedSource": "ap400-datasheet.pdf#p1"
+              },
+              {
+                "key": "cycle_time",
+                "label": "典型节拍时间",
+                "value": "18–35",
+                "unit": "sec/pc",
+                "verifiedSource": "ap400-datasheet.pdf#p2"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products.4-station-cnc-polisher-ap400.names",
+            "products.4-station-cnc-polisher-ap400.specs"
+          ]
+        },
+        {
+          "blockId": "prod-4-station-cnc-polisher-ap400-zh-spectable",
+          "blockType": "ProductSpecTableBlock",
+          "props": {
+            "heading": "核心技术参数表",
+            "caption": "AP-400 四工位多轴数控抛光机 — 核心技术参数表",
+            "productName": "AP-400 四工位多轴数控抛光机",
+            "sku": "AP-400",
+            "summary": "专为铝合金压铸件与不锈钢五金设计的四工位旋转分度数控抛光系统，重复定位精度达 ±0.02 mm。",
+            "applications": [
+              "Die-cast hardware",
+              "Automotive trim",
+              "Sanitary ware"
+            ],
+            "specs": [
+              {
+                "key": "repeatability",
+                "label": "重复定位精度",
+                "value": "±0.02",
+                "unit": "mm",
+                "verifiedSource": "ap400-datasheet.pdf#p1"
+              },
+              {
+                "key": "spindle_power",
+                "label": "抛光主轴功率",
+                "value": "4 × 3.7",
+                "unit": "kW",
+                "verifiedSource": "ap400-datasheet.pdf#p1"
+              },
+              {
+                "key": "cycle_time",
+                "label": "典型节拍时间",
+                "value": "18–35",
+                "unit": "sec/pc",
+                "verifiedSource": "ap400-datasheet.pdf#p2"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products.4-station-cnc-polisher-ap400.specs"
+          ]
+        },
+        {
+          "blockId": "prod-4-station-cnc-polisher-ap400-zh-factory",
+          "blockType": "FactoryProofGalleryBlock",
+          "props": {
+            "heading": "生产制造实力与国际认证资质",
+            "legalName": "Apex Precision Automation Co., Ltd.",
+            "foundedYear": 2016,
+            "methodology": "",
+            "certifications": [
+              "ISO 9001:2015",
+              "CE Machinery Directive 2006/42/EC"
+            ],
+            "clientRegions": [
+              "Southeast Asia",
+              "Europe",
+              "North America"
+            ],
+            "addresses": [
+              {
+                "label": "Manufacturing HQ",
+                "countryCode": "CN",
+                "fullAddress": "中国广东省东莞市松山湖工业大道18号"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "legalName",
+            "trustSignals.certifications",
+            "contact.addresses"
+          ]
+        },
+        {
+          "blockId": "prod-4-station-cnc-polisher-ap400-zh-faq",
+          "blockType": "BuyerFaqAccordionBlock",
+          "props": {
+            "heading": "买家常见技术与交付问答 (FAQ)",
+            "groupName": "prod-faq-4-station-cnc-polisher-ap400-zh",
+            "items": [
+              {
+                "id": "4-station-cnc-polisher-ap400-zh-faq-1",
+                "question": "AP-400 支持多大尺寸的工件加工？",
+                "answer": "四个工位均可容纳最大 350 × 280 × 150 mm 的工件，并标配快换气动夹具。"
+              },
+              {
+                "id": "4-station-cnc-polisher-ap400-zh-faq-2",
+                "question": "AP-400 四工位多轴数控抛光机 的主要技术参数有哪些？",
+                "answer": "主要参数包括重复定位精度：±0.02 mm；抛光主轴功率：4 × 3.7 kW；典型节拍时间：18–35 sec/pc。"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products.4-station-cnc-polisher-ap400.faqs"
+          ]
+        },
+        {
+          "blockId": "prod-4-station-cnc-polisher-ap400-zh-rfq",
+          "blockType": "RfqInquiryFormBlock",
+          "props": {
+            "heading": "提交工件需求 · 获取定制自动化方案",
+            "subheading": "请提供工件尺寸、材质及目标节拍要求。",
+            "tenantId": "demo-industrial",
+            "locale": "zh",
+            "contactEmail": "sales@example-automation.com",
+            "contactPhone": "+86-769-8888-0000",
+            "whatsapp": "+8613800000000",
+            "submitEndpoint": "/api/inquiries"
+          },
+          "sourceFactRefs": [
+            "contact.email",
+            "contact.phone"
+          ]
+        }
+      ],
+      "jsonLdGraph": [
+        {
+          "@context": "https://schema.org",
+          "@type": "Product",
+          "name": "AP-400 四工位多轴数控抛光机",
+          "description": "专为铝合金压铸件与不锈钢五金设计的四工位旋转分度数控抛光系统，重复定位精度达 ±0.02 mm。",
+          "sku": "AP-400",
+          "brand": {
+            "@type": "Brand",
+            "name": "艾派克精密自动化"
+          },
+          "additionalProperty": [
+            {
+              "@type": "PropertyValue",
+              "name": "重复定位精度",
+              "value": "±0.02 mm"
+            },
+            {
+              "@type": "PropertyValue",
+              "name": "抛光主轴功率",
+              "value": "4 × 3.7 kW"
+            },
+            {
+              "@type": "PropertyValue",
+              "name": "典型节拍时间",
+              "value": "18–35 sec/pc"
+            }
+          ]
+        },
+        {
+          "@context": "https://schema.org",
+          "@type": "BreadcrumbList",
+          "itemListElement": [
+            {
+              "@type": "ListItem",
+              "position": 1,
+              "name": "首页",
+              "item": "https://example-automation.com/zh"
+            },
+            {
+              "@type": "ListItem",
+              "position": 2,
+              "name": "AP-400 四工位多轴数控抛光机",
+              "item": "https://example-automation.com/zh/products/4-station-cnc-polisher-ap400"
+            }
+          ]
+        },
+        {
+          "@context": "https://schema.org",
+          "@type": "FAQPage",
+          "mainEntity": [
+            {
+              "@type": "Question",
+              "name": "AP-400 支持多大尺寸的工件加工？",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "四个工位均可容纳最大 350 × 280 × 150 mm 的工件，并标配快换气动夹具。"
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "AP-400 四工位多轴数控抛光机 的主要技术参数有哪些？",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "主要参数包括重复定位精度：±0.02 mm；抛光主轴功率：4 × 3.7 kW；典型节拍时间：18–35 sec/pc。"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "route": "/zh/about",
+      "locale": "zh",
+      "pageType": "about",
+      "title": "工厂实力与资质 | 艾派克精密自动化",
+      "description": "Apex Precision Automation Co., Ltd. — ISO 9001:2015, CE Machinery Directive 2006/42/EC",
+      "canonicalUrl": "https://example-automation.com/zh/about",
+      "alternates": {
+        "en": "https://example-automation.com/en/about",
+        "zh": "https://example-automation.com/zh/about",
+        "vi": "https://example-automation.com/vi/about",
+        "x-default": "https://example-automation.com/en/about"
+      },
+      "blocks": [
+        {
+          "blockId": "about-zh-factory",
+          "blockType": "FactoryProofGalleryBlock",
+          "props": {
+            "heading": "生产制造实力与国际认证资质",
+            "legalName": "Apex Precision Automation Co., Ltd.",
+            "foundedYear": 2016,
+            "methodology": "",
+            "certifications": [
+              "ISO 9001:2015",
+              "CE Machinery Directive 2006/42/EC"
+            ],
+            "clientRegions": [
+              "Southeast Asia",
+              "Europe",
+              "North America"
+            ],
+            "addresses": [
+              {
+                "label": "Manufacturing HQ",
+                "countryCode": "CN",
+                "fullAddress": "中国广东省东莞市松山湖工业大道18号"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "legalName",
+            "trustSignals.certifications",
+            "contact.addresses"
+          ]
+        },
+        {
+          "blockId": "about-zh-rfq",
+          "blockType": "RfqInquiryFormBlock",
+          "props": {
+            "heading": "提交工件需求 · 获取定制自动化方案",
+            "subheading": "请提供工件尺寸、材质及目标节拍要求。",
+            "tenantId": "demo-industrial",
+            "locale": "zh",
+            "contactEmail": "sales@example-automation.com",
+            "contactPhone": "+86-769-8888-0000",
+            "whatsapp": "+8613800000000",
+            "submitEndpoint": "/api/inquiries"
+          },
+          "sourceFactRefs": [
+            "contact.email",
+            "contact.phone"
+          ]
+        }
+      ],
+      "jsonLdGraph": [
+        {
+          "@context": "https://schema.org",
+          "@type": "Organization",
+          "name": "艾派克精密自动化",
+          "legalName": "Apex Precision Automation Co., Ltd.",
+          "url": "https://example-automation.com/zh",
+          "email": "sales@example-automation.com",
+          "telephone": "+86-769-8888-0000",
+          "foundingDate": "2016",
+          "address": [
+            {
+              "@type": "PostalAddress",
+              "addressCountry": "CN",
+              "streetAddress": "中国广东省东莞市松山湖工业大道18号"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "route": "/zh/contact",
+      "locale": "zh",
+      "pageType": "contact",
+      "title": "获取报价 | 艾派克精密自动化",
+      "description": "请提供工件尺寸、材质及目标节拍要求。 (sales@example-automation.com / +86-769-8888-0000)",
+      "canonicalUrl": "https://example-automation.com/zh/contact",
+      "alternates": {
+        "en": "https://example-automation.com/en/contact",
+        "zh": "https://example-automation.com/zh/contact",
+        "vi": "https://example-automation.com/vi/contact",
+        "x-default": "https://example-automation.com/en/contact"
+      },
+      "blocks": [
+        {
+          "blockId": "contact-zh-rfq",
+          "blockType": "RfqInquiryFormBlock",
+          "props": {
+            "heading": "提交工件需求 · 获取定制自动化方案",
+            "subheading": "请提供工件尺寸、材质及目标节拍要求。",
+            "tenantId": "demo-industrial",
+            "locale": "zh",
+            "contactEmail": "sales@example-automation.com",
+            "contactPhone": "+86-769-8888-0000",
+            "whatsapp": "+8613800000000",
+            "submitEndpoint": "/api/inquiries"
+          },
+          "sourceFactRefs": [
+            "contact.email",
+            "contact.phone"
+          ]
+        },
+        {
+          "blockId": "contact-zh-factory",
+          "blockType": "FactoryProofGalleryBlock",
+          "props": {
+            "heading": "生产制造实力与国际认证资质",
+            "legalName": "Apex Precision Automation Co., Ltd.",
+            "foundedYear": 2016,
+            "methodology": "",
+            "certifications": [
+              "ISO 9001:2015",
+              "CE Machinery Directive 2006/42/EC"
+            ],
+            "clientRegions": [
+              "Southeast Asia",
+              "Europe",
+              "North America"
+            ],
+            "addresses": [
+              {
+                "label": "Manufacturing HQ",
+                "countryCode": "CN",
+                "fullAddress": "中国广东省东莞市松山湖工业大道18号"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "legalName",
+            "trustSignals.certifications",
+            "contact.addresses"
+          ]
+        }
+      ],
+      "jsonLdGraph": [
+        {
+          "@context": "https://schema.org",
+          "@type": "Organization",
+          "name": "艾派克精密自动化",
+          "legalName": "Apex Precision Automation Co., Ltd.",
+          "url": "https://example-automation.com/zh",
+          "email": "sales@example-automation.com",
+          "telephone": "+86-769-8888-0000",
+          "foundingDate": "2016",
+          "address": [
+            {
+              "@type": "PostalAddress",
+              "addressCountry": "CN",
+              "streetAddress": "中国广东省东莞市松山湖工业大道18号"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "route": "/vi",
+      "locale": "vi",
+      "pageType": "home",
+      "title": "Tự động hóa Chính xác Apex | Apex Precision Automation Co., Ltd.",
+      "description": "Hệ thống đánh bóng CNC 4 trạm xoay chuyên dụng cho nhôm đúc và linh kiện inox với độ lặp lại ±0.02 mm.",
+      "canonicalUrl": "https://example-automation.com/vi",
+      "alternates": {
+        "en": "https://example-automation.com/en",
+        "zh": "https://example-automation.com/zh",
+        "vi": "https://example-automation.com/vi",
+        "x-default": "https://example-automation.com/en"
+      },
+      "blocks": [
+        {
+          "blockId": "home-vi-hero",
+          "blockType": "HeroMetricsBlock",
+          "props": {
+            "badge": "ISO 9001:2015 · CE Machinery Directive 2006/42/EC",
+            "headline": "Tự động hóa Chính xác Apex — Máy đánh bóng CNC đa trục 4 trạm AP-400",
+            "subheadline": "Hệ thống đánh bóng CNC 4 trạm xoay chuyên dụng cho nhôm đúc và linh kiện inox với độ lặp lại ±0.02 mm.",
+            "primaryCtaLabel": "Nhận tư vấn kỹ thuật & báo giá",
+            "primaryCtaHref": "/vi/contact",
+            "secondaryCtaLabel": "Xem danh mục thiết bị",
+            "secondaryCtaHref": "/vi/categories/cnc-polishing-machines",
+            "heroImage": {
+              "src": "tenants/demo-industrial/raw-media/ap400-front.webp",
+              "alt": "Mặt trước máy đánh bóng CNC 4 trạm AP-400",
+              "width": 1200,
+              "height": 800
+            },
+            "metrics": [
+              {
+                "label": "Diện tích nhà xưởng",
+                "value": "12,000",
+                "unit": "m²",
+                "verifiedSource": "company-profile-2026.pdf#p2"
+              },
+              {
+                "label": "Độ chính xác lặp lại",
+                "value": "±0.02",
+                "unit": "mm",
+                "verifiedSource": "ap400-datasheet.pdf#p1"
+              },
+              {
+                "label": "Công suất trục chính",
+                "value": "4 × 3.7",
+                "unit": "kW",
+                "verifiedSource": "ap400-datasheet.pdf#p1"
+              },
+              {
+                "label": "Thời gian chu kỳ tiêu chuẩn",
+                "value": "18–35",
+                "unit": "sec/pc",
+                "verifiedSource": "ap400-datasheet.pdf#p2"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "brandName",
+            "trustSignals.factoryMetrics"
+          ]
+        },
+        {
+          "blockId": "home-vi-categories",
+          "blockType": "CategoryMatrixBlock",
+          "props": {
+            "heading": "Danh mục thiết bị tự động hóa",
+            "categories": [
+              {
+                "slug": "cnc-polishing-machines",
+                "name": "Máy đánh bóng CNC đa trục",
+                "description": "Máy đánh bóng CNC đa trục 4 trạm AP-400",
+                "productCount": 1,
+                "href": "/vi/categories/cnc-polishing-machines"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "categories",
+            "products"
+          ]
+        },
+        {
+          "blockId": "home-vi-factory",
+          "blockType": "FactoryProofGalleryBlock",
+          "props": {
+            "heading": "Năng lực sản xuất & Chứng nhận quốc tế",
+            "legalName": "Apex Precision Automation Co., Ltd.",
+            "foundedYear": 2016,
+            "methodology": "",
+            "certifications": [
+              "ISO 9001:2015",
+              "CE Machinery Directive 2006/42/EC"
+            ],
+            "clientRegions": [
+              "Southeast Asia",
+              "Europe",
+              "North America"
+            ],
+            "addresses": [
+              {
+                "label": "Manufacturing HQ",
+                "countryCode": "CN",
+                "fullAddress": "Số 18 Đại lộ Công nghiệp, Hồ Tùng Sơn, Đông Quan, Quảng Đông, Trung Quốc"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "legalName",
+            "trustSignals.certifications",
+            "contact.addresses"
+          ]
+        },
+        {
+          "blockId": "home-vi-comparison",
+          "blockType": "ComparisonMatrixBlock",
+          "props": {
+            "heading": "So sánh thông số & lựa chọn model",
+            "caption": "So sánh thông số & lựa chọn model",
+            "specColumns": [
+              {
+                "key": "repeatability",
+                "label": "Độ chính xác lặp lại"
+              },
+              {
+                "key": "spindle_power",
+                "label": "Công suất trục chính"
+              },
+              {
+                "key": "cycle_time",
+                "label": "Thời gian chu kỳ tiêu chuẩn"
+              }
+            ],
+            "rows": [
+              {
+                "productName": "Máy đánh bóng CNC đa trục 4 trạm AP-400",
+                "sku": "AP-400",
+                "href": "/vi/products/4-station-cnc-polisher-ap400",
+                "values": {
+                  "repeatability": "±0.02 mm",
+                  "spindle_power": "4 × 3.7 kW",
+                  "cycle_time": "18–35 sec/pc"
+                }
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products[].specs"
+          ]
+        },
+        {
+          "blockId": "home-vi-faq",
+          "blockType": "BuyerFaqAccordionBlock",
+          "props": {
+            "heading": "Câu hỏi thường gặp từ khách hàng (FAQ)",
+            "groupName": "home-faq-vi",
+            "items": [
+              {
+                "id": "4-station-cnc-polisher-ap400-faq-1",
+                "question": "Máy AP-400 hỗ trợ kích thước phôi tối đa bao nhiêu?",
+                "answer": "Mỗi trạm trong 4 trạm hỗ trợ phôi tối đa 350 × 280 × 150 mm với đồ gá khí nén thay nhanh."
+              },
+              {
+                "id": "4-station-cnc-polisher-ap400-faq-2",
+                "question": "Các thông số kỹ thuật chính của Máy đánh bóng CNC đa trục 4 trạm AP-400 là gì?",
+                "answer": "Các thông số chính gồm Độ chính xác lặp lại: ±0.02 mm, Công suất trục chính: 4 × 3.7 kW, Thời gian chu kỳ tiêu chuẩn: 18–35 sec/pc."
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products[].faqs"
+          ]
+        },
+        {
+          "blockId": "home-vi-rfq",
+          "blockType": "RfqInquiryFormBlock",
+          "props": {
+            "heading": "Gửi yêu cầu báo giá giải pháp tự động hóa",
+            "subheading": "Vui lòng gửi kích thước phôi, vật liệu và chu kỳ mục tiêu.",
+            "tenantId": "demo-industrial",
+            "locale": "vi",
+            "contactEmail": "sales@example-automation.com",
+            "contactPhone": "+86-769-8888-0000",
+            "whatsapp": "+8613800000000",
+            "submitEndpoint": "/api/inquiries"
+          },
+          "sourceFactRefs": [
+            "contact.email",
+            "contact.phone"
+          ]
+        }
+      ],
+      "jsonLdGraph": [
+        {
+          "@context": "https://schema.org",
+          "@type": "Organization",
+          "name": "Tự động hóa Chính xác Apex",
+          "legalName": "Apex Precision Automation Co., Ltd.",
+          "url": "https://example-automation.com/vi",
+          "email": "sales@example-automation.com",
+          "telephone": "+86-769-8888-0000",
+          "foundingDate": "2016",
+          "address": [
+            {
+              "@type": "PostalAddress",
+              "addressCountry": "CN",
+              "streetAddress": "Số 18 Đại lộ Công nghiệp, Hồ Tùng Sơn, Đông Quan, Quảng Đông, Trung Quốc"
+            }
+          ]
+        },
+        {
+          "@context": "https://schema.org",
+          "@type": "FAQPage",
+          "mainEntity": [
+            {
+              "@type": "Question",
+              "name": "Máy AP-400 hỗ trợ kích thước phôi tối đa bao nhiêu?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Mỗi trạm trong 4 trạm hỗ trợ phôi tối đa 350 × 280 × 150 mm với đồ gá khí nén thay nhanh."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "Các thông số kỹ thuật chính của Máy đánh bóng CNC đa trục 4 trạm AP-400 là gì?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Các thông số chính gồm Độ chính xác lặp lại: ±0.02 mm, Công suất trục chính: 4 × 3.7 kW, Thời gian chu kỳ tiêu chuẩn: 18–35 sec/pc."
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "route": "/vi/categories/cnc-polishing-machines",
+      "locale": "vi",
+      "pageType": "category-index",
+      "title": "Máy đánh bóng CNC đa trục | Tự động hóa Chính xác Apex",
+      "description": "Máy đánh bóng CNC đa trục technical comparison and specifications by Tự động hóa Chính xác Apex.",
+      "canonicalUrl": "https://example-automation.com/vi/categories/cnc-polishing-machines",
+      "alternates": {
+        "en": "https://example-automation.com/en/categories/cnc-polishing-machines",
+        "zh": "https://example-automation.com/zh/categories/cnc-polishing-machines",
+        "vi": "https://example-automation.com/vi/categories/cnc-polishing-machines",
+        "x-default": "https://example-automation.com/en/categories/cnc-polishing-machines"
+      },
+      "blocks": [
+        {
+          "blockId": "cat-cnc-polishing-machines-vi-matrix",
+          "blockType": "ComparisonMatrixBlock",
+          "props": {
+            "heading": "Máy đánh bóng CNC đa trục — So sánh thông số & lựa chọn model",
+            "caption": "Máy đánh bóng CNC đa trục — So sánh thông số & lựa chọn model",
+            "specColumns": [
+              {
+                "key": "repeatability",
+                "label": "Độ chính xác lặp lại"
+              },
+              {
+                "key": "spindle_power",
+                "label": "Công suất trục chính"
+              },
+              {
+                "key": "cycle_time",
+                "label": "Thời gian chu kỳ tiêu chuẩn"
+              }
+            ],
+            "rows": [
+              {
+                "productName": "Máy đánh bóng CNC đa trục 4 trạm AP-400",
+                "sku": "AP-400",
+                "href": "/vi/products/4-station-cnc-polisher-ap400",
+                "values": {
+                  "repeatability": "±0.02 mm",
+                  "spindle_power": "4 × 3.7 kW",
+                  "cycle_time": "18–35 sec/pc"
+                }
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products[].specs"
+          ]
+        },
+        {
+          "blockId": "cat-cnc-polishing-machines-vi-rfq",
+          "blockType": "RfqInquiryFormBlock",
+          "props": {
+            "heading": "Gửi yêu cầu báo giá giải pháp tự động hóa",
+            "subheading": "Vui lòng gửi kích thước phôi, vật liệu và chu kỳ mục tiêu.",
+            "tenantId": "demo-industrial",
+            "locale": "vi",
+            "contactEmail": "sales@example-automation.com",
+            "contactPhone": "+86-769-8888-0000",
+            "whatsapp": "+8613800000000",
+            "submitEndpoint": "/api/inquiries"
+          },
+          "sourceFactRefs": [
+            "contact.email",
+            "contact.phone"
+          ]
+        }
+      ],
+      "jsonLdGraph": [
+        {
+          "@context": "https://schema.org",
+          "@type": "CollectionPage",
+          "name": "Máy đánh bóng CNC đa trục",
+          "url": "https://example-automation.com/vi/categories/cnc-polishing-machines"
+        },
+        {
+          "@context": "https://schema.org",
+          "@type": "BreadcrumbList",
+          "itemListElement": [
+            {
+              "@type": "ListItem",
+              "position": 1,
+              "name": "Trang chủ",
+              "item": "https://example-automation.com/vi"
+            },
+            {
+              "@type": "ListItem",
+              "position": 2,
+              "name": "Máy đánh bóng CNC đa trục",
+              "item": "https://example-automation.com/vi/categories/cnc-polishing-machines"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "route": "/vi/products/4-station-cnc-polisher-ap400",
+      "locale": "vi",
+      "pageType": "product-detail",
+      "title": "Máy đánh bóng CNC đa trục 4 trạm AP-400 | Tự động hóa Chính xác Apex",
+      "description": "Hệ thống đánh bóng CNC 4 trạm xoay chuyên dụng cho nhôm đúc và linh kiện inox với độ lặp lại ±0.02 mm.",
+      "canonicalUrl": "https://example-automation.com/vi/products/4-station-cnc-polisher-ap400",
+      "alternates": {
+        "en": "https://example-automation.com/en/products/4-station-cnc-polisher-ap400",
+        "zh": "https://example-automation.com/zh/products/4-station-cnc-polisher-ap400",
+        "vi": "https://example-automation.com/vi/products/4-station-cnc-polisher-ap400",
+        "x-default": "https://example-automation.com/en/products/4-station-cnc-polisher-ap400"
+      },
+      "blocks": [
+        {
+          "blockId": "prod-4-station-cnc-polisher-ap400-vi-hero",
+          "blockType": "HeroMetricsBlock",
+          "props": {
+            "badge": "SKU: AP-400",
+            "headline": "Máy đánh bóng CNC đa trục 4 trạm AP-400",
+            "subheadline": "Hệ thống đánh bóng CNC 4 trạm xoay chuyên dụng cho nhôm đúc và linh kiện inox với độ lặp lại ±0.02 mm.",
+            "primaryCtaLabel": "Nhận tư vấn kỹ thuật & báo giá",
+            "primaryCtaHref": "/vi/contact",
+            "heroImage": {
+              "src": "tenants/demo-industrial/raw-media/ap400-front.webp",
+              "alt": "Mặt trước máy đánh bóng CNC 4 trạm AP-400",
+              "width": 1200,
+              "height": 800
+            },
+            "metrics": [
+              {
+                "key": "repeatability",
+                "label": "Độ chính xác lặp lại",
+                "value": "±0.02",
+                "unit": "mm",
+                "verifiedSource": "ap400-datasheet.pdf#p1"
+              },
+              {
+                "key": "spindle_power",
+                "label": "Công suất trục chính",
+                "value": "4 × 3.7",
+                "unit": "kW",
+                "verifiedSource": "ap400-datasheet.pdf#p1"
+              },
+              {
+                "key": "cycle_time",
+                "label": "Thời gian chu kỳ tiêu chuẩn",
+                "value": "18–35",
+                "unit": "sec/pc",
+                "verifiedSource": "ap400-datasheet.pdf#p2"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products.4-station-cnc-polisher-ap400.names",
+            "products.4-station-cnc-polisher-ap400.specs"
+          ]
+        },
+        {
+          "blockId": "prod-4-station-cnc-polisher-ap400-vi-spectable",
+          "blockType": "ProductSpecTableBlock",
+          "props": {
+            "heading": "Thông số kỹ thuật đã kiểm chứng",
+            "caption": "Máy đánh bóng CNC đa trục 4 trạm AP-400 — Thông số kỹ thuật đã kiểm chứng",
+            "productName": "Máy đánh bóng CNC đa trục 4 trạm AP-400",
+            "sku": "AP-400",
+            "summary": "Hệ thống đánh bóng CNC 4 trạm xoay chuyên dụng cho nhôm đúc và linh kiện inox với độ lặp lại ±0.02 mm.",
+            "applications": [
+              "Die-cast hardware",
+              "Automotive trim",
+              "Sanitary ware"
+            ],
+            "specs": [
+              {
+                "key": "repeatability",
+                "label": "Độ chính xác lặp lại",
+                "value": "±0.02",
+                "unit": "mm",
+                "verifiedSource": "ap400-datasheet.pdf#p1"
+              },
+              {
+                "key": "spindle_power",
+                "label": "Công suất trục chính",
+                "value": "4 × 3.7",
+                "unit": "kW",
+                "verifiedSource": "ap400-datasheet.pdf#p1"
+              },
+              {
+                "key": "cycle_time",
+                "label": "Thời gian chu kỳ tiêu chuẩn",
+                "value": "18–35",
+                "unit": "sec/pc",
+                "verifiedSource": "ap400-datasheet.pdf#p2"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products.4-station-cnc-polisher-ap400.specs"
+          ]
+        },
+        {
+          "blockId": "prod-4-station-cnc-polisher-ap400-vi-factory",
+          "blockType": "FactoryProofGalleryBlock",
+          "props": {
+            "heading": "Năng lực sản xuất & Chứng nhận quốc tế",
+            "legalName": "Apex Precision Automation Co., Ltd.",
+            "foundedYear": 2016,
+            "methodology": "",
+            "certifications": [
+              "ISO 9001:2015",
+              "CE Machinery Directive 2006/42/EC"
+            ],
+            "clientRegions": [
+              "Southeast Asia",
+              "Europe",
+              "North America"
+            ],
+            "addresses": [
+              {
+                "label": "Manufacturing HQ",
+                "countryCode": "CN",
+                "fullAddress": "Số 18 Đại lộ Công nghiệp, Hồ Tùng Sơn, Đông Quan, Quảng Đông, Trung Quốc"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "legalName",
+            "trustSignals.certifications",
+            "contact.addresses"
+          ]
+        },
+        {
+          "blockId": "prod-4-station-cnc-polisher-ap400-vi-faq",
+          "blockType": "BuyerFaqAccordionBlock",
+          "props": {
+            "heading": "Câu hỏi thường gặp từ khách hàng (FAQ)",
+            "groupName": "prod-faq-4-station-cnc-polisher-ap400-vi",
+            "items": [
+              {
+                "id": "4-station-cnc-polisher-ap400-vi-faq-1",
+                "question": "Máy AP-400 hỗ trợ kích thước phôi tối đa bao nhiêu?",
+                "answer": "Mỗi trạm trong 4 trạm hỗ trợ phôi tối đa 350 × 280 × 150 mm với đồ gá khí nén thay nhanh."
+              },
+              {
+                "id": "4-station-cnc-polisher-ap400-vi-faq-2",
+                "question": "Các thông số kỹ thuật chính của Máy đánh bóng CNC đa trục 4 trạm AP-400 là gì?",
+                "answer": "Các thông số chính gồm Độ chính xác lặp lại: ±0.02 mm, Công suất trục chính: 4 × 3.7 kW, Thời gian chu kỳ tiêu chuẩn: 18–35 sec/pc."
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products.4-station-cnc-polisher-ap400.faqs"
+          ]
+        },
+        {
+          "blockId": "prod-4-station-cnc-polisher-ap400-vi-rfq",
+          "blockType": "RfqInquiryFormBlock",
+          "props": {
+            "heading": "Gửi yêu cầu báo giá giải pháp tự động hóa",
+            "subheading": "Vui lòng gửi kích thước phôi, vật liệu và chu kỳ mục tiêu.",
+            "tenantId": "demo-industrial",
+            "locale": "vi",
+            "contactEmail": "sales@example-automation.com",
+            "contactPhone": "+86-769-8888-0000",
+            "whatsapp": "+8613800000000",
+            "submitEndpoint": "/api/inquiries"
+          },
+          "sourceFactRefs": [
+            "contact.email",
+            "contact.phone"
+          ]
+        }
+      ],
+      "jsonLdGraph": [
+        {
+          "@context": "https://schema.org",
+          "@type": "Product",
+          "name": "Máy đánh bóng CNC đa trục 4 trạm AP-400",
+          "description": "Hệ thống đánh bóng CNC 4 trạm xoay chuyên dụng cho nhôm đúc và linh kiện inox với độ lặp lại ±0.02 mm.",
+          "sku": "AP-400",
+          "brand": {
+            "@type": "Brand",
+            "name": "Tự động hóa Chính xác Apex"
+          },
+          "additionalProperty": [
+            {
+              "@type": "PropertyValue",
+              "name": "Độ chính xác lặp lại",
+              "value": "±0.02 mm"
+            },
+            {
+              "@type": "PropertyValue",
+              "name": "Công suất trục chính",
+              "value": "4 × 3.7 kW"
+            },
+            {
+              "@type": "PropertyValue",
+              "name": "Thời gian chu kỳ tiêu chuẩn",
+              "value": "18–35 sec/pc"
+            }
+          ]
+        },
+        {
+          "@context": "https://schema.org",
+          "@type": "BreadcrumbList",
+          "itemListElement": [
+            {
+              "@type": "ListItem",
+              "position": 1,
+              "name": "Trang chủ",
+              "item": "https://example-automation.com/vi"
+            },
+            {
+              "@type": "ListItem",
+              "position": 2,
+              "name": "Máy đánh bóng CNC đa trục 4 trạm AP-400",
+              "item": "https://example-automation.com/vi/products/4-station-cnc-polisher-ap400"
+            }
+          ]
+        },
+        {
+          "@context": "https://schema.org",
+          "@type": "FAQPage",
+          "mainEntity": [
+            {
+              "@type": "Question",
+              "name": "Máy AP-400 hỗ trợ kích thước phôi tối đa bao nhiêu?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Mỗi trạm trong 4 trạm hỗ trợ phôi tối đa 350 × 280 × 150 mm với đồ gá khí nén thay nhanh."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "Các thông số kỹ thuật chính của Máy đánh bóng CNC đa trục 4 trạm AP-400 là gì?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Các thông số chính gồm Độ chính xác lặp lại: ±0.02 mm, Công suất trục chính: 4 × 3.7 kW, Thời gian chu kỳ tiêu chuẩn: 18–35 sec/pc."
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "route": "/vi/about",
+      "locale": "vi",
+      "pageType": "about",
+      "title": "Nhà máy & Chứng nhận | Tự động hóa Chính xác Apex",
+      "description": "Apex Precision Automation Co., Ltd. — ISO 9001:2015, CE Machinery Directive 2006/42/EC",
+      "canonicalUrl": "https://example-automation.com/vi/about",
+      "alternates": {
+        "en": "https://example-automation.com/en/about",
+        "zh": "https://example-automation.com/zh/about",
+        "vi": "https://example-automation.com/vi/about",
+        "x-default": "https://example-automation.com/en/about"
+      },
+      "blocks": [
+        {
+          "blockId": "about-vi-factory",
+          "blockType": "FactoryProofGalleryBlock",
+          "props": {
+            "heading": "Năng lực sản xuất & Chứng nhận quốc tế",
+            "legalName": "Apex Precision Automation Co., Ltd.",
+            "foundedYear": 2016,
+            "methodology": "",
+            "certifications": [
+              "ISO 9001:2015",
+              "CE Machinery Directive 2006/42/EC"
+            ],
+            "clientRegions": [
+              "Southeast Asia",
+              "Europe",
+              "North America"
+            ],
+            "addresses": [
+              {
+                "label": "Manufacturing HQ",
+                "countryCode": "CN",
+                "fullAddress": "Số 18 Đại lộ Công nghiệp, Hồ Tùng Sơn, Đông Quan, Quảng Đông, Trung Quốc"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "legalName",
+            "trustSignals.certifications",
+            "contact.addresses"
+          ]
+        },
+        {
+          "blockId": "about-vi-rfq",
+          "blockType": "RfqInquiryFormBlock",
+          "props": {
+            "heading": "Gửi yêu cầu báo giá giải pháp tự động hóa",
+            "subheading": "Vui lòng gửi kích thước phôi, vật liệu và chu kỳ mục tiêu.",
+            "tenantId": "demo-industrial",
+            "locale": "vi",
+            "contactEmail": "sales@example-automation.com",
+            "contactPhone": "+86-769-8888-0000",
+            "whatsapp": "+8613800000000",
+            "submitEndpoint": "/api/inquiries"
+          },
+          "sourceFactRefs": [
+            "contact.email",
+            "contact.phone"
+          ]
+        }
+      ],
+      "jsonLdGraph": [
+        {
+          "@context": "https://schema.org",
+          "@type": "Organization",
+          "name": "Tự động hóa Chính xác Apex",
+          "legalName": "Apex Precision Automation Co., Ltd.",
+          "url": "https://example-automation.com/vi",
+          "email": "sales@example-automation.com",
+          "telephone": "+86-769-8888-0000",
+          "foundingDate": "2016",
+          "address": [
+            {
+              "@type": "PostalAddress",
+              "addressCountry": "CN",
+              "streetAddress": "Số 18 Đại lộ Công nghiệp, Hồ Tùng Sơn, Đông Quan, Quảng Đông, Trung Quốc"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "route": "/vi/contact",
+      "locale": "vi",
+      "pageType": "contact",
+      "title": "Yêu cầu báo giá | Tự động hóa Chính xác Apex",
+      "description": "Vui lòng gửi kích thước phôi, vật liệu và chu kỳ mục tiêu. (sales@example-automation.com / +86-769-8888-0000)",
+      "canonicalUrl": "https://example-automation.com/vi/contact",
+      "alternates": {
+        "en": "https://example-automation.com/en/contact",
+        "zh": "https://example-automation.com/zh/contact",
+        "vi": "https://example-automation.com/vi/contact",
+        "x-default": "https://example-automation.com/en/contact"
+      },
+      "blocks": [
+        {
+          "blockId": "contact-vi-rfq",
+          "blockType": "RfqInquiryFormBlock",
+          "props": {
+            "heading": "Gửi yêu cầu báo giá giải pháp tự động hóa",
+            "subheading": "Vui lòng gửi kích thước phôi, vật liệu và chu kỳ mục tiêu.",
+            "tenantId": "demo-industrial",
+            "locale": "vi",
+            "contactEmail": "sales@example-automation.com",
+            "contactPhone": "+86-769-8888-0000",
+            "whatsapp": "+8613800000000",
+            "submitEndpoint": "/api/inquiries"
+          },
+          "sourceFactRefs": [
+            "contact.email",
+            "contact.phone"
+          ]
+        },
+        {
+          "blockId": "contact-vi-factory",
+          "blockType": "FactoryProofGalleryBlock",
+          "props": {
+            "heading": "Năng lực sản xuất & Chứng nhận quốc tế",
+            "legalName": "Apex Precision Automation Co., Ltd.",
+            "foundedYear": 2016,
+            "methodology": "",
+            "certifications": [
+              "ISO 9001:2015",
+              "CE Machinery Directive 2006/42/EC"
+            ],
+            "clientRegions": [
+              "Southeast Asia",
+              "Europe",
+              "North America"
+            ],
+            "addresses": [
+              {
+                "label": "Manufacturing HQ",
+                "countryCode": "CN",
+                "fullAddress": "Số 18 Đại lộ Công nghiệp, Hồ Tùng Sơn, Đông Quan, Quảng Đông, Trung Quốc"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "legalName",
+            "trustSignals.certifications",
+            "contact.addresses"
+          ]
+        }
+      ],
+      "jsonLdGraph": [
+        {
+          "@context": "https://schema.org",
+          "@type": "Organization",
+          "name": "Tự động hóa Chính xác Apex",
+          "legalName": "Apex Precision Automation Co., Ltd.",
+          "url": "https://example-automation.com/vi",
+          "email": "sales@example-automation.com",
+          "telephone": "+86-769-8888-0000",
+          "foundingDate": "2016",
+          "address": [
+            {
+              "@type": "PostalAddress",
+              "addressCountry": "CN",
+              "streetAddress": "Số 18 Đại lộ Công nghiệp, Hồ Tùng Sơn, Đông Quan, Quảng Đông, Trung Quốc"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

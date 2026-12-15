@@ -1,0 +1,211 @@
+import { readFileSync, existsSync } from "node:fs";
+import { EnterpriseDossierSchema, TemplateBlueprintSchema } from "@siteforge/contracts";
+import {
+  FirecrawlAdapter,
+  extractWebPage,
+  SiteOneCrawlerAdapter,
+  UnlighthouseAdapter,
+} from "@siteforge/adapters";
+import { IngestorEngine } from "@siteforge/ingestor";
+import {
+  SiteGeneratorEngine,
+  findSiteForgeRoot,
+  listWorkspaceTenantIds,
+  resolveTenantWorkspacePaths,
+} from "@siteforge/generator";
+import { SeoGeoAuditor } from "@siteforge/seo-geo";
+import { MaintainerEngine } from "@siteforge/maintainer";
+
+const args = process.argv.slice(2);
+const command = args[0] ?? "help";
+const positional = args.slice(1).filter((a) => !a.startsWith("--"));
+const flags = new Set(args.slice(1).filter((a) => a.startsWith("--")));
+const arg1 = positional[0] ?? "demo-industrial";
+
+function getWorkspaceRoot() {
+  return findSiteForgeRoot(process.cwd());
+}
+
+function loadDossier(tenantId: string) {
+  const paths = resolveTenantWorkspacePaths(getWorkspaceRoot(), tenantId);
+  if (!existsSync(paths.dossierFile)) {
+    throw new Error(`Workspace dossier not found at: ${paths.dossierFile}`);
+  }
+  const raw = JSON.parse(readFileSync(paths.dossierFile, "utf-8"));
+  return EnterpriseDossierSchema.parse(raw);
+}
+
+/** 命令行与后台共用工作区 dossier/blueprint.json 保存的蓝图。 */
+async function loadBlueprint(tenantId: string, ingestor: IngestorEngine) {
+  const paths = resolveTenantWorkspacePaths(getWorkspaceRoot(), tenantId);
+  if (existsSync(paths.blueprintFile)) {
+    return TemplateBlueprintSchema.parse(
+      JSON.parse(readFileSync(paths.blueprintFile, "utf8"))
+    );
+  }
+  return ingestor.buildTemplateBlueprint({
+    baseTemplateId: "b2b-industrial-payload-v2",
+  });
+}
+
+/** 按子命令执行多工作区建站、母版哈希增量同步、审计和巡检。 */
+async function main() {
+  const workspaceRoot = getWorkspaceRoot();
+  const firecrawl = new FirecrawlAdapter();
+  const siteOne = new SiteOneCrawlerAdapter();
+  const unlighthouse = new UnlighthouseAdapter();
+  const ingestor = new IngestorEngine();
+  const generator = new SiteGeneratorEngine();
+  const auditor = new SeoGeoAuditor();
+  const maintainer = new MaintainerEngine();
+
+  switch (command) {
+    case "clone-blueprint": {
+      console.log(`\n[SiteForge v2] Extracting reference blueprint from: ${arg1}`);
+      const scraped = await firecrawl.extractSiteStructure(arg1);
+      const analysis = ingestor.analyzeHtmlToBlueprint(scraped.rawHtml, {
+        sourceUrl: arg1.startsWith("http") ? arg1 : undefined,
+      });
+      console.log(`  Extraction Mode  : ${scraped.mode}`);
+      console.log(`  Design Tokens    :`, analysis.blueprint.designTokens);
+      console.log(`  Matched Blocks   : [${analysis.matchedBlocks.join(", ")}]`);
+      console.log(
+        `  Open-Lovable Forge Queue (${analysis.unmatchedSectionsForForge.length}):`,
+        analysis.unmatchedSectionsForForge
+      );
+      break;
+    }
+
+    case "provision":
+    case "eject":
+    case "sync": {
+      const force = flags.has("--force");
+      const targets =
+        command === "sync" && (flags.has("--all") || !positional[0])
+          ? listWorkspaceTenantIds(workspaceRoot)
+          : [arg1];
+
+      if (targets.length === 0) {
+        console.log("[SiteForge v2] 当前 workspaces/ 下暂无已注册的企业工作区。");
+        break;
+      }
+
+      for (const slug of targets) {
+        const dossier = loadDossier(slug);
+        const blueprint = await loadBlueprint(slug, ingestor);
+        const res = generator.provisionWorkspace({
+          workspaceRoot,
+          dossier,
+          blueprint,
+          forceTemplateSync: force,
+        });
+        console.log(
+          `\n[SiteForge v2] Synced workspace "${res.site.tenantId}" (Next.js 16 generateStaticParams + standalone dual-mode)`
+        );
+        console.log(`  Dossier Dir      : ${res.paths.dossierDir}`);
+        console.log(`  Standalone Site  : ${res.paths.siteDir}`);
+        console.log(
+          `  Compiled Routes  : ${res.site.pages.length} pages across [${res.site.locales.join(", ")}]`
+        );
+        console.log(
+          `  Managed Files    : ${res.exportedFiles.length} total · ${res.updatedFiles.length} updated`
+        );
+        if (res.skippedCustomizedFiles.length > 0) {
+          console.log(
+            `  Protected Custom : [${res.skippedCustomizedFiles.join(", ")}] (preserved via SHA-256 manifest)`
+          );
+        }
+      }
+      break;
+    }
+
+    case "audit": {
+      if (arg1.startsWith("http://") || arg1.startsWith("https://")) {
+        const page = await extractWebPage(arg1);
+        console.log("采集通道", page.mode, "来源", page.url);
+        const report = auditor.auditRawHtmlPage({
+          tenantId: new URL(arg1).hostname,
+          url: page.url,
+          html: page.rawHtml,
+        });
+        console.log(
+          `\n[SiteForge v2] 单页 HTML 检查，未检测 robots.txt、跨页回链与实际性能 — ${arg1}`
+        );
+        console.log(`  检查范围`, report.checkedLayers);
+        console.log(`  Metrics       :`, report.metrics);
+        console.log(
+          `  Blockers (${report.confirmedBlockers.length}):`,
+          report.confirmedBlockers
+        );
+        console.log(
+          `  Recommendations (${report.recommendations.length}):`,
+          report.recommendations
+        );
+        if (report.confirmedBlockers.length > 0) process.exitCode = 1;
+        break;
+      }
+
+      const dossier = loadDossier(arg1);
+      const blueprint = await loadBlueprint(arg1, ingestor);
+      const site = generator.compileSiteManifest(dossier, blueprint);
+      const dossierReport = auditor.auditDossierReadiness(dossier);
+      const siteReport = auditor.auditCompiledSite(site);
+
+      console.log(`\n[SiteForge] 企业档案与编译清单检查 — ${dossier.tenantId}`);
+      for (const report of [dossierReport, siteReport]) {
+        console.log(report.target, report.checkedLayers, report.metrics);
+        console.log("阻断项", report.confirmedBlockers);
+        console.log("改进项", report.recommendations);
+        if (report.confirmedBlockers.length) process.exitCode = 1;
+      }
+      console.log("未抓取线上页面，以下命令仅供手动复核，本次未执行。");
+      console.log(
+        siteOne.buildCliCommand(
+          dossier.domain,
+          `./workspaces/${dossier.tenantId}/dossier/artifacts/siteone.json`
+        )
+      );
+      console.log(unlighthouse.buildCiCommand(dossier.domain));
+      break;
+    }
+
+    case "maintain": {
+      const dossier = loadDossier(arg1);
+      const blueprint = await loadBlueprint(arg1, ingestor);
+      const site = generator.compileSiteManifest(dossier, blueprint);
+      const paths = resolveTenantWorkspacePaths(workspaceRoot, arg1);
+      const sweep = maintainer.runAutonomousSweep({
+        site,
+        dossier,
+        tenantWorkspaceDir: paths.dossierDir,
+      });
+
+      console.log(`\n[SiteForge] 站点清单巡检 — ${sweep.tenantId}`);
+      console.log(
+        `  检查 ${sweep.crawlSummary.scannedPages} 条路由，断链 ${sweep.crawlSummary.brokenLinks.length} 条，语言链接异常 ${sweep.crawlSummary.brokenHreflangPairs.length} 条`
+      );
+      console.log("  清单阻断项", sweep.geoAudit.confirmedBlockers);
+      console.log(`  待审 FAQ 草案 ${sweep.draftedFaqCount} 条`);
+      if (sweep.draftFlywheelPath)
+        console.log("  待审文件", sweep.draftFlywheelPath);
+      if (sweep.geoAudit.confirmedBlockers.length) process.exitCode = 1;
+      break;
+    }
+
+    default: {
+      console.log(`
+SiteForge v2 CLI — 多工作区双态编译与 SEO/GEO 运维编排
+  pnpm site:clone <urlOrHtmlPath>         提取参考站视觉 Token 与区块树
+  pnpm site:provision <tenantId>          编译工作区 dossier/ 并物化双态独立站 site/
+  pnpm site:sync [tenantId|--all] [--force] 按 SHA-256 指纹增量同步母版代码到独立站
+  pnpm site:audit <tenantOrUrl>           检查企业档案和编译清单，或检查单页 HTML
+  pnpm site:maintain <tenantId>           巡检清单链接并生成待审 FAQ 草案
+`);
+    }
+  }
+}
+
+main().catch((err) => {
+  console.error("[SiteForge Error]", err);
+  process.exit(1);
+});

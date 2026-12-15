@@ -1,0 +1,12 @@
+{
+  "name": "@siteforge/maintainer",
+  "version": "0.2.0",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "dependencies": {
+    "@siteforge/adapters": "workspace:*",
+    "@siteforge/contracts": "workspace:*",
+    "@siteforge/seo-geo": "workspace:*"
+  }
+}

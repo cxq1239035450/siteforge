@@ -1,0 +1,8 @@
+node_modules/
+.next/
+out/
+.build-stash/
+data/inquiries/
+.env
+.env.local
+*.log

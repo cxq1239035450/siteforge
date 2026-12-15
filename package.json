@@ -1,0 +1,43 @@
+{
+  "name": "siteforge",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Open-Source Powered Multi-Tenant & Ejectable Website Factory, Autonomous Ops & SEO/GEO Engine",
+  "type": "module",
+  "packageManager": "pnpm@10.0.0",
+  "scripts": {
+    "infra:up": "node tools/infra.mjs up",
+    "infra:stop": "node tools/infra.mjs stop",
+    "dev:knowframe": "node tools/knowframe.mjs dev",
+    "start:knowframe": "node tools/knowframe.mjs start",
+    "forge:knowframe": "node tools/knowframe.mjs forge",
+    "worker:knowframe": "node tools/knowframe.mjs worker",
+    "smoke:knowframe": "node tools/knowframe.mjs smoke",
+    "test:queue": "node --env-file=.env.siteforge-local --import tsx tools/test-queue.ts",
+    "test:store": "node --env-file=.env.siteforge-local --import tsx tools/test-task-store.ts",
+    "check:knowframe": "node tools/knowframe.mjs check",
+    "dev:platform": "pnpm --filter @siteforge/platform dev",
+    "build:platform": "pnpm --filter @siteforge/platform build",
+    "forge": "tsx apps/cli/src/index.ts",
+    "site:clone": "tsx apps/cli/src/index.ts clone-blueprint",
+    "site:provision": "tsx apps/cli/src/index.ts provision",
+    "site:sync": "tsx apps/cli/src/index.ts sync",
+    "site:eject": "tsx apps/cli/src/index.ts eject",
+    "site:audit": "tsx apps/cli/src/index.ts audit",
+    "site:maintain": "tsx apps/cli/src/index.ts maintain",
+    "test": "vitest run",
+    "typecheck": "pnpm --filter @siteforge/platform typecheck"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.9",
+    "tsx": "4.22.4",
+    "typescript": "5.7.3",
+    "vitest": "4.0.18",
+    "zod": "^3.23.8"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  }
+}

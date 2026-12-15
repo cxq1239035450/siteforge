@@ -1,0 +1,84 @@
+{
+  "templateId": "b2b-industrial-payload-v2",
+  "stack": "nextjs-payload",
+  "designTokens": {
+    "primaryColor": "#0F172A",
+    "accentColor": "#4F46E5",
+    "surfaceColor": "#F8FAFC",
+    "neutralPalette": "slate",
+    "headingFont": "Geist",
+    "bodyFont": "Inter"
+  },
+  "pageLayouts": [
+    {
+      "pageType": "home",
+      "routePattern": "/[locale]",
+      "sections": [
+        "HeroMetricsBlock",
+        "CategoryMatrixBlock",
+        "ProductSpecTableBlock",
+        "FactoryProofGalleryBlock",
+        "ComparisonMatrixBlock",
+        "BuyerFaqAccordionBlock",
+        "RfqInquiryFormBlock"
+      ],
+      "requiredSchemas": [
+        "Organization",
+        "FAQPage"
+      ]
+    },
+    {
+      "pageType": "category-index",
+      "routePattern": "/[locale]/categories/[slug]",
+      "sections": [
+        "CategoryMatrixBlock",
+        "ComparisonMatrixBlock",
+        "RfqInquiryFormBlock"
+      ],
+      "requiredSchemas": [
+        "CollectionPage",
+        "BreadcrumbList"
+      ]
+    },
+    {
+      "pageType": "product-detail",
+      "routePattern": "/[locale]/products/[slug]",
+      "sections": [
+        "HeroMetricsBlock",
+        "ProductSpecTableBlock",
+        "FactoryProofGalleryBlock",
+        "BuyerFaqAccordionBlock",
+        "RfqInquiryFormBlock"
+      ],
+      "requiredSchemas": [
+        "Product",
+        "BreadcrumbList",
+        "FAQPage"
+      ]
+    },
+    {
+      "pageType": "about",
+      "routePattern": "/[locale]/about",
+      "sections": [
+        "FactoryProofGalleryBlock",
+        "RfqInquiryFormBlock"
+      ],
+      "requiredSchemas": [
+        "Organization",
+        "BreadcrumbList"
+      ]
+    },
+    {
+      "pageType": "contact",
+      "routePattern": "/[locale]/contact",
+      "sections": [
+        "RfqInquiryFormBlock",
+        "FactoryProofGalleryBlock"
+      ],
+      "requiredSchemas": [
+        "Organization",
+        "BreadcrumbList"
+      ]
+    }
+  ]
+}

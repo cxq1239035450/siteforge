@@ -1,0 +1,15 @@
+{
+  "name": "@siteforge/cli",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@siteforge/contracts": "workspace:*",
+    "@siteforge/adapters": "workspace:*",
+    "@siteforge/blocks": "workspace:*",
+    "@siteforge/ingestor": "workspace:*",
+    "@siteforge/generator": "workspace:*",
+    "@siteforge/seo-geo": "workspace:*",
+    "@siteforge/maintainer": "workspace:*"
+  }
+}

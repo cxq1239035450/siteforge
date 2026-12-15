@@ -1,0 +1,4 @@
+interface:
+  display_name: "Mastra 站点分析"
+  short_description: "校验 SiteForge 的 Mastra 只读工作流、证据范围与运行版本"
+  default_prompt: "使用 $siteforge-ai 检查站点分析的证据范围和版本一致性。"

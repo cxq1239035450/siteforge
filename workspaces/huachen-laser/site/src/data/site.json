@@ -1,0 +1,3252 @@
+{
+  "tenantId": "huachen-laser",
+  "generatedAt": "2026-12-15T08:57:41.223Z",
+  "domain": "https://huachen-laser.example.com",
+  "hostnames": [
+    "huachen-laser.example.com",
+    "huachen-laser.localhost:3111",
+    "huachen-laser.siteforge.local"
+  ],
+  "locales": [
+    "en",
+    "zh",
+    "vi"
+  ],
+  "defaultLocale": "zh",
+  "brandName": {
+    "en": "Huachen Laser Systems",
+    "zh": "华辰激光智能",
+    "vi": "Huachen Laser Systems"
+  },
+  "contact": {
+    "email": "engineering@huachen-laser.example.com",
+    "phone": "+86-755-2688-9100",
+    "addresses": [
+      {
+        "label": "Headquarters",
+        "countryCode": "CN",
+        "fullAddress": {
+          "en": "Building B, High-Tech Laser Industrial Park, Bao'an District, Shenzhen, China",
+          "zh": "中国广东省深圳市宝安区石岩高新激光产业园 B 栋",
+          "vi": "Building B, High-Tech Laser Industrial Park, Bao'an District, Shenzhen, China"
+        }
+      }
+    ]
+  },
+  "designTokens": {
+    "primaryColor": "#0f172a",
+    "accentColor": "#0284c7",
+    "surfaceColor": "#f8fafc",
+    "neutralPalette": "slate",
+    "headingFont": "Geist",
+    "bodyFont": "Inter"
+  },
+  "navigation": {
+    "en": [
+      {
+        "label": "Home",
+        "href": "/en"
+      },
+      {
+        "label": "Equipment",
+        "href": "/en/categories/core-equipment"
+      },
+      {
+        "label": "Factory & Quality",
+        "href": "/en/about"
+      },
+      {
+        "label": "Request Quote",
+        "href": "/en/contact"
+      }
+    ],
+    "zh": [
+      {
+        "label": "首页",
+        "href": "/zh"
+      },
+      {
+        "label": "核心设备",
+        "href": "/zh/categories/core-equipment"
+      },
+      {
+        "label": "工厂实力与资质",
+        "href": "/zh/about"
+      },
+      {
+        "label": "获取报价",
+        "href": "/zh/contact"
+      }
+    ],
+    "vi": [
+      {
+        "label": "Trang chủ",
+        "href": "/vi"
+      },
+      {
+        "label": "Thiết bị",
+        "href": "/vi/categories/core-equipment"
+      },
+      {
+        "label": "Nhà máy & Chứng nhận",
+        "href": "/vi/about"
+      },
+      {
+        "label": "Yêu cầu báo giá",
+        "href": "/vi/contact"
+      }
+    ]
+  },
+  "pages": [
+    {
+      "route": "/en",
+      "locale": "en",
+      "pageType": "home",
+      "title": "Huachen Laser Systems | 深圳华辰激光智能装备有限公司",
+      "description": "HC-12000G Gantry Fiber Laser Cutting Machine · 深圳华辰激光智能装备有限公司",
+      "canonicalUrl": "https://huachen-laser.example.com/en",
+      "alternates": {
+        "en": "https://huachen-laser.example.com/en",
+        "zh": "https://huachen-laser.example.com/zh",
+        "vi": "https://huachen-laser.example.com/vi",
+        "x-default": "https://huachen-laser.example.com/zh"
+      },
+      "blocks": [
+        {
+          "blockId": "home-en-hero",
+          "blockType": "HeroMetricsBlock",
+          "props": {
+            "badge": "ISO 9001:2015 · CE Machinery 2006/42/EC · FDA Laser Class 1",
+            "headline": "Industrial Fiber Laser Cutting & Robotic Welding Systems for Sheet and Heavy Plate Fabrication",
+            "subheadline": "Every gantry and robotic cell undergoes full-stroke laser interferometer calibration with traceable inspection records.",
+            "primaryCtaLabel": "Request Engineering Quote",
+            "primaryCtaHref": "/en/contact",
+            "secondaryCtaLabel": "Explore Equipment",
+            "secondaryCtaHref": "/en/categories/core-equipment",
+            "metrics": [
+              {
+                "label": "Assembly Plant Area",
+                "value": "18,500",
+                "unit": "m²",
+                "verifiedSource": "工厂环评与产权档案.pdf#p1"
+              },
+              {
+                "label": "Annual System Output",
+                "value": "420",
+                "unit": "pcs",
+                "verifiedSource": "2026年度产能核定表.pdf#p4"
+              },
+              {
+                "label": "Rated Laser Power",
+                "value": "12",
+                "unit": "kW",
+                "verifiedSource": "HC-12000G技术手册.pdf#p3"
+              },
+              {
+                "label": "Working Envelope",
+                "value": "6050 x 2550",
+                "unit": "mm",
+                "verifiedSource": "HC-12000G技术手册.pdf#p4"
+              },
+              {
+                "label": "Repeatability",
+                "value": "±0.02",
+                "unit": "mm",
+                "verifiedSource": "激光干涉仪检验报告.pdf#p2"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "brandName",
+            "trustSignals.factoryMetrics"
+          ]
+        },
+        {
+          "blockId": "home-en-categories",
+          "blockType": "CategoryMatrixBlock",
+          "props": {
+            "heading": "Industrial Equipment Categories",
+            "categories": [
+              {
+                "slug": "core-equipment",
+                "name": "Huachen Laser Systems Core Systems",
+                "description": "HC-12000G Gantry Fiber Laser Cutting Machine / HC-3000W Collaborative Robotic Fiber Laser Welding Cell",
+                "productCount": 2,
+                "href": "/en/categories/core-equipment"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "categories",
+            "products"
+          ]
+        },
+        {
+          "blockId": "home-en-factory",
+          "blockType": "FactoryProofGalleryBlock",
+          "props": {
+            "heading": "Manufacturing Capability & Certifications",
+            "legalName": "深圳华辰激光智能装备有限公司",
+            "foundedYear": 2016,
+            "methodology": "Stress-relieved annealed heavy plate frames, cleanroom optical assembly, and 72-hour full-load burn-in testing before shipment.",
+            "certifications": [
+              "ISO 9001:2015",
+              "CE Machinery 2006/42/EC",
+              "FDA Laser Class 1"
+            ],
+            "clientRegions": [
+              "China",
+              "Southeast Asia",
+              "Central Europe",
+              "Middle East"
+            ],
+            "addresses": [
+              {
+                "label": "Headquarters",
+                "countryCode": "CN",
+                "fullAddress": "Building B, High-Tech Laser Industrial Park, Bao'an District, Shenzhen, China"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "legalName",
+            "trustSignals.certifications",
+            "contact.addresses"
+          ]
+        },
+        {
+          "blockId": "home-en-comparison",
+          "blockType": "ComparisonMatrixBlock",
+          "props": {
+            "heading": "Model Selection & Parameter Comparison",
+            "caption": "Model Selection & Parameter Comparison",
+            "specColumns": [
+              {
+                "key": "rated_laser_power",
+                "label": "Rated Laser Power"
+              },
+              {
+                "key": "working_area",
+                "label": "Working Envelope"
+              },
+              {
+                "key": "repeatability",
+                "label": "Repeatability"
+              },
+              {
+                "key": "max_rapid_speed",
+                "label": "Max Rapid Traverse"
+              }
+            ],
+            "rows": [
+              {
+                "productName": "HC-12000G Gantry Fiber Laser Cutting Machine",
+                "sku": "HC-12000G",
+                "href": "/en/products/hc-12000g",
+                "values": {
+                  "rated_laser_power": "12 kW",
+                  "working_area": "6050 x 2550 mm",
+                  "repeatability": "±0.02 mm",
+                  "max_rapid_speed": "140 m/min"
+                }
+              },
+              {
+                "productName": "HC-3000W Collaborative Robotic Fiber Laser Welding Cell",
+                "sku": "HC-3000W",
+                "href": "/en/products/hc-3000w-robotic-welder",
+                "values": {
+                  "rated_laser_power": "3.0 kW",
+                  "working_area": "1800 x 1200 mm",
+                  "repeatability": "±0.03 mm",
+                  "max_rapid_speed": "—"
+                }
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products[].specs"
+          ]
+        },
+        {
+          "blockId": "home-en-faq",
+          "blockType": "BuyerFaqAccordionBlock",
+          "props": {
+            "heading": "Engineering & Buyer FAQs",
+            "groupName": "home-faq-en",
+            "items": [
+              {
+                "id": "hc-12000g-faq-1",
+                "question": "How to request technical drawings or a quote for HC-12000G Gantry Fiber Laser Cutting Machine?",
+                "answer": "Contact engineering@huachen-laser.example.com or submit workpiece dimensions via our engineering RFQ form."
+              },
+              {
+                "id": "hc-12000g-faq-2",
+                "question": "What are the key specifications of HC-12000G Gantry Fiber Laser Cutting Machine?",
+                "answer": "Key specifications include Rated Laser Power: 12 kW, Working Envelope: 6050 x 2550 mm, Repeatability: ±0.02 mm, Max Rapid Traverse: 140 m/min."
+              },
+              {
+                "id": "hc-3000w-robotic-welder-faq-1",
+                "question": "What single-pass penetration depth does the HC-3000W support on stainless steel?",
+                "answer": "At 3.0 kW continuous output, single-pass penetration on SUS304 stainless steel covers 0.8 mm to 6.0 mm."
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products[].faqs"
+          ]
+        },
+        {
+          "blockId": "home-en-rfq",
+          "blockType": "RfqInquiryFormBlock",
+          "props": {
+            "heading": "Request a Custom Automation Solution & Quote",
+            "subheading": "Send your workpiece dimensions, material, and target cycle time.",
+            "tenantId": "huachen-laser",
+            "locale": "en",
+            "contactEmail": "engineering@huachen-laser.example.com",
+            "contactPhone": "+86-755-2688-9100",
+            "submitEndpoint": "/api/inquiries"
+          },
+          "sourceFactRefs": [
+            "contact.email",
+            "contact.phone"
+          ]
+        }
+      ],
+      "jsonLdGraph": [
+        {
+          "@context": "https://schema.org",
+          "@type": "Organization",
+          "name": "Huachen Laser Systems",
+          "legalName": "深圳华辰激光智能装备有限公司",
+          "url": "https://huachen-laser.example.com/en",
+          "email": "engineering@huachen-laser.example.com",
+          "telephone": "+86-755-2688-9100",
+          "foundingDate": "2016",
+          "address": [
+            {
+              "@type": "PostalAddress",
+              "addressCountry": "CN",
+              "streetAddress": "Building B, High-Tech Laser Industrial Park, Bao'an District, Shenzhen, China"
+            }
+          ]
+        },
+        {
+          "@context": "https://schema.org",
+          "@type": "FAQPage",
+          "mainEntity": [
+            {
+              "@type": "Question",
+              "name": "How to request technical drawings or a quote for HC-12000G Gantry Fiber Laser Cutting Machine?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Contact engineering@huachen-laser.example.com or submit workpiece dimensions via our engineering RFQ form."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "What are the key specifications of HC-12000G Gantry Fiber Laser Cutting Machine?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Key specifications include Rated Laser Power: 12 kW, Working Envelope: 6050 x 2550 mm, Repeatability: ±0.02 mm, Max Rapid Traverse: 140 m/min."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "What single-pass penetration depth does the HC-3000W support on stainless steel?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "At 3.0 kW continuous output, single-pass penetration on SUS304 stainless steel covers 0.8 mm to 6.0 mm."
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "route": "/en/categories/core-equipment",
+      "locale": "en",
+      "pageType": "category-index",
+      "title": "Huachen Laser Systems Core Systems | Huachen Laser Systems",
+      "description": "Huachen Laser Systems Core Systems technical comparison and specifications by Huachen Laser Systems.",
+      "canonicalUrl": "https://huachen-laser.example.com/en/categories/core-equipment",
+      "alternates": {
+        "en": "https://huachen-laser.example.com/en/categories/core-equipment",
+        "zh": "https://huachen-laser.example.com/zh/categories/core-equipment",
+        "vi": "https://huachen-laser.example.com/vi/categories/core-equipment",
+        "x-default": "https://huachen-laser.example.com/zh/categories/core-equipment"
+      },
+      "blocks": [
+        {
+          "blockId": "cat-core-equipment-en-matrix",
+          "blockType": "ComparisonMatrixBlock",
+          "props": {
+            "heading": "Huachen Laser Systems Core Systems — Model Selection & Parameter Comparison",
+            "caption": "Huachen Laser Systems Core Systems — Model Selection & Parameter Comparison",
+            "specColumns": [
+              {
+                "key": "rated_laser_power",
+                "label": "Rated Laser Power"
+              },
+              {
+                "key": "working_area",
+                "label": "Working Envelope"
+              },
+              {
+                "key": "repeatability",
+                "label": "Repeatability"
+              },
+              {
+                "key": "max_rapid_speed",
+                "label": "Max Rapid Traverse"
+              }
+            ],
+            "rows": [
+              {
+                "productName": "HC-12000G Gantry Fiber Laser Cutting Machine",
+                "sku": "HC-12000G",
+                "href": "/en/products/hc-12000g",
+                "values": {
+                  "rated_laser_power": "12 kW",
+                  "working_area": "6050 x 2550 mm",
+                  "repeatability": "±0.02 mm",
+                  "max_rapid_speed": "140 m/min"
+                }
+              },
+              {
+                "productName": "HC-3000W Collaborative Robotic Fiber Laser Welding Cell",
+                "sku": "HC-3000W",
+                "href": "/en/products/hc-3000w-robotic-welder",
+                "values": {
+                  "rated_laser_power": "3.0 kW",
+                  "working_area": "1800 x 1200 mm",
+                  "repeatability": "±0.03 mm",
+                  "max_rapid_speed": "—"
+                }
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products[].specs"
+          ]
+        },
+        {
+          "blockId": "cat-core-equipment-en-rfq",
+          "blockType": "RfqInquiryFormBlock",
+          "props": {
+            "heading": "Request a Custom Automation Solution & Quote",
+            "subheading": "Send your workpiece dimensions, material, and target cycle time.",
+            "tenantId": "huachen-laser",
+            "locale": "en",
+            "contactEmail": "engineering@huachen-laser.example.com",
+            "contactPhone": "+86-755-2688-9100",
+            "submitEndpoint": "/api/inquiries"
+          },
+          "sourceFactRefs": [
+            "contact.email",
+            "contact.phone"
+          ]
+        }
+      ],
+      "jsonLdGraph": [
+        {
+          "@context": "https://schema.org",
+          "@type": "CollectionPage",
+          "name": "Huachen Laser Systems Core Systems",
+          "url": "https://huachen-laser.example.com/en/categories/core-equipment"
+        },
+        {
+          "@context": "https://schema.org",
+          "@type": "BreadcrumbList",
+          "itemListElement": [
+            {
+              "@type": "ListItem",
+              "position": 1,
+              "name": "Home",
+              "item": "https://huachen-laser.example.com/en"
+            },
+            {
+              "@type": "ListItem",
+              "position": 2,
+              "name": "Huachen Laser Systems Core Systems",
+              "item": "https://huachen-laser.example.com/en/categories/core-equipment"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "route": "/en/products/hc-12000g",
+      "locale": "en",
+      "pageType": "product-detail",
+      "title": "HC-12000G Gantry Fiber Laser Cutting Machine | Huachen Laser Systems",
+      "description": "HC-12000G Gantry Fiber Laser Cutting Machine · 深圳华辰激光智能装备有限公司",
+      "canonicalUrl": "https://huachen-laser.example.com/en/products/hc-12000g",
+      "alternates": {
+        "en": "https://huachen-laser.example.com/en/products/hc-12000g",
+        "zh": "https://huachen-laser.example.com/zh/products/hc-12000g",
+        "vi": "https://huachen-laser.example.com/vi/products/hc-12000g",
+        "x-default": "https://huachen-laser.example.com/zh/products/hc-12000g"
+      },
+      "blocks": [
+        {
+          "blockId": "prod-hc-12000g-en-hero",
+          "blockType": "HeroMetricsBlock",
+          "props": {
+            "badge": "SKU: HC-12000G",
+            "headline": "HC-12000G Gantry Fiber Laser Cutting Machine",
+            "subheadline": "HC-12000G Gantry Fiber Laser Cutting Machine · 深圳华辰激光智能装备有限公司",
+            "primaryCtaLabel": "Request Engineering Quote",
+            "primaryCtaHref": "/en/contact",
+            "metrics": [
+              {
+                "key": "rated_laser_power",
+                "label": "Rated Laser Power",
+                "value": "12",
+                "unit": "kW",
+                "verifiedSource": "HC-12000G技术手册.pdf#p3"
+              },
+              {
+                "key": "working_area",
+                "label": "Working Envelope",
+                "value": "6050 x 2550",
+                "unit": "mm",
+                "verifiedSource": "HC-12000G技术手册.pdf#p4"
+              },
+              {
+                "key": "repeatability",
+                "label": "Repeatability",
+                "value": "±0.02",
+                "unit": "mm",
+                "verifiedSource": "激光干涉仪检验报告.pdf#p2"
+              },
+              {
+                "key": "max_rapid_speed",
+                "label": "Max Rapid Traverse",
+                "value": "140",
+                "unit": "m/min",
+                "verifiedSource": "HC-12000G技术手册.pdf#p5"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products.hc-12000g.names",
+            "products.hc-12000g.specs"
+          ]
+        },
+        {
+          "blockId": "prod-hc-12000g-en-spectable",
+          "blockType": "ProductSpecTableBlock",
+          "props": {
+            "heading": "Technical Specifications",
+            "caption": "HC-12000G Gantry Fiber Laser Cutting Machine — Technical Specifications",
+            "productName": "HC-12000G Gantry Fiber Laser Cutting Machine",
+            "sku": "HC-12000G",
+            "summary": "HC-12000G Gantry Fiber Laser Cutting Machine · 深圳华辰激光智能装备有限公司",
+            "applications": [
+              "碳钢中厚板下料",
+              "不锈钢厨卫钣金",
+              "工程机械结构件"
+            ],
+            "specs": [
+              {
+                "key": "rated_laser_power",
+                "label": "Rated Laser Power",
+                "value": "12",
+                "unit": "kW",
+                "verifiedSource": "HC-12000G技术手册.pdf#p3"
+              },
+              {
+                "key": "working_area",
+                "label": "Working Envelope",
+                "value": "6050 x 2550",
+                "unit": "mm",
+                "verifiedSource": "HC-12000G技术手册.pdf#p4"
+              },
+              {
+                "key": "repeatability",
+                "label": "Repeatability",
+                "value": "±0.02",
+                "unit": "mm",
+                "verifiedSource": "激光干涉仪检验报告.pdf#p2"
+              },
+              {
+                "key": "max_rapid_speed",
+                "label": "Max Rapid Traverse",
+                "value": "140",
+                "unit": "m/min",
+                "verifiedSource": "HC-12000G技术手册.pdf#p5"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products.hc-12000g.specs"
+          ]
+        },
+        {
+          "blockId": "prod-hc-12000g-en-factory",
+          "blockType": "FactoryProofGalleryBlock",
+          "props": {
+            "heading": "Manufacturing Capability & Certifications",
+            "legalName": "深圳华辰激光智能装备有限公司",
+            "foundedYear": 2016,
+            "methodology": "Stress-relieved annealed heavy plate frames, cleanroom optical assembly, and 72-hour full-load burn-in testing before shipment.",
+            "certifications": [
+              "ISO 9001:2015",
+              "CE Machinery 2006/42/EC",
+              "FDA Laser Class 1"
+            ],
+            "clientRegions": [
+              "China",
+              "Southeast Asia",
+              "Central Europe",
+              "Middle East"
+            ],
+            "addresses": [
+              {
+                "label": "Headquarters",
+                "countryCode": "CN",
+                "fullAddress": "Building B, High-Tech Laser Industrial Park, Bao'an District, Shenzhen, China"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "legalName",
+            "trustSignals.certifications",
+            "contact.addresses"
+          ]
+        },
+        {
+          "blockId": "prod-hc-12000g-en-faq",
+          "blockType": "BuyerFaqAccordionBlock",
+          "props": {
+            "heading": "Engineering & Buyer FAQs",
+            "groupName": "prod-faq-hc-12000g-en",
+            "items": [
+              {
+                "id": "hc-12000g-en-faq-1",
+                "question": "How to request technical drawings or a quote for HC-12000G Gantry Fiber Laser Cutting Machine?",
+                "answer": "Contact engineering@huachen-laser.example.com or submit workpiece dimensions via our engineering RFQ form."
+              },
+              {
+                "id": "hc-12000g-en-faq-2",
+                "question": "What are the key specifications of HC-12000G Gantry Fiber Laser Cutting Machine?",
+                "answer": "Key specifications include Rated Laser Power: 12 kW, Working Envelope: 6050 x 2550 mm, Repeatability: ±0.02 mm, Max Rapid Traverse: 140 m/min."
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products.hc-12000g.faqs"
+          ]
+        },
+        {
+          "blockId": "prod-hc-12000g-en-rfq",
+          "blockType": "RfqInquiryFormBlock",
+          "props": {
+            "heading": "Request a Custom Automation Solution & Quote",
+            "subheading": "Send your workpiece dimensions, material, and target cycle time.",
+            "tenantId": "huachen-laser",
+            "locale": "en",
+            "contactEmail": "engineering@huachen-laser.example.com",
+            "contactPhone": "+86-755-2688-9100",
+            "submitEndpoint": "/api/inquiries"
+          },
+          "sourceFactRefs": [
+            "contact.email",
+            "contact.phone"
+          ]
+        }
+      ],
+      "jsonLdGraph": [
+        {
+          "@context": "https://schema.org",
+          "@type": "Product",
+          "name": "HC-12000G Gantry Fiber Laser Cutting Machine",
+          "description": "HC-12000G Gantry Fiber Laser Cutting Machine · 深圳华辰激光智能装备有限公司",
+          "sku": "HC-12000G",
+          "brand": {
+            "@type": "Brand",
+            "name": "Huachen Laser Systems"
+          },
+          "additionalProperty": [
+            {
+              "@type": "PropertyValue",
+              "name": "Rated Laser Power",
+              "value": "12 kW"
+            },
+            {
+              "@type": "PropertyValue",
+              "name": "Working Envelope",
+              "value": "6050 x 2550 mm"
+            },
+            {
+              "@type": "PropertyValue",
+              "name": "Repeatability",
+              "value": "±0.02 mm"
+            },
+            {
+              "@type": "PropertyValue",
+              "name": "Max Rapid Traverse",
+              "value": "140 m/min"
+            }
+          ]
+        },
+        {
+          "@context": "https://schema.org",
+          "@type": "BreadcrumbList",
+          "itemListElement": [
+            {
+              "@type": "ListItem",
+              "position": 1,
+              "name": "Home",
+              "item": "https://huachen-laser.example.com/en"
+            },
+            {
+              "@type": "ListItem",
+              "position": 2,
+              "name": "HC-12000G Gantry Fiber Laser Cutting Machine",
+              "item": "https://huachen-laser.example.com/en/products/hc-12000g"
+            }
+          ]
+        },
+        {
+          "@context": "https://schema.org",
+          "@type": "FAQPage",
+          "mainEntity": [
+            {
+              "@type": "Question",
+              "name": "How to request technical drawings or a quote for HC-12000G Gantry Fiber Laser Cutting Machine?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Contact engineering@huachen-laser.example.com or submit workpiece dimensions via our engineering RFQ form."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "What are the key specifications of HC-12000G Gantry Fiber Laser Cutting Machine?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Key specifications include Rated Laser Power: 12 kW, Working Envelope: 6050 x 2550 mm, Repeatability: ±0.02 mm, Max Rapid Traverse: 140 m/min."
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "route": "/en/products/hc-3000w-robotic-welder",
+      "locale": "en",
+      "pageType": "product-detail",
+      "title": "HC-3000W Collaborative Robotic Fiber Laser Welding Cell | Huachen Laser Systems",
+      "description": "Dual-wobble fiber laser welding head integrated with a 6-axis collaborative arm for battery enclosures and cabinets.",
+      "canonicalUrl": "https://huachen-laser.example.com/en/products/hc-3000w-robotic-welder",
+      "alternates": {
+        "en": "https://huachen-laser.example.com/en/products/hc-3000w-robotic-welder",
+        "zh": "https://huachen-laser.example.com/zh/products/hc-3000w-robotic-welder",
+        "vi": "https://huachen-laser.example.com/vi/products/hc-3000w-robotic-welder",
+        "x-default": "https://huachen-laser.example.com/zh/products/hc-3000w-robotic-welder"
+      },
+      "blocks": [
+        {
+          "blockId": "prod-hc-3000w-robotic-welder-en-hero",
+          "blockType": "HeroMetricsBlock",
+          "props": {
+            "badge": "SKU: HC-3000W",
+            "headline": "HC-3000W Collaborative Robotic Fiber Laser Welding Cell",
+            "subheadline": "Dual-wobble fiber laser welding head integrated with a 6-axis collaborative arm for battery enclosures and cabinets.",
+            "primaryCtaLabel": "Request Engineering Quote",
+            "primaryCtaHref": "/en/contact",
+            "metrics": [
+              {
+                "key": "rated_laser_power",
+                "label": "Rated Laser Power",
+                "value": "3.0",
+                "unit": "kW",
+                "verifiedSource": "HC-3000W焊接站规格书.pdf#p2"
+              },
+              {
+                "key": "working_area",
+                "label": "Robotic Reach Envelope",
+                "value": "1800 x 1200",
+                "unit": "mm",
+                "verifiedSource": "HC-3000W焊接站规格书.pdf#p3"
+              },
+              {
+                "key": "repeatability",
+                "label": "Path Repeatability",
+                "value": "±0.03",
+                "unit": "mm",
+                "verifiedSource": "HC-3000W出厂精度记录.pdf#p1"
+              },
+              {
+                "key": "wobble_width",
+                "label": "Adjustable Wobble Width",
+                "value": "0.5 - 6.0",
+                "unit": "mm",
+                "verifiedSource": "HC-3000W焊接站规格书.pdf#p4"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products.hc-3000w-robotic-welder.names",
+            "products.hc-3000w-robotic-welder.specs"
+          ]
+        },
+        {
+          "blockId": "prod-hc-3000w-robotic-welder-en-spectable",
+          "blockType": "ProductSpecTableBlock",
+          "props": {
+            "heading": "Technical Specifications",
+            "caption": "HC-3000W Collaborative Robotic Fiber Laser Welding Cell — Technical Specifications",
+            "productName": "HC-3000W Collaborative Robotic Fiber Laser Welding Cell",
+            "sku": "HC-3000W",
+            "summary": "Dual-wobble fiber laser welding head integrated with a 6-axis collaborative arm for battery enclosures and cabinets.",
+            "applications": [
+              "新能源电池托盘",
+              "不锈钢精密机柜",
+              "医疗器械壳体"
+            ],
+            "specs": [
+              {
+                "key": "rated_laser_power",
+                "label": "Rated Laser Power",
+                "value": "3.0",
+                "unit": "kW",
+                "verifiedSource": "HC-3000W焊接站规格书.pdf#p2"
+              },
+              {
+                "key": "working_area",
+                "label": "Robotic Reach Envelope",
+                "value": "1800 x 1200",
+                "unit": "mm",
+                "verifiedSource": "HC-3000W焊接站规格书.pdf#p3"
+              },
+              {
+                "key": "repeatability",
+                "label": "Path Repeatability",
+                "value": "±0.03",
+                "unit": "mm",
+                "verifiedSource": "HC-3000W出厂精度记录.pdf#p1"
+              },
+              {
+                "key": "wobble_width",
+                "label": "Adjustable Wobble Width",
+                "value": "0.5 - 6.0",
+                "unit": "mm",
+                "verifiedSource": "HC-3000W焊接站规格书.pdf#p4"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products.hc-3000w-robotic-welder.specs"
+          ]
+        },
+        {
+          "blockId": "prod-hc-3000w-robotic-welder-en-factory",
+          "blockType": "FactoryProofGalleryBlock",
+          "props": {
+            "heading": "Manufacturing Capability & Certifications",
+            "legalName": "深圳华辰激光智能装备有限公司",
+            "foundedYear": 2016,
+            "methodology": "Stress-relieved annealed heavy plate frames, cleanroom optical assembly, and 72-hour full-load burn-in testing before shipment.",
+            "certifications": [
+              "ISO 9001:2015",
+              "CE Machinery 2006/42/EC",
+              "FDA Laser Class 1"
+            ],
+            "clientRegions": [
+              "China",
+              "Southeast Asia",
+              "Central Europe",
+              "Middle East"
+            ],
+            "addresses": [
+              {
+                "label": "Headquarters",
+                "countryCode": "CN",
+                "fullAddress": "Building B, High-Tech Laser Industrial Park, Bao'an District, Shenzhen, China"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "legalName",
+            "trustSignals.certifications",
+            "contact.addresses"
+          ]
+        },
+        {
+          "blockId": "prod-hc-3000w-robotic-welder-en-faq",
+          "blockType": "BuyerFaqAccordionBlock",
+          "props": {
+            "heading": "Engineering & Buyer FAQs",
+            "groupName": "prod-faq-hc-3000w-robotic-welder-en",
+            "items": [
+              {
+                "id": "hc-3000w-robotic-welder-en-faq-1",
+                "question": "What single-pass penetration depth does the HC-3000W support on stainless steel?",
+                "answer": "At 3.0 kW continuous output, single-pass penetration on SUS304 stainless steel covers 0.8 mm to 6.0 mm."
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products.hc-3000w-robotic-welder.faqs"
+          ]
+        },
+        {
+          "blockId": "prod-hc-3000w-robotic-welder-en-rfq",
+          "blockType": "RfqInquiryFormBlock",
+          "props": {
+            "heading": "Request a Custom Automation Solution & Quote",
+            "subheading": "Send your workpiece dimensions, material, and target cycle time.",
+            "tenantId": "huachen-laser",
+            "locale": "en",
+            "contactEmail": "engineering@huachen-laser.example.com",
+            "contactPhone": "+86-755-2688-9100",
+            "submitEndpoint": "/api/inquiries"
+          },
+          "sourceFactRefs": [
+            "contact.email",
+            "contact.phone"
+          ]
+        }
+      ],
+      "jsonLdGraph": [
+        {
+          "@context": "https://schema.org",
+          "@type": "Product",
+          "name": "HC-3000W Collaborative Robotic Fiber Laser Welding Cell",
+          "description": "Dual-wobble fiber laser welding head integrated with a 6-axis collaborative arm for battery enclosures and cabinets.",
+          "sku": "HC-3000W",
+          "brand": {
+            "@type": "Brand",
+            "name": "Huachen Laser Systems"
+          },
+          "additionalProperty": [
+            {
+              "@type": "PropertyValue",
+              "name": "Rated Laser Power",
+              "value": "3.0 kW"
+            },
+            {
+              "@type": "PropertyValue",
+              "name": "Robotic Reach Envelope",
+              "value": "1800 x 1200 mm"
+            },
+            {
+              "@type": "PropertyValue",
+              "name": "Path Repeatability",
+              "value": "±0.03 mm"
+            },
+            {
+              "@type": "PropertyValue",
+              "name": "Adjustable Wobble Width",
+              "value": "0.5 - 6.0 mm"
+            }
+          ]
+        },
+        {
+          "@context": "https://schema.org",
+          "@type": "BreadcrumbList",
+          "itemListElement": [
+            {
+              "@type": "ListItem",
+              "position": 1,
+              "name": "Home",
+              "item": "https://huachen-laser.example.com/en"
+            },
+            {
+              "@type": "ListItem",
+              "position": 2,
+              "name": "HC-3000W Collaborative Robotic Fiber Laser Welding Cell",
+              "item": "https://huachen-laser.example.com/en/products/hc-3000w-robotic-welder"
+            }
+          ]
+        },
+        {
+          "@context": "https://schema.org",
+          "@type": "FAQPage",
+          "mainEntity": [
+            {
+              "@type": "Question",
+              "name": "What single-pass penetration depth does the HC-3000W support on stainless steel?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "At 3.0 kW continuous output, single-pass penetration on SUS304 stainless steel covers 0.8 mm to 6.0 mm."
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "route": "/en/about",
+      "locale": "en",
+      "pageType": "about",
+      "title": "Factory & Quality | Huachen Laser Systems",
+      "description": "深圳华辰激光智能装备有限公司 — ISO 9001:2015, CE Machinery 2006/42/EC, FDA Laser Class 1",
+      "canonicalUrl": "https://huachen-laser.example.com/en/about",
+      "alternates": {
+        "en": "https://huachen-laser.example.com/en/about",
+        "zh": "https://huachen-laser.example.com/zh/about",
+        "vi": "https://huachen-laser.example.com/vi/about",
+        "x-default": "https://huachen-laser.example.com/zh/about"
+      },
+      "blocks": [
+        {
+          "blockId": "about-en-factory",
+          "blockType": "FactoryProofGalleryBlock",
+          "props": {
+            "heading": "Manufacturing Capability & Certifications",
+            "legalName": "深圳华辰激光智能装备有限公司",
+            "foundedYear": 2016,
+            "methodology": "Stress-relieved annealed heavy plate frames, cleanroom optical assembly, and 72-hour full-load burn-in testing before shipment.",
+            "certifications": [
+              "ISO 9001:2015",
+              "CE Machinery 2006/42/EC",
+              "FDA Laser Class 1"
+            ],
+            "clientRegions": [
+              "China",
+              "Southeast Asia",
+              "Central Europe",
+              "Middle East"
+            ],
+            "addresses": [
+              {
+                "label": "Headquarters",
+                "countryCode": "CN",
+                "fullAddress": "Building B, High-Tech Laser Industrial Park, Bao'an District, Shenzhen, China"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "legalName",
+            "trustSignals.certifications",
+            "contact.addresses"
+          ]
+        },
+        {
+          "blockId": "about-en-rfq",
+          "blockType": "RfqInquiryFormBlock",
+          "props": {
+            "heading": "Request a Custom Automation Solution & Quote",
+            "subheading": "Send your workpiece dimensions, material, and target cycle time.",
+            "tenantId": "huachen-laser",
+            "locale": "en",
+            "contactEmail": "engineering@huachen-laser.example.com",
+            "contactPhone": "+86-755-2688-9100",
+            "submitEndpoint": "/api/inquiries"
+          },
+          "sourceFactRefs": [
+            "contact.email",
+            "contact.phone"
+          ]
+        }
+      ],
+      "jsonLdGraph": [
+        {
+          "@context": "https://schema.org",
+          "@type": "Organization",
+          "name": "Huachen Laser Systems",
+          "legalName": "深圳华辰激光智能装备有限公司",
+          "url": "https://huachen-laser.example.com/en",
+          "email": "engineering@huachen-laser.example.com",
+          "telephone": "+86-755-2688-9100",
+          "foundingDate": "2016",
+          "address": [
+            {
+              "@type": "PostalAddress",
+              "addressCountry": "CN",
+              "streetAddress": "Building B, High-Tech Laser Industrial Park, Bao'an District, Shenzhen, China"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "route": "/en/contact",
+      "locale": "en",
+      "pageType": "contact",
+      "title": "Request Quote | Huachen Laser Systems",
+      "description": "Send your workpiece dimensions, material, and target cycle time. (engineering@huachen-laser.example.com / +86-755-2688-9100)",
+      "canonicalUrl": "https://huachen-laser.example.com/en/contact",
+      "alternates": {
+        "en": "https://huachen-laser.example.com/en/contact",
+        "zh": "https://huachen-laser.example.com/zh/contact",
+        "vi": "https://huachen-laser.example.com/vi/contact",
+        "x-default": "https://huachen-laser.example.com/zh/contact"
+      },
+      "blocks": [
+        {
+          "blockId": "contact-en-rfq",
+          "blockType": "RfqInquiryFormBlock",
+          "props": {
+            "heading": "Request a Custom Automation Solution & Quote",
+            "subheading": "Send your workpiece dimensions, material, and target cycle time.",
+            "tenantId": "huachen-laser",
+            "locale": "en",
+            "contactEmail": "engineering@huachen-laser.example.com",
+            "contactPhone": "+86-755-2688-9100",
+            "submitEndpoint": "/api/inquiries"
+          },
+          "sourceFactRefs": [
+            "contact.email",
+            "contact.phone"
+          ]
+        },
+        {
+          "blockId": "contact-en-factory",
+          "blockType": "FactoryProofGalleryBlock",
+          "props": {
+            "heading": "Manufacturing Capability & Certifications",
+            "legalName": "深圳华辰激光智能装备有限公司",
+            "foundedYear": 2016,
+            "methodology": "Stress-relieved annealed heavy plate frames, cleanroom optical assembly, and 72-hour full-load burn-in testing before shipment.",
+            "certifications": [
+              "ISO 9001:2015",
+              "CE Machinery 2006/42/EC",
+              "FDA Laser Class 1"
+            ],
+            "clientRegions": [
+              "China",
+              "Southeast Asia",
+              "Central Europe",
+              "Middle East"
+            ],
+            "addresses": [
+              {
+                "label": "Headquarters",
+                "countryCode": "CN",
+                "fullAddress": "Building B, High-Tech Laser Industrial Park, Bao'an District, Shenzhen, China"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "legalName",
+            "trustSignals.certifications",
+            "contact.addresses"
+          ]
+        }
+      ],
+      "jsonLdGraph": [
+        {
+          "@context": "https://schema.org",
+          "@type": "Organization",
+          "name": "Huachen Laser Systems",
+          "legalName": "深圳华辰激光智能装备有限公司",
+          "url": "https://huachen-laser.example.com/en",
+          "email": "engineering@huachen-laser.example.com",
+          "telephone": "+86-755-2688-9100",
+          "foundingDate": "2016",
+          "address": [
+            {
+              "@type": "PostalAddress",
+              "addressCountry": "CN",
+              "streetAddress": "Building B, High-Tech Laser Industrial Park, Bao'an District, Shenzhen, China"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "route": "/zh",
+      "locale": "zh",
+      "pageType": "home",
+      "title": "华辰激光智能 | 深圳华辰激光智能装备有限公司",
+      "description": "HC-12000G 龙门式万瓦光纤激光切割机 · 深圳华辰激光智能装备有限公司",
+      "canonicalUrl": "https://huachen-laser.example.com/zh",
+      "alternates": {
+        "en": "https://huachen-laser.example.com/en",
+        "zh": "https://huachen-laser.example.com/zh",
+        "vi": "https://huachen-laser.example.com/vi",
+        "x-default": "https://huachen-laser.example.com/zh"
+      },
+      "blocks": [
+        {
+          "blockId": "home-zh-hero",
+          "blockType": "HeroMetricsBlock",
+          "props": {
+            "badge": "ISO 9001:2015 · CE Machinery 2006/42/EC · FDA Laser Class 1",
+            "headline": "面向中厚板与精密钣金的工业光纤激光加工装备制造商",
+            "subheadline": "全系设备出厂均经过 Renishaw 双频激光干涉仪全行程螺距补偿检验，全部核心参数可溯源至出厂检验档案。",
+            "primaryCtaLabel": "获取工程技术方案与报价",
+            "primaryCtaHref": "/zh/contact",
+            "secondaryCtaLabel": "浏览设备矩阵",
+            "secondaryCtaHref": "/zh/categories/core-equipment",
+            "metrics": [
+              {
+                "label": "光学与总装基地面积",
+                "value": "18,500",
+                "unit": "m²",
+                "verifiedSource": "工厂环评与产权档案.pdf#p1"
+              },
+              {
+                "label": "年整机交付能力",
+                "value": "420",
+                "unit": "pcs",
+                "verifiedSource": "2026年度产能核定表.pdf#p4"
+              },
+              {
+                "label": "激光器额定功率",
+                "value": "12",
+                "unit": "kW",
+                "verifiedSource": "HC-12000G技术手册.pdf#p3"
+              },
+              {
+                "label": "有效切割幅面",
+                "value": "6050 x 2550",
+                "unit": "mm",
+                "verifiedSource": "HC-12000G技术手册.pdf#p4"
+              },
+              {
+                "label": "双驱重复定位精度",
+                "value": "±0.02",
+                "unit": "mm",
+                "verifiedSource": "激光干涉仪检验报告.pdf#p2"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "brandName",
+            "trustSignals.factoryMetrics"
+          ]
+        },
+        {
+          "blockId": "home-zh-categories",
+          "blockType": "CategoryMatrixBlock",
+          "props": {
+            "heading": "工业自动化设备分类",
+            "categories": [
+              {
+                "slug": "core-equipment",
+                "name": "华辰激光智能核心设备",
+                "description": "HC-12000G 龙门式万瓦光纤激光切割机 / HC-3000W 协作机器人复合光纤激光焊接工作站",
+                "productCount": 2,
+                "href": "/zh/categories/core-equipment"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "categories",
+            "products"
+          ]
+        },
+        {
+          "blockId": "home-zh-factory",
+          "blockType": "FactoryProofGalleryBlock",
+          "props": {
+            "heading": "生产制造实力与国际认证资质",
+            "legalName": "深圳华辰激光智能装备有限公司",
+            "foundedYear": 2016,
+            "methodology": "采用分段退火消除内应力焊接床身、恒温无尘光学装配车间及 72 小时满负荷连续烤机老化流程。",
+            "certifications": [
+              "ISO 9001:2015",
+              "CE Machinery 2006/42/EC",
+              "FDA Laser Class 1"
+            ],
+            "clientRegions": [
+              "China",
+              "Southeast Asia",
+              "Central Europe",
+              "Middle East"
+            ],
+            "addresses": [
+              {
+                "label": "Headquarters",
+                "countryCode": "CN",
+                "fullAddress": "中国广东省深圳市宝安区石岩高新激光产业园 B 栋"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "legalName",
+            "trustSignals.certifications",
+            "contact.addresses"
+          ]
+        },
+        {
+          "blockId": "home-zh-comparison",
+          "blockType": "ComparisonMatrixBlock",
+          "props": {
+            "heading": "设备型号选型与参数对比",
+            "caption": "设备型号选型与参数对比",
+            "specColumns": [
+              {
+                "key": "rated_laser_power",
+                "label": "激光器额定功率"
+              },
+              {
+                "key": "working_area",
+                "label": "有效切割幅面"
+              },
+              {
+                "key": "repeatability",
+                "label": "双驱重复定位精度"
+              },
+              {
+                "key": "max_rapid_speed",
+                "label": "最大联动速度"
+              }
+            ],
+            "rows": [
+              {
+                "productName": "HC-12000G 龙门式万瓦光纤激光切割机",
+                "sku": "HC-12000G",
+                "href": "/zh/products/hc-12000g",
+                "values": {
+                  "rated_laser_power": "12 kW",
+                  "working_area": "6050 x 2550 mm",
+                  "repeatability": "±0.02 mm",
+                  "max_rapid_speed": "140 m/min"
+                }
+              },
+              {
+                "productName": "HC-3000W 协作机器人复合光纤激光焊接工作站",
+                "sku": "HC-3000W",
+                "href": "/zh/products/hc-3000w-robotic-welder",
+                "values": {
+                  "rated_laser_power": "3.0 kW",
+                  "working_area": "1800 x 1200 mm",
+                  "repeatability": "±0.03 mm",
+                  "max_rapid_speed": "—"
+                }
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products[].specs"
+          ]
+        },
+        {
+          "blockId": "home-zh-faq",
+          "blockType": "BuyerFaqAccordionBlock",
+          "props": {
+            "heading": "买家常见技术与交付问答 (FAQ)",
+            "groupName": "home-faq-zh",
+            "items": [
+              {
+                "id": "hc-12000g-faq-1",
+                "question": "如何获取 HC-12000G 龙门式万瓦光纤激光切割机 的技术图纸与工程报价？",
+                "answer": "请发送工件参数至 engineering@huachen-laser.example.com 或直接通过站内工程询盘表单提交。"
+              },
+              {
+                "id": "hc-12000g-faq-2",
+                "question": "HC-12000G 龙门式万瓦光纤激光切割机 的主要技术参数有哪些？",
+                "answer": "主要参数包括激光器额定功率：12 kW；有效切割幅面：6050 x 2550 mm；双驱重复定位精度：±0.02 mm；最大联动速度：140 m/min。"
+              },
+              {
+                "id": "hc-3000w-robotic-welder-faq-1",
+                "question": "HC-3000W 对不锈钢薄板的单次熔深范围是多少？",
+                "answer": "在 3.0 kW 连续模式下，对 SUS304 不锈钢支持 0.8 mm 至 6.0 mm 单次熔透焊接（详见 HC-3000W焊接站规格书.pdf#p5）。"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products[].faqs"
+          ]
+        },
+        {
+          "blockId": "home-zh-rfq",
+          "blockType": "RfqInquiryFormBlock",
+          "props": {
+            "heading": "提交工件需求 · 获取定制自动化方案",
+            "subheading": "请提供工件尺寸、材质及目标节拍要求。",
+            "tenantId": "huachen-laser",
+            "locale": "zh",
+            "contactEmail": "engineering@huachen-laser.example.com",
+            "contactPhone": "+86-755-2688-9100",
+            "submitEndpoint": "/api/inquiries"
+          },
+          "sourceFactRefs": [
+            "contact.email",
+            "contact.phone"
+          ]
+        }
+      ],
+      "jsonLdGraph": [
+        {
+          "@context": "https://schema.org",
+          "@type": "Organization",
+          "name": "华辰激光智能",
+          "legalName": "深圳华辰激光智能装备有限公司",
+          "url": "https://huachen-laser.example.com/zh",
+          "email": "engineering@huachen-laser.example.com",
+          "telephone": "+86-755-2688-9100",
+          "foundingDate": "2016",
+          "address": [
+            {
+              "@type": "PostalAddress",
+              "addressCountry": "CN",
+              "streetAddress": "中国广东省深圳市宝安区石岩高新激光产业园 B 栋"
+            }
+          ]
+        },
+        {
+          "@context": "https://schema.org",
+          "@type": "FAQPage",
+          "mainEntity": [
+            {
+              "@type": "Question",
+              "name": "如何获取 HC-12000G 龙门式万瓦光纤激光切割机 的技术图纸与工程报价？",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "请发送工件参数至 engineering@huachen-laser.example.com 或直接通过站内工程询盘表单提交。"
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "HC-12000G 龙门式万瓦光纤激光切割机 的主要技术参数有哪些？",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "主要参数包括激光器额定功率：12 kW；有效切割幅面：6050 x 2550 mm；双驱重复定位精度：±0.02 mm；最大联动速度：140 m/min。"
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "HC-3000W 对不锈钢薄板的单次熔深范围是多少？",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "在 3.0 kW 连续模式下，对 SUS304 不锈钢支持 0.8 mm 至 6.0 mm 单次熔透焊接（详见 HC-3000W焊接站规格书.pdf#p5）。"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "route": "/zh/categories/core-equipment",
+      "locale": "zh",
+      "pageType": "category-index",
+      "title": "华辰激光智能核心设备 | 华辰激光智能",
+      "description": "华辰激光智能核心设备 technical comparison and specifications by 华辰激光智能.",
+      "canonicalUrl": "https://huachen-laser.example.com/zh/categories/core-equipment",
+      "alternates": {
+        "en": "https://huachen-laser.example.com/en/categories/core-equipment",
+        "zh": "https://huachen-laser.example.com/zh/categories/core-equipment",
+        "vi": "https://huachen-laser.example.com/vi/categories/core-equipment",
+        "x-default": "https://huachen-laser.example.com/zh/categories/core-equipment"
+      },
+      "blocks": [
+        {
+          "blockId": "cat-core-equipment-zh-matrix",
+          "blockType": "ComparisonMatrixBlock",
+          "props": {
+            "heading": "华辰激光智能核心设备 — 设备型号选型与参数对比",
+            "caption": "华辰激光智能核心设备 — 设备型号选型与参数对比",
+            "specColumns": [
+              {
+                "key": "rated_laser_power",
+                "label": "激光器额定功率"
+              },
+              {
+                "key": "working_area",
+                "label": "有效切割幅面"
+              },
+              {
+                "key": "repeatability",
+                "label": "双驱重复定位精度"
+              },
+              {
+                "key": "max_rapid_speed",
+                "label": "最大联动速度"
+              }
+            ],
+            "rows": [
+              {
+                "productName": "HC-12000G 龙门式万瓦光纤激光切割机",
+                "sku": "HC-12000G",
+                "href": "/zh/products/hc-12000g",
+                "values": {
+                  "rated_laser_power": "12 kW",
+                  "working_area": "6050 x 2550 mm",
+                  "repeatability": "±0.02 mm",
+                  "max_rapid_speed": "140 m/min"
+                }
+              },
+              {
+                "productName": "HC-3000W 协作机器人复合光纤激光焊接工作站",
+                "sku": "HC-3000W",
+                "href": "/zh/products/hc-3000w-robotic-welder",
+                "values": {
+                  "rated_laser_power": "3.0 kW",
+                  "working_area": "1800 x 1200 mm",
+                  "repeatability": "±0.03 mm",
+                  "max_rapid_speed": "—"
+                }
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products[].specs"
+          ]
+        },
+        {
+          "blockId": "cat-core-equipment-zh-rfq",
+          "blockType": "RfqInquiryFormBlock",
+          "props": {
+            "heading": "提交工件需求 · 获取定制自动化方案",
+            "subheading": "请提供工件尺寸、材质及目标节拍要求。",
+            "tenantId": "huachen-laser",
+            "locale": "zh",
+            "contactEmail": "engineering@huachen-laser.example.com",
+            "contactPhone": "+86-755-2688-9100",
+            "submitEndpoint": "/api/inquiries"
+          },
+          "sourceFactRefs": [
+            "contact.email",
+            "contact.phone"
+          ]
+        }
+      ],
+      "jsonLdGraph": [
+        {
+          "@context": "https://schema.org",
+          "@type": "CollectionPage",
+          "name": "华辰激光智能核心设备",
+          "url": "https://huachen-laser.example.com/zh/categories/core-equipment"
+        },
+        {
+          "@context": "https://schema.org",
+          "@type": "BreadcrumbList",
+          "itemListElement": [
+            {
+              "@type": "ListItem",
+              "position": 1,
+              "name": "首页",
+              "item": "https://huachen-laser.example.com/zh"
+            },
+            {
+              "@type": "ListItem",
+              "position": 2,
+              "name": "华辰激光智能核心设备",
+              "item": "https://huachen-laser.example.com/zh/categories/core-equipment"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "route": "/zh/products/hc-12000g",
+      "locale": "zh",
+      "pageType": "product-detail",
+      "title": "HC-12000G 龙门式万瓦光纤激光切割机 | 华辰激光智能",
+      "description": "HC-12000G 龙门式万瓦光纤激光切割机 · 深圳华辰激光智能装备有限公司",
+      "canonicalUrl": "https://huachen-laser.example.com/zh/products/hc-12000g",
+      "alternates": {
+        "en": "https://huachen-laser.example.com/en/products/hc-12000g",
+        "zh": "https://huachen-laser.example.com/zh/products/hc-12000g",
+        "vi": "https://huachen-laser.example.com/vi/products/hc-12000g",
+        "x-default": "https://huachen-laser.example.com/zh/products/hc-12000g"
+      },
+      "blocks": [
+        {
+          "blockId": "prod-hc-12000g-zh-hero",
+          "blockType": "HeroMetricsBlock",
+          "props": {
+            "badge": "SKU: HC-12000G",
+            "headline": "HC-12000G 龙门式万瓦光纤激光切割机",
+            "subheadline": "HC-12000G 龙门式万瓦光纤激光切割机 · 深圳华辰激光智能装备有限公司",
+            "primaryCtaLabel": "获取工程技术方案与报价",
+            "primaryCtaHref": "/zh/contact",
+            "metrics": [
+              {
+                "key": "rated_laser_power",
+                "label": "激光器额定功率",
+                "value": "12",
+                "unit": "kW",
+                "verifiedSource": "HC-12000G技术手册.pdf#p3"
+              },
+              {
+                "key": "working_area",
+                "label": "有效切割幅面",
+                "value": "6050 x 2550",
+                "unit": "mm",
+                "verifiedSource": "HC-12000G技术手册.pdf#p4"
+              },
+              {
+                "key": "repeatability",
+                "label": "双驱重复定位精度",
+                "value": "±0.02",
+                "unit": "mm",
+                "verifiedSource": "激光干涉仪检验报告.pdf#p2"
+              },
+              {
+                "key": "max_rapid_speed",
+                "label": "最大联动速度",
+                "value": "140",
+                "unit": "m/min",
+                "verifiedSource": "HC-12000G技术手册.pdf#p5"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products.hc-12000g.names",
+            "products.hc-12000g.specs"
+          ]
+        },
+        {
+          "blockId": "prod-hc-12000g-zh-spectable",
+          "blockType": "ProductSpecTableBlock",
+          "props": {
+            "heading": "核心技术参数表",
+            "caption": "HC-12000G 龙门式万瓦光纤激光切割机 — 核心技术参数表",
+            "productName": "HC-12000G 龙门式万瓦光纤激光切割机",
+            "sku": "HC-12000G",
+            "summary": "HC-12000G 龙门式万瓦光纤激光切割机 · 深圳华辰激光智能装备有限公司",
+            "applications": [
+              "碳钢中厚板下料",
+              "不锈钢厨卫钣金",
+              "工程机械结构件"
+            ],
+            "specs": [
+              {
+                "key": "rated_laser_power",
+                "label": "激光器额定功率",
+                "value": "12",
+                "unit": "kW",
+                "verifiedSource": "HC-12000G技术手册.pdf#p3"
+              },
+              {
+                "key": "working_area",
+                "label": "有效切割幅面",
+                "value": "6050 x 2550",
+                "unit": "mm",
+                "verifiedSource": "HC-12000G技术手册.pdf#p4"
+              },
+              {
+                "key": "repeatability",
+                "label": "双驱重复定位精度",
+                "value": "±0.02",
+                "unit": "mm",
+                "verifiedSource": "激光干涉仪检验报告.pdf#p2"
+              },
+              {
+                "key": "max_rapid_speed",
+                "label": "最大联动速度",
+                "value": "140",
+                "unit": "m/min",
+                "verifiedSource": "HC-12000G技术手册.pdf#p5"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products.hc-12000g.specs"
+          ]
+        },
+        {
+          "blockId": "prod-hc-12000g-zh-factory",
+          "blockType": "FactoryProofGalleryBlock",
+          "props": {
+            "heading": "生产制造实力与国际认证资质",
+            "legalName": "深圳华辰激光智能装备有限公司",
+            "foundedYear": 2016,
+            "methodology": "采用分段退火消除内应力焊接床身、恒温无尘光学装配车间及 72 小时满负荷连续烤机老化流程。",
+            "certifications": [
+              "ISO 9001:2015",
+              "CE Machinery 2006/42/EC",
+              "FDA Laser Class 1"
+            ],
+            "clientRegions": [
+              "China",
+              "Southeast Asia",
+              "Central Europe",
+              "Middle East"
+            ],
+            "addresses": [
+              {
+                "label": "Headquarters",
+                "countryCode": "CN",
+                "fullAddress": "中国广东省深圳市宝安区石岩高新激光产业园 B 栋"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "legalName",
+            "trustSignals.certifications",
+            "contact.addresses"
+          ]
+        },
+        {
+          "blockId": "prod-hc-12000g-zh-faq",
+          "blockType": "BuyerFaqAccordionBlock",
+          "props": {
+            "heading": "买家常见技术与交付问答 (FAQ)",
+            "groupName": "prod-faq-hc-12000g-zh",
+            "items": [
+              {
+                "id": "hc-12000g-zh-faq-1",
+                "question": "如何获取 HC-12000G 龙门式万瓦光纤激光切割机 的技术图纸与工程报价？",
+                "answer": "请发送工件参数至 engineering@huachen-laser.example.com 或直接通过站内工程询盘表单提交。"
+              },
+              {
+                "id": "hc-12000g-zh-faq-2",
+                "question": "HC-12000G 龙门式万瓦光纤激光切割机 的主要技术参数有哪些？",
+                "answer": "主要参数包括激光器额定功率：12 kW；有效切割幅面：6050 x 2550 mm；双驱重复定位精度：±0.02 mm；最大联动速度：140 m/min。"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products.hc-12000g.faqs"
+          ]
+        },
+        {
+          "blockId": "prod-hc-12000g-zh-rfq",
+          "blockType": "RfqInquiryFormBlock",
+          "props": {
+            "heading": "提交工件需求 · 获取定制自动化方案",
+            "subheading": "请提供工件尺寸、材质及目标节拍要求。",
+            "tenantId": "huachen-laser",
+            "locale": "zh",
+            "contactEmail": "engineering@huachen-laser.example.com",
+            "contactPhone": "+86-755-2688-9100",
+            "submitEndpoint": "/api/inquiries"
+          },
+          "sourceFactRefs": [
+            "contact.email",
+            "contact.phone"
+          ]
+        }
+      ],
+      "jsonLdGraph": [
+        {
+          "@context": "https://schema.org",
+          "@type": "Product",
+          "name": "HC-12000G 龙门式万瓦光纤激光切割机",
+          "description": "HC-12000G 龙门式万瓦光纤激光切割机 · 深圳华辰激光智能装备有限公司",
+          "sku": "HC-12000G",
+          "brand": {
+            "@type": "Brand",
+            "name": "华辰激光智能"
+          },
+          "additionalProperty": [
+            {
+              "@type": "PropertyValue",
+              "name": "激光器额定功率",
+              "value": "12 kW"
+            },
+            {
+              "@type": "PropertyValue",
+              "name": "有效切割幅面",
+              "value": "6050 x 2550 mm"
+            },
+            {
+              "@type": "PropertyValue",
+              "name": "双驱重复定位精度",
+              "value": "±0.02 mm"
+            },
+            {
+              "@type": "PropertyValue",
+              "name": "最大联动速度",
+              "value": "140 m/min"
+            }
+          ]
+        },
+        {
+          "@context": "https://schema.org",
+          "@type": "BreadcrumbList",
+          "itemListElement": [
+            {
+              "@type": "ListItem",
+              "position": 1,
+              "name": "首页",
+              "item": "https://huachen-laser.example.com/zh"
+            },
+            {
+              "@type": "ListItem",
+              "position": 2,
+              "name": "HC-12000G 龙门式万瓦光纤激光切割机",
+              "item": "https://huachen-laser.example.com/zh/products/hc-12000g"
+            }
+          ]
+        },
+        {
+          "@context": "https://schema.org",
+          "@type": "FAQPage",
+          "mainEntity": [
+            {
+              "@type": "Question",
+              "name": "如何获取 HC-12000G 龙门式万瓦光纤激光切割机 的技术图纸与工程报价？",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "请发送工件参数至 engineering@huachen-laser.example.com 或直接通过站内工程询盘表单提交。"
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "HC-12000G 龙门式万瓦光纤激光切割机 的主要技术参数有哪些？",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "主要参数包括激光器额定功率：12 kW；有效切割幅面：6050 x 2550 mm；双驱重复定位精度：±0.02 mm；最大联动速度：140 m/min。"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "route": "/zh/products/hc-3000w-robotic-welder",
+      "locale": "zh",
+      "pageType": "product-detail",
+      "title": "HC-3000W 协作机器人复合光纤激光焊接工作站 | 华辰激光智能",
+      "description": "集成双摆动激光焊枪与六轴协作机械臂，适用于新能源电池托盘与精密机柜的连续深熔焊接。",
+      "canonicalUrl": "https://huachen-laser.example.com/zh/products/hc-3000w-robotic-welder",
+      "alternates": {
+        "en": "https://huachen-laser.example.com/en/products/hc-3000w-robotic-welder",
+        "zh": "https://huachen-laser.example.com/zh/products/hc-3000w-robotic-welder",
+        "vi": "https://huachen-laser.example.com/vi/products/hc-3000w-robotic-welder",
+        "x-default": "https://huachen-laser.example.com/zh/products/hc-3000w-robotic-welder"
+      },
+      "blocks": [
+        {
+          "blockId": "prod-hc-3000w-robotic-welder-zh-hero",
+          "blockType": "HeroMetricsBlock",
+          "props": {
+            "badge": "SKU: HC-3000W",
+            "headline": "HC-3000W 协作机器人复合光纤激光焊接工作站",
+            "subheadline": "集成双摆动激光焊枪与六轴协作机械臂，适用于新能源电池托盘与精密机柜的连续深熔焊接。",
+            "primaryCtaLabel": "获取工程技术方案与报价",
+            "primaryCtaHref": "/zh/contact",
+            "metrics": [
+              {
+                "key": "rated_laser_power",
+                "label": "激光器额定功率",
+                "value": "3.0",
+                "unit": "kW",
+                "verifiedSource": "HC-3000W焊接站规格书.pdf#p2"
+              },
+              {
+                "key": "working_area",
+                "label": "机械臂工作半径",
+                "value": "1800 x 1200",
+                "unit": "mm",
+                "verifiedSource": "HC-3000W焊接站规格书.pdf#p3"
+              },
+              {
+                "key": "repeatability",
+                "label": "轨迹重复定位精度",
+                "value": "±0.03",
+                "unit": "mm",
+                "verifiedSource": "HC-3000W出厂精度记录.pdf#p1"
+              },
+              {
+                "key": "wobble_width",
+                "label": "焊缝摆动可调宽度",
+                "value": "0.5 - 6.0",
+                "unit": "mm",
+                "verifiedSource": "HC-3000W焊接站规格书.pdf#p4"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products.hc-3000w-robotic-welder.names",
+            "products.hc-3000w-robotic-welder.specs"
+          ]
+        },
+        {
+          "blockId": "prod-hc-3000w-robotic-welder-zh-spectable",
+          "blockType": "ProductSpecTableBlock",
+          "props": {
+            "heading": "核心技术参数表",
+            "caption": "HC-3000W 协作机器人复合光纤激光焊接工作站 — 核心技术参数表",
+            "productName": "HC-3000W 协作机器人复合光纤激光焊接工作站",
+            "sku": "HC-3000W",
+            "summary": "集成双摆动激光焊枪与六轴协作机械臂，适用于新能源电池托盘与精密机柜的连续深熔焊接。",
+            "applications": [
+              "新能源电池托盘",
+              "不锈钢精密机柜",
+              "医疗器械壳体"
+            ],
+            "specs": [
+              {
+                "key": "rated_laser_power",
+                "label": "激光器额定功率",
+                "value": "3.0",
+                "unit": "kW",
+                "verifiedSource": "HC-3000W焊接站规格书.pdf#p2"
+              },
+              {
+                "key": "working_area",
+                "label": "机械臂工作半径",
+                "value": "1800 x 1200",
+                "unit": "mm",
+                "verifiedSource": "HC-3000W焊接站规格书.pdf#p3"
+              },
+              {
+                "key": "repeatability",
+                "label": "轨迹重复定位精度",
+                "value": "±0.03",
+                "unit": "mm",
+                "verifiedSource": "HC-3000W出厂精度记录.pdf#p1"
+              },
+              {
+                "key": "wobble_width",
+                "label": "焊缝摆动可调宽度",
+                "value": "0.5 - 6.0",
+                "unit": "mm",
+                "verifiedSource": "HC-3000W焊接站规格书.pdf#p4"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products.hc-3000w-robotic-welder.specs"
+          ]
+        },
+        {
+          "blockId": "prod-hc-3000w-robotic-welder-zh-factory",
+          "blockType": "FactoryProofGalleryBlock",
+          "props": {
+            "heading": "生产制造实力与国际认证资质",
+            "legalName": "深圳华辰激光智能装备有限公司",
+            "foundedYear": 2016,
+            "methodology": "采用分段退火消除内应力焊接床身、恒温无尘光学装配车间及 72 小时满负荷连续烤机老化流程。",
+            "certifications": [
+              "ISO 9001:2015",
+              "CE Machinery 2006/42/EC",
+              "FDA Laser Class 1"
+            ],
+            "clientRegions": [
+              "China",
+              "Southeast Asia",
+              "Central Europe",
+              "Middle East"
+            ],
+            "addresses": [
+              {
+                "label": "Headquarters",
+                "countryCode": "CN",
+                "fullAddress": "中国广东省深圳市宝安区石岩高新激光产业园 B 栋"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "legalName",
+            "trustSignals.certifications",
+            "contact.addresses"
+          ]
+        },
+        {
+          "blockId": "prod-hc-3000w-robotic-welder-zh-faq",
+          "blockType": "BuyerFaqAccordionBlock",
+          "props": {
+            "heading": "买家常见技术与交付问答 (FAQ)",
+            "groupName": "prod-faq-hc-3000w-robotic-welder-zh",
+            "items": [
+              {
+                "id": "hc-3000w-robotic-welder-zh-faq-1",
+                "question": "HC-3000W 对不锈钢薄板的单次熔深范围是多少？",
+                "answer": "在 3.0 kW 连续模式下，对 SUS304 不锈钢支持 0.8 mm 至 6.0 mm 单次熔透焊接（详见 HC-3000W焊接站规格书.pdf#p5）。"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products.hc-3000w-robotic-welder.faqs"
+          ]
+        },
+        {
+          "blockId": "prod-hc-3000w-robotic-welder-zh-rfq",
+          "blockType": "RfqInquiryFormBlock",
+          "props": {
+            "heading": "提交工件需求 · 获取定制自动化方案",
+            "subheading": "请提供工件尺寸、材质及目标节拍要求。",
+            "tenantId": "huachen-laser",
+            "locale": "zh",
+            "contactEmail": "engineering@huachen-laser.example.com",
+            "contactPhone": "+86-755-2688-9100",
+            "submitEndpoint": "/api/inquiries"
+          },
+          "sourceFactRefs": [
+            "contact.email",
+            "contact.phone"
+          ]
+        }
+      ],
+      "jsonLdGraph": [
+        {
+          "@context": "https://schema.org",
+          "@type": "Product",
+          "name": "HC-3000W 协作机器人复合光纤激光焊接工作站",
+          "description": "集成双摆动激光焊枪与六轴协作机械臂，适用于新能源电池托盘与精密机柜的连续深熔焊接。",
+          "sku": "HC-3000W",
+          "brand": {
+            "@type": "Brand",
+            "name": "华辰激光智能"
+          },
+          "additionalProperty": [
+            {
+              "@type": "PropertyValue",
+              "name": "激光器额定功率",
+              "value": "3.0 kW"
+            },
+            {
+              "@type": "PropertyValue",
+              "name": "机械臂工作半径",
+              "value": "1800 x 1200 mm"
+            },
+            {
+              "@type": "PropertyValue",
+              "name": "轨迹重复定位精度",
+              "value": "±0.03 mm"
+            },
+            {
+              "@type": "PropertyValue",
+              "name": "焊缝摆动可调宽度",
+              "value": "0.5 - 6.0 mm"
+            }
+          ]
+        },
+        {
+          "@context": "https://schema.org",
+          "@type": "BreadcrumbList",
+          "itemListElement": [
+            {
+              "@type": "ListItem",
+              "position": 1,
+              "name": "首页",
+              "item": "https://huachen-laser.example.com/zh"
+            },
+            {
+              "@type": "ListItem",
+              "position": 2,
+              "name": "HC-3000W 协作机器人复合光纤激光焊接工作站",
+              "item": "https://huachen-laser.example.com/zh/products/hc-3000w-robotic-welder"
+            }
+          ]
+        },
+        {
+          "@context": "https://schema.org",
+          "@type": "FAQPage",
+          "mainEntity": [
+            {
+              "@type": "Question",
+              "name": "HC-3000W 对不锈钢薄板的单次熔深范围是多少？",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "在 3.0 kW 连续模式下，对 SUS304 不锈钢支持 0.8 mm 至 6.0 mm 单次熔透焊接（详见 HC-3000W焊接站规格书.pdf#p5）。"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "route": "/zh/about",
+      "locale": "zh",
+      "pageType": "about",
+      "title": "工厂实力与资质 | 华辰激光智能",
+      "description": "深圳华辰激光智能装备有限公司 — ISO 9001:2015, CE Machinery 2006/42/EC, FDA Laser Class 1",
+      "canonicalUrl": "https://huachen-laser.example.com/zh/about",
+      "alternates": {
+        "en": "https://huachen-laser.example.com/en/about",
+        "zh": "https://huachen-laser.example.com/zh/about",
+        "vi": "https://huachen-laser.example.com/vi/about",
+        "x-default": "https://huachen-laser.example.com/zh/about"
+      },
+      "blocks": [
+        {
+          "blockId": "about-zh-factory",
+          "blockType": "FactoryProofGalleryBlock",
+          "props": {
+            "heading": "生产制造实力与国际认证资质",
+            "legalName": "深圳华辰激光智能装备有限公司",
+            "foundedYear": 2016,
+            "methodology": "采用分段退火消除内应力焊接床身、恒温无尘光学装配车间及 72 小时满负荷连续烤机老化流程。",
+            "certifications": [
+              "ISO 9001:2015",
+              "CE Machinery 2006/42/EC",
+              "FDA Laser Class 1"
+            ],
+            "clientRegions": [
+              "China",
+              "Southeast Asia",
+              "Central Europe",
+              "Middle East"
+            ],
+            "addresses": [
+              {
+                "label": "Headquarters",
+                "countryCode": "CN",
+                "fullAddress": "中国广东省深圳市宝安区石岩高新激光产业园 B 栋"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "legalName",
+            "trustSignals.certifications",
+            "contact.addresses"
+          ]
+        },
+        {
+          "blockId": "about-zh-rfq",
+          "blockType": "RfqInquiryFormBlock",
+          "props": {
+            "heading": "提交工件需求 · 获取定制自动化方案",
+            "subheading": "请提供工件尺寸、材质及目标节拍要求。",
+            "tenantId": "huachen-laser",
+            "locale": "zh",
+            "contactEmail": "engineering@huachen-laser.example.com",
+            "contactPhone": "+86-755-2688-9100",
+            "submitEndpoint": "/api/inquiries"
+          },
+          "sourceFactRefs": [
+            "contact.email",
+            "contact.phone"
+          ]
+        }
+      ],
+      "jsonLdGraph": [
+        {
+          "@context": "https://schema.org",
+          "@type": "Organization",
+          "name": "华辰激光智能",
+          "legalName": "深圳华辰激光智能装备有限公司",
+          "url": "https://huachen-laser.example.com/zh",
+          "email": "engineering@huachen-laser.example.com",
+          "telephone": "+86-755-2688-9100",
+          "foundingDate": "2016",
+          "address": [
+            {
+              "@type": "PostalAddress",
+              "addressCountry": "CN",
+              "streetAddress": "中国广东省深圳市宝安区石岩高新激光产业园 B 栋"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "route": "/zh/contact",
+      "locale": "zh",
+      "pageType": "contact",
+      "title": "获取报价 | 华辰激光智能",
+      "description": "请提供工件尺寸、材质及目标节拍要求。 (engineering@huachen-laser.example.com / +86-755-2688-9100)",
+      "canonicalUrl": "https://huachen-laser.example.com/zh/contact",
+      "alternates": {
+        "en": "https://huachen-laser.example.com/en/contact",
+        "zh": "https://huachen-laser.example.com/zh/contact",
+        "vi": "https://huachen-laser.example.com/vi/contact",
+        "x-default": "https://huachen-laser.example.com/zh/contact"
+      },
+      "blocks": [
+        {
+          "blockId": "contact-zh-rfq",
+          "blockType": "RfqInquiryFormBlock",
+          "props": {
+            "heading": "提交工件需求 · 获取定制自动化方案",
+            "subheading": "请提供工件尺寸、材质及目标节拍要求。",
+            "tenantId": "huachen-laser",
+            "locale": "zh",
+            "contactEmail": "engineering@huachen-laser.example.com",
+            "contactPhone": "+86-755-2688-9100",
+            "submitEndpoint": "/api/inquiries"
+          },
+          "sourceFactRefs": [
+            "contact.email",
+            "contact.phone"
+          ]
+        },
+        {
+          "blockId": "contact-zh-factory",
+          "blockType": "FactoryProofGalleryBlock",
+          "props": {
+            "heading": "生产制造实力与国际认证资质",
+            "legalName": "深圳华辰激光智能装备有限公司",
+            "foundedYear": 2016,
+            "methodology": "采用分段退火消除内应力焊接床身、恒温无尘光学装配车间及 72 小时满负荷连续烤机老化流程。",
+            "certifications": [
+              "ISO 9001:2015",
+              "CE Machinery 2006/42/EC",
+              "FDA Laser Class 1"
+            ],
+            "clientRegions": [
+              "China",
+              "Southeast Asia",
+              "Central Europe",
+              "Middle East"
+            ],
+            "addresses": [
+              {
+                "label": "Headquarters",
+                "countryCode": "CN",
+                "fullAddress": "中国广东省深圳市宝安区石岩高新激光产业园 B 栋"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "legalName",
+            "trustSignals.certifications",
+            "contact.addresses"
+          ]
+        }
+      ],
+      "jsonLdGraph": [
+        {
+          "@context": "https://schema.org",
+          "@type": "Organization",
+          "name": "华辰激光智能",
+          "legalName": "深圳华辰激光智能装备有限公司",
+          "url": "https://huachen-laser.example.com/zh",
+          "email": "engineering@huachen-laser.example.com",
+          "telephone": "+86-755-2688-9100",
+          "foundingDate": "2016",
+          "address": [
+            {
+              "@type": "PostalAddress",
+              "addressCountry": "CN",
+              "streetAddress": "中国广东省深圳市宝安区石岩高新激光产业园 B 栋"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "route": "/vi",
+      "locale": "vi",
+      "pageType": "home",
+      "title": "Huachen Laser Systems | 深圳华辰激光智能装备有限公司",
+      "description": "HC-12000G Gantry Fiber Laser Cutting Machine được sản xuất bởi 深圳华辰激光智能装备有限公司.",
+      "canonicalUrl": "https://huachen-laser.example.com/vi",
+      "alternates": {
+        "en": "https://huachen-laser.example.com/en",
+        "zh": "https://huachen-laser.example.com/zh",
+        "vi": "https://huachen-laser.example.com/vi",
+        "x-default": "https://huachen-laser.example.com/zh"
+      },
+      "blocks": [
+        {
+          "blockId": "home-vi-hero",
+          "blockType": "HeroMetricsBlock",
+          "props": {
+            "badge": "ISO 9001:2015 · CE Machinery 2006/42/EC · FDA Laser Class 1",
+            "headline": "Hệ thống cắt và hàn laser sợi quang công nghiệp cho gia công kim loại tấm",
+            "subheadline": "Mỗi thiết bị đều được hiệu chuẩn bằng giao thoa kế laser với hồ sơ kiểm định truy xuất rõ ràng.",
+            "primaryCtaLabel": "Nhận tư vấn kỹ thuật & báo giá",
+            "primaryCtaHref": "/vi/contact",
+            "secondaryCtaLabel": "Xem danh mục thiết bị",
+            "secondaryCtaHref": "/vi/categories/core-equipment",
+            "metrics": [
+              {
+                "label": "Diện tích nhà máy",
+                "value": "18,500",
+                "unit": "m²",
+                "verifiedSource": "工厂环评与产权档案.pdf#p1"
+              },
+              {
+                "label": "Công suất xuất xưởng năm",
+                "value": "420",
+                "unit": "pcs",
+                "verifiedSource": "2026年度产能核定表.pdf#p4"
+              },
+              {
+                "label": "Công suất laser định mức",
+                "value": "12",
+                "unit": "kW",
+                "verifiedSource": "HC-12000G技术手册.pdf#p3"
+              },
+              {
+                "label": "Khổ cắt hiệu dụng",
+                "value": "6050 x 2550",
+                "unit": "mm",
+                "verifiedSource": "HC-12000G技术手册.pdf#p4"
+              },
+              {
+                "label": "Độ lặp lại định vị",
+                "value": "±0.02",
+                "unit": "mm",
+                "verifiedSource": "激光干涉仪检验报告.pdf#p2"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "brandName",
+            "trustSignals.factoryMetrics"
+          ]
+        },
+        {
+          "blockId": "home-vi-categories",
+          "blockType": "CategoryMatrixBlock",
+          "props": {
+            "heading": "Danh mục thiết bị tự động hóa",
+            "categories": [
+              {
+                "slug": "core-equipment",
+                "name": "Thiết bị chính Huachen Laser Systems",
+                "description": "HC-12000G Gantry Fiber Laser Cutting Machine / Trạm hàn laser sợi quang robot cộng tác HC-3000W",
+                "productCount": 2,
+                "href": "/vi/categories/core-equipment"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "categories",
+            "products"
+          ]
+        },
+        {
+          "blockId": "home-vi-factory",
+          "blockType": "FactoryProofGalleryBlock",
+          "props": {
+            "heading": "Năng lực sản xuất & Chứng nhận quốc tế",
+            "legalName": "深圳华辰激光智能装备有限公司",
+            "foundedYear": 2016,
+            "methodology": "Khung máy ủ khử ứng suất, phòng sạch lắp ráp quang học và chạy thử tải liên tục 72 giờ trước khi xuất xưởng.",
+            "certifications": [
+              "ISO 9001:2015",
+              "CE Machinery 2006/42/EC",
+              "FDA Laser Class 1"
+            ],
+            "clientRegions": [
+              "China",
+              "Southeast Asia",
+              "Central Europe",
+              "Middle East"
+            ],
+            "addresses": [
+              {
+                "label": "Headquarters",
+                "countryCode": "CN",
+                "fullAddress": "Building B, High-Tech Laser Industrial Park, Bao'an District, Shenzhen, China"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "legalName",
+            "trustSignals.certifications",
+            "contact.addresses"
+          ]
+        },
+        {
+          "blockId": "home-vi-comparison",
+          "blockType": "ComparisonMatrixBlock",
+          "props": {
+            "heading": "So sánh thông số & lựa chọn model",
+            "caption": "So sánh thông số & lựa chọn model",
+            "specColumns": [
+              {
+                "key": "rated_laser_power",
+                "label": "Công suất laser định mức"
+              },
+              {
+                "key": "working_area",
+                "label": "Khổ cắt hiệu dụng"
+              },
+              {
+                "key": "repeatability",
+                "label": "Độ lặp lại định vị"
+              },
+              {
+                "key": "max_rapid_speed",
+                "label": "Tốc độ di chuyển tối đa"
+              }
+            ],
+            "rows": [
+              {
+                "productName": "HC-12000G Gantry Fiber Laser Cutting Machine",
+                "sku": "HC-12000G",
+                "href": "/vi/products/hc-12000g",
+                "values": {
+                  "rated_laser_power": "12 kW",
+                  "working_area": "6050 x 2550 mm",
+                  "repeatability": "±0.02 mm",
+                  "max_rapid_speed": "140 m/min"
+                }
+              },
+              {
+                "productName": "Trạm hàn laser sợi quang robot cộng tác HC-3000W",
+                "sku": "HC-3000W",
+                "href": "/vi/products/hc-3000w-robotic-welder",
+                "values": {
+                  "rated_laser_power": "3.0 kW",
+                  "working_area": "1800 x 1200 mm",
+                  "repeatability": "±0.03 mm",
+                  "max_rapid_speed": "—"
+                }
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products[].specs"
+          ]
+        },
+        {
+          "blockId": "home-vi-faq",
+          "blockType": "BuyerFaqAccordionBlock",
+          "props": {
+            "heading": "Câu hỏi thường gặp từ khách hàng (FAQ)",
+            "groupName": "home-faq-vi",
+            "items": [
+              {
+                "id": "hc-12000g-faq-1",
+                "question": "Làm thế nào để nhận bản vẽ kỹ thuật và báo giá cho HC-12000G Gantry Fiber Laser Cutting Machine?",
+                "answer": "Vui lòng gửi thông số phôi tới engineering@huachen-laser.example.com hoặc biểu mẫu báo giá trên trang."
+              },
+              {
+                "id": "hc-12000g-faq-2",
+                "question": "Các thông số kỹ thuật chính của HC-12000G Gantry Fiber Laser Cutting Machine là gì?",
+                "answer": "Các thông số chính gồm Công suất laser định mức: 12 kW, Khổ cắt hiệu dụng: 6050 x 2550 mm, Độ lặp lại định vị: ±0.02 mm, Tốc độ di chuyển tối đa: 140 m/min."
+              },
+              {
+                "id": "hc-3000w-robotic-welder-faq-1",
+                "question": "Độ ngấu hàn một lượt của HC-3000W trên thép không gỉ là bao nhiêu?",
+                "answer": "Ở công suất liên tục 3.0 kW, độ ngấu một lượt trên inox SUS304 đạt từ 0.8 mm đến 6.0 mm."
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products[].faqs"
+          ]
+        },
+        {
+          "blockId": "home-vi-rfq",
+          "blockType": "RfqInquiryFormBlock",
+          "props": {
+            "heading": "Gửi yêu cầu báo giá giải pháp tự động hóa",
+            "subheading": "Vui lòng gửi kích thước phôi, vật liệu và chu kỳ mục tiêu.",
+            "tenantId": "huachen-laser",
+            "locale": "vi",
+            "contactEmail": "engineering@huachen-laser.example.com",
+            "contactPhone": "+86-755-2688-9100",
+            "submitEndpoint": "/api/inquiries"
+          },
+          "sourceFactRefs": [
+            "contact.email",
+            "contact.phone"
+          ]
+        }
+      ],
+      "jsonLdGraph": [
+        {
+          "@context": "https://schema.org",
+          "@type": "Organization",
+          "name": "Huachen Laser Systems",
+          "legalName": "深圳华辰激光智能装备有限公司",
+          "url": "https://huachen-laser.example.com/vi",
+          "email": "engineering@huachen-laser.example.com",
+          "telephone": "+86-755-2688-9100",
+          "foundingDate": "2016",
+          "address": [
+            {
+              "@type": "PostalAddress",
+              "addressCountry": "CN",
+              "streetAddress": "Building B, High-Tech Laser Industrial Park, Bao'an District, Shenzhen, China"
+            }
+          ]
+        },
+        {
+          "@context": "https://schema.org",
+          "@type": "FAQPage",
+          "mainEntity": [
+            {
+              "@type": "Question",
+              "name": "Làm thế nào để nhận bản vẽ kỹ thuật và báo giá cho HC-12000G Gantry Fiber Laser Cutting Machine?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Vui lòng gửi thông số phôi tới engineering@huachen-laser.example.com hoặc biểu mẫu báo giá trên trang."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "Các thông số kỹ thuật chính của HC-12000G Gantry Fiber Laser Cutting Machine là gì?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Các thông số chính gồm Công suất laser định mức: 12 kW, Khổ cắt hiệu dụng: 6050 x 2550 mm, Độ lặp lại định vị: ±0.02 mm, Tốc độ di chuyển tối đa: 140 m/min."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "Độ ngấu hàn một lượt của HC-3000W trên thép không gỉ là bao nhiêu?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Ở công suất liên tục 3.0 kW, độ ngấu một lượt trên inox SUS304 đạt từ 0.8 mm đến 6.0 mm."
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "route": "/vi/categories/core-equipment",
+      "locale": "vi",
+      "pageType": "category-index",
+      "title": "Thiết bị chính Huachen Laser Systems | Huachen Laser Systems",
+      "description": "Thiết bị chính Huachen Laser Systems technical comparison and specifications by Huachen Laser Systems.",
+      "canonicalUrl": "https://huachen-laser.example.com/vi/categories/core-equipment",
+      "alternates": {
+        "en": "https://huachen-laser.example.com/en/categories/core-equipment",
+        "zh": "https://huachen-laser.example.com/zh/categories/core-equipment",
+        "vi": "https://huachen-laser.example.com/vi/categories/core-equipment",
+        "x-default": "https://huachen-laser.example.com/zh/categories/core-equipment"
+      },
+      "blocks": [
+        {
+          "blockId": "cat-core-equipment-vi-matrix",
+          "blockType": "ComparisonMatrixBlock",
+          "props": {
+            "heading": "Thiết bị chính Huachen Laser Systems — So sánh thông số & lựa chọn model",
+            "caption": "Thiết bị chính Huachen Laser Systems — So sánh thông số & lựa chọn model",
+            "specColumns": [
+              {
+                "key": "rated_laser_power",
+                "label": "Công suất laser định mức"
+              },
+              {
+                "key": "working_area",
+                "label": "Khổ cắt hiệu dụng"
+              },
+              {
+                "key": "repeatability",
+                "label": "Độ lặp lại định vị"
+              },
+              {
+                "key": "max_rapid_speed",
+                "label": "Tốc độ di chuyển tối đa"
+              }
+            ],
+            "rows": [
+              {
+                "productName": "HC-12000G Gantry Fiber Laser Cutting Machine",
+                "sku": "HC-12000G",
+                "href": "/vi/products/hc-12000g",
+                "values": {
+                  "rated_laser_power": "12 kW",
+                  "working_area": "6050 x 2550 mm",
+                  "repeatability": "±0.02 mm",
+                  "max_rapid_speed": "140 m/min"
+                }
+              },
+              {
+                "productName": "Trạm hàn laser sợi quang robot cộng tác HC-3000W",
+                "sku": "HC-3000W",
+                "href": "/vi/products/hc-3000w-robotic-welder",
+                "values": {
+                  "rated_laser_power": "3.0 kW",
+                  "working_area": "1800 x 1200 mm",
+                  "repeatability": "±0.03 mm",
+                  "max_rapid_speed": "—"
+                }
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products[].specs"
+          ]
+        },
+        {
+          "blockId": "cat-core-equipment-vi-rfq",
+          "blockType": "RfqInquiryFormBlock",
+          "props": {
+            "heading": "Gửi yêu cầu báo giá giải pháp tự động hóa",
+            "subheading": "Vui lòng gửi kích thước phôi, vật liệu và chu kỳ mục tiêu.",
+            "tenantId": "huachen-laser",
+            "locale": "vi",
+            "contactEmail": "engineering@huachen-laser.example.com",
+            "contactPhone": "+86-755-2688-9100",
+            "submitEndpoint": "/api/inquiries"
+          },
+          "sourceFactRefs": [
+            "contact.email",
+            "contact.phone"
+          ]
+        }
+      ],
+      "jsonLdGraph": [
+        {
+          "@context": "https://schema.org",
+          "@type": "CollectionPage",
+          "name": "Thiết bị chính Huachen Laser Systems",
+          "url": "https://huachen-laser.example.com/vi/categories/core-equipment"
+        },
+        {
+          "@context": "https://schema.org",
+          "@type": "BreadcrumbList",
+          "itemListElement": [
+            {
+              "@type": "ListItem",
+              "position": 1,
+              "name": "Trang chủ",
+              "item": "https://huachen-laser.example.com/vi"
+            },
+            {
+              "@type": "ListItem",
+              "position": 2,
+              "name": "Thiết bị chính Huachen Laser Systems",
+              "item": "https://huachen-laser.example.com/vi/categories/core-equipment"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "route": "/vi/products/hc-12000g",
+      "locale": "vi",
+      "pageType": "product-detail",
+      "title": "HC-12000G Gantry Fiber Laser Cutting Machine | Huachen Laser Systems",
+      "description": "HC-12000G Gantry Fiber Laser Cutting Machine được sản xuất bởi 深圳华辰激光智能装备有限公司.",
+      "canonicalUrl": "https://huachen-laser.example.com/vi/products/hc-12000g",
+      "alternates": {
+        "en": "https://huachen-laser.example.com/en/products/hc-12000g",
+        "zh": "https://huachen-laser.example.com/zh/products/hc-12000g",
+        "vi": "https://huachen-laser.example.com/vi/products/hc-12000g",
+        "x-default": "https://huachen-laser.example.com/zh/products/hc-12000g"
+      },
+      "blocks": [
+        {
+          "blockId": "prod-hc-12000g-vi-hero",
+          "blockType": "HeroMetricsBlock",
+          "props": {
+            "badge": "SKU: HC-12000G",
+            "headline": "HC-12000G Gantry Fiber Laser Cutting Machine",
+            "subheadline": "HC-12000G Gantry Fiber Laser Cutting Machine được sản xuất bởi 深圳华辰激光智能装备有限公司.",
+            "primaryCtaLabel": "Nhận tư vấn kỹ thuật & báo giá",
+            "primaryCtaHref": "/vi/contact",
+            "metrics": [
+              {
+                "key": "rated_laser_power",
+                "label": "Công suất laser định mức",
+                "value": "12",
+                "unit": "kW",
+                "verifiedSource": "HC-12000G技术手册.pdf#p3"
+              },
+              {
+                "key": "working_area",
+                "label": "Khổ cắt hiệu dụng",
+                "value": "6050 x 2550",
+                "unit": "mm",
+                "verifiedSource": "HC-12000G技术手册.pdf#p4"
+              },
+              {
+                "key": "repeatability",
+                "label": "Độ lặp lại định vị",
+                "value": "±0.02",
+                "unit": "mm",
+                "verifiedSource": "激光干涉仪检验报告.pdf#p2"
+              },
+              {
+                "key": "max_rapid_speed",
+                "label": "Tốc độ di chuyển tối đa",
+                "value": "140",
+                "unit": "m/min",
+                "verifiedSource": "HC-12000G技术手册.pdf#p5"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products.hc-12000g.names",
+            "products.hc-12000g.specs"
+          ]
+        },
+        {
+          "blockId": "prod-hc-12000g-vi-spectable",
+          "blockType": "ProductSpecTableBlock",
+          "props": {
+            "heading": "Thông số kỹ thuật đã kiểm chứng",
+            "caption": "HC-12000G Gantry Fiber Laser Cutting Machine — Thông số kỹ thuật đã kiểm chứng",
+            "productName": "HC-12000G Gantry Fiber Laser Cutting Machine",
+            "sku": "HC-12000G",
+            "summary": "HC-12000G Gantry Fiber Laser Cutting Machine được sản xuất bởi 深圳华辰激光智能装备有限公司.",
+            "applications": [
+              "碳钢中厚板下料",
+              "不锈钢厨卫钣金",
+              "工程机械结构件"
+            ],
+            "specs": [
+              {
+                "key": "rated_laser_power",
+                "label": "Công suất laser định mức",
+                "value": "12",
+                "unit": "kW",
+                "verifiedSource": "HC-12000G技术手册.pdf#p3"
+              },
+              {
+                "key": "working_area",
+                "label": "Khổ cắt hiệu dụng",
+                "value": "6050 x 2550",
+                "unit": "mm",
+                "verifiedSource": "HC-12000G技术手册.pdf#p4"
+              },
+              {
+                "key": "repeatability",
+                "label": "Độ lặp lại định vị",
+                "value": "±0.02",
+                "unit": "mm",
+                "verifiedSource": "激光干涉仪检验报告.pdf#p2"
+              },
+              {
+                "key": "max_rapid_speed",
+                "label": "Tốc độ di chuyển tối đa",
+                "value": "140",
+                "unit": "m/min",
+                "verifiedSource": "HC-12000G技术手册.pdf#p5"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products.hc-12000g.specs"
+          ]
+        },
+        {
+          "blockId": "prod-hc-12000g-vi-factory",
+          "blockType": "FactoryProofGalleryBlock",
+          "props": {
+            "heading": "Năng lực sản xuất & Chứng nhận quốc tế",
+            "legalName": "深圳华辰激光智能装备有限公司",
+            "foundedYear": 2016,
+            "methodology": "Khung máy ủ khử ứng suất, phòng sạch lắp ráp quang học và chạy thử tải liên tục 72 giờ trước khi xuất xưởng.",
+            "certifications": [
+              "ISO 9001:2015",
+              "CE Machinery 2006/42/EC",
+              "FDA Laser Class 1"
+            ],
+            "clientRegions": [
+              "China",
+              "Southeast Asia",
+              "Central Europe",
+              "Middle East"
+            ],
+            "addresses": [
+              {
+                "label": "Headquarters",
+                "countryCode": "CN",
+                "fullAddress": "Building B, High-Tech Laser Industrial Park, Bao'an District, Shenzhen, China"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "legalName",
+            "trustSignals.certifications",
+            "contact.addresses"
+          ]
+        },
+        {
+          "blockId": "prod-hc-12000g-vi-faq",
+          "blockType": "BuyerFaqAccordionBlock",
+          "props": {
+            "heading": "Câu hỏi thường gặp từ khách hàng (FAQ)",
+            "groupName": "prod-faq-hc-12000g-vi",
+            "items": [
+              {
+                "id": "hc-12000g-vi-faq-1",
+                "question": "Làm thế nào để nhận bản vẽ kỹ thuật và báo giá cho HC-12000G Gantry Fiber Laser Cutting Machine?",
+                "answer": "Vui lòng gửi thông số phôi tới engineering@huachen-laser.example.com hoặc biểu mẫu báo giá trên trang."
+              },
+              {
+                "id": "hc-12000g-vi-faq-2",
+                "question": "Các thông số kỹ thuật chính của HC-12000G Gantry Fiber Laser Cutting Machine là gì?",
+                "answer": "Các thông số chính gồm Công suất laser định mức: 12 kW, Khổ cắt hiệu dụng: 6050 x 2550 mm, Độ lặp lại định vị: ±0.02 mm, Tốc độ di chuyển tối đa: 140 m/min."
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products.hc-12000g.faqs"
+          ]
+        },
+        {
+          "blockId": "prod-hc-12000g-vi-rfq",
+          "blockType": "RfqInquiryFormBlock",
+          "props": {
+            "heading": "Gửi yêu cầu báo giá giải pháp tự động hóa",
+            "subheading": "Vui lòng gửi kích thước phôi, vật liệu và chu kỳ mục tiêu.",
+            "tenantId": "huachen-laser",
+            "locale": "vi",
+            "contactEmail": "engineering@huachen-laser.example.com",
+            "contactPhone": "+86-755-2688-9100",
+            "submitEndpoint": "/api/inquiries"
+          },
+          "sourceFactRefs": [
+            "contact.email",
+            "contact.phone"
+          ]
+        }
+      ],
+      "jsonLdGraph": [
+        {
+          "@context": "https://schema.org",
+          "@type": "Product",
+          "name": "HC-12000G Gantry Fiber Laser Cutting Machine",
+          "description": "HC-12000G Gantry Fiber Laser Cutting Machine được sản xuất bởi 深圳华辰激光智能装备有限公司.",
+          "sku": "HC-12000G",
+          "brand": {
+            "@type": "Brand",
+            "name": "Huachen Laser Systems"
+          },
+          "additionalProperty": [
+            {
+              "@type": "PropertyValue",
+              "name": "Công suất laser định mức",
+              "value": "12 kW"
+            },
+            {
+              "@type": "PropertyValue",
+              "name": "Khổ cắt hiệu dụng",
+              "value": "6050 x 2550 mm"
+            },
+            {
+              "@type": "PropertyValue",
+              "name": "Độ lặp lại định vị",
+              "value": "±0.02 mm"
+            },
+            {
+              "@type": "PropertyValue",
+              "name": "Tốc độ di chuyển tối đa",
+              "value": "140 m/min"
+            }
+          ]
+        },
+        {
+          "@context": "https://schema.org",
+          "@type": "BreadcrumbList",
+          "itemListElement": [
+            {
+              "@type": "ListItem",
+              "position": 1,
+              "name": "Trang chủ",
+              "item": "https://huachen-laser.example.com/vi"
+            },
+            {
+              "@type": "ListItem",
+              "position": 2,
+              "name": "HC-12000G Gantry Fiber Laser Cutting Machine",
+              "item": "https://huachen-laser.example.com/vi/products/hc-12000g"
+            }
+          ]
+        },
+        {
+          "@context": "https://schema.org",
+          "@type": "FAQPage",
+          "mainEntity": [
+            {
+              "@type": "Question",
+              "name": "Làm thế nào để nhận bản vẽ kỹ thuật và báo giá cho HC-12000G Gantry Fiber Laser Cutting Machine?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Vui lòng gửi thông số phôi tới engineering@huachen-laser.example.com hoặc biểu mẫu báo giá trên trang."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "Các thông số kỹ thuật chính của HC-12000G Gantry Fiber Laser Cutting Machine là gì?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Các thông số chính gồm Công suất laser định mức: 12 kW, Khổ cắt hiệu dụng: 6050 x 2550 mm, Độ lặp lại định vị: ±0.02 mm, Tốc độ di chuyển tối đa: 140 m/min."
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "route": "/vi/products/hc-3000w-robotic-welder",
+      "locale": "vi",
+      "pageType": "product-detail",
+      "title": "Trạm hàn laser sợi quang robot cộng tác HC-3000W | Huachen Laser Systems",
+      "description": "Đầu hàn laser lắc kép tích hợp cánh tay robot 6 trục cho vỏ pin và tủ điện chính xác.",
+      "canonicalUrl": "https://huachen-laser.example.com/vi/products/hc-3000w-robotic-welder",
+      "alternates": {
+        "en": "https://huachen-laser.example.com/en/products/hc-3000w-robotic-welder",
+        "zh": "https://huachen-laser.example.com/zh/products/hc-3000w-robotic-welder",
+        "vi": "https://huachen-laser.example.com/vi/products/hc-3000w-robotic-welder",
+        "x-default": "https://huachen-laser.example.com/zh/products/hc-3000w-robotic-welder"
+      },
+      "blocks": [
+        {
+          "blockId": "prod-hc-3000w-robotic-welder-vi-hero",
+          "blockType": "HeroMetricsBlock",
+          "props": {
+            "badge": "SKU: HC-3000W",
+            "headline": "Trạm hàn laser sợi quang robot cộng tác HC-3000W",
+            "subheadline": "Đầu hàn laser lắc kép tích hợp cánh tay robot 6 trục cho vỏ pin và tủ điện chính xác.",
+            "primaryCtaLabel": "Nhận tư vấn kỹ thuật & báo giá",
+            "primaryCtaHref": "/vi/contact",
+            "metrics": [
+              {
+                "key": "rated_laser_power",
+                "label": "Công suất laser định mức",
+                "value": "3.0",
+                "unit": "kW",
+                "verifiedSource": "HC-3000W焊接站规格书.pdf#p2"
+              },
+              {
+                "key": "working_area",
+                "label": "Bán kính làm việc robot",
+                "value": "1800 x 1200",
+                "unit": "mm",
+                "verifiedSource": "HC-3000W焊接站规格书.pdf#p3"
+              },
+              {
+                "key": "repeatability",
+                "label": "Độ lặp lại quỹ đạo",
+                "value": "±0.03",
+                "unit": "mm",
+                "verifiedSource": "HC-3000W出厂精度记录.pdf#p1"
+              },
+              {
+                "key": "wobble_width",
+                "label": "Bề rộng mối hàn điều chỉnh",
+                "value": "0.5 - 6.0",
+                "unit": "mm",
+                "verifiedSource": "HC-3000W焊接站规格书.pdf#p4"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products.hc-3000w-robotic-welder.names",
+            "products.hc-3000w-robotic-welder.specs"
+          ]
+        },
+        {
+          "blockId": "prod-hc-3000w-robotic-welder-vi-spectable",
+          "blockType": "ProductSpecTableBlock",
+          "props": {
+            "heading": "Thông số kỹ thuật đã kiểm chứng",
+            "caption": "Trạm hàn laser sợi quang robot cộng tác HC-3000W — Thông số kỹ thuật đã kiểm chứng",
+            "productName": "Trạm hàn laser sợi quang robot cộng tác HC-3000W",
+            "sku": "HC-3000W",
+            "summary": "Đầu hàn laser lắc kép tích hợp cánh tay robot 6 trục cho vỏ pin và tủ điện chính xác.",
+            "applications": [
+              "新能源电池托盘",
+              "不锈钢精密机柜",
+              "医疗器械壳体"
+            ],
+            "specs": [
+              {
+                "key": "rated_laser_power",
+                "label": "Công suất laser định mức",
+                "value": "3.0",
+                "unit": "kW",
+                "verifiedSource": "HC-3000W焊接站规格书.pdf#p2"
+              },
+              {
+                "key": "working_area",
+                "label": "Bán kính làm việc robot",
+                "value": "1800 x 1200",
+                "unit": "mm",
+                "verifiedSource": "HC-3000W焊接站规格书.pdf#p3"
+              },
+              {
+                "key": "repeatability",
+                "label": "Độ lặp lại quỹ đạo",
+                "value": "±0.03",
+                "unit": "mm",
+                "verifiedSource": "HC-3000W出厂精度记录.pdf#p1"
+              },
+              {
+                "key": "wobble_width",
+                "label": "Bề rộng mối hàn điều chỉnh",
+                "value": "0.5 - 6.0",
+                "unit": "mm",
+                "verifiedSource": "HC-3000W焊接站规格书.pdf#p4"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products.hc-3000w-robotic-welder.specs"
+          ]
+        },
+        {
+          "blockId": "prod-hc-3000w-robotic-welder-vi-factory",
+          "blockType": "FactoryProofGalleryBlock",
+          "props": {
+            "heading": "Năng lực sản xuất & Chứng nhận quốc tế",
+            "legalName": "深圳华辰激光智能装备有限公司",
+            "foundedYear": 2016,
+            "methodology": "Khung máy ủ khử ứng suất, phòng sạch lắp ráp quang học và chạy thử tải liên tục 72 giờ trước khi xuất xưởng.",
+            "certifications": [
+              "ISO 9001:2015",
+              "CE Machinery 2006/42/EC",
+              "FDA Laser Class 1"
+            ],
+            "clientRegions": [
+              "China",
+              "Southeast Asia",
+              "Central Europe",
+              "Middle East"
+            ],
+            "addresses": [
+              {
+                "label": "Headquarters",
+                "countryCode": "CN",
+                "fullAddress": "Building B, High-Tech Laser Industrial Park, Bao'an District, Shenzhen, China"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "legalName",
+            "trustSignals.certifications",
+            "contact.addresses"
+          ]
+        },
+        {
+          "blockId": "prod-hc-3000w-robotic-welder-vi-faq",
+          "blockType": "BuyerFaqAccordionBlock",
+          "props": {
+            "heading": "Câu hỏi thường gặp từ khách hàng (FAQ)",
+            "groupName": "prod-faq-hc-3000w-robotic-welder-vi",
+            "items": [
+              {
+                "id": "hc-3000w-robotic-welder-vi-faq-1",
+                "question": "Độ ngấu hàn một lượt của HC-3000W trên thép không gỉ là bao nhiêu?",
+                "answer": "Ở công suất liên tục 3.0 kW, độ ngấu một lượt trên inox SUS304 đạt từ 0.8 mm đến 6.0 mm."
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "products.hc-3000w-robotic-welder.faqs"
+          ]
+        },
+        {
+          "blockId": "prod-hc-3000w-robotic-welder-vi-rfq",
+          "blockType": "RfqInquiryFormBlock",
+          "props": {
+            "heading": "Gửi yêu cầu báo giá giải pháp tự động hóa",
+            "subheading": "Vui lòng gửi kích thước phôi, vật liệu và chu kỳ mục tiêu.",
+            "tenantId": "huachen-laser",
+            "locale": "vi",
+            "contactEmail": "engineering@huachen-laser.example.com",
+            "contactPhone": "+86-755-2688-9100",
+            "submitEndpoint": "/api/inquiries"
+          },
+          "sourceFactRefs": [
+            "contact.email",
+            "contact.phone"
+          ]
+        }
+      ],
+      "jsonLdGraph": [
+        {
+          "@context": "https://schema.org",
+          "@type": "Product",
+          "name": "Trạm hàn laser sợi quang robot cộng tác HC-3000W",
+          "description": "Đầu hàn laser lắc kép tích hợp cánh tay robot 6 trục cho vỏ pin và tủ điện chính xác.",
+          "sku": "HC-3000W",
+          "brand": {
+            "@type": "Brand",
+            "name": "Huachen Laser Systems"
+          },
+          "additionalProperty": [
+            {
+              "@type": "PropertyValue",
+              "name": "Công suất laser định mức",
+              "value": "3.0 kW"
+            },
+            {
+              "@type": "PropertyValue",
+              "name": "Bán kính làm việc robot",
+              "value": "1800 x 1200 mm"
+            },
+            {
+              "@type": "PropertyValue",
+              "name": "Độ lặp lại quỹ đạo",
+              "value": "±0.03 mm"
+            },
+            {
+              "@type": "PropertyValue",
+              "name": "Bề rộng mối hàn điều chỉnh",
+              "value": "0.5 - 6.0 mm"
+            }
+          ]
+        },
+        {
+          "@context": "https://schema.org",
+          "@type": "BreadcrumbList",
+          "itemListElement": [
+            {
+              "@type": "ListItem",
+              "position": 1,
+              "name": "Trang chủ",
+              "item": "https://huachen-laser.example.com/vi"
+            },
+            {
+              "@type": "ListItem",
+              "position": 2,
+              "name": "Trạm hàn laser sợi quang robot cộng tác HC-3000W",
+              "item": "https://huachen-laser.example.com/vi/products/hc-3000w-robotic-welder"
+            }
+          ]
+        },
+        {
+          "@context": "https://schema.org",
+          "@type": "FAQPage",
+          "mainEntity": [
+            {
+              "@type": "Question",
+              "name": "Độ ngấu hàn một lượt của HC-3000W trên thép không gỉ là bao nhiêu?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Ở công suất liên tục 3.0 kW, độ ngấu một lượt trên inox SUS304 đạt từ 0.8 mm đến 6.0 mm."
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "route": "/vi/about",
+      "locale": "vi",
+      "pageType": "about",
+      "title": "Nhà máy & Chứng nhận | Huachen Laser Systems",
+      "description": "深圳华辰激光智能装备有限公司 — ISO 9001:2015, CE Machinery 2006/42/EC, FDA Laser Class 1",
+      "canonicalUrl": "https://huachen-laser.example.com/vi/about",
+      "alternates": {
+        "en": "https://huachen-laser.example.com/en/about",
+        "zh": "https://huachen-laser.example.com/zh/about",
+        "vi": "https://huachen-laser.example.com/vi/about",
+        "x-default": "https://huachen-laser.example.com/zh/about"
+      },
+      "blocks": [
+        {
+          "blockId": "about-vi-factory",
+          "blockType": "FactoryProofGalleryBlock",
+          "props": {
+            "heading": "Năng lực sản xuất & Chứng nhận quốc tế",
+            "legalName": "深圳华辰激光智能装备有限公司",
+            "foundedYear": 2016,
+            "methodology": "Khung máy ủ khử ứng suất, phòng sạch lắp ráp quang học và chạy thử tải liên tục 72 giờ trước khi xuất xưởng.",
+            "certifications": [
+              "ISO 9001:2015",
+              "CE Machinery 2006/42/EC",
+              "FDA Laser Class 1"
+            ],
+            "clientRegions": [
+              "China",
+              "Southeast Asia",
+              "Central Europe",
+              "Middle East"
+            ],
+            "addresses": [
+              {
+                "label": "Headquarters",
+                "countryCode": "CN",
+                "fullAddress": "Building B, High-Tech Laser Industrial Park, Bao'an District, Shenzhen, China"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "legalName",
+            "trustSignals.certifications",
+            "contact.addresses"
+          ]
+        },
+        {
+          "blockId": "about-vi-rfq",
+          "blockType": "RfqInquiryFormBlock",
+          "props": {
+            "heading": "Gửi yêu cầu báo giá giải pháp tự động hóa",
+            "subheading": "Vui lòng gửi kích thước phôi, vật liệu và chu kỳ mục tiêu.",
+            "tenantId": "huachen-laser",
+            "locale": "vi",
+            "contactEmail": "engineering@huachen-laser.example.com",
+            "contactPhone": "+86-755-2688-9100",
+            "submitEndpoint": "/api/inquiries"
+          },
+          "sourceFactRefs": [
+            "contact.email",
+            "contact.phone"
+          ]
+        }
+      ],
+      "jsonLdGraph": [
+        {
+          "@context": "https://schema.org",
+          "@type": "Organization",
+          "name": "Huachen Laser Systems",
+          "legalName": "深圳华辰激光智能装备有限公司",
+          "url": "https://huachen-laser.example.com/vi",
+          "email": "engineering@huachen-laser.example.com",
+          "telephone": "+86-755-2688-9100",
+          "foundingDate": "2016",
+          "address": [
+            {
+              "@type": "PostalAddress",
+              "addressCountry": "CN",
+              "streetAddress": "Building B, High-Tech Laser Industrial Park, Bao'an District, Shenzhen, China"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "route": "/vi/contact",
+      "locale": "vi",
+      "pageType": "contact",
+      "title": "Yêu cầu báo giá | Huachen Laser Systems",
+      "description": "Vui lòng gửi kích thước phôi, vật liệu và chu kỳ mục tiêu. (engineering@huachen-laser.example.com / +86-755-2688-9100)",
+      "canonicalUrl": "https://huachen-laser.example.com/vi/contact",
+      "alternates": {
+        "en": "https://huachen-laser.example.com/en/contact",
+        "zh": "https://huachen-laser.example.com/zh/contact",
+        "vi": "https://huachen-laser.example.com/vi/contact",
+        "x-default": "https://huachen-laser.example.com/zh/contact"
+      },
+      "blocks": [
+        {
+          "blockId": "contact-vi-rfq",
+          "blockType": "RfqInquiryFormBlock",
+          "props": {
+            "heading": "Gửi yêu cầu báo giá giải pháp tự động hóa",
+            "subheading": "Vui lòng gửi kích thước phôi, vật liệu và chu kỳ mục tiêu.",
+            "tenantId": "huachen-laser",
+            "locale": "vi",
+            "contactEmail": "engineering@huachen-laser.example.com",
+            "contactPhone": "+86-755-2688-9100",
+            "submitEndpoint": "/api/inquiries"
+          },
+          "sourceFactRefs": [
+            "contact.email",
+            "contact.phone"
+          ]
+        },
+        {
+          "blockId": "contact-vi-factory",
+          "blockType": "FactoryProofGalleryBlock",
+          "props": {
+            "heading": "Năng lực sản xuất & Chứng nhận quốc tế",
+            "legalName": "深圳华辰激光智能装备有限公司",
+            "foundedYear": 2016,
+            "methodology": "Khung máy ủ khử ứng suất, phòng sạch lắp ráp quang học và chạy thử tải liên tục 72 giờ trước khi xuất xưởng.",
+            "certifications": [
+              "ISO 9001:2015",
+              "CE Machinery 2006/42/EC",
+              "FDA Laser Class 1"
+            ],
+            "clientRegions": [
+              "China",
+              "Southeast Asia",
+              "Central Europe",
+              "Middle East"
+            ],
+            "addresses": [
+              {
+                "label": "Headquarters",
+                "countryCode": "CN",
+                "fullAddress": "Building B, High-Tech Laser Industrial Park, Bao'an District, Shenzhen, China"
+              }
+            ]
+          },
+          "sourceFactRefs": [
+            "legalName",
+            "trustSignals.certifications",
+            "contact.addresses"
+          ]
+        }
+      ],
+      "jsonLdGraph": [
+        {
+          "@context": "https://schema.org",
+          "@type": "Organization",
+          "name": "Huachen Laser Systems",
+          "legalName": "深圳华辰激光智能装备有限公司",
+          "url": "https://huachen-laser.example.com/vi",
+          "email": "engineering@huachen-laser.example.com",
+          "telephone": "+86-755-2688-9100",
+          "foundingDate": "2016",
+          "address": [
+            {
+              "@type": "PostalAddress",
+              "addressCountry": "CN",
+              "streetAddress": "Building B, High-Tech Laser Industrial Park, Bao'an District, Shenzhen, China"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+name: siteforge
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: siteforge
+      POSTGRES_DB: siteforge
+      POSTGRES_PASSWORD: ${SF_PG_SECRET:?Run pnpm infra:up}
+    ports: ["127.0.0.1:55436:5432"]
+    volumes: ["sfdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "siteforge", "-d", "siteforge"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server","--appendonly","yes","--maxmemory-policy","noeviction","--requirepass","${SF_REDIS_SECRET:?Run pnpm infra:up}"]
+    environment:
+      REDISCLI_AUTH: ${SF_REDIS_SECRET:?Run pnpm infra:up}
+    ports: ["127.0.0.1:56386:6379"]
+    volumes: ["sfqueue:/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+volumes:
+  sfdata:
+  sfqueue:

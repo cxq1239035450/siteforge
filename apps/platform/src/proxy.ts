@@ -1,0 +1,109 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { existsSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import {
+  resolveMultiTenantRequest,
+  type TenantRegistryEntry,
+} from "./tenant-router";
+
+const FALLBACK_TENANTS: Record<string, TenantRegistryEntry> = {
+  "demo-industrial": {
+    tenantId: "demo-industrial",
+    domain: "https://example-automation.com",
+    locales: ["en", "zh", "vi"],
+    defaultLocale: "en",
+    hostnames: [
+      "example-automation.com",
+      "demo-industrial.localhost:3111",
+      "demo-industrial.siteforge.local",
+    ],
+  },
+};
+
+const FALLBACK_HOST_MAP: Record<string, string> = {
+  "example-automation.com": "demo-industrial",
+  "demo-industrial.localhost:3111": "demo-industrial",
+  "demo-industrial.siteforge.local": "demo-industrial",
+};
+
+function loadFleetRegistry(): {
+  tenants: Record<string, TenantRegistryEntry>;
+  hostnameMap: Record<string, string>;
+} {
+  const candidates = [
+    join(process.cwd(), "data", "registry.json"),
+    join(resolve(process.cwd(), "apps", "platform"), "data", "registry.json"),
+  ];
+  for (const regPath of candidates) {
+    if (existsSync(regPath)) {
+      try {
+        const parsed = JSON.parse(readFileSync(regPath, "utf-8"));
+        return {
+          tenants: parsed.tenants ?? FALLBACK_TENANTS,
+          hostnameMap: parsed.hostnameMap ?? FALLBACK_HOST_MAP,
+        };
+      } catch {
+        // fallback below
+      }
+    }
+  }
+  return { tenants: FALLBACK_TENANTS, hostnameMap: FALLBACK_HOST_MAP };
+}
+
+/** 按域名分发站点，并向布局传递从路由解析的文档语言。 */
+export function proxy(req: NextRequest) {
+  const { pathname } = req.nextUrl;
+  const requestHeaders = new Headers(req.headers);
+  requestHeaders.set("x-siteforge-locale", "zh-CN");
+  if (pathname.startsWith("/sites/")) {
+    requestHeaders.set("x-siteforge-locale", pathname.split("/")[3] || "zh-CN");
+    return NextResponse.next({request: {headers: requestHeaders}});
+  }
+
+  if (
+    pathname.startsWith("/_next") ||
+    pathname.startsWith("/api/") ||
+    pathname === "/healthz" ||
+    pathname === "/favicon.ico"
+  ) {
+    return NextResponse.next();
+  }
+
+  const host = req.headers.get("host") ?? "localhost:3111";
+  const registry = loadFleetRegistry();
+  const match = resolveMultiTenantRequest(
+    host,
+    pathname,
+    registry.tenants,
+    registry.hostnameMap
+  );
+
+  if (!match) {
+    return NextResponse.next();
+  }
+
+  if (pathname === "/robots.txt" || pathname === "/sitemap.xml") {
+    const type = pathname === "/robots.txt" ? "text/plain" : "application/xml";
+    const file = pathname.slice(1);
+    const candidates = [
+      join(process.cwd(), "workspaces", match.tenantId, "site", "public", file),
+      join(resolve(process.cwd(), "..", ".."), "workspaces", match.tenantId, "site", "public", file),
+    ];
+    for (const path of candidates) {
+      if (existsSync(path)) {
+        return new NextResponse(readFileSync(path, "utf8"), {
+          headers: { "Content-Type": type + "; charset=utf-8" },
+        });
+      }
+    }
+    return new NextResponse(null, { status: 404 });
+  }
+  requestHeaders.set("x-siteforge-locale", match.locale);
+  const url = req.nextUrl.clone();
+  url.pathname = match.internalRewritePath;
+  return NextResponse.rewrite(url, { request: { headers: requestHeaders } });
+}
+
+export const config = {
+  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+};

@@ -1,0 +1,55 @@
+# SiteForge · 企业站点工作台
+
+为运营人员提供三个工作区。选择站点后，从工作清单进入待处理项，查看依据和下一步。切换站点时重建当前页面的操作上下文。
+
+| 工作区 | 主要操作 | 交接结果 |
+| --- | --- | --- |
+| 建站 | 录入企业资料 → 核对参数来源 → 分析参考页 → 生成多语言预览 | 企业档案、页面蓝图、托管站点清单 |
+| SEO / GEO | 核对规范网址、语言回链、参数、问答和结构化数据 | 区分阻断、需核实、可优化和未检测项 |
+| 长期维护 | 手动巡检、查看询盘、审核多语言 FAQ | 上次巡检记录、待审问答及已通过记录 |
+
+[建站三种方案](docs/BUILD-OPTIONS.md) · [任务中心与联调记录](docs/TASKS.md) · [工作区架构](docs/ARCHITECTURE.md) · [KnowFrame 接入与技能](docs/KNOWFRAME.md)
+
+## 本地使用
+
+使用 Node.js 22 和 pnpm 10。首次初始化前，设置独立的 `SITEFORGE_AUTH_SECRET`、`SITEFORGE_BOOTSTRAP_ADMIN_PASSWORD` 和 `SITEFORGE_BOOTSTRAP_TENANT_PASSWORD`。初始账号创建后，修改环境变量不会修改已有账号。
+
+```powershell
+pnpm install --frozen-lockfile
+pnpm site:provision demo-industrial
+pnpm dev:platform
+```
+
+访问 [本地工作台](http://localhost:3111) 或 [演示站中文预览](http://localhost:3111/sites/demo-industrial/zh)。开发模式的演示账号填充仅适用于未自定义初始凭据的本地示例。客户站点仍需单独配置域名、网络与部署。
+
+## 复用 KnowFrame 服务
+
+同级目录有 KnowFrame 时，可在 SiteForge 根目录选择联动启动。
+
+```powershell
+pnpm infra:up
+pnpm check:knowframe
+pnpm dev:knowframe
+```
+
+联动版默认访问 [SiteForge 控制台](http://127.0.0.1:3111)。首次启动需要 Docker。第一条启动独立 PostgreSQL 和 Redis，第二条检查本地配置，第三条同时启动控制台和 BullMQ 执行器。联动模式按白名单加载 KnowFrame 服务配置，默认使用专用 Bot「SiteForge 站点复核」。在「任务中心」查看历史、配额和连接状态。后台进入「智能复核」，选择建站、SEO / GEO 或长期维护。管理员确认后可执行分析、Bot 复核或联合任务。租户只能查看授权站点的结果。详见 [配置和验收说明](docs/KNOWFRAME.md)。
+
+## 校验与批处理
+
+```powershell
+pnpm test
+pnpm typecheck
+pnpm build:platform
+pnpm site:audit demo-industrial
+pnpm site:maintain demo-industrial
+```
+
+- `site:clone <urlOrHtmlPath>` 分析配色和区块，仅输出建议。后台建站向导会保存生成时的蓝图。
+- `site:provision <tenantId>` 重新生成并注册托管站点。域名已被其他站点使用时终止。
+- `site:audit <tenantId>` 校验档案与清单，存在阻断时返回非零。传入完整网址时检查爬虫返回的单页 HTML。
+- `site:maintain <tenantId>` 扫描清单链接并更新问答草稿。后台巡检另存最近一次摘要。
+- `site:eject <tenantId>` 在 `output-sites/` 写入独立工程骨架，重复导出会覆盖同名文件。独立版仍缺少完整渲染和询盘后端，不能直接用于交付。
+
+## 当前范围
+
+后台使用 Next.js 和 Ant Design，任务和用量已持久化到 PostgreSQL。站点档案、账号和发布产物仍使用文件，内容写入需保持单实例。Mastra 和 Rakazo 以人工触发方式提供建议。定时调度、线上性能监控和邮件投递仍待接入。站点工作台支持导出不含询盘正文与联系方式的 JSON 校验快照。演示数据仅供功能验证。

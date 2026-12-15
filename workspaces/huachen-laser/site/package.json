@@ -1,0 +1,26 @@
+{
+  "name": "huachen-laser-site",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "深圳华辰激光智能装备有限公司 — Dual-Mode Standalone Enterprise Website",
+  "scripts": {
+    "dev": "next dev --webpack -p 3010",
+    "build": "node scripts/build-target.mjs standalone",
+    "build:standalone": "node scripts/build-target.mjs standalone",
+    "build:static": "node scripts/build-target.mjs static",
+    "start": "node .next/standalone/server.js",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "next": "16.3.0",
+    "react": "19.2.6",
+    "react-dom": "19.2.6"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.9",
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "typescript": "5.7.3"
+  }
+}

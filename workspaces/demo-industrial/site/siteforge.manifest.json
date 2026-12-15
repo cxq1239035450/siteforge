@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 1,
+  "tenantId": "demo-industrial",
+  "templateVersion": "nextjs16-dual-v1",
+  "syncedAt": "2026-12-15T08:57:41.212Z",
+  "managedFiles": {
+    "package.json": {
+      "sha256": "37e8c5c0fc8b7383f541fb1c34a5f8e7c979257e3cb66203d9f1cc235b6f6598",
+      "policy": "template"
+    },
+    "tsconfig.json": {
+      "sha256": "4276c954c19c0cc13d82ddc406f4b8ca2b9c8f05ce20c8cd0683b57a759fe664",
+      "policy": "template"
+    },
+    "next.config.ts": {
+      "sha256": "f72f081feafd74d58e31bc02f6c3d90fbdb6bc0d9e27168162120da7fb77cee0",
+      "policy": "template"
+    },
+    "scripts/build-target.mjs": {
+      "sha256": "7d90dcf65718f8180a2a67b1f1f73b05ac2101552e0a72f7a2a396f0cb0d4452",
+      "policy": "template"
+    },
+    ".npmrc": {
+      "sha256": "a28c9d86a8981049d203ad164cff1e753ed61dc0460ee8765316cbb3d0007d00",
+      "policy": "template"
+    },
+    ".gitignore": {
+      "sha256": "75bed194bf602cb23c30791eee1c09756d44812b570bd44508efb0ea120c39bb",
+      "policy": "template"
+    },
+    ".dockerignore": {
+      "sha256": "307cd20f94d8d834b93d0ff52ee3f611826af3aa5f86259f0b056cbf5d78662b",
+      "policy": "template"
+    },
+    ".env.example": {
+      "sha256": "a100fd1e07b4123d57d3c6862a79a2a660e7095c00ddf12228864415ba9a73a9",
+      "policy": "template"
+    },
+    "Dockerfile": {
+      "sha256": "fbd491e434a278d423bc249250e532db1050eb43538d1f44cd577550723d7db8",
+      "policy": "template"
+    },
+    "docker-compose.yml": {
+      "sha256": "dd45a7d551fad59fcf41242c1f6e18bd012a603b124194a6ac3172e95c42bd2c",
+      "policy": "template"
+    },
+    "src/app/globals.css": {
+      "sha256": "1e7ce4fa454ac0272590e82315af292337f6a61f4aca1a591871648f014d3ca9",
+      "policy": "template"
+    },
+    "src/components/RfqFormClient.tsx": {
+      "sha256": "30a23fddd82638d2f2b0bd309478e1a73a9b68282030ab2ac1ca67236d694ee0",
+      "policy": "template"
+    },
+    "src/components/BlockRenderer.tsx": {
+      "sha256": "4c5237e74da40fd9c45b33a8b06e66e6cca49fb20d773f41021327ddf5b4fc79",
+      "policy": "template"
+    },
+    "src/app/layout.tsx": {
+      "sha256": "b32490fa28eed6908eb5c8aafa7de06d47cb05402fa9cb06e78d8ffe377e9ddd",
+      "policy": "template"
+    },
+    "src/app/page.tsx": {
+      "sha256": "17d58ca23f57be8b56274bba4c40d9094efd47205c202d052d01bc93fdbe9e9f",
+      "policy": "template"
+    },
+    "src/app/[locale]/[[...slug]]/page.tsx": {
+      "sha256": "2d02ce2e64061d459043ea5318fdb548047b9544c8e89765e9946ba41d5e2ac5",
+      "policy": "template"
+    },
+    "src/app/api/healthz/route.ts": {
+      "sha256": "ced25da6caa1a2e648f52968bf85161622ad19dade9bbaebd374ccbb83a63ef5",
+      "policy": "template"
+    },
+    "src/app/api/inquiries/route.ts": {
+      "sha256": "8a41d9b346d12db0ec53c0a3be52a6d522124654d8eb64895122dcaa94a39168",
+      "policy": "template"
+    },
+    "README.md": {
+      "sha256": "48b5a4509aadcd7c2fa390a95161b573ce5d05bad93e46fe9384ac71b938c4da",
+      "policy": "template"
+    },
+    "public/robots.txt": {
+      "sha256": "39e70ef9a991d8f195a4e1774d1e8735d20ffc687b0b0c68dab4d20829b84e86",
+      "policy": "data-always"
+    },
+    "public/sitemap.xml": {
+      "sha256": "a817588ee8eebdaca3f47f973e1403c64a940cb2fff8ade0ae6447efdddedacf",
+      "policy": "data-always"
+    },
+    "src/data/site.json": {
+      "sha256": "648dbdba91a0c5571a71566b3d5f6996e79de240ffe81f7edd41557d14eb8df6",
+      "policy": "data-always"
+    }
+  }
+}

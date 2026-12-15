@@ -1,0 +1,12 @@
+services:
+  huachen-laser-web:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "3010:3010"
+    environment:
+      - NODE_ENV=production
+      - PORT=3010
+      - NEXT_PUBLIC_SITE_URL=https://huachen-laser.example.com
+    volumes:
+      - ./data/inquiries:/app/data/inquiries

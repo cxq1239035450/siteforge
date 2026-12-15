@@ -1,0 +1,4 @@
+interface:
+  display_name: "建站采集与来源核验"
+  short_description: "复核 SiteForge 参考页与 SEO/GEO 抓取记录，保留证据和来源"
+  default_prompt: "使用 $siteforge-intelligence 核验参考站的采集方式与建站资料来源。"

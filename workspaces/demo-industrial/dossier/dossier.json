@@ -1,0 +1,165 @@
+{
+  "tenantId": "demo-industrial",
+  "brandName": {
+    "en": "Apex Precision Automation",
+    "zh": "艾派克精密自动化",
+    "vi": "Tự động hóa Chính xác Apex"
+  },
+  "legalName": "Apex Precision Automation Co., Ltd.",
+  "foundedYear": 2016,
+  "locales": [
+    "en",
+    "zh",
+    "vi"
+  ],
+  "defaultLocale": "en",
+  "domain": "https://example-automation.com",
+  "customHostnames": [],
+  "contact": {
+    "email": "sales@example-automation.com",
+    "phone": "+86-769-8888-0000",
+    "whatsapp": "+8613800000000",
+    "addresses": [
+      {
+        "label": "Manufacturing HQ",
+        "countryCode": "CN",
+        "fullAddress": {
+          "en": "No. 18 Industrial Avenue, Songshan Lake, Dongguan, Guangdong, China",
+          "zh": "中国广东省东莞市松山湖工业大道18号",
+          "vi": "Số 18 Đại lộ Công nghiệp, Hồ Tùng Sơn, Đông Quan, Quảng Đông, Trung Quốc"
+        }
+      }
+    ]
+  },
+  "trustSignals": {
+    "certifications": [
+      "ISO 9001:2015",
+      "CE Machinery Directive 2006/42/EC"
+    ],
+    "factoryMetrics": [
+      {
+        "key": "plant_area",
+        "label": {
+          "en": "Plant Floor Area",
+          "zh": "厂房面积",
+          "vi": "Diện tích nhà xưởng"
+        },
+        "value": "12,000",
+        "unit": "m²",
+        "verifiedSource": "company-profile-2026.pdf#p2"
+      }
+    ],
+    "clientRegions": [
+      "Southeast Asia",
+      "Europe",
+      "North America"
+    ]
+  },
+  "categories": [
+    {
+      "slug": "cnc-polishing-machines",
+      "names": {
+        "en": "Multi-Axis CNC Polishing Machines",
+        "zh": "多轴数控抛光机",
+        "vi": "Máy đánh bóng CNC đa trục"
+      }
+    }
+  ],
+  "products": [
+    {
+      "slug": "4-station-cnc-polisher-ap400",
+      "sku": "AP-400",
+      "categorySlug": "cnc-polishing-machines",
+      "names": {
+        "en": "AP-400 4-Station Multi-Axis CNC Polishing Machine",
+        "zh": "AP-400 四工位多轴数控抛光机",
+        "vi": "Máy đánh bóng CNC đa trục 4 trạm AP-400"
+      },
+      "summaries": {
+        "en": "4-station rotary indexing CNC polishing system designed for die-cast aluminum and stainless steel hardware with ±0.02 mm repeatability.",
+        "zh": "专为铝合金压铸件与不锈钢五金设计的四工位旋转分度数控抛光系统，重复定位精度达 ±0.02 mm。",
+        "vi": "Hệ thống đánh bóng CNC 4 trạm xoay chuyên dụng cho nhôm đúc và linh kiện inox với độ lặp lại ±0.02 mm."
+      },
+      "specs": [
+        {
+          "key": "repeatability",
+          "label": {
+            "en": "Positioning Repeatability",
+            "zh": "重复定位精度",
+            "vi": "Độ chính xác lặp lại"
+          },
+          "value": "±0.02",
+          "unit": "mm",
+          "verifiedSource": "ap400-datasheet.pdf#p1"
+        },
+        {
+          "key": "spindle_power",
+          "label": {
+            "en": "Polishing Spindle Power",
+            "zh": "抛光主轴功率",
+            "vi": "Công suất trục chính"
+          },
+          "value": "4 × 3.7",
+          "unit": "kW",
+          "verifiedSource": "ap400-datasheet.pdf#p1"
+        },
+        {
+          "key": "cycle_time",
+          "label": {
+            "en": "Typical Cycle Time",
+            "zh": "典型节拍时间",
+            "vi": "Thời gian chu kỳ tiêu chuẩn"
+          },
+          "value": "18–35",
+          "unit": "sec/pc",
+          "verifiedSource": "ap400-datasheet.pdf#p2"
+        }
+      ],
+      "applications": [
+        "Die-cast hardware",
+        "Automotive trim",
+        "Sanitary ware"
+      ],
+      "mediaAssets": [
+        {
+          "path": "tenants/demo-industrial/raw-media/ap400-front.webp",
+          "alt": {
+            "en": "AP-400 4-station CNC polishing machine front enclosure view",
+            "zh": "AP-400 四工位多轴数控抛光机正面视图",
+            "vi": "Mặt trước máy đánh bóng CNC 4 trạm AP-400"
+          },
+          "width": 1200,
+          "height": 800,
+          "isHero": true
+        }
+      ],
+      "faqs": [
+        {
+          "question": {
+            "en": "What workpiece dimensions does the AP-400 support?",
+            "zh": "AP-400 支持多大尺寸的工件加工？",
+            "vi": "Máy AP-400 hỗ trợ kích thước phôi tối đa bao nhiêu?"
+          },
+          "answer": {
+            "en": "Each of the 4 stations accommodates workpieces up to 350 × 280 × 150 mm with quick-change pneumatic fixtures.",
+            "zh": "四个工位均可容纳最大 350 × 280 × 150 mm 的工件，并标配快换气动夹具。",
+            "vi": "Mỗi trạm trong 4 trạm hỗ trợ phôi tối đa 350 × 280 × 150 mm với đồ gá khí nén thay nhanh."
+          }
+        },
+        {
+          "question": {
+            "en": "What are the key specifications of AP-400 4-Station Multi-Axis CNC Polishing Machine?",
+            "zh": "AP-400 四工位多轴数控抛光机 的主要技术参数有哪些？",
+            "vi": "Các thông số kỹ thuật chính của Máy đánh bóng CNC đa trục 4 trạm AP-400 là gì?"
+          },
+          "answer": {
+            "en": "Key specifications include Positioning Repeatability: ±0.02 mm, Polishing Spindle Power: 4 × 3.7 kW, Typical Cycle Time: 18–35 sec/pc.",
+            "zh": "主要参数包括重复定位精度：±0.02 mm；抛光主轴功率：4 × 3.7 kW；典型节拍时间：18–35 sec/pc。",
+            "vi": "Các thông số chính gồm Độ chính xác lặp lại: ±0.02 mm, Công suất trục chính: 4 × 3.7 kW, Thời gian chu kỳ tiêu chuẩn: 18–35 sec/pc."
+          },
+          "verifiedSource": "ap400-datasheet.pdf#p1, ap400-datasheet.pdf#p2"
+        }
+      ]
+    }
+  ]
+}

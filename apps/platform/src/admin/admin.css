@@ -1,0 +1,887 @@
+/* ==================== SiteForge Light Enterprise SaaS Admin System ==================== */
+:root {
+  --adm-primary: #4f46e5;
+  --adm-primary-hover: #4338ca;
+  --adm-primary-soft: #eef2ff;
+  --adm-primary-border: #c7d2fe;
+  --adm-canvas: #f8fafc;
+  --adm-surface: #ffffff;
+  --adm-subtle: #f1f5f9;
+  --adm-border: #e2e8f0;
+  --adm-border-strong: #cbd5e1;
+  --adm-text: #0f172a;
+  --adm-text-secondary: #334155;
+  --adm-muted: #64748b;
+  --adm-success: #059669;
+  --adm-success-soft: #ecfdf5;
+  --adm-warning: #d97706;
+  --adm-warning-soft: #fffbeb;
+  --adm-danger: #dc2626;
+  --adm-danger-soft: #fef2f2;
+  --adm-shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --adm-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 12px -2px rgba(15, 23, 42, 0.035);
+  --adm-shadow-elevated: 0 4px 12px -2px rgba(15, 23, 42, 0.06), 0 18px 36px -8px rgba(15, 23, 42, 0.09);
+  --adm-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+}
+
+#layoutPage {
+  display: flex;
+  min-block-size: 100dvh;
+  background: var(--adm-canvas);
+  color: var(--adm-text);
+}
+
+/* ==================== Airy Light Partitioned Sidebar ==================== */
+.admin-sidebar {
+  position: sticky;
+  inset-block-start: 0;
+  display: flex;
+  flex-direction: column;
+  inline-size: 256px;
+  block-size: 100dvh;
+  flex: 0 0 256px;
+  background: var(--adm-surface);
+  border-inline-end: 1px solid var(--adm-border);
+  transition: inline-size 0.2s cubic-bezier(0.22, 1, 0.36, 1), flex-basis 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 20;
+}
+
+.admin-sidebar.is-collapsed {
+  inline-size: 76px;
+  flex-basis: 76px;
+}
+
+#layoutPage .admin-mobile-close,
+.admin-mobile-scrim {
+  display: none;
+}
+
+.admin-brand {
+  display: flex;
+  align-items: center;
+  min-block-size: 60px;
+  gap: 11px;
+  padding-inline: 18px;
+  border-block-end: 1px solid var(--adm-border);
+  color: var(--adm-text);
+  white-space: nowrap;
+  overflow: clip;
+}
+
+.admin-brand-mark {
+  display: grid;
+  inline-size: 34px;
+  block-size: 34px;
+  flex: 0 0 34px;
+  place-items: center;
+  border-radius: 9px;
+  color: #ffffff;
+  background: linear-gradient(145deg var(--in-oklab, ), #6366f1 0%, #4338ca 100%);
+  box-shadow: 0 2px 6px rgba(79, 70, 229, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: -0.3px;
+}
+
+.admin-brand-copy {
+  min-inline-size: 0;
+  flex: 1;
+}
+
+.admin-brand-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.admin-brand-copy strong {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.3px;
+  color: var(--adm-text);
+}
+
+.admin-brand-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--adm-primary-soft);
+  border: 1px solid var(--adm-primary-border);
+  color: var(--adm-primary);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.admin-brand-copy > span {
+  display: block;
+  margin-block-start: 1px;
+  color: var(--adm-muted);
+  font-size: 11px;
+  letter-spacing: 0.1px;
+}
+
+/* Sidebar Active Site Switcher Mini-Card */
+.admin-sidebar-site-box {
+  margin: 12px 12px 4px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--adm-canvas);
+  border: 1px solid var(--adm-border);
+}
+
+.admin-sidebar-site-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--adm-muted);
+  margin-block-end: 6px;
+}
+
+.admin-sidebar-site-dot {
+  inline-size: 7px;
+  block-size: 7px;
+  border-radius: 50%;
+  background: var(--adm-success);
+  box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.15);
+}
+
+.admin-sidebar-nav {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding-block: 8px;
+}
+
+.admin-sidebar .ant-menu {
+  border-inline-end: 0 !important;
+  background: transparent;
+  font-weight: 500;
+}
+
+.admin-sidebar .ant-menu-item-group-title {
+  padding: 12px 20px 6px !important;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+.admin-sidebar .ant-menu-item-selected {
+  font-weight: 600;
+}
+
+.admin-sidebar-footer {
+  margin: 10px 12px 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--adm-border);
+  border-radius: 10px;
+  background: linear-gradient(180deg var(--in-oklab, ), #ffffff 0%, #f8fafc 100%);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.admin-sidebar-footer-dot {
+  inline-size: 8px;
+  block-size: 8px;
+  flex: 0 0 8px;
+  border-radius: 50%;
+  background: var(--adm-primary);
+}
+
+.admin-sidebar-footer-text {
+  min-inline-size: 0;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--adm-text-secondary);
+}
+
+.admin-sidebar-footer-text strong {
+  display: block;
+  font-weight: 600;
+  color: var(--adm-text);
+}
+
+.admin-sidebar-footer-text span {
+  color: var(--adm-muted);
+  font-size: 11px;
+}
+
+/* ==================== Main Shell & Top Header ==================== */
+.admin-shell {
+  min-inline-size: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+#headerPage {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 15;
+  display: flex;
+  align-items: safe center;
+  justify-content: space-between;
+  gap: 16px;
+  block-size: 60px;
+  padding-inline: 24px;
+  border-block-end: 1px solid var(--adm-border);
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(12px);
+}
+
+.header-leading,
+.header-trailing,
+.account-entry {
+  display: flex;
+  align-items: center;
+}
+
+.header-leading {
+  gap: 10px;
+  min-inline-size: 0;
+}
+
+.header-trailing {
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.collapse-button {
+  font-size: 16px;
+  color: var(--adm-text-secondary);
+}
+
+.header-role-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--adm-primary-soft);
+  color: var(--adm-primary);
+  border: 1px solid var(--adm-primary-border);
+}
+
+.header-role-pill.is-tenant {
+  background: #f0fdf4;
+  color: #15803d;
+  border-color: #bbf7d0;
+}
+
+.account-entry {
+  cursor: pointer;
+  padding: 4px 8px 4px 5px;
+  border-radius: 999px;
+  border: 1px solid var(--adm-border);
+  background: var(--adm-surface);
+  color: var(--adm-text-secondary);
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.account-entry:hover {
+  border-color: var(--adm-border-strong);
+  background: var(--adm-canvas);
+}
+
+.account-avatar {
+  background: var(--adm-primary-soft) !important;
+  color: var(--adm-primary) !important;
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.account-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--adm-text);
+}
+
+.account-arrow {
+  color: var(--adm-muted);
+  font-size: 10px;
+}
+
+/* ==================== Active Site Workspace Context Bar ==================== */
+.site-context-bar {
+  background: var(--adm-surface);
+  border-block-end: 1px solid var(--adm-border);
+  padding: 11px 28px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+}
+
+.site-context-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  min-inline-size: 0;
+}
+
+.site-context-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: var(--adm-primary-soft);
+  color: var(--adm-primary);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+}
+
+.site-context-meta {
+  display: flex;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--adm-muted);
+  font-size: 12.5px;
+}
+
+.site-context-domain {
+  font-family: var(--adm-mono);
+  font-size: 12px;
+  color: var(--adm-text-secondary);
+  background: var(--adm-canvas);
+  border: 1px solid var(--adm-border);
+  padding: 2px 8px;
+  border-radius: 6px;
+}
+
+.site-context-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ==================== Content Area & Common SaaS Primitives ==================== */
+.admin-content {
+  flex: 1;
+  inline-size: 100%;
+  max-inline-size: 1380px;
+  margin-inline: auto;
+  padding: 24px 28px 40px;
+}
+
+.page-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-block-end: 20px;
+}
+
+.page-heading h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.4px;
+  line-height: 1.3;
+  color: var(--adm-text);
+}
+
+.page-heading p {
+  margin: 5px 0 0;
+  color: var(--adm-muted);
+  font-size: 13.5px;
+  line-height: 1.55;
+  max-inline-size: 72ch;
+}
+
+.panel-card.ant-card {
+  border: 1px solid var(--adm-border);
+  border-radius: 12px;
+  background: var(--adm-surface);
+  box-shadow: var(--adm-shadow-card);
+}
+
+.panel-card > .ant-card-head {
+  border-block-end: 1px solid var(--adm-border);
+  min-block-size: 52px;
+  padding-inline: 20px;
+}
+
+.panel-card > .ant-card-head .ant-card-head-title {
+  font-weight: 600;
+  font-size: 14.5px;
+  color: var(--adm-text);
+}
+
+.muted-text {
+  color: var(--adm-muted);
+}
+
+.mono-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--adm-subtle);
+  border: 1px solid var(--adm-border);
+  color: var(--adm-text-secondary);
+  font-family: var(--adm-mono);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.sf-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-block-end: 16px;
+}
+
+.sf-toolbar-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--adm-text);
+}
+
+.sf-count-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 22px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--adm-subtle);
+  color: var(--adm-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==================== Dashboard KPI Bento Cards ==================== */
+.dashboard-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 14px;
+  margin-block-end: 20px;
+}
+
+.dashboard-kpi-card {
+  padding: 16px 18px;
+  border-radius: 12px;
+  background: var(--adm-surface);
+  border: 1px solid var(--adm-border);
+  box-shadow: var(--adm-shadow-card);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.dashboard-kpi-card:hover {
+  border-color: var(--adm-border-strong);
+  box-shadow: var(--adm-shadow-elevated);
+}
+
+.dashboard-kpi-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dashboard-kpi-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--adm-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.dashboard-kpi-icon {
+  display: grid;
+  inline-size: 32px;
+  block-size: 32px;
+  flex: 0 0 32px;
+  place-items: center;
+  border-radius: 8px;
+  font-size: 15px;
+}
+
+.dashboard-kpi-icon.is-indigo {
+  color: #4f46e5;
+  background: #eef2ff;
+}
+
+.dashboard-kpi-icon.is-sky {
+  color: #0284c7;
+  background: #f0f9ff;
+}
+
+.dashboard-kpi-icon.is-emerald {
+  color: #059669;
+  background: #ecfdf5;
+}
+
+.dashboard-kpi-icon.is-amber {
+  color: #d97706;
+  background: #fffbeb;
+}
+
+.dashboard-kpi-icon.is-violet {
+  color: #7c3aed;
+  background: #f5f3ff;
+}
+
+.dashboard-kpi-value {
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.6px;
+  line-height: 1.1;
+  color: var(--adm-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard-kpi-foot {
+  font-size: 11.5px;
+  color: var(--adm-muted);
+}
+
+/* ==================== Airy Light SaaS Login Page ==================== */
+#loginPage {
+  display: grid;
+  min-block-size: 100dvh;
+  grid-template-columns: minmax(440px, 1.1fr) minmax(400px, 0.9fr);
+  background: var(--adm-surface);
+}
+
+.login-intro {
+  position: relative;
+  display: grid;
+  overflow: clip;
+  place-items: center;
+  padding: 56px;
+  border-inline-end: 1px solid var(--adm-border);
+  background:
+    radial-gradient(circle at 12% 16%, rgba(99, 102, 241, 0.14), transparent 38%),
+    radial-gradient(circle at 86% 80%, rgba(14, 165, 233, 0.12), transparent 38%),
+    linear-gradient(180deg var(--in-oklab, ), #f8fafc 0%, #f1f5f9 100%);
+}
+
+.login-intro::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.12) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.12) 1px, transparent 1px);
+  background-size: 32px 32px;
+  mask-image: radial-gradient(ellipse at center, black 45%, transparent 88%);
+  pointer-events: none;
+}
+
+.login-intro-content {
+  position: relative;
+  z-index: 1;
+  inline-size: min(560px, 100%);
+}
+
+.login-brand-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 14px 6px 6px;
+  border-radius: 999px;
+  background: var(--adm-surface);
+  border: 1px solid var(--adm-border);
+  box-shadow: var(--adm-shadow-xs);
+}
+
+.login-logo {
+  display: grid;
+  inline-size: 34px;
+  block-size: 34px;
+  place-items: center;
+  border-radius: 50%;
+  color: #ffffff;
+  background: linear-gradient(145deg var(--in-oklab, ), #6366f1, #4338ca);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.login-kicker {
+  margin: 0;
+  color: var(--adm-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+}
+
+.login-intro h1 {
+  max-inline-size: 540px;
+  margin: 28px 0 0;
+  color: var(--adm-text);
+  font-size: clamp(32px, 3.4vw, 44px);
+  font-weight: 800;
+  line-height: 1.18;
+  letter-spacing: -1.1px;
+}
+
+.login-summary {
+  max-inline-size: 520px;
+  margin: 16px 0 0;
+  color: var(--adm-text-secondary);
+  font-size: 15px;
+  line-height: 1.75;
+}
+
+.login-showcase-stack {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-block-start: 36px;
+}
+
+.login-showcase-card {
+  padding: 16px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid var(--adm-border);
+  box-shadow: var(--adm-shadow-card);
+}
+
+.login-showcase-tag {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--adm-primary-soft);
+  color: var(--adm-primary);
+  font-family: var(--adm-mono);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.login-showcase-card strong {
+  display: block;
+  margin-block-start: 10px;
+  font-size: 14px;
+  color: var(--adm-text);
+}
+
+.login-showcase-card span {
+  display: block;
+  margin-block-start: 4px;
+  color: var(--adm-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.login-form-panel {
+  display: grid;
+  place-items: center;
+  padding: 40px;
+  background: var(--adm-surface);
+}
+
+.login-card {
+  inline-size: min(420px, 100%);
+  padding: 32px;
+  border-radius: 16px;
+  border: 1px solid var(--adm-border);
+  background: var(--adm-surface);
+  box-shadow: var(--adm-shadow-elevated);
+}
+
+.login-card-header {
+  margin-block-end: 24px;
+}
+
+.login-card-header > span {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--adm-primary-soft);
+  color: var(--adm-primary);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.login-card-header h2 {
+  margin: 10px 0 4px;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.4px;
+  color: var(--adm-text);
+}
+
+.login-card-header p {
+  margin: 0;
+  color: var(--adm-muted);
+  font-size: 13.5px;
+}
+
+.login-button {
+  inline-size: 100%;
+  block-size: 42px;
+  font-weight: 600;
+}
+
+.login-demo-box {
+  margin-block-start: 22px;
+  padding-block-start: 18px;
+  border-block-start: 1px solid var(--adm-border);
+}
+
+.login-demo-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--adm-muted);
+  margin-block-end: 10px;
+}
+
+.login-demo-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.login-demo-btn {
+  text-align: start;
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--adm-border);
+  background: var(--adm-canvas);
+  cursor: pointer;
+  font: inherit;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.login-demo-btn:hover {
+  border-color: var(--adm-primary-border);
+  background: var(--adm-primary-soft);
+}
+
+.login-demo-btn:focus-visible {
+  outline: 2px solid var(--adm-primary);
+  outline-offset: 2px;
+}
+
+.login-demo-btn strong {
+  display: block;
+  font-size: 12.5px;
+  color: var(--adm-text);
+}
+
+.login-demo-btn span {
+  display: block;
+  margin-block-start: 2px;
+  font-size: 11px;
+  font-family: var(--adm-mono);
+  color: var(--adm-muted);
+}
+
+@media (forced-colors: active) {
+  .panel-card.ant-card,
+  .dashboard-kpi-card,
+  .login-card,
+  .site-context-bar {
+    border: 1px solid CanvasText;
+  }
+}
+
+@media (max-width: 1024px) {
+  #loginPage {
+    grid-template-columns: 1fr;
+  }
+
+  .login-intro {
+    display: none;
+  }
+}
+
+@media (max-width: 768px) {
+  .admin-sidebar {
+    position: fixed;
+    inset-inline-start: 0;
+    max-inline-size: 88vw;
+  }
+
+  #layoutPage .admin-mobile-close {
+    display: inline-flex;
+  }
+
+  .admin-mobile-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 19;
+    border: 0;
+    background: rgba(15, 23, 42, 0.32);
+  }
+
+  .admin-sidebar.is-collapsed,
+  .header-leading .ant-breadcrumb li:not(:last-child),
+  .header-trailing .ant-btn > span:not(.ant-btn-icon) {
+    display: none;
+  }
+
+  .admin-sidebar-site-box,
+  .admin-sidebar-footer,
+  .account-name,
+  .account-arrow,
+  .header-role-pill {
+    display: none;
+  }
+
+  #headerPage {
+    padding-inline: 14px;
+    gap: 8px;
+  }
+
+  #headerPage .header-trailing .ant-select {
+    min-width: 0 !important;
+    width: 32vw;
+  }
+
+  .header-leading .ant-breadcrumb,
+  .header-leading .ant-breadcrumb li {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .site-context-bar {
+    padding: 10px 16px;
+  }
+
+  .admin-content {
+    padding: 16px;
+  }
+
+  .page-heading {
+    flex-direction: column;
+  }
+
+  .login-card {
+    padding: 24px 20px;
+  }
+
+  .login-demo-grid {
+    grid-template-columns: 1fr;
+  }
+}

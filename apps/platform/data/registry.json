@@ -1,0 +1,43 @@
+{
+  "updatedAt": "2026-12-15T08:57:41.228Z",
+  "tenants": {
+    "demo-industrial": {
+      "tenantId": "demo-industrial",
+      "domain": "https://example-automation.com",
+      "locales": [
+        "en",
+        "zh",
+        "vi"
+      ],
+      "defaultLocale": "en",
+      "hostnames": [
+        "example-automation.com",
+        "demo-industrial.localhost:3111",
+        "demo-industrial.siteforge.local"
+      ]
+    },
+    "huachen-laser": {
+      "tenantId": "huachen-laser",
+      "domain": "https://huachen-laser.example.com",
+      "locales": [
+        "en",
+        "zh",
+        "vi"
+      ],
+      "defaultLocale": "zh",
+      "hostnames": [
+        "huachen-laser.example.com",
+        "huachen-laser.localhost:3111",
+        "huachen-laser.siteforge.local"
+      ]
+    }
+  },
+  "hostnameMap": {
+    "example-automation.com": "demo-industrial",
+    "demo-industrial.localhost:3111": "demo-industrial",
+    "demo-industrial.siteforge.local": "demo-industrial",
+    "huachen-laser.example.com": "huachen-laser",
+    "huachen-laser.localhost:3111": "huachen-laser",
+    "huachen-laser.siteforge.local": "huachen-laser"
+  }
+}

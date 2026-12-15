@@ -1,0 +1,16 @@
+{
+  "templateId": "b2b-industrial-payload-v1",
+  "name": "B2B Industrial & Equipment Standalone Starter",
+  "stack": "Next.js 16 + React 19 + Payload CMS 3 + PostgreSQL 16 + next-intl",
+  "compatibleReferenceProjects": [
+    "d:/code/chenglinautomation",
+    "d:/code/yueliautomation"
+  ],
+  "features": [
+    "Subdirectory multi-locale routing (/en/, /zh/, /vi/) with reciprocal hreflang + x-default",
+    "Payload CMS visual collections for Products, Categories, Case Studies, FAQs, and Inquiries",
+    "Built-in Schema.org JSON-LD emitter enforcing strict visible-HTML parity",
+    "Local WebP media optimization pipeline & OFL self-hosted typography",
+    "Playwright smoke & SEO gatekeeper E2E suite"
+  ]
+}
