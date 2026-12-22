@@ -1,0 +1,414 @@
+/* ==================== Multi-Agent Architecture Topology & Roster ==================== */
+.sf-agent-topo-card.ant-card {
+  margin-block-end: 20px;
+}
+
+.sf-agent-topo-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: safe center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-block-end: 16px;
+}
+
+.sf-agent-topo-loop {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--adm-warning-soft);
+  border: 1px solid #fde68a;
+  color: #b45309;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.sf-agent-pipeline {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+  gap: 12px;
+}
+
+.sf-agent-stage-col {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--adm-canvas);
+  border: 1px solid var(--adm-border);
+  min-inline-size: 0;
+}
+
+.sf-agent-stage-col.is-selected {
+  border-color: var(--adm-primary);
+  background: var(--adm-primary-soft);
+}
+
+.sf-agent-stage-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.sf-agent-stage-step {
+  font-family: var(--adm-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--adm-primary);
+  letter-spacing: 0.3px;
+}
+
+.sf-agent-stage-name {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--adm-text);
+  line-height: 1.35;
+}
+
+.sf-agent-stage-desc {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--adm-muted);
+  line-height: 1.45;
+}
+
+.sf-agent-node-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-block-start: auto;
+}
+
+.sf-agent-node-btn {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: start;
+  inline-size: 100%;
+  padding: 9px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--adm-border);
+  background: var(--adm-surface);
+  color: var(--adm-text);
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+.sf-agent-node-btn:hover {
+  border-color: var(--adm-primary-border);
+  box-shadow: var(--adm-shadow-xs);
+  transform: translateY(-1px);
+}
+
+.sf-agent-node-btn:focus-visible {
+  outline: 2px solid var(--adm-primary);
+  outline-offset: 2px;
+}
+
+.sf-agent-node-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.sf-agent-node-code {
+  font-family: var(--adm-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--adm-muted);
+}
+
+.sf-agent-node-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--adm-text);
+  line-height: 1.35;
+}
+
+.sf-agent-node-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--adm-muted);
+}
+
+.sf-agent-dot {
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 50%;
+  flex: 0 0 8px;
+}
+
+.sf-agent-dot.is-online { background: #059669; box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.16); }
+.sf-agent-dot.is-builtin { background: #4f46e5; box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.14); }
+.sf-agent-dot.is-partial { background: #d97706; box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.16); }
+.sf-agent-dot.is-needs_config { background: #dc2626; box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.14); }
+.sf-agent-dot.is-planned { background: #64748b; }
+
+/* ==================== Filter Bar ==================== */
+.sf-agent-filter-card.ant-card {
+  margin-block-end: 20px;
+}
+
+.sf-agent-filter-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.sf-agent-stage-pills {
+  display: flex;
+  flex-wrap: wrap;
+  flex-wrap: balance;
+  gap: 8px;
+}
+
+/* ==================== Subgrid Agent Roster Cards ==================== */
+.sf-agent-section + .sf-agent-section {
+  margin-block-start: 26px;
+}
+
+.sf-agent-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 16px;
+  margin-block-end: 14px;
+  padding-block-end: 10px;
+  border-block-end: 1px solid var(--adm-border);
+}
+
+.sf-agent-section-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.sf-agent-section-head h2 {
+  margin: 0;
+  font-size: 16.5px;
+  font-weight: 700;
+  letter-spacing: -0.25px;
+  color: var(--adm-text);
+}
+
+.sf-agent-section-head p {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--adm-muted);
+}
+
+.sf-agent-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(400px, 100%), 1fr));
+  grid-auto-rows: auto;
+  gap: 16px;
+}
+
+.sf-agent-card {
+  container: agent-card / inline-size;
+  grid-row: span 4;
+  display: grid;
+  grid-template-rows: auto auto 1fr auto;
+  grid-template-rows: subgrid;
+  row-gap: 0;
+  border-radius: 14px;
+  border: 1px solid var(--adm-border);
+  background: var(--adm-surface);
+  box-shadow: var(--adm-shadow-card);
+  overflow: clip;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.sf-agent-card:hover {
+  border-color: var(--adm-primary-border);
+  box-shadow: var(--adm-shadow-elevated);
+}
+
+.sf-agent-card-header {
+  padding: 16px 18px 10px;
+  border-block-end: 1px solid #f1f5f9;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sf-agent-card-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.sf-agent-card-badges-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.sf-agent-card-header h3 {
+  margin: 2px 0 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--adm-text);
+  letter-spacing: -0.2px;
+}
+
+.sf-agent-en-name {
+  font-family: var(--adm-mono);
+  font-size: 11.5px;
+  color: var(--adm-muted);
+}
+
+.sf-agent-card-mission {
+  padding: 12px 18px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sf-agent-card-mission p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--adm-text-secondary);
+}
+
+.sf-agent-engine-bar {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--adm-canvas);
+  border: 1px solid var(--adm-border);
+  font-size: 12px;
+  color: var(--adm-text-secondary);
+}
+
+.sf-agent-card-body {
+  padding: 6px 18px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-inline-size: 0;
+}
+
+.sf-agent-block-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--adm-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  margin-block-end: 6px;
+}
+
+.sf-agent-duty-list {
+  margin: 0;
+  padding-inline-start: 17px;
+  display: grid;
+  gap: 5px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--adm-text-secondary);
+}
+
+.sf-agent-io-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@container agent-card (inline-size < 340px) {
+  .sf-agent-io-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.sf-agent-io-box {
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--adm-canvas);
+  border: 1px solid var(--adm-border);
+  min-inline-size: 0;
+}
+
+.sf-agent-io-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.sf-agent-io-tags .ant-tag {
+  margin-inline-end: 0;
+  font-size: 11px;
+  white-space: normal;
+}
+
+.sf-agent-guardrail-box {
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #92400e;
+}
+
+.sf-agent-card-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 11px 18px;
+  border-block-start: 1px solid var(--adm-border);
+  background: var(--adm-canvas);
+}
+
+/* ==================== Detail Drawer ==================== */
+.sf-agent-drawer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.sf-agent-drawer-list {
+  margin: 0;
+  padding-inline-start: 18px;
+  display: grid;
+  gap: 7px;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--adm-text-secondary);
+}
+
+.sf-agent-code-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sf-agent-node-btn,
+  .sf-agent-card {
+    transition: none;
+  }
+  .sf-agent-node-btn:hover {
+    transform: none;
+  }
+}
