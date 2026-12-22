@@ -7,6 +7,7 @@ import {
   type AdminDashboardSummary,
   type BlueprintClonePreview,
   type CreateSiteFromDossierInput,
+  type CreateSiteFromMaterialsInput,
   type EnterpriseDossier,
   type FaqDraftProposalItem,
   type MaintenanceExecutionSummary,
@@ -14,21 +15,33 @@ import {
   type SiteInquiryCollection,
   type SiteInquiryItem,
   type SiteProductsPayload,
+  type SiteSupplementPayload,
   type TenantSiteItem,
   type WorkspaceSyncResult,
 } from "@siteforge/contracts";
 import { meteredCrawl, type CrawlAccess } from "./metered-crawl";
 import { parseSpecTable } from "@siteforge/ingestor/src/spec-table";
-import { IngestorEngine } from "@siteforge/ingestor";
+import {
+  IngestorEngine,
+  MaterialsIncompleteError,
+  buildDossierFromMaterials,
+  buildMaterialsSupplement,
+  type MaterialsGap,
+} from "@siteforge/ingestor";
 import {
   SiteGeneratorEngine,
   inspectCustomizedSiteFiles,
   resolveTenantWorkspacePaths,
+  type TenantWorkspacePaths,
 } from "@siteforge/generator";
 import { SeoGeoAuditor } from "@siteforge/seo-geo";
 import { MaintainerEngine } from "@siteforge/maintainer";
 import { AdminHttpError, resolveWorkspaceRoot } from "./admin-auth";
 import { listAllTenantIds, loadCompiledTenantSite } from "./tenant-store";
+import { claimMaterialUpload, inspectMaterialUpload } from "./material-uploads";
+import { enrichDossierWithMaterialMedia } from "./material-media";
+import { readStoredSkillQuality, evaluateSiteQuality } from "./site-designer-skill";
+import { readSiteBuildRun, runSiteBuild } from "./site-build-orchestrator";
 
 /** 读取指定站点工作区 dossier/dossier.json 中的企业单一事实源档案。 */
 export function loadTenantDossier(slug: string): EnterpriseDossier {
@@ -67,13 +80,52 @@ function readRawInquiries(slug: string): SiteInquiryItem[] {
           full_name: parsed.fullName || "-",
           email: parsed.email || "",
           phone: parsed.phone || "",
-          requirements: parsed.requirements || "",
+          requirements: [parsed.productName, parsed.sku, parsed.specifications, parsed.sourcePage, parsed.requirements].filter(Boolean).join("\n"),
           received_at: parsed.receivedAt || new Date(0).toISOString(),
         };
       })
       .reverse();
   }
   return [];
+}
+
+const SUPPLEMENT_JSON = "supplement.json";
+const SUPPLEMENT_MARKDOWN = "supplement.md";
+
+interface StoredSupplement {
+  generated_at: string;
+  gaps: MaterialsGap[];
+}
+
+/** 读取建站时落盘的待补充资料清单，没有缺失项或文件损坏时返回 null。 */
+function readStoredSupplement(paths: TenantWorkspacePaths): StoredSupplement | null {
+  const file = join(existsSync(join(paths.artifactsDir, SUPPLEMENT_JSON)) ? paths.artifactsDir : paths.rawDir, SUPPLEMENT_JSON);
+  if (!existsSync(file)) return null;
+  try {
+    const parsed = JSON.parse(readFileSync(file, "utf8")) as Partial<StoredSupplement>;
+    if (!Array.isArray(parsed.gaps) || !parsed.gaps.length) return null;
+    return { generated_at: String(parsed.generated_at ?? ""), gaps: parsed.gaps };
+  } catch {
+    return null;
+  }
+}
+
+/** 返回站点的待补充资料 Markdown，供管理员或被授权的租户下载后补齐。 */
+export function getSiteSupplement(slug: string): SiteSupplementPayload {
+  if (!/^[a-z0-9-]+$/.test(slug)) throw new AdminHttpError(404, "该站点没有待补充资料");
+  const paths = resolveTenantWorkspacePaths(resolveWorkspaceRoot(), slug);
+  const stored = readStoredSupplement(paths);
+  const markdownFile = join(existsSync(join(paths.artifactsDir, SUPPLEMENT_JSON)) ? paths.artifactsDir : paths.rawDir, SUPPLEMENT_MARKDOWN);
+  if (!stored || !existsSync(markdownFile)) {
+    throw new AdminHttpError(404, "该站点没有待补充资料");
+  }
+  return {
+    slug,
+    file_name: `待补充资料-${slug}.md`,
+    generated_at: stored.generated_at,
+    pending_facts: stored.gaps.map((gap) => gap.label),
+    content: readFileSync(markdownFile, "utf8"),
+  };
 }
 
 /** 绑定审批请求与站点、草稿内容和资料版本。 */
@@ -143,6 +195,9 @@ export async function listAuthorizedSites(
     const customizedCount = standaloneReady
       ? inspectCustomizedSiteFiles(paths.siteDir).length
       : 0;
+    const supplement = readStoredSupplement(paths);
+    const skillQuality = readStoredSkillQuality(paths.artifactsDir);
+    const buildRun = readSiteBuildRun(root, slug);
 
     items.push({
       slug,
@@ -164,6 +219,11 @@ export async function listAuthorizedSites(
       inquiries_count: inquiries.length,
       geo_score: audit.overallScore,
       updated_at: site.generatedAt,
+      ...(supplement
+        ? { pending_facts: supplement.gaps.map((gap) => gap.label) }
+        : {}),
+      ...(skillQuality ? { skill_quality: skillQuality } : {}),
+      ...(buildRun ? { build_outcome: buildRun.outcome } : {}),
     });
   }
   return items;
@@ -219,9 +279,6 @@ export async function createAndProvisionSite(
   if (existsSync(paths.dossierFile)) {
     throw new AdminHttpError(409, `站点标识 "${input.slug}" 已存在`);
   }
-
-  const ingestor = new IngestorEngine();
-  const generator = new SiteGeneratorEngine();
 
   const { rows: parsedSpecs, skipped } = parseSpecTable(
     input.initial_specs_markdown,
@@ -330,47 +387,104 @@ export async function createAndProvisionSite(
     ],
   });
 
-  let referenceHtml = "";
-  let origin:
-    | { url: string; mode: string; collected_at: string; digest: string }
-    | undefined;
-  if (input.reference_url) {
-    if (!access) throw new AdminHttpError(403, "抓取参考页需要管理员授权");
-    const scraped = await meteredCrawl({
-      ...access,
-      tenant: input.slug,
-      url: input.reference_url,
-      purpose: "build",
-    });
-    referenceHtml = scraped.rawHtml;
-    origin = {
-      url: referencePath(scraped.url),
-      mode: scraped.mode,
-      collected_at: new Date().toISOString(),
-      digest: revision(referenceHtml),
-    };
-  }
-  const blueprint = await ingestor.buildTemplateBlueprint({
-    referenceSiteUrl: origin?.url,
-    referenceHtml: referenceHtml || undefined,
-    baseTemplateId: "b2b-industrial-payload-v2",
-  });
-  access?.authorize();
-
-  if (existsSync(paths.dossierFile)) {
-    throw new AdminHttpError(409, "站点标识已被使用");
-  }
-
-  const { site } = generator.provisionWorkspace({
-    workspaceRoot: root,
+  return provisionTenantSite({
+    slug: input.slug,
     dossier,
-    blueprint,
+    access,
+    referenceUrl: input.reference_url || undefined,
+    afterProvision: (paths) => {
+      writeFileSync(paths.intakeFile, input.initial_specs_markdown, "utf8");
+    },
   });
+}
 
-  writeFileSync(paths.intakeFile, input.initial_specs_markdown, "utf8");
-  if (origin) {
-    writeFileSync(paths.referenceFile, JSON.stringify(origin, null, 2), "utf8");
-  }
+/** 抓取参考页（可选）、生成蓝图并交由建站总控按六类职责开通工作区，两种建站入口共用此流程。 */
+async function provisionTenantSite(options: {
+  slug: string;
+  dossier: EnterpriseDossier;
+  access?: CrawlAccess;
+  referenceUrl?: string;
+  designOverrides?: { primaryColor?: string; accentColor?: string };
+  recordStylesheets?: boolean;
+  pendingFacts?: string[];
+  beforeProvision?: () => void;
+  afterProvision?: (paths: TenantWorkspacePaths) => void;
+}): Promise<TenantSiteItem> {
+  const { slug, dossier, access } = options;
+  const root = resolveWorkspaceRoot();
+  const paths = resolveTenantWorkspacePaths(root, slug);
+  const ingestor = new IngestorEngine();
+
+  let origin:
+    | {
+        url: string; mode: string; collected_at: string; digest: string; stylesheets_count?: number;
+        engine?: string; attempts?: Array<{ engine: string; ok: boolean; ms: number; error?: string }>;
+      }
+    | undefined;
+
+  const { site, quality: skillQuality, run } = await runSiteBuild({
+    workspaceRoot: root,
+    slug,
+    mode: "create",
+    source: "admin",
+    dossier,
+    pendingFacts: options.pendingFacts,
+    designOverrides: options.designOverrides,
+    collectReference: async () => {
+      let referenceHtml = "";
+      let referenceCss: string[] = [];
+      if (options.referenceUrl) {
+        if (!access) throw new AdminHttpError(403, "抓取参考页需要管理员授权");
+        const scraped = await meteredCrawl({
+          ...access,
+          tenant: slug,
+          url: options.referenceUrl,
+          purpose: "build",
+        });
+        referenceHtml = scraped.rawHtml;
+        referenceCss = scraped.stylesheets ?? [];
+        origin = {
+          url: referencePath(scraped.url),
+          mode: scraped.mode,
+          ...(scraped.engine ? { engine: scraped.engine } : {}),
+          ...(scraped.attempts && scraped.attempts.length > 1 ? { attempts: scraped.attempts } : {}),
+          collected_at: new Date().toISOString(),
+          digest: revision(referenceHtml),
+          ...(options.recordStylesheets ? { stylesheets_count: referenceCss.length } : {}),
+        };
+      }
+      const blueprint = await ingestor.buildTemplateBlueprint({
+        referenceSiteUrl: origin?.url,
+        referenceHtml: referenceHtml || undefined,
+        baseTemplateId: "b2b-industrial-payload-v2",
+        referenceCss: referenceCss.length ? referenceCss : undefined,
+      });
+      const overrides = options.designOverrides;
+      if (overrides?.primaryColor) blueprint.designTokens.primaryColor = overrides.primaryColor;
+      if (overrides?.accentColor) blueprint.designTokens.accentColor = overrides.accentColor;
+      return {
+        blueprint,
+        skipped: !origin,
+        summary: origin
+          ? `采集参考页 ${origin.url}（${origin.engine ?? origin.mode}），外链样式 ${referenceCss.length} 份`
+          : "未提供参考页，使用平台基础模板",
+        outputs: origin ? { reference_mode: origin.mode, stylesheets: referenceCss.length } : {},
+      };
+    },
+    preflight: () => {
+      access?.authorize();
+      if (existsSync(paths.dossierFile)) {
+        throw new AdminHttpError(409, "站点标识已被使用");
+      }
+    },
+    curateMedia: options.beforeProvision,
+    afterWrite: (workspacePaths) => {
+      options.afterProvision?.(workspacePaths);
+      if (origin) {
+        writeFileSync(workspacePaths.referenceFile, JSON.stringify(origin, null, 2), "utf8");
+      }
+    },
+  });
   const audit = new SeoGeoAuditor().auditCompiledSite(site);
 
   return {
@@ -390,7 +504,91 @@ export async function createAndProvisionSite(
     inquiries_count: 0,
     geo_score: audit.overallScore,
     updated_at: site.generatedAt,
+    skill_quality: skillQuality,
+    build_outcome: run.outcome,
   };
+}
+/** 依据人工核对后的公司资料草稿与参考模板站生成企业站，只采用资料中的事实。 */
+export async function createSiteFromMaterials(
+  input: CreateSiteFromMaterialsInput,
+  access: CrawlAccess,
+  actor: string = access.actor
+): Promise<TenantSiteItem> {
+  const root = resolveWorkspaceRoot();
+  const paths = resolveTenantWorkspacePaths(root, input.slug);
+  if (existsSync(paths.dossierFile)) {
+    throw new AdminHttpError(409, `站点标识 "${input.slug}" 已存在`);
+  }
+  let dossier: EnterpriseDossier;
+  let gaps: MaterialsGap[];
+  try {
+    ({ dossier, gaps } = buildDossierFromMaterials(input.materials, {
+      tenantId: input.slug,
+      domain: input.domain,
+      locales: input.locales,
+      defaultLocale: input.default_locale,
+    }));
+  } catch (error) {
+    if (error instanceof MaterialsIncompleteError) {
+      throw new AdminHttpError(422, `请补全：${error.missing.join("、")}`);
+    }
+    throw new AdminHttpError(422, "资料草稿未通过企业档案校验，请核对字段格式");
+  }
+  const stagedUpload = input.upload_id
+    ? inspectMaterialUpload(input.upload_id, actor)
+    : null;
+  const generatedAt = new Date().toISOString();
+  const siteName =
+    dossier.brandName.zh ?? dossier.brandName[dossier.defaultLocale] ?? dossier.legalName;
+  const supplement = buildMaterialsSupplement(input.materials, gaps, {
+    siteName,
+    slug: input.slug,
+    generatedAt,
+  });
+
+  const created = await provisionTenantSite({
+    slug: input.slug,
+    dossier,
+    access,
+    referenceUrl: input.reference_url || undefined,
+    designOverrides: input.design_overrides,
+    recordStylesheets: true,
+    pendingFacts: gaps.map((gap) => gap.label),
+    beforeProvision: () => {
+      // 抓取耗时期间暂存可能过期，开通前再核一次，并提取内嵌产品/工厂实拍图写入 raw-media。
+      if (input.upload_id) {
+        const verified = inspectMaterialUpload(input.upload_id, actor);
+        enrichDossierWithMaterialMedia({
+          dossier,
+          sourceDirs: [join(verified.dir, "files"), join(verified.dir, "media"), paths.rawMediaDir],
+          rawMediaDir: paths.rawMediaDir,
+        });
+      } else if (stagedUpload) {
+        enrichDossierWithMaterialMedia({
+          dossier,
+          sourceDirs: [join(stagedUpload.dir, "files"), join(stagedUpload.dir, "media"), paths.rawMediaDir],
+          rawMediaDir: paths.rawMediaDir,
+        });
+      }
+    },
+    afterProvision: (workspacePaths) => {
+      mkdirSync(workspacePaths.rawDir, { recursive: true });
+      writeFileSync(
+        join(workspacePaths.rawDir, "materials-draft.json"),
+        JSON.stringify(input.materials, null, 2),
+        "utf8"
+      );
+      if (supplement) {
+        const stored: StoredSupplement = { generated_at: generatedAt, gaps };
+        writeFileSync(join(workspacePaths.rawDir, SUPPLEMENT_MARKDOWN), supplement, "utf8");
+        writeFileSync(join(workspacePaths.rawDir, SUPPLEMENT_JSON), JSON.stringify(stored, null, 2), "utf8");
+      }
+      if (input.upload_id) {
+        claimMaterialUpload(input.upload_id, actor, join(workspacePaths.rawDir, "materials"));
+      }
+    },
+  });
+  return gaps.length ? { ...created, pending_facts: gaps.map((gap) => gap.label) } : created;
 }
 
 /** 按 SHA-256 受管清单增量同步或刷新工作区内的双态企业独立站工程。 */
@@ -398,6 +596,17 @@ export async function ejectTenantStandalone(
   slug: string,
   options: { force?: boolean } = {}
 ): Promise<WorkspaceSyncResult> {
+  const root = resolveWorkspaceRoot();
+  const dossier = loadTenantDossier(slug);
+  const blueprint = await readBlueprint(slug);
+  const site = new SiteGeneratorEngine().compileSiteManifest(dossier, blueprint);
+  const quality = evaluateSiteQuality({ dossier, blueprint, site, workspaceRoot: root });
+  if (!quality.deliverable) throw new AdminHttpError(409, "交付被阻止：" + quality.blockers.join("；"));
+  return syncTenantWorkspace(slug, options);
+}
+
+/** 仅刷新本地预览和双态模板，不将同步结果视为交付验收。 */
+export async function syncTenantWorkspace(slug: string, options: { force?: boolean } = {}): Promise<WorkspaceSyncResult> {
   const root = resolveWorkspaceRoot();
   const dossier = loadTenantDossier(slug);
   const blueprint = await readBlueprint(slug);
@@ -430,6 +639,7 @@ export async function previewReferenceBlueprint(
   });
   const analyzed = ingestor.analyzeHtmlToBlueprint(scraped.rawHtml, {
     sourceUrl: referencePath(scraped.url),
+    cssTexts: scraped.stylesheets ?? [],
   });
 
   return {
@@ -437,6 +647,7 @@ export async function previewReferenceBlueprint(
     extraction_mode: scraped.mode,
     collected_at: new Date().toISOString(),
     blueprint: analyzed.blueprint,
+    insights: analyzed.insights,
     matched_blocks: analyzed.matchedBlocks,
     unmatched_sections: analyzed.unmatchedSectionsForForge,
   };

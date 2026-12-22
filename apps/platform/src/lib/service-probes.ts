@@ -1,8 +1,11 @@
 /**
  * @file 任务中心服务自检
  * @description 只读已配置服务的元数据。Rakazo 只核对服务端确认属于本站和当前 Bot 的任务状态，缺少凭据证明时仅探测根地址。
+ * 选用本机 Codex CLI 时只核对登录状态，不发送资料，也不产生模型调用。
  */
 import { getCrawlerStatus } from "@siteforge/adapters";
+import { getAgentStatus } from "@siteforge/adapters/src/agent";
+import { probeCodexCli } from "@siteforge/adapters/src/codex-cli";
 import { getMastraStatus } from "@siteforge/adapters/src/mastra";
 import { getRakazoStatus } from "@siteforge/adapters/src/rakazo";
 import type { ServiceProbe } from "@siteforge/contracts";
@@ -155,7 +158,17 @@ async function probe(name: Service, validatedTaskId?: string): Promise<ServicePr
   return { name, ...result, checked_at: new Date().toISOString() };
 }
 
+/** 本机 Codex CLI 没有远端地址，只检查登录状态。 */
+async function probeLocalAgent(): Promise<ServiceProbe> {
+  const result = await probeCodexCli();
+  return { name: "Codex CLI", ...result, checked_at: result.status === "unchecked" ? null : new Date().toISOString() };
+}
+
 /** 只由服务端传入经本站、当前 Bot 及已完成复核记录核验的任务号，不接受用户提供的编号。 */
 export function probeServices(validatedTaskId?: string): Promise<ServiceProbe[]> {
-  return Promise.all([probe("Crawler Hub"), probe("Mastra"), probe("Rakazo Tasks", validatedTaskId)]);
+  return Promise.all([
+    probe("Crawler Hub"),
+    getAgentStatus().provider === "codex-cli" ? probeLocalAgent() : probe("Mastra"),
+    probe("Rakazo Tasks", validatedTaskId),
+  ]);
 }

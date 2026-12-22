@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { MastraError, runMastraTask } from "@siteforge/adapters/src/mastra";
+import { AgentError, runAgentTask } from "@siteforge/adapters/src/agent";
 import { ReviewError, runRakazoReview } from "@siteforge/adapters/src/rakazo";
 import {
   ReviewOutputSchema, ReviewerOutputSchema, ReviewRunSchema,
@@ -22,7 +22,7 @@ export function reviewerVersion(mode: ReviewRequest["mode"]) {
   return createHash("sha256").update(JSON.stringify([
     "siteforge-review-v1",
     mode !== "bot" && [env.AGENT_PROVIDER, env.MASTRA_API_URL, env.MASTRA_ASSISTANT_ENGINE, env.MASTRA_ENGINE,
-      env.MASTRA_AGY_WORKFLOW_ID, env.MASTRA_CODEX_WORKFLOW_ID],
+      env.MASTRA_AGY_WORKFLOW_ID, env.MASTRA_CODEX_WORKFLOW_ID, env.CODEX_CLI_MODEL, env.CODEX_CLI_REASONING],
     mode !== "mastra" && [env.REVIEWER_PROVIDER, env.RAKAZO_URL, env.RAKAZO_SITEFORGE_BOT],
   ])).digest("hex");
 }
@@ -96,7 +96,7 @@ export async function requestAdvice(stage: "mastra" | "bot", checks: Checks, sig
     },
   };
   const result = stage === "mastra"
-    ? await runMastraTask(instructions, signal, outputSchema) : await runRakazoReview(instructions, signal);
+    ? await runAgentTask(instructions, signal, outputSchema) : await runRakazoReview(instructions, signal);
   signal.throwIfAborted();
   try {
     if (result.text.length > 16_000 || !result.runId || result.runId.length > 200) throw new Error();
@@ -124,7 +124,7 @@ export async function runReview(
     if (latest?.state === "planning" || latest?.state === "reviewing") throw busy;
     if (latest?.state === "complete" && latest.area === input.area && latest.mode === input.mode) return current;
     const { mastra, bot } = snapshot.automation;
-    if (input.mode !== "bot" && mastra !== "configured") throw new AdminHttpError(503, "Mastra 未配置");
+    if (input.mode !== "bot" && mastra !== "configured") throw new AdminHttpError(503, "AI 分析服务未配置");
     if (input.mode !== "mastra" && bot !== "configured") throw new AdminHttpError(503, "Rakazo 未配置");
     const checks = snapshot.checks.filter(check => input.area === "all" || check.area === input.area);
     if (!checks.length) throw new AdminHttpError(400, "没有可用检查项");
@@ -153,10 +153,10 @@ export async function runReview(
       stop.throwIfAborted();
       if (run.state !== "stale") run.state = (await inspectWorkspace(slug)).revision === run.revision ? "complete" : "stale";
     } catch (error) {
-      const stage = run.state === "planning" ? "Mastra" : "Rakazo";
+      const stage = run.state === "planning" ? "AI 分析" : "Rakazo";
       run.state = "failed";
       run.error = stop.aborted ? "任务已取消或超时" :
-        error instanceof MastraError || error instanceof ReviewError ? error.message :
+        error instanceof AgentError || error instanceof ReviewError ? error.message :
         error instanceof AdminHttpError && error.status === 502 ? stage + " " + error.message :
         stage + " 任务未完成，请核对服务配置和任务状态后重试";
     }

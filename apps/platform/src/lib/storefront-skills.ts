@@ -1,0 +1,132 @@
+import type { CompiledTenantSite, EnterpriseDossier, SiteSkillQualitySummary } from "@siteforge/contracts";
+import { BlockMediaImageSchema } from "@siteforge/blocks";
+import { z } from "zod";
+
+const breadcrumbList = z.array(z.object({ item: z.string(), name: z.string(), position: z.number() }));
+
+// 固定取自项目 .agents/skills 的建站规则。外部手册中的工具调用、联网和营销流程不进入运行时。
+const guidance = {
+  "site-architecture": "按买家目的安排简短主导航。首页到品类再到详情，每级可回溯。有系列和款号时并列提供浏览与检索，证据不足不得猜分类。",
+  copywriting: "首屏用短标题说明品牌和品类，保留事实限定词。集团标题避免单款货号。每款用不同的选购要点，数字紧跟所属地点和统计范围。",
+  cro: "先确定买家需要查目录、看实证还是比规格。主按钮给出明确下一步，询盘保留语言、型号、规格和来源，禁止承诺价格或交期。",
+  "ai-seo": "摘要要能独立理解。将可追溯参数或细节写为采购者的具体问题和直接回答。缺证据时保留待核查，不跨款复制答案。",
+  "seo-audit": "首页解决品牌定位，系列页解释选择范围，款式页说明具体差异。检查同语言标题和摘要是否重复，保留对等译文链接。",
+  schema: "面包屑对应真实入口。产品名称、编号与问答必须跟可见事实一致。禁止代写交易、评级、合作或认证信息。",
+  "modern-web-guidance": "首屏突出主图和主动作，其他图片保留宽高与替代文字。移动端保留足够触控区、可见焦点、语义链接，实测加载与交互。",
+};
+
+/** 精修阶段只提供与建站补丁有关的简短规则，短上下文引擎同样完整接收。 */
+export function storefrontSkillGuidance(): string {
+  return Object.entries(guidance).map(([id, rule]) => `[${id}] ${rule}`).join("\n");
+}
+
+/** 以实际清单检查建站规则，区分未适用和未通过，不替代原件复核或浏览器实测。 */
+export function inspectStorefrontSkills(dossier: EnterpriseDossier, site: CompiledTenantSite, version: "v1" | "v2" = "v2") {
+  type Result = NonNullable<SiteSkillQualitySummary["skill_checks"]>[number];
+  const checks = new Map<string, Result>();
+  const pages = new Map(site.pages.map(page => [page.route, page]));
+  const products = new Map(dossier.products.map(product => [product.slug, product]));
+  const descriptions = new Set<string>();
+  const deep = version === "v2";
+  const childLinks = new Map<string, Set<string>>();
+  const models = new Set(dossier.products.map(p => p.sku?.trim().toLowerCase()).filter(Boolean));
+  if (deep) {
+    for (const page of site.pages) {
+      if (page.pageType !== "category-index" && page.pageType !== "home") continue;
+      const category = page.pageType === "category-index";
+      const grid = page.blocks.find(b => b.blockType === (category ? "ProductShowcaseGridBlock" : "CategoryMatrixBlock"));
+      const entries = category ? grid?.props.products : grid?.props.categories;
+      const links = new Set<string>();
+      if (Array.isArray(entries)) for (const row of entries) {
+        if (row && typeof row === "object" && typeof row.href === "string") links.add(row.href);
+      }
+      childLinks.set(page.route, links);
+    }
+  }
+  const titles = new Set<string>();
+  /** 每项保留少量异常路由，避免大型目录撑大后台响应。 */
+  function check(skill: keyof typeof guidance, label: string, route: string, pass: boolean) {
+    let row = checks.get(skill);
+    if (!row) {
+      row = { skill, label, checked: 0, failed: 0, examples: [] };
+      checks.set(skill, row);
+    }
+    row.checked++;
+    if (!pass) {
+      row.failed++;
+      if (row.examples.length < 3) row.examples.push(route);
+    }
+  }
+  for (const page of site.pages) {
+    const { route, locale, blocks } = page;
+    const hero = blocks.find(block => block.blockType === "HeroMetricsBlock")?.props;
+    const title = locale + "/" + page.title.trim().toLowerCase();
+    const description = locale + "/" + page.description.trim().toLowerCase();
+    check("seo-audit", "同语言标题与摘要去重", route, Boolean(page.title.trim() && page.description.trim())
+      && !descriptions.has(description) && !titles.has(title));
+    descriptions.add(description);
+    titles.add(title);
+    if (page.pageType === "home") {
+      const title = String(hero?.headline ?? "").trim();
+      check("copywriting", deep ? "首页主张有实义且摘要一致" : "首页摘要对应首屏主张", route,
+        Boolean(hero?.subheadline) && page.description === hero?.subheadline &&
+        (!deep || Boolean(title && !models.has(title.toLowerCase()) && title !== hero?.subheadline)));
+    }
+    if (page.pageType === "home" || page.pageType === "product-detail") {
+      const contact = "/" + locale + "/contact";
+      const expected = page.pageType === "home" ? contact : contact + "?product=" + route.split("/").at(-1);
+      const output = pages.get(contact)?.blocks.find(b => b.blockType === "RfqInquiryFormBlock");
+      const input = blocks.find(b => b.blockType === "RfqInquiryFormBlock")?.props.product;
+      const product = products.get(route.split("/").at(-1) ?? "");
+      const context = page.pageType === "home" || Boolean(product && input && typeof input === "object" &&
+        "sourcePage" in input && input.sourcePage === route && "productName" in input && input.productName === hero?.headline &&
+        "sku" in input && input.sku === (product.sku ?? ""));
+      check("cro", deep ? "询盘入口、语言与产品上下文" : "询盘入口与目标表单", route,
+        hero?.primaryCtaHref === expected && Boolean(output) && (!deep || Boolean(context &&
+          output?.props.tenantId === dossier.tenantId && output.props.locale === locale &&
+          output.props.submitEndpoint === "/api/inquiries" && String(hero?.primaryCtaLabel ?? "").trim())));
+    }
+    if (page.pageType === "product-detail") {
+      const product = products.get(route.split("/").at(-1) ?? "");
+      const parent = "/" + locale + "/categories/" + product?.categorySlug;
+      check("site-architecture", deep ? "首页、所属分类与详情双向可达" : "产品返回所属分类", route,
+        pages.has(parent) && hero?.secondaryCtaHref === parent &&
+        (!deep || Boolean(childLinks.get("/" + locale)?.has(parent) && childLinks.get(parent)?.has(route))));
+      const entity = page.jsonLdGraph.find(node => node["@type"] === "Product");
+      const crumbs = breadcrumbList.safeParse(page.jsonLdGraph.find(node => node["@type"] === "BreadcrumbList")?.itemListElement).data;
+      check("schema", deep ? "产品编号、分类与面包屑一致" : "分类链接与面包屑一致", route,
+        (!deep || (entity?.sku ?? "") === (product?.sku ?? "")) && crumbs?.length === 3
+        && crumbs.every((crumb, index) => crumb.position === index + 1)
+        && crumbs[0].item === pages.get("/" + locale)?.canonicalUrl
+        && crumbs[1]?.item === pages.get(parent)?.canonicalUrl && crumbs[1]?.name === hero?.secondaryCtaLabel
+        && crumbs[2]?.item === page.canonicalUrl && crumbs[2]?.name === hero?.headline);
+      const original = product?.summaries[locale]?.trim();
+      check("ai-seo", deep ? "产品实体、页面与同语种原始摘要一致" : "产品实体与可见摘要一致", route,
+        Boolean(hero?.subheadline) && (!deep || Boolean(original && original === page.description.trim()))
+        && entity?.name === hero?.headline && entity?.description === hero?.subheadline
+        && page.description === hero?.subheadline);
+    }
+    const first = blocks[0];
+    const cards = first?.props.products;
+    const card: unknown = Array.isArray(cards) ? cards[0] : undefined;
+    const image = first?.blockType === "HeroMetricsBlock" ? first.props.heroImage
+      : card && typeof card === "object" && "image" in card ? card.image : undefined;
+    const images: unknown[] = image ? [image] : [];
+    if (deep) for (const block of blocks) {
+      const { gallery, categories, products } = block.props;
+      if (Array.isArray(gallery)) images.push(...gallery);
+      for (const rows of [categories, products]) if (Array.isArray(rows)) {
+        for (const row of rows) if (row && typeof row === "object" && (row.coverImage || row.image)) {
+          images.push(row.coverImage ?? row.image);
+        }
+      }
+    }
+    if (images.length) {
+      check("modern-web-guidance", deep ? "主图、目录和画廊尺寸与替代文字" : "首图尺寸与替代文字", route, images.every(asset => {
+        const parsed = BlockMediaImageSchema.safeParse(asset);
+        return parsed.success && parsed.data.width > 0 && parsed.data.height > 0 && Boolean(parsed.data.alt.trim());
+      }));
+    }
+  }
+  return [...checks.values()];
+}

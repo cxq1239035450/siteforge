@@ -4,6 +4,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { AgentError } from "./agent-error";
 
 const GRACE_MS = 60_000;
 const AGY_INLINE_LIMIT = 8_000;
@@ -40,7 +41,7 @@ const AgyEnvelopeSchema = z.object({
   response: z.unknown().optional(),
 });
 
-export class MastraError extends Error {}
+export class MastraError extends AgentError {}
 class RequestTimeout extends MastraError {}
 
 /** 只从服务端环境读取已声明的工作流配置。 */

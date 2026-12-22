@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import siteData from "../../../data/site.json";
 import { BlockRenderer, type StandaloneBlock } from "../../../components/BlockRenderer";
+import { resolveStorefrontTheme } from "../../../lib/storefront-theme";
 
 export const dynamicParams = false;
 
@@ -78,18 +79,16 @@ export default async function StandaloneStorefrontPage({
   const navItems = navMap[locale] ?? [];
   const suffixAfterLocale = slug && slug.length > 0 ? `/${slug.join("/")}` : "";
   const fl = FOOTER_LABELS[locale] ?? FOOTER_LABELS.en;
+  const theme = resolveStorefrontTheme(
+    siteData.designTokens as unknown as Record<string, unknown>
+  );
 
   return (
     <div
       lang={locale}
       className="sf-storefront"
-      style={
-        {
-          "--sf-primary": siteData.designTokens.primaryColor,
-          "--sf-accent": siteData.designTokens.accentColor,
-          "--sf-surface": siteData.designTokens.surfaceColor,
-        } as React.CSSProperties
-      }
+      {...theme.dataAttributes}
+      style={theme.style as React.CSSProperties}
     >
       <script
         type="application/ld+json"

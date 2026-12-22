@@ -25,6 +25,9 @@
     "site:eject": "tsx apps/cli/src/index.ts eject",
     "site:audit": "tsx apps/cli/src/index.ts audit",
     "site:maintain": "tsx apps/cli/src/index.ts maintain",
+    "bench:capture": "node --env-file=.env.siteforge-local --import tsx tools/bench/capture.ts",
+    "bench:score": "node --import tsx tools/bench/score.ts",
+    "bench:runtime": "node --import tsx tools/bench/runtime.ts",
     "test": "vitest run",
     "typecheck": "pnpm --filter @siteforge/platform typecheck"
   },

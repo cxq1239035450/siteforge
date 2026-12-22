@@ -65,7 +65,7 @@ export function TaskDetails({ task, isAdmin, onClose }: {
         <dt>服务调用</dt><dd>{task.units} 次 · 预估 {yuan.format(task.cost)}</dd>
         <dt>任务 ID</dt><dd><code>{task.id}</code></dd>
         {isAdmin && task.provider_id && <><dt>外部任务 ID</dt><dd><code>{task.provider_id}</code></dd></>}
-        {isAdmin && run?.plan && <><dt>Mastra 运行号</dt><dd><code>{run.plan.runId}</code></dd></>}
+        {isAdmin && run?.plan && <><dt>AI 分析运行号</dt><dd><code>{run.plan.runId}</code></dd></>}
         {isAdmin && run?.review && <><dt>Bot 任务号</dt><dd><code>{run.review.runId}</code></dd></>}
         <dt>版本</dt><dd><code>{task.revision}</code></dd>
       </dl>

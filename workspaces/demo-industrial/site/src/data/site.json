@@ -1,6 +1,6 @@
 {
   "tenantId": "demo-industrial",
-  "generatedAt": "2026-12-15T08:57:41.166Z",
+  "generatedAt": "2026-12-22T02:18:30.695Z",
   "domain": "https://example-automation.com",
   "hostnames": [
     "example-automation.com",
@@ -40,7 +40,12 @@
     "surfaceColor": "#F8FAFC",
     "neutralPalette": "slate",
     "headingFont": "Geist",
-    "bodyFont": "Inter"
+    "bodyFont": "Inter",
+    "textColor": "#0F172A",
+    "radius": "soft",
+    "headerStyle": "light",
+    "heroVariant": "split",
+    "cardStyle": "bordered"
   },
   "navigation": {
     "en": [

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "tenantId": "demo-industrial",
-  "templateVersion": "nextjs16-dual-v1",
-  "syncedAt": "2026-12-15T08:57:41.212Z",
+  "templateVersion": "nextjs16-dual-v2",
+  "syncedAt": "2026-12-22T02:18:30.705Z",
   "managedFiles": {
     "package.json": {
       "sha256": "37e8c5c0fc8b7383f541fb1c34a5f8e7c979257e3cb66203d9f1cc235b6f6598",
@@ -45,7 +45,7 @@
       "policy": "template"
     },
     "src/app/globals.css": {
-      "sha256": "1e7ce4fa454ac0272590e82315af292337f6a61f4aca1a591871648f014d3ca9",
+      "sha256": "a7b2f6e6a62ca831f3fdecee9d8c140cb61a398c8d82b7712a785ae22122f281",
       "policy": "template"
     },
     "src/components/RfqFormClient.tsx": {
@@ -53,7 +53,11 @@
       "policy": "template"
     },
     "src/components/BlockRenderer.tsx": {
-      "sha256": "4c5237e74da40fd9c45b33a8b06e66e6cca49fb20d773f41021327ddf5b4fc79",
+      "sha256": "452b2f12993d027ac2a71dbb3d201804e0a01b73518dd6793c99bd4169c97116",
+      "policy": "template"
+    },
+    "src/lib/storefront-theme.ts": {
+      "sha256": "3a0dbff55f1cf85342546c0cf38f19e34ca4b34cfd24ee64d1c0bd75ee309017",
       "policy": "template"
     },
     "src/app/layout.tsx": {
@@ -65,7 +69,7 @@
       "policy": "template"
     },
     "src/app/[locale]/[[...slug]]/page.tsx": {
-      "sha256": "2d02ce2e64061d459043ea5318fdb548047b9544c8e89765e9946ba41d5e2ac5",
+      "sha256": "37dd1b7d0376d6c87e6282f13d4f98d298a64a15e9d1cc7b485c06266927575b",
       "policy": "template"
     },
     "src/app/api/healthz/route.ts": {
@@ -85,11 +89,11 @@
       "policy": "data-always"
     },
     "public/sitemap.xml": {
-      "sha256": "a817588ee8eebdaca3f47f973e1403c64a940cb2fff8ade0ae6447efdddedacf",
+      "sha256": "1812e0da9542229eefa51a0d9d1e070acda4758507d90072beb40e1a037fdbe6",
       "policy": "data-always"
     },
     "src/data/site.json": {
-      "sha256": "648dbdba91a0c5571a71566b3d5f6996e79de240ffe81f7edd41557d14eb8df6",
+      "sha256": "610372d2849a222b7188f6ca82c42dd246ab9966a57ef44dc4b218342b333de8",
       "policy": "data-always"
     }
   }

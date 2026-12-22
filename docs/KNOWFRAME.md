@@ -24,6 +24,7 @@ pnpm dev:knowframe
 | Crawler Hub | `CRAWLER_PROVIDER=crawler-hub`、`CRAWLER_HUB_URL`、`CRAWLER_HUB_API_KEY` | 走单页 Firecrawl 任务与批次轮询。需要 rawHtml 或 html，单独提供 Markdown 时终止。 |
 | 独立抓取 | `CRAWLER_PROVIDER=firecrawl`、`FIRECRAWL_API_URL`、`FIRECRAWL_API_KEY`，或显式选择 `direct` | 无提供方和服务地址时默认直连。远端失败不会自动降级。仅 CLI 的蓝图命令支持本地 HTML。 |
 | Mastra | `AGENT_PROVIDER=mastra`、`MASTRA_API_URL`、可选 `MASTRA_API_KEY` | 引擎优先用 `MASTRA_ASSISTANT_ENGINE`，其次 `MASTRA_ENGINE`，默认 agy。可配置 `MASTRA_AGY_WORKFLOW_ID`、`MASTRA_CODEX_WORKFLOW_ID`，默认 agy-task、codex-task。 |
+| 本机 Codex CLI | `AGENT_PROVIDER=codex-cli`，可选 `CODEX_CLI_PATH`、`CODEX_CLI_MODEL`、`CODEX_CLI_REASONING`（默认 low）、`CODEX_CLI_TIMEOUT_MS`（默认 300000）、`CODEX_CLI_CONCURRENCY`（默认 2） | 替代 Mastra 承担资料解析和智能复核的分析阶段，两者只能选一，不会自动降级。需先在运行服务的账号下执行 `codex login`。每次任务在独立空目录中以 `codex exec` 运行：只读沙箱、忽略用户配置（不加载 MCP、插件、钩子）、关闭联网搜索与命令工具、不保存会话，提示词经标准输入传入，子进程只继承系统与登录所需环境变量。npm 安装的 `.cmd` 垫片不能直接使用，请把 `CODEX_CLI_PATH` 指向原生可执行文件。 |
 | Rakazo | `REVIEWER_PROVIDER=rakazo`、`RAKAZO_URL`、`RAKAZO_API_KEY`、`RAKAZO_SITEFORGE_BOT` | 联动启动默认使用已创建的「SiteForge 站点复核」，不再复用情报评分 Bot。普通启动需显式指定。 |
 
 更换 Bot 可在启动前设置 `$env:RAKAZO_SITEFORGE_BOT = "已创建的站点复核 Bot 名称"`。独立 Bot 应仅按当前请求所附检查证据返回 JSON。原情报评分 Bot 可能仍按情报维度返回 pass 或 fail，这类结果会被拒收。不要放宽校验来适配旧结果。
@@ -60,7 +61,7 @@ pnpm dev:knowframe
 | 源自 KnowFrame | SiteForge 技能 | 回归入口 |
 | --- | --- | --- |
 | knowframe-intelligence | [采集与证据](../.agents/skills/siteforge-intelligence/SKILL.md) | `tests/crawler-bridge.test.ts` |
-| knowframe-ai | [分析与编排](../.agents/skills/siteforge-ai/SKILL.md) | `tests/mastra-bridge.test.ts` |
+| knowframe-ai | [分析与编排](../.agents/skills/siteforge-ai/SKILL.md) | `tests/mastra-bridge.test.ts`、`tests/codex-cli.test.ts` |
 | knowframe-review | [复核与审批](../.agents/skills/siteforge-review/SKILL.md) | `tests/rakazo-bridge.test.ts` |
 
 `tests/automation-review.test.ts` 使用临时站点和模拟 HTTP 检查双角色、资料版本、跨站隔离、重复提交及错误回复。生产启用前用授权的公开演示页和专用 Bot 小范围验收，核对抓取 HTML、Mastra 输出、Bot 决议、失败提示、租户只读权限和费用。配置检查及模拟测试均不代表生产服务已经连通。

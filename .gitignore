@@ -18,7 +18,10 @@ workspaces/*/site/.build-stash/
 workspaces/*/site/.git/
 workspaces/*/site/data/inquiries/
 **/data/admin/
+**/data/material-uploads/
 output-sites/
 *.tsbuildinfo
 *.log
 .DS_Store
+bench/snapshots/
+bench/reports/

@@ -1,3 +1,5 @@
+import { evaluateSiteQuality } from "../../platform/src/lib/site-designer-skill";
+import { runSiteBuild } from "../../platform/src/lib/site-build-orchestrator";
 import { readFileSync, existsSync } from "node:fs";
 import { EnterpriseDossierSchema, TemplateBlueprintSchema } from "@siteforge/contracts";
 import {
@@ -65,9 +67,17 @@ async function main() {
       const scraped = await firecrawl.extractSiteStructure(arg1);
       const analysis = ingestor.analyzeHtmlToBlueprint(scraped.rawHtml, {
         sourceUrl: arg1.startsWith("http") ? arg1 : undefined,
+        cssTexts: scraped.stylesheets,
       });
       console.log(`  Extraction Mode  : ${scraped.mode}`);
       console.log(`  Design Tokens    :`, analysis.blueprint.designTokens);
+      console.log(`  Token Sources    :`, analysis.insights.tokenSources);
+      console.log(`  Fonts            : [${analysis.insights.fonts.join(", ")}]`);
+      console.log(`  Stylesheets      : inline ${analysis.insights.stylesheets.inline}, external ${analysis.insights.stylesheets.external}`);
+      console.log(`  Nav Kinds        : [${analysis.insights.navKinds.join(", ")}]`);
+      console.log(
+        `  Section Outline  : ${analysis.insights.sectionOutline.map((s) => `${s.pattern}->${s.blockType ?? "forge"}`).join(" | ")}`
+      );
       console.log(`  Matched Blocks   : [${analysis.matchedBlocks.join(", ")}]`);
       console.log(
         `  Open-Lovable Forge Queue (${analysis.unmatchedSectionsForForge.length}):`,
@@ -93,12 +103,42 @@ async function main() {
       for (const slug of targets) {
         const dossier = loadDossier(slug);
         const blueprint = await loadBlueprint(slug, ingestor);
-        const res = generator.provisionWorkspace({
-          workspaceRoot,
-          dossier,
-          blueprint,
-          forceTemplateSync: force,
-        });
+        if (command === "eject") {
+          const quality = evaluateSiteQuality({ dossier, blueprint, workspaceRoot, site: generator.compileSiteManifest(dossier, blueprint) });
+          if (!quality.deliverable) throw new Error("交付被阻止：" + quality.blockers.join("；"));
+        }
+        let res: ReturnType<typeof generator.provisionWorkspace>;
+        if (command === "provision") {
+          const hasBlueprint = existsSync(resolveTenantWorkspacePaths(workspaceRoot, slug).blueprintFile);
+          const build = await runSiteBuild({
+            workspaceRoot,
+            slug,
+            mode: "rebuild",
+            source: "cli",
+            dossier,
+            forceTemplateSync: force,
+            collectReference: async () => ({
+              blueprint,
+              skipped: true,
+              summary: hasBlueprint ? "沿用工作区已存蓝图" : "未找到已存蓝图，使用平台基础模板",
+            }),
+          });
+          res = build.workspace;
+          console.log(`\n[SiteForge v2] Build run ${build.run.run_id} → ${build.run.outcome} (score ${build.run.quality.total_score})`);
+          for (const s of build.run.steps) {
+            console.log(`  ${s.code} ${s.status.padEnd(7)} ${String(s.duration_ms).padStart(5)}ms  ${s.summary}`);
+          }
+          for (const f of build.run.open_findings) {
+            console.log(`  ! [${f.owner}] ${f.message}`);
+          }
+        } else {
+          res = generator.provisionWorkspace({
+            workspaceRoot,
+            dossier,
+            blueprint,
+            forceTemplateSync: force,
+          });
+        }
         console.log(
           `\n[SiteForge v2] Synced workspace "${res.site.tenantId}" (Next.js 16 generateStaticParams + standalone dual-mode)`
         );

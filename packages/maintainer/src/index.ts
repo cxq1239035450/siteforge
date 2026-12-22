@@ -115,8 +115,14 @@ export class MaintainerEngine {
         internalHrefs.push(nav.href);
       }
       for (const b of p.blocks) {
+        const links: unknown[] = [b.props.featuredLink];
+        if (Array.isArray(b.props.collectionLinks)) links.push(...b.props.collectionLinks);
+        for (const link of links) {
+          if (link && typeof link === "object" && "href" in link && typeof link.href === "string")
+            internalHrefs.push(link.href);
+        }
         if (typeof b.props.primaryCtaHref === "string") {
-          internalHrefs.push(b.props.primaryCtaHref);
+          internalHrefs.push(b.props.primaryCtaHref.split(/[?#]/)[0]);
         }
         if (typeof b.props.secondaryCtaHref === "string") {
           internalHrefs.push(b.props.secondaryCtaHref);
@@ -129,6 +135,11 @@ export class MaintainerEngine {
         if (Array.isArray(b.props.rows)) {
           for (const r of b.props.rows as Array<{ href?: string }>) {
             if (r.href) internalHrefs.push(r.href);
+          }
+        }
+        if (Array.isArray(b.props.products)) {
+          for (const prod of b.props.products as Array<{ href?: string }>) {
+            if (prod.href) internalHrefs.push(prod.href);
           }
         }
       }

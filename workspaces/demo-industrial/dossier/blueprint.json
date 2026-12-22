@@ -7,7 +7,12 @@
     "surfaceColor": "#F8FAFC",
     "neutralPalette": "slate",
     "headingFont": "Geist",
-    "bodyFont": "Inter"
+    "bodyFont": "Inter",
+    "textColor": "#0F172A",
+    "radius": "soft",
+    "headerStyle": "light",
+    "heroVariant": "split",
+    "cardStyle": "bordered"
   },
   "pageLayouts": [
     {

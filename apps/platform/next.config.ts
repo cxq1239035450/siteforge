@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  serverExternalPackages: ["pg", "bullmq"],
+  outputFileTracingIncludes: { "/*": ["./src/components/editorial/*"] },
+  serverExternalPackages: ["pg", "bullmq", "unpdf", "mammoth"],
   transpilePackages: [
     "@siteforge/adapters",
     "@siteforge/contracts",

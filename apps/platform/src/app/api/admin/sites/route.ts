@@ -1,5 +1,8 @@
 import type { NextRequest } from "next/server";
-import { CreateSiteFromDossierInputSchema } from "@siteforge/contracts";
+import {
+  CreateSiteFromDossierInputSchema,
+  CreateSiteFromMaterialsInputSchema,
+} from "@siteforge/contracts";
 import {
   handleAdminApiError,
   okJson,
@@ -9,6 +12,7 @@ import {
 import { adminCrawlAccess } from "../../../../lib/metered-crawl";
 import {
   createAndProvisionSite,
+  createSiteFromMaterials,
   listAuthorizedSites,
 } from "../../../../lib/admin-service";
 
@@ -23,11 +27,18 @@ export async function GET(req: NextRequest) {
   }
 }
 
-/** 核对管理员权限及企业资料后生成站点。 */
+/** 核对管理员权限及企业资料后生成站点；请求体含 materials 时按公司资料草稿建站。 */
 export async function POST(req: NextRequest) {
   try {
     const access = adminCrawlAccess(req);
-    const input = CreateSiteFromDossierInputSchema.safeParse(await req.json().catch(() => null));
+    const body: unknown = await req.json().catch(() => null);
+    if (body && typeof body === "object" && "materials" in body) {
+      const input = CreateSiteFromMaterialsInputSchema.safeParse(body);
+      if (!input.success) throw new AdminHttpError(400, "请检查公司资料草稿与建站参数格式");
+      const created = await createSiteFromMaterials(input.data, access);
+      return okJson(created, 201);
+    }
+    const input = CreateSiteFromDossierInputSchema.safeParse(body);
     if (!input.success) throw new AdminHttpError(400, "请检查企业资料与建站参数格式");
     const created = await createAndProvisionSite(input.data, access);
     return okJson(created, 201);

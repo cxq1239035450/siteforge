@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NextRequest } from "next/server";
 import { CreateSiteFromDossierInputSchema } from "@siteforge/contracts";
 import {
+  findSiteForgeRoot,
   inspectCustomizedSiteFiles,
   resolveTenantWorkspacePaths,
 } from "@siteforge/generator";
@@ -20,6 +21,7 @@ import {
   approveFaqProposal,
   createAndProvisionSite,
   ejectTenantStandalone,
+  syncTenantWorkspace,
   executeSiteMaintenance,
   queryTenantInquiries,
 } from "../apps/platform/src/lib/admin-service";
@@ -134,6 +136,16 @@ describe("单工作区双分区 (dossier + 双态裁剪 site + 哈希防覆盖�
       "src/components/BlockRenderer.tsx",
     ]);
 
+    const beforeSiteJson = JSON.parse(
+      readFileSync(paths.siteCompiledJsonFile, "utf-8")
+    );
+    const beforeFaqCount =
+      beforeSiteJson.pages
+        .find((p: { route: string }) => p.route === "/en")
+        ?.blocks.find(
+          (b: { blockType: string }) => b.blockType === "BuyerFaqAccordionBlock"
+        )?.props.items.length ?? 0;
+
     // 巡检并审批通过一条新 FAQ，应更新 dossier.json 与 site/src/data/site.json，但不覆盖定制代码
     const sweep = await executeSiteMaintenance(slug);
     expect(sweep.proposals.length).toBeGreaterThan(0);
@@ -151,10 +163,11 @@ describe("单工作区双分区 (dossier + 双态裁剪 site + 哈希防覆盖�
     const faqBlock = homeEn.blocks.find(
       (b: { blockType: string }) => b.blockType === "BuyerFaqAccordionBlock"
     );
-    expect(faqBlock.props.items.length).toBe(2);
+    expect(faqBlock.props.items.length).toBe(beforeFaqCount + 1);
 
     // 常规增量同步：报告定制文件已被保护跳过
-    const syncRes = await ejectTenantStandalone(slug);
+    await expect(ejectTenantStandalone(slug)).rejects.toThrow("交付被阻止");
+    const syncRes = await syncTenantWorkspace(slug);
     expect(syncRes.skipped_customized_files).toEqual([
       "src/components/BlockRenderer.tsx",
     ]);
@@ -163,7 +176,7 @@ describe("单工作区双分区 (dossier + 双态裁剪 site + 哈希防覆盖�
     );
 
     // 强制同步 (force: true)：恢复为标准母版并清空定制计数
-    const forcedRes = await ejectTenantStandalone(slug, { force: true });
+    const forcedRes = await syncTenantWorkspace(slug, { force: true });
     expect(forcedRes.skipped_customized_files).toEqual([]);
     expect(readFileSync(customTarget, "utf-8")).not.toContain(
       "VIP CUSTOMIZED COMPONENT"
@@ -193,5 +206,29 @@ describe("单工作区双分区 (dossier + 双态裁剪 site + 哈希防覆盖�
     const queried = queryTenantInquiries(slug, { keyword: "铝合金" });
     expect(queried.total).toBe(1);
     expect(queried.list[0].full_name).toBe("张工 · 华南精密制造");
+  });
+});
+
+describe("数据根目录定位", () => {
+  const original = process.env.SITEFORGE_ROOT;
+  afterEach(() => {
+    if (original === undefined) delete process.env.SITEFORGE_ROOT;
+    else process.env.SITEFORGE_ROOT = original;
+  });
+
+  it("SITEFORGE_ROOT 仅在未显式传入起点时生效，且目录必须存在", () => {
+    const dataRoot = mkdtempSync(join(tmpdir(), "sf-root-"));
+    const other = mkdtempSync(join(tmpdir(), "sf-other-"));
+    mkdirSync(join(other, "workspaces"));
+    try {
+      process.env.SITEFORGE_ROOT = dataRoot;
+      expect(findSiteForgeRoot()).toBe(dataRoot);
+      expect(findSiteForgeRoot(other)).toBe(other);
+      process.env.SITEFORGE_ROOT = join(dataRoot, "missing");
+      expect(findSiteForgeRoot()).not.toBe(join(dataRoot, "missing"));
+    } finally {
+      rmSync(dataRoot, { recursive: true, force: true });
+      rmSync(other, { recursive: true, force: true });
+    }
   });
 });

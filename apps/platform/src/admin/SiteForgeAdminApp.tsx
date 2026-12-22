@@ -16,6 +16,8 @@ import {
 } from "antd";
 import type { MenuProps } from "antd";
 import {
+  ApartmentOutlined,
+  AppstoreOutlined,
   DashboardOutlined,
   DownOutlined,
   ExportOutlined,
@@ -45,6 +47,8 @@ import {
 import { LoginView } from "./views/LoginView";
 import { DashboardView } from "./views/DashboardView";
 import { SitesAndBuilderView } from "./views/SitesAndBuilderView";
+import { TemplateSitesView } from "./views/TemplateSitesView";
+import { AgentArchitectureView } from "./views/AgentArchitectureView";
 import { ProductsDossierView } from "./views/ProductsDossierView";
 import { InquiriesView } from "./views/InquiriesView";
 import { SeoGeoAuditView } from "./views/SeoGeoAuditView";
@@ -56,6 +60,8 @@ import { AccountsView } from "./views/AccountsView";
 const PAGE_LABELS: Record<string, string> = {
   dashboard: "管理总览",
   sites: "站点与建站工坊",
+  templates: "模板站",
+  agents: "Agent 架构",
   products: "产品与事实档案",
   inquiries: "精确询盘",
   "seo-geo": "SEO & GEO 审计",
@@ -83,6 +89,7 @@ export function SiteForgeAdminApp() {
   const [sites, setSites] = useState<TenantSiteItem[]>([]);
   const [selectedSite, setSelectedSite] = useState("");
   const [platformTasks, setPlatformTasks] = useState(false);
+  const [pendingTemplateUrl, setPendingTemplateUrl] = useState("");
 
   /** 刷新当前账号可见的授权站点选择器数据。 */
   const refreshAuthorizedSites = async () => {
@@ -207,6 +214,16 @@ export function SiteForgeAdminApp() {
       key: "sites",
       icon: <GlobalOutlined />,
       label: isAdmin ? "站点与建站工坊" : "我的网站",
+    },
+    {
+      key: "templates",
+      icon: <AppstoreOutlined />,
+      label: "模板站",
+    },
+    {
+      key: "agents",
+      icon: <ApartmentOutlined />,
+      label: "Agent 架构",
     },
     ...(isAdmin
       ? [
@@ -525,6 +542,24 @@ export function SiteForgeAdminApp() {
               <SitesAndBuilderView
                 session={session}
                 onSiteChanged={() => void refreshAuthorizedSites()}
+                onNavigate={setActiveKey}
+                initialReferenceUrl={pendingTemplateUrl}
+                onConsumeInitialReferenceUrl={() => setPendingTemplateUrl("")}
+              />
+            ) : null}
+            {activeKey === "templates" ? (
+              <TemplateSitesView
+                session={session}
+                onNavigate={setActiveKey}
+                onUseTemplate={(url) => {
+                  setPendingTemplateUrl(url);
+                  setActiveKey("sites");
+                }}
+              />
+            ) : null}
+            {activeKey === "agents" ? (
+              <AgentArchitectureView
+                session={session}
                 onNavigate={setActiveKey}
               />
             ) : null}

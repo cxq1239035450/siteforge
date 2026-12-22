@@ -3,6 +3,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CreateSiteFromDossierInputSchema, type ReviewRequest } from "@siteforge/contracts";
+import { fakeCodexSpawn, type FakeRun } from "./fake-codex";
+
+const cp = vi.hoisted(() => ({ spawn: vi.fn() }));
+vi.mock("node:child_process", async (load) => {
+  const real = await load<typeof import("node:child_process")>();
+  cp.spawn.mockImplementation(real.spawn);
+  return { ...real, spawn: cp.spawn };
+});
 import { POST as audit } from "../apps/platform/src/app/api/admin/sites/[slug]/audit/route";
 import { GET, POST } from "../apps/platform/src/app/api/admin/sites/[slug]/review/route";
 import { authenticateAccount } from "../apps/platform/src/lib/admin-auth";
@@ -152,6 +160,34 @@ describe("站点复核完整链路", () => {
     expect(stale.state).toBe("stale");
     expect(stale.plan).toBeUndefined();
     expect(stale.review).toBeUndefined();
+  });
+
+  it("选用本机 Codex CLI 时分析阶段不调用 Mastra HTTP，口令、证据范围与版本校验不变", async () => {
+    vi.stubEnv("AGENT_PROVIDER", "codex-cli");
+    const runs: FakeRun[] = [];
+    let schema = "";
+    const real = cp.spawn.getMockImplementation();
+    cp.spawn.mockImplementation(fakeCodexSpawn((run) => {
+      schema = readFileSync(run.schemaFile!, "utf8");
+      return { output: JSON.stringify(answer(run.stdin)) };
+    }, runs));
+    try {
+      const result = await (await post({ ...request, mode: "mastra" })).json();
+      expect(result.data.latest).toMatchObject({ state: "complete", mode: "mastra", plan: { runId: expect.stringMatching(/^siteforge-codex-/) } });
+      expect(result.data.snapshot.automation).toMatchObject({ mastra: "configured", engine: "codex-cli" });
+      expect(http).not.toHaveBeenCalled();
+      expect(runs).toHaveLength(1);
+      expect(runs[0].args).toContain("--ignore-user-config");
+      expect(JSON.parse(schema).properties.reviewToken.enum).toEqual([answer(runs[0].stdin).reviewToken]);
+      for (const field of [slug, input.contact_email, input.contact_phone, "geo.sources", "fixture-api-key"]) {
+        expect(runs[0].stdin).not.toContain(field);
+      }
+      vi.stubEnv("CODEX_CLI_MODEL", "other-model");
+      const read = await GET(new Request(url, { headers: { authorization: "Bearer " + admin } }), ctx);
+      expect((await read.json()).data.latest.state).toBe("stale");
+    } finally {
+      if (real) cp.spawn.mockImplementation(real);
+    }
   });
 
   it.each(["token", "range", "duplicate", "verdict"])("拒收错误 Bot 回复 %s", async (variant) => {

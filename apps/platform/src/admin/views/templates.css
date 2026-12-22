@@ -1,0 +1,485 @@
+/* ==================== Template Sites Benchmark Gallery ==================== */
+.sf-tpl-filter-card.ant-card {
+  margin-block-end: 20px;
+}
+
+.sf-tpl-filter-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: safe center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  margin-block-end: 14px;
+}
+
+.sf-tpl-dimension-pills {
+  display: flex;
+  flex-wrap: wrap;
+  flex-wrap: balance;
+  gap: 8px;
+}
+
+.sf-tpl-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--adm-border);
+  background: var(--adm-canvas);
+  color: var(--adm-text-secondary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.sf-tpl-pill:hover {
+  border-color: var(--adm-border-strong);
+  background: var(--adm-surface);
+  color: var(--adm-text);
+}
+
+.sf-tpl-pill:focus-visible {
+  outline: 2px solid var(--adm-primary);
+  outline-offset: 2px;
+}
+
+.sf-tpl-pill.is-active {
+  border-color: var(--adm-primary);
+  background: var(--adm-primary-soft);
+  color: var(--adm-primary);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(79, 70, 229, 0.12);
+}
+
+.sf-tpl-pill-dot {
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 50%;
+  flex: 0 0 8px;
+}
+
+.sf-tpl-pill-dot.is-indigo { background: #4f46e5; }
+.sf-tpl-pill-dot.is-violet { background: #7c3aed; }
+.sf-tpl-pill-dot.is-emerald { background: #059669; }
+.sf-tpl-pill-dot.is-sky { background: #0284c7; }
+.sf-tpl-pill-dot.is-amber { background: #d97706; }
+.sf-tpl-pill-dot.is-rose { background: #e11d48; }
+
+.sf-tpl-pill-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 20px;
+  padding-inline: 6px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.06);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sf-tpl-pill.is-active .sf-tpl-pill-count {
+  background: rgba(79, 70, 229, 0.14);
+}
+
+/* ==================== Dimension Section ==================== */
+.sf-tpl-section + .sf-tpl-section {
+  margin-block-start: 28px;
+}
+
+.sf-tpl-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px 20px;
+  margin-block-end: 14px;
+  padding-block-end: 12px;
+  border-block-end: 1px solid var(--adm-border);
+}
+
+.sf-tpl-section-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.sf-tpl-section-head h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.3px;
+  color: var(--adm-text);
+}
+
+.sf-tpl-section-sub {
+  margin: 4px 0 0;
+  color: var(--adm-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.sf-tpl-criteria {
+  font-size: 12px;
+  color: var(--adm-muted);
+  max-inline-size: 46ch;
+}
+
+/* ==================== Subgrid Card Gallery ==================== */
+.sf-tpl-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr));
+  grid-auto-rows: auto;
+  gap: 16px;
+}
+
+.sf-tpl-card {
+  container: tpl-card / inline-size;
+  grid-row: span 4;
+  display: grid;
+  /* Same-cascade fallback before subgrid */
+  grid-template-rows: auto auto 1fr auto;
+  grid-template-rows: subgrid;
+  row-gap: 0;
+  border-radius: 14px;
+  border: 1px solid var(--adm-border);
+  background: var(--adm-surface);
+  box-shadow: var(--adm-shadow-card);
+  overflow: clip;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+}
+
+.sf-tpl-card:hover {
+  border-color: var(--adm-primary-border);
+  box-shadow: var(--adm-shadow-elevated);
+  transform: translateY(-2px);
+}
+
+.sf-tpl-card-media {
+  position: relative;
+  padding: 12px 12px 0;
+  background: linear-gradient(180deg, #f8fafc 0%, #ffffff 100%);
+}
+
+.sf-tpl-card-media .sf-mini-site {
+  pointer-events: none;
+  user-select: none;
+}
+
+.sf-tpl-rank-badge {
+  position: absolute;
+  inset-block-start: 18px;
+  inset-inline-start: 18px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.3px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.22);
+}
+
+.sf-tpl-rank-badge.is-rank-1 {
+  background: linear-gradient(135deg, #f59e0b, #d97706);
+  color: #ffffff;
+}
+
+.sf-tpl-rank-badge.is-rank-2 {
+  background: linear-gradient(135deg, #475569, #334155);
+  color: #ffffff;
+}
+
+.sf-tpl-rank-badge.is-rank-3 {
+  background: linear-gradient(135deg, #b45309, #92400e);
+  color: #ffffff;
+}
+
+.sf-tpl-card-header {
+  padding: 14px 16px 6px;
+}
+
+.sf-tpl-title-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sf-tpl-card-header h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.2px;
+  color: var(--adm-text);
+  min-inline-size: 0;
+}
+
+.sf-tpl-card-header h3 a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.sf-tpl-card-header h3 a:hover {
+  color: var(--adm-primary);
+  text-decoration: underline;
+}
+
+.sf-tpl-domain-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-block-start: 5px;
+}
+
+.sf-tpl-industry {
+  font-size: 12px;
+  color: var(--adm-muted);
+}
+
+.sf-tpl-card-body {
+  padding: 6px 16px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  min-inline-size: 0;
+}
+
+.sf-tpl-tagline {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--adm-text-secondary);
+  line-height: 1.5;
+}
+
+.sf-tpl-basis {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--adm-muted);
+  line-height: 1.55;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  line-clamp: 2;
+  overflow: clip;
+}
+
+.sf-tpl-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+@container tpl-card (inline-size < 310px) {
+  .sf-tpl-metrics {
+    grid-template-columns: 1fr;
+  }
+}
+
+.sf-tpl-metric {
+  padding: 7px 8px;
+  border-radius: 8px;
+  background: var(--adm-canvas);
+  border: 1px solid var(--adm-border);
+  min-inline-size: 0;
+}
+
+.sf-tpl-metric span {
+  display: block;
+  font-size: 10.5px;
+  color: var(--adm-muted);
+}
+
+.sf-tpl-metric strong {
+  display: block;
+  margin-block-start: 2px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--adm-text);
+  overflow: clip;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sf-tpl-palette-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block-start: 2px;
+}
+
+.sf-tpl-swatches {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.sf-tpl-swatch {
+  inline-size: 16px;
+  block-size: 16px;
+  border-radius: 50%;
+  border: 1px solid rgba(15, 23, 42, 0.18);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.25);
+}
+
+.sf-tpl-font-chip {
+  font-family: var(--adm-mono);
+  font-size: 11px;
+  color: var(--adm-muted);
+}
+
+.sf-tpl-tags {
+  display: flex;
+  flex-wrap: wrap;
+  flex-wrap: balance;
+  gap: 5px;
+}
+
+.sf-tpl-tags .ant-tag {
+  margin-inline-end: 0;
+  font-size: 11.5px;
+}
+
+.sf-tpl-card-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 11px 16px;
+  border-block-start: 1px solid var(--adm-border);
+  background: var(--adm-canvas);
+}
+
+.sf-tpl-footer-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ==================== Detail Drawer ==================== */
+.sf-tpl-drawer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.sf-tpl-drawer-list {
+  margin: 0;
+  padding-inline-start: 18px;
+  display: grid;
+  gap: 7px;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--adm-text-secondary);
+}
+
+.sf-tpl-pattern-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+
+.sf-tpl-pattern-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: var(--adm-canvas);
+  border: 1px solid var(--adm-border);
+  font-size: 13px;
+  color: var(--adm-text-secondary);
+}
+
+.sf-tpl-pattern-icon {
+  color: var(--adm-success);
+  margin-block-start: 2px;
+  flex: 0 0 auto;
+}
+
+/* Quick pick strip inside New Site Builder Step 3 */
+.sf-tpl-quick-pick {
+  margin-block: 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--adm-border);
+  background: var(--adm-canvas);
+}
+
+.sf-tpl-quick-pick-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-block-end: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--adm-text-secondary);
+}
+
+.sf-tpl-quick-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.sf-tpl-quick-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--adm-border);
+  background: var(--adm-surface);
+  color: var(--adm-text-secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.sf-tpl-quick-btn:hover {
+  border-color: var(--adm-primary-border);
+  color: var(--adm-primary);
+  background: var(--adm-primary-soft);
+}
+
+.sf-tpl-quick-btn.is-selected {
+  border-color: var(--adm-primary);
+  background: var(--adm-primary-soft);
+  color: var(--adm-primary);
+  font-weight: 600;
+}
+
+.sf-tpl-quick-dot {
+  inline-size: 9px;
+  block-size: 9px;
+  border-radius: 50%;
+  border: 1px solid rgba(15, 23, 42, 0.16);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sf-tpl-card,
+  .sf-tpl-pill,
+  .sf-tpl-quick-btn {
+    transition: none;
+  }
+  .sf-tpl-card:hover {
+    transform: none;
+  }
+}

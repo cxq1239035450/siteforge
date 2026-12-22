@@ -5,7 +5,9 @@
   "main": "./src/index.ts",
   "types": "./src/index.ts",
   "dependencies": {
+    "@siteforge/blocks": "workspace:*",
     "@siteforge/contracts": "workspace:*",
-    "@siteforge/blocks": "workspace:*"
+    "css-select": "^5.1.0",
+    "node-html-parser": "7"
   }
 }

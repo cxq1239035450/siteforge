@@ -9,7 +9,7 @@ const probes = {
   error: { label: "异常", color: "red" },
   unchecked: { label: "未检查", color: "default" },
 };
-const priceLabels = { crawl: "网页抓取", mastra: "Mastra 分析", bot: "Rakazo Bot" };
+const priceLabels = { crawl: "网页抓取", mastra: "AI 分析", bot: "Rakazo Bot" };
 type Billing = Pick<TaskUsage, "limit" | "prices">;
 
 interface ResourcesProps {

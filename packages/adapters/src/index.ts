@@ -4,13 +4,18 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { fetchCrawlerPage, type CrawlerPage } from "./crawler";
-export { getCrawlerStatus, publicPage as validateCrawlTarget } from "./crawler";
+import { fetchCrawlerPage, fetchPageStylesheets, type CrawlAttempt, type CrawlerPage } from "./crawler";
+export { CrawlerBlockedError, detectChallengePage, getCrawlerStatus, publicPage as validateCrawlTarget } from "./crawler";
+export type { CrawlAttempt, HubEngine } from "./crawler";
 
 export interface FirecrawlScrapeResult {
   url: string;
   mode: CrawlerPage["mode"] | "local-file";
   batchId?: string;
+  /** Hub 模式下实际取得页面的引擎。 */
+  engine?: CrawlerPage["engine"];
+  /** Hub 模式下各引擎的尝试记录。 */
+  attempts?: CrawlAttempt[];
   rawHtml: string;
   sitemapUrls: string[];
   detectedTokens: {
@@ -22,6 +27,10 @@ export interface FirecrawlScrapeResult {
     selectorHint: string;
     heading: string;
   }>;
+  /** 外链样式表的 CSS 文本，仅网页抓取入口会下载。 */
+  stylesheets?: string[];
+  /** 页面引用的样式表地址（含只记录不下载的字体样式表）。 */
+  stylesheetUrls?: string[];
 }
 
 /** 后台 API 使用此入口，不检查或读取本地路径。 */
@@ -33,12 +42,19 @@ export async function extractWebPage(url: string): Promise<FirecrawlScrapeResult
 export class FirecrawlAdapter {
   constructor(private readonly endpoint?: string) {}
 
-  /** 只对公开的 HTTP(S) 页面执行爬虫任务。 */
+  /** 只对公开的 HTTP(S) 页面执行爬虫任务，随后附加下载外链样式表供配色分析。 */
   async extractWebPage(url: string): Promise<FirecrawlScrapeResult> {
     const page = await fetchCrawlerPage(url, this.endpoint);
     const parsed = this.parseRawHtml(page.url, page.rawHtml, page.mode);
     if (page.batchId) parsed.batchId = page.batchId;
+    if (page.engine) parsed.engine = page.engine;
+    if (page.attempts?.length) parsed.attempts = page.attempts;
     if (page.links.length) parsed.sitemapUrls = [...new Set(page.links)];
+    const sheets = await fetchPageStylesheets(page.rawHtml, page.url);
+    if (sheets.urls.length) {
+      parsed.stylesheetUrls = sheets.urls;
+      parsed.stylesheets = sheets.texts;
+    }
     return parsed;
   }
 

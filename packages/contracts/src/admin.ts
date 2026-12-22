@@ -1,6 +1,10 @@
 import { z } from "zod";
+import { MaterialsDraftSchema } from "./index";
 import type {
+  DesignTokens,
+  MaterialsDraft,
   ProductEntity,
+  ReferenceInsights,
   SeoGeoAuditReport,
   TemplateBlueprint,
 } from "./index";
@@ -151,6 +155,32 @@ export interface LoginResult {
   profile: SessionProfile;
 }
 
+export interface SiteSkillDimensionSummary {
+  dimension: string;
+  score: number;
+  max_score: 20;
+  passes: string[];
+  deductions: string[];
+}
+
+/** 建站时自动唤起 siteforge-site-designer Skill 精修后的五维 100 分制质量报告摘要。 */
+export interface SiteSkillQualitySummary {
+  scoring_version?: "v1" | "v2";
+  delivery_blockers?: string[];
+  deliverable?: boolean;
+  skill_id: "siteforge-site-designer";
+  skill_checks?: Array<{ skill: string; label: string; checked: number; failed: number; examples: string[] }>;
+  total_score: number;
+  max_score: 100;
+  grade: string;
+  applied_preset?: string;
+  ai_refined: boolean;
+  real_photos_count: number;
+  generated_visuals_count: number;
+  dimensions: SiteSkillDimensionSummary[];
+  advisories: string[];
+}
+
 export interface TenantSiteItem {
   slug: string;
   name: string;
@@ -168,6 +198,21 @@ export interface TenantSiteItem {
   inquiries_count: number;
   geo_score: number;
   updated_at: string;
+  /** 建站时资料缺失、网站上暂显示「待补充」的条目说明。 */
+  pending_facts?: string[];
+  /** 建站 Skill 五维精修质量报告（满分 100 分）。 */
+  skill_quality?: SiteSkillQualitySummary;
+  /** 最近一次建站总控运行结论，旧站点没有记录时缺省。 */
+  build_outcome?: "deliverable" | "blocked";
+}
+
+/** 建站时生成的待补充资料，content 为资料模板格式的 Markdown。 */
+export interface SiteSupplementPayload {
+  slug: string;
+  file_name: string;
+  generated_at: string;
+  pending_facts: string[];
+  content: string;
 }
 
 export interface WorkspaceSyncResult {
@@ -203,6 +248,55 @@ export const CreateSiteFromDossierInputSchema = z.object({
 export type CreateSiteFromDossierInput = z.infer<
   typeof CreateSiteFromDossierInputSchema
 >;
+
+const HexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+
+/** 基于已核对的公司资料草稿与模板站点建站；只缺品牌名称与公司全称时拒绝，其余缺失项生成待补充资料。 */
+export const CreateSiteFromMaterialsInputSchema = z.object({
+  slug: CreateSiteFromDossierInputSchema.shape.slug,
+  domain: z.string().url(),
+  locales: z.array(z.enum(["en", "zh", "vi"])).min(1),
+  default_locale: z.enum(["en", "zh", "vi"]),
+  reference_url: z.string().url().optional().or(z.literal("")),
+  upload_id: z.string().uuid().optional(),
+  // index.ts 通过 export * 引入本文件，延迟读取避免模块循环初始化时取到未定义的 Schema。
+  materials: z.lazy(() => MaterialsDraftSchema),
+  design_overrides: z
+    .object({ primaryColor: HexColor.optional(), accentColor: HexColor.optional() })
+    .strict()
+    .optional(),
+});
+
+export type CreateSiteFromMaterialsInput = z.infer<
+  typeof CreateSiteFromMaterialsInputSchema
+>;
+
+export interface MaterialFileReport {
+  name: string;
+  kind: "structured" | "ai-extracted" | "manual";
+  status: "parsed" | "empty" | "failed";
+  chars: number;
+  pages?: number;
+  message?: string;
+  /** 来自压缩包时的原始位置，形如「资料.zip/产品/手册.pdf」。 */
+  origin?: string;
+}
+
+/** 压缩包中未解析的文件及原因（格式不支持、超限、加密等）。 */
+export interface MaterialSkippedFile {
+  path: string;
+  reason: string;
+}
+
+/** 资料上传解析结果：草稿仅暂存，建站时才写入企业工作区。 */
+export interface MaterialsParseResult {
+  upload_id: string;
+  expires_at: string;
+  draft: MaterialsDraft;
+  files: MaterialFileReport[];
+  skipped: MaterialSkippedFile[];
+  ai: { configured: boolean; engine: string };
+}
 
 export interface AdminDashboardSummary {
   sites_total: number;
@@ -292,6 +386,7 @@ export interface BlueprintClonePreview {
   extraction_mode: string;
   collected_at: string;
   blueprint: TemplateBlueprint;
+  insights: ReferenceInsights;
   matched_blocks: string[];
   unmatched_sections: Array<{
     route: string;
@@ -367,3 +462,224 @@ export const DEFAULT_MAINTENANCE_PIPELINES: MaintenanceTaskSpec[] = [
       "识别买家高频长尾问题空白，严格基于 EnterpriseDossier 事实库起草补充 FAQ 与选型对比草案存入待审目录。",
   },
 ];
+
+/** 模板站榜单评估维度标识。 */
+export type TemplateSiteDimensionKey =
+  | "seo-leaders"
+  | "design-leaders"
+  | "geo-ai-leaders"
+  | "industrial-b2b"
+  | "cro-conversion"
+  | "performance-cwv";
+
+/** 单个模板站榜单维度的说明与排序元信息。 */
+export interface TemplateSiteDimension {
+  key: TemplateSiteDimensionKey;
+  title: string;
+  subtitle: string;
+  badge: string;
+  criteria: string;
+  tone: "indigo" | "violet" | "emerald" | "sky" | "amber" | "rose";
+}
+
+/** 单个入库标杆模板站的数据结构，前后端共享。 */
+export interface TemplateSiteItem {
+  id: string;
+  dimension: TemplateSiteDimensionKey;
+  rank: 1 | 2 | 3;
+  name: string;
+  domain: string;
+  url: string;
+  industry: string;
+  tagline: string;
+  ranking_basis: string;
+  metrics: Array<{ label: string; value: string }>;
+  highlights: string[];
+  reusable_patterns: string[];
+  tags: string[];
+  design_tokens: DesignTokens;
+}
+
+/** 模板站库接口返回载荷。 */
+export interface TemplateSiteCatalog {
+  updated_at: string;
+  total_sites: number;
+  dimensions: TemplateSiteDimension[];
+  sites: TemplateSiteItem[];
+}
+
+/** 单个 Agent 或编排引擎的实时运行状态。 */
+export type AgentRuntimeState =
+  | "online"
+  | "builtin"
+  | "partial"
+  | "needs_config"
+  | "planned";
+
+/** 建站多 Agent 协作流水线阶段标识。 */
+export type AgentStageKey =
+  | "orchestration"
+  | "intake"
+  | "planning"
+  | "forge"
+  | "verification";
+
+/** 多 Agent 架构中单个 Agent 的职责、契约与实时接入定义。 */
+export interface AgentRoleSpec {
+  id: string;
+  code: string;
+  name: string;
+  english_name: string;
+  stage: AgentStageKey;
+  stage_label: string;
+  execution_mode: "llm-agent" | "hybrid" | "deterministic";
+  runtime_state: AgentRuntimeState;
+  runtime_label: string;
+  engine_summary: string;
+  mission: string;
+  responsibilities: string[];
+  inputs: string[];
+  outputs: string[];
+  guardrails: string[];
+  current_capabilities: string[];
+  next_upgrades: string[];
+  code_refs: string[];
+  related_view?: "sites" | "templates" | "products" | "seo-geo" | "maintain" | "review" | "tasks";
+}
+
+/** 流水线阶段分组信息。 */
+export interface AgentPipelineStage {
+  key: AgentStageKey;
+  order: number;
+  title: string;
+  subtitle: string;
+  parallel: boolean;
+}
+
+/** 当前服务端探测到的底层 AI / 采集 / 复核 / 队列配置摘要（不含任何密钥）。 */
+export interface AgentRuntimeSummary {
+  agent_provider: string;
+  agent_engine: string;
+  agent_configured: boolean;
+  crawler_provider: string;
+  crawler_configured: boolean;
+  reviewer_bot_configured: boolean;
+  shared_reviewer_bot: boolean;
+  queue_configured: boolean;
+  max_rework_rounds: number;
+}
+
+/** Agent 架构页面接口返回载荷。 */
+export interface AgentArchitecturePayload {
+  checked_at: string;
+  runtime: AgentRuntimeSummary;
+  stages: AgentPipelineStage[];
+  agents: AgentRoleSpec[];
+  /** 当前账号可见站点最近建站记录的真实统计，没有记录时为空。 */
+  build_stats: AgentBuildStats;
+}
+
+/** 建站流程中由总控调度的六类专业职责。 */
+export const BuildRoleIdEnum = z.enum([
+  "fact-dossier-agent",
+  "reference-style-agent",
+  "media-curator-agent",
+  "ia-cro-planner-agent",
+  "ui-forge-agent",
+  "critic-qa-agent",
+]);
+export type BuildRoleId = z.infer<typeof BuildRoleIdEnum>;
+
+/** 一次职责执行的产出摘要只允许标量，避免企业原文进入运行记录。 */
+const BuildOutputValueSchema = z.union([z.string().max(200), z.number(), z.boolean()]);
+
+export const BuildRoleStepSchema = z.object({
+  role: BuildRoleIdEnum,
+  code: z.string(),
+  name: z.string(),
+  /** 0 为首轮执行，1–2 为返工轮次。 */
+  round: z.number().int().min(0).max(2),
+  status: z.enum(["passed", "skipped", "failed"]),
+  contract: z.enum(["passed", "failed", "skipped"]),
+  started_at: z.string().datetime(),
+  duration_ms: z.number().int().min(0),
+  summary: z.string().max(300),
+  outputs: z.record(BuildOutputValueSchema),
+  note: z.string().max(500).optional(),
+});
+export type BuildRoleStep = z.infer<typeof BuildRoleStepSchema>;
+
+export const BuildFindingSchema = z.object({
+  code: z.string(),
+  owner: BuildRoleIdEnum,
+  message: z.string().max(500),
+  /** true 表示总控可派回责任职责自动返工；false 表示需要人工补资料或实测。 */
+  auto_fix: z.boolean(),
+});
+export type BuildFinding = z.infer<typeof BuildFindingSchema>;
+
+export const BuildReworkRoundSchema = z.object({
+  round: z.number().int().min(1).max(2),
+  dispatched: z.array(z.object({
+    role: BuildRoleIdEnum,
+    findings: z.array(z.string()),
+    actions: z.array(z.string()),
+  })),
+  outcome: z.enum(["improved", "unchanged", "rolled-back"]),
+  score_before: z.number(),
+  score_after: z.number(),
+  blockers_before: z.number().int().min(0),
+  blockers_after: z.number().int().min(0),
+});
+export type BuildReworkRound = z.infer<typeof BuildReworkRoundSchema>;
+
+/** 单次建站由总控写入 dossier/artifacts/build-run.json 的完整记录。 */
+export const SiteBuildRunSchema = z.object({
+  schema_version: z.literal(1),
+  run_id: z.string().uuid(),
+  slug: z.string(),
+  mode: z.enum(["create", "rebuild"]),
+  source: z.enum(["admin", "cli"]),
+  started_at: z.string().datetime(),
+  finished_at: z.string().datetime(),
+  duration_ms: z.number().int().min(0),
+  outcome: z.enum(["deliverable", "blocked"]),
+  max_rework_rounds: z.literal(2),
+  steps: z.array(BuildRoleStepSchema),
+  rework: z.array(BuildReworkRoundSchema).max(2),
+  open_findings: z.array(BuildFindingSchema),
+  quality: z.object({
+    total_score: z.number(),
+    grade: z.string(),
+    deliverable: z.boolean(),
+  }),
+});
+export type SiteBuildRun = z.infer<typeof SiteBuildRunSchema>;
+
+/** 单个职责在近期建站记录中的执行统计。 */
+export interface AgentRoleBuildStat {
+  role: BuildRoleId;
+  runs: number;
+  passed: number;
+  skipped: number;
+  failed: number;
+  rework_dispatches: number;
+  open_findings: number;
+  average_ms: number;
+}
+
+/** Agent 架构页展示的近期真实建站统计。 */
+export interface AgentBuildStats {
+  runs_total: number;
+  deliverable: number;
+  blocked: number;
+  rework_rounds_total: number;
+  roles: AgentRoleBuildStat[];
+  recent: Array<{
+    slug: string;
+    outcome: SiteBuildRun["outcome"];
+    finished_at: string;
+    rework_rounds: number;
+    open_findings: number;
+  }>;
+}

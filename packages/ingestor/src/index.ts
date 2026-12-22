@@ -4,10 +4,18 @@ import {
   EnterpriseDossierSchema,
   TemplateBlueprintSchema,
   type EnterpriseDossier,
+  type ReferenceInsights,
   type TemplateBlueprint,
 } from "@siteforge/contracts";
 import { REGISTERED_CORE_BLOCKS, type CoreBlockType } from "@siteforge/blocks";
 import { parseSpecTable } from "./spec-table";
+import { analyzeReferencePage, SECTION_KEYWORD_MAP } from "./reference-style";
+
+export * from "./materials";
+export * from "./materials-template";
+export * from "./materials-supplement";
+export { analyzeReferencePage, SECTION_PATTERN_BLOCKS, type ReferencePageAnalysis } from "./reference-style";
+export { SECTION_KEYWORD_MAP };
 
 export interface RawMaterialInput {
   tenantId: string;
@@ -20,6 +28,8 @@ export interface RawMaterialInput {
 
 export interface BlueprintAnalysisResult {
   blueprint: TemplateBlueprint;
+  /** 后台核对用的设计证据，只含颜色、字体与结构类别。 */
+  insights: ReferenceInsights;
   matchedBlocks: CoreBlockType[];
   unmatchedSectionsForForge: Array<{
     route: string;
@@ -28,140 +38,155 @@ export interface BlueprintAnalysisResult {
   }>;
 }
 
-const SECTION_KEYWORD_MAP: Array<{ pattern: RegExp; blockType: CoreBlockType }> = [
-  { pattern: /hero|banner|headline|kpi|capacity/i, blockType: "HeroMetricsBlock" },
-  { pattern: /categor|catalog|series|lineup|product-grid/i, blockType: "CategoryMatrixBlock" },
-  { pattern: /spec|parameter|datasheet|technical|tolerance/i, blockType: "ProductSpecTableBlock" },
-  { pattern: /compar|vs|matrix|model-select/i, blockType: "ComparisonMatrixBlock" },
-  { pattern: /cert|iso|factory|workshop|quality|about|proof/i, blockType: "FactoryProofGalleryBlock" },
-  { pattern: /faq|question|q&a|ask/i, blockType: "BuyerFaqAccordionBlock" },
-  { pattern: /contact|inquiry|rfq|quote|form/i, blockType: "RfqInquiryFormBlock" },
-];
-
 /**
  * Ingestor Engine:
  * 1. 从参考站 HTML / Firecrawl 结果提取视觉 Token 与语义区块树，自动映射到 @siteforge/blocks（未命中项进入 Open-Lovable 沙箱锻造清单）
  * 2. 解析企业 Markdown / JSON / CSV 规格资料并校验所有量化参数的 verifiedSource 锚点
  */
 export class IngestorEngine {
+  /**
+   * 分析参考页的配色、字体、版式与区块结构并生成蓝图。
+   * 参考页文字只用于分类，标题与文案不会写入蓝图；未命中的区块标题仅出现在后台锻造清单中。
+   */
   analyzeHtmlToBlueprint(
     html: string,
-    options: { sourceUrl?: string; templateId?: string } = {}
+    options: { sourceUrl?: string; templateId?: string; cssTexts?: string[] } = {}
   ): BlueprintAnalysisResult {
-    // 提取主色调 (CSS 变量或 theme-color meta)
-    const themeColorMatch =
-      html.match(/<meta[^>]+name=["']theme-color["'][^>]+content=["'](#[0-9a-fA-F]{3,8})["']/i) ??
-      html.match(/--primary(?:-color)?:\s*(#[0-9a-fA-F]{3,8})/i);
-    const accentColorMatch = html.match(/--accent(?:-color)?:\s*(#[0-9a-fA-F]{3,8})/i);
-
-    // 提取 <section> 或带标题的核心区块
-    const sectionRegex = /<(?:section|article|div)[^>]*?(?:id|class)=["']([^"']+)["'][^>]*>([\s\S]*?)<\/(?:section|article|div)>/gi;
-    const matchedBlocks = new Set<CoreBlockType>();
+    const analysis = analyzeReferencePage(html, options.cssTexts ?? []);
+    const hasReference = html.trim().length > 0;
+    const matchedBlocks: CoreBlockType[] = [];
     const unmatchedSectionsForForge: BlueprintAnalysisResult["unmatchedSectionsForForge"] = [];
 
-    let match: RegExpExecArray | null;
-    while ((match = sectionRegex.exec(html)) !== null) {
-      const attrHint = match[1] ?? "";
-      const innerHtml = match[2] ?? "";
-      const headingMatch = innerHtml.match(/<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/i);
-      const headingText = headingMatch
-        ? headingMatch[1].replace(/<[^>]+>/g, "").trim()
-        : attrHint;
-      const combinedSignal = `${attrHint} ${headingText}`;
-
-      const hit = SECTION_KEYWORD_MAP.find((entry) => entry.pattern.test(combinedSignal));
-      if (hit) {
-        matchedBlocks.add(hit.blockType);
-      } else if (headingText.length >= 4 && unmatchedSectionsForForge.length < 5) {
-        const cleanName =
-          headingText
-            .replace(/[^a-zA-Z0-9]+/g, " ")
-            .trim()
-            .split(/\s+/)
-            .slice(0, 3)
-            .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
-            .join("") + "Block";
-        if (cleanName !== "Block") {
-          unmatchedSectionsForForge.push({
-            route: "/",
-            heading: headingText,
-            suggestedBlockName: cleanName,
-          });
-        }
+    for (const section of analysis.sections) {
+      if (section.blockType) {
+        if (!matchedBlocks.includes(section.blockType)) matchedBlocks.push(section.blockType);
+        continue;
+      }
+      if (unmatchedSectionsForForge.length >= 8) continue;
+      let suggestedBlockName = section.suggestedBlockName;
+      if (section.pattern === "other") {
+        if (section.heading.length < 4) continue;
+        const words = section.heading
+          .replace(/[^a-zA-Z0-9]+/g, " ")
+          .trim()
+          .split(/\s+/)
+          .filter(Boolean)
+          .slice(0, 3)
+          .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());
+        if (words.length) suggestedBlockName = words.join("") + "Block";
+      }
+      if (!unmatchedSectionsForForge.some((item) => item.suggestedBlockName === suggestedBlockName && item.heading === section.heading)) {
+        unmatchedSectionsForForge.push({ route: "/", heading: section.heading, suggestedBlockName });
       }
     }
 
     // 仅对建议布局补全必要区块，分析结果只报告参考页中实际匹配的区块。
-    const homeSections = matchedBlocks.size
-      ? Array.from(new Set(["HeroMetricsBlock", ...matchedBlocks, "RfqInquiryFormBlock"]))
+    // 参考站命中的区块按其顺序排列；未命中的标准区块排在其后，询盘表单始终收尾，
+    // 避免资料中有内容的区块被排到询盘表单之后。参考站没有优势板块时，核心优势紧跟首屏。
+    const homeSections = matchedBlocks.length
+      ? [
+          ...new Set<string>([
+            "HeroMetricsBlock",
+            ...(matchedBlocks.includes("FeatureHighlightsBlock") ? [] : ["FeatureHighlightsBlock"]),
+            ...matchedBlocks,
+            ...REGISTERED_CORE_BLOCKS,
+          ]),
+        ]
+          .filter((block) => block !== "RfqInquiryFormBlock")
+          .concat("RfqInquiryFormBlock")
       : [...REGISTERED_CORE_BLOCKS];
+
+    const pageLayouts: TemplateBlueprint["pageLayouts"] = [
+      {
+        pageType: "home",
+        routePattern: "/[locale]",
+        sections: homeSections,
+        requiredSchemas: ["Organization", "FAQPage"],
+      },
+      {
+        pageType: "category-index",
+        routePattern: "/[locale]/categories/[slug]",
+        sections: ["CategoryMatrixBlock", "ComparisonMatrixBlock", "RfqInquiryFormBlock"],
+        requiredSchemas: ["CollectionPage", "BreadcrumbList"],
+      },
+      {
+        pageType: "product-detail",
+        routePattern: "/[locale]/products/[slug]",
+        sections: [
+          "HeroMetricsBlock",
+          "ProductSpecTableBlock",
+          "FactoryProofGalleryBlock",
+          "BuyerFaqAccordionBlock",
+          "RfqInquiryFormBlock",
+        ],
+        requiredSchemas: ["Product", "BreadcrumbList", "FAQPage"],
+      },
+      {
+        pageType: "about",
+        routePattern: "/[locale]/about",
+        sections: ["FactoryProofGalleryBlock", "FeatureHighlightsBlock", "RfqInquiryFormBlock"],
+        requiredSchemas: ["Organization", "BreadcrumbList"],
+      },
+      {
+        pageType: "contact",
+        routePattern: "/[locale]/contact",
+        sections: ["RfqInquiryFormBlock", "FactoryProofGalleryBlock"],
+        requiredSchemas: ["Organization", "BreadcrumbList"],
+      },
+    ];
+    if (analysis.navKinds.includes("faq")) {
+      pageLayouts.push({
+        pageType: "faq",
+        routePattern: "/[locale]/faq",
+        sections: ["BuyerFaqAccordionBlock", "RfqInquiryFormBlock"],
+        requiredSchemas: ["FAQPage", "BreadcrumbList"],
+      });
+    }
 
     const blueprint = TemplateBlueprintSchema.parse({
       templateId: options.templateId ?? "b2b-industrial-payload-v2",
       sourceUrl: options.sourceUrl,
       stack: "nextjs-payload",
-      designTokens: {
-        primaryColor: themeColorMatch?.[1] ?? "#0F172A",
-        accentColor: accentColorMatch?.[1] ?? "#4F46E5",
-        surfaceColor: "#F8FAFC",
-        neutralPalette: "slate",
-        headingFont: "Geist",
-        bodyFont: "Inter",
-      },
-      pageLayouts: [
-        {
-          pageType: "home",
-          routePattern: "/[locale]",
-          sections: homeSections,
-          requiredSchemas: ["Organization", "FAQPage"],
-        },
-        {
-          pageType: "category-index",
-          routePattern: "/[locale]/categories/[slug]",
-          sections: ["CategoryMatrixBlock", "ComparisonMatrixBlock", "RfqInquiryFormBlock"],
-          requiredSchemas: ["CollectionPage", "BreadcrumbList"],
-        },
-        {
-          pageType: "product-detail",
-          routePattern: "/[locale]/products/[slug]",
-          sections: [
-            "HeroMetricsBlock",
-            "ProductSpecTableBlock",
-            "FactoryProofGalleryBlock",
-            "BuyerFaqAccordionBlock",
-            "RfqInquiryFormBlock",
-          ],
-          requiredSchemas: ["Product", "BreadcrumbList", "FAQPage"],
-        },
-        {
-          pageType: "about",
-          routePattern: "/[locale]/about",
-          sections: ["FactoryProofGalleryBlock", "RfqInquiryFormBlock"],
-          requiredSchemas: ["Organization", "BreadcrumbList"],
-        },
-        {
-          pageType: "contact",
-          routePattern: "/[locale]/contact",
-          sections: ["RfqInquiryFormBlock", "FactoryProofGalleryBlock"],
-          requiredSchemas: ["Organization", "BreadcrumbList"],
-        },
-      ],
+      designTokens: analysis.designTokens,
+      ...(hasReference
+        ? {
+            reference: {
+              navKinds: analysis.navKinds,
+              sectionPatterns: analysis.sections.map((s) => s.pattern).slice(0, 30),
+            },
+          }
+        : {}),
+      pageLayouts,
     });
+
+    const insights: ReferenceInsights = {
+      colorEvidence: analysis.colorEvidence,
+      fonts: analysis.fonts,
+      navKinds: analysis.navKinds,
+      sectionOutline: analysis.sections.slice(0, 30).map((s) => ({ pattern: s.pattern, blockType: s.blockType })),
+      stylesheets: analysis.stylesheets,
+      tokenSources: analysis.tokenSources,
+    };
 
     return {
       blueprint,
-      matchedBlocks: Array.from(matchedBlocks),
+      insights,
+      matchedBlocks,
       unmatchedSectionsForForge,
     };
   }
 
+  /** 根据参考页（含外链样式表）或默认模板生成蓝图。 */
   async buildTemplateBlueprint(
-    input: Pick<RawMaterialInput, "referenceSiteUrl" | "referenceHtml" | "baseTemplateId">
+    input: Pick<RawMaterialInput, "referenceSiteUrl" | "referenceHtml" | "baseTemplateId"> & {
+      referenceCss?: string[];
+    }
   ): Promise<TemplateBlueprint> {
     if (input.referenceHtml) {
       return this.analyzeHtmlToBlueprint(input.referenceHtml, {
         sourceUrl: input.referenceSiteUrl,
         templateId: input.baseTemplateId,
+        cssTexts: input.referenceCss,
       }).blueprint;
     }
     return this.analyzeHtmlToBlueprint("", {
@@ -169,7 +194,6 @@ export class IngestorEngine {
       templateId: input.baseTemplateId ?? "b2b-industrial-payload-v2",
     }).blueprint;
   }
-
   /**
    * 从 Markdown 参数表文本（例如 `| 参数名 | 参数值 | 单位 |`）提取带溯源锚点的量化指标
    */

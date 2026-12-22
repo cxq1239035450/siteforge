@@ -3,7 +3,7 @@ import { Button, Tag } from "antd";
 import type { ReviewRun, WorkspaceSnapshot } from "@siteforge/contracts";
 
 export const areas = { all: "全部", build: "建站", "seo-geo": "SEO / GEO", maintain: "长期维护" };
-export const modes = { joint: "Mastra 分析 + Bot 复核", mastra: "仅 Mastra 分析", bot: "仅 Bot 复核" };
+export const modes = { joint: "AI 分析 + Bot 复核", mastra: "仅 AI 分析", bot: "仅 Bot 复核" };
 const verdicts = { consistent: "与证据一致", revise: "需要修订", insufficient: "证据不足" };
 
 interface ReviewResultsProps {
@@ -18,7 +18,7 @@ export function ReviewResults({ run, snapshot, onNavigate }: ReviewResultsProps)
   return <>
     {[run.plan, run.review].map((result, index) => result && (
       <section key={result.runId + index}>
-        <h3>{index ? "Rakazo 复核" : "Mastra 分析"} {result.verdict &&
+        <h3>{index ? "Rakazo 复核" : "AI 分析"} {result.verdict &&
           <Tag color={result.verdict === "consistent" ? "green" : "orange"}>{verdicts[result.verdict]}</Tag>}
         </h3>
         <p>{result.summary}</p>

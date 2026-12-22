@@ -105,5 +105,6 @@ export function proxy(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  // 接口不经过 proxy：Next.js 会为经过 proxy 的请求缓存请求体并默认截断到 10 MB，资料压缩包上传会因此失败。
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|api/).*)"],
 };

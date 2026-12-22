@@ -26,8 +26,14 @@ export interface TenantWorkspacePaths {
   siteSitemapFile: string;
 }
 
-/** 定位 SiteForge 工程根目录，兼容从根目录、apps/platform 子包或临时测试目录启动。 */
-export function findSiteForgeRoot(startDir = process.cwd()): string {
+/**
+ * 定位 SiteForge 工程根目录，兼容从根目录、apps/platform 子包或临时测试目录启动。
+ * 未显式传入起点时，可用 SITEFORGE_ROOT 指定独立的数据根目录（如评测用的临时工作区）。
+ */
+export function findSiteForgeRoot(start?: string): string {
+  const override = process.env.SITEFORGE_ROOT?.trim();
+  if (start === undefined && override && existsSync(override)) return resolve(override);
+  const startDir = start ?? process.cwd();
   const markers = ["workspaces", "pnpm-workspace.yaml", "tenants"];
   if (markers.some((m) => existsSync(join(startDir, m)))) {
     return startDir;

@@ -4,7 +4,7 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import {
-  extractWebPage, getCrawlerStatus, validateCrawlTarget, type FirecrawlScrapeResult,
+  CrawlerBlockedError, extractWebPage, getCrawlerStatus, validateCrawlTarget, type FirecrawlScrapeResult,
 } from "@siteforge/adapters";
 import { AdminHttpError, requireAdminSession } from "./admin-auth";
 import { chargeTask, createTask, updateTask } from "./task-store";
@@ -44,7 +44,9 @@ function checkAccess(access: CrawlAccess): void {
 async function readPage(target: string): Promise<FirecrawlScrapeResult> {
   try {
     return await extractWebPage(target);
-  } catch {
+  } catch (error) {
+    // 人机校验提示由适配器固定生成，不含页面正文，可直接告知管理员换参考站。
+    if (error instanceof CrawlerBlockedError) throw new AdminHttpError(422, error.message);
     throw new AdminHttpError(502, "页面抓取失败，请核对公开页面和爬虫服务");
   }
 }

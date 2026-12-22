@@ -3,10 +3,16 @@
 import React, { useEffect, useId, useRef, useState } from "react";
 
 export interface RfqFormClientProps {
+  product?: { productName: string; sku: string; specifications: string; sourcePage: string };
   headingId: string;
   tenantId: string;
   locale: string;
   submitEndpoint: string;
+  customLabels?: {
+    requirementsLabel?: string;
+    requirementsHint?: string;
+    submitLabel?: string;
+  };
 }
 
 const LABELS: Record<
@@ -37,12 +43,12 @@ const LABELS: Record<
     requirementsHint:
       "Include material, max dimensions (mm), and daily output target.",
     requirementsError:
-      "Please enter at least 10 characters describing your workpiece or application.",
+      "Describe your request in at least 10 characters.",
     nameError: "Please enter your name or company name.",
     submit: "Send Engineering RFQ",
     submitting: "Submitting RFQ...",
     success:
-      "Thank you. Your RFQ has been recorded and routed to our engineering team.",
+      "Thank you. Your inquiry has been recorded.",
   },
   zh: {
     fullName: "您的姓名与企业名称",
@@ -52,11 +58,11 @@ const LABELS: Record<
     phone: "联系电话 / 微信 / WhatsApp（选填）",
     requirements: "工件材质、尺寸与节拍技术要求",
     requirementsHint: "请简要说明工件尺寸(mm)、材质及期望产能节拍。",
-    requirementsError: "请至少输入 10 个字符描述您的工件或自动化工艺需求。",
+    requirementsError: "请用至少 10 个字符说明采购需求。",
     nameError: "请填写您的姓名或公司名称。",
     submit: "提交工程技术询盘",
     submitting: "正在提交询盘...",
-    success: "提交成功！您的技术需求已登记并分发至自动化工程团队。",
+    success: "您的询盘已登记。",
   },
   vi: {
     fullName: "Họ tên & Tên công ty",
@@ -84,18 +90,33 @@ export function RfqFormClient({
   tenantId,
   locale,
   submitEndpoint,
+  customLabels,
+  product,
 }: RfqFormClientProps) {
   const uid = useId();
   const formRef = useRef<HTMLFormElement | null>(null);
   const announcerRef = useRef<HTMLDivElement | null>(null);
+  // 服务端只接受 JSON，事件绑定前禁止浏览器以原生表单格式提前提交。
+  const [ready, setReady] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submittedMsg, setSubmittedMsg] = useState<string | null>(null);
 
-  const t = LABELS[locale] ?? LABELS.en;
+  const baseLabels = LABELS[locale] ?? LABELS.en;
+  const t = {
+    ...baseLabels,
+    ...(customLabels?.requirementsLabel
+      ? { requirements: customLabels.requirementsLabel }
+      : {}),
+    ...(customLabels?.requirementsHint
+      ? { requirementsHint: customLabels.requirementsHint }
+      : {}),
+    ...(customLabels?.submitLabel ? { submit: customLabels.submitLabel } : {}),
+  };
 
   useEffect(() => {
     const form = formRef.current;
     if (!form) return;
+    setReady(true);
 
     const supportsUserInvalid =
       typeof CSS !== "undefined" &&
@@ -275,6 +296,7 @@ export function RfqFormClient({
       return;
     }
 
+    setSubmittedMsg(null);
     setSubmitting(true);
     try {
       const fd = new FormData(form);
@@ -283,10 +305,11 @@ export function RfqFormClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(Object.fromEntries(fd.entries())),
       });
-      if (res.ok) {
-        setSubmittedMsg(t.success);
-        form.reset();
-      }
+      if (!res.ok || !(await res.json()).ok) throw new Error("Inquiry rejected");
+      setSubmittedMsg(t.success);
+      form.reset();
+    } catch {
+      setSubmittedMsg(locale === "zh" ? "未能登记询盘，请保留内容并重试。" : "Could not record your inquiry. Please retry.");
     } finally {
       setSubmitting(false);
     }
@@ -318,6 +341,18 @@ export function RfqFormClient({
       >
         <input type="hidden" name="tenantId" value={tenantId} />
         <input type="hidden" name="locale" value={locale} />
+        {product && (
+          <fieldset className="sf-inquiry-product">
+            <legend>{locale === "zh" ? "询价产品" : "Product inquiry"}</legend>
+            <strong>{product.productName}</strong>
+            {product.sku && <div>{locale === "zh" ? "型号" : "SKU"} · {product.sku}</div>}
+            <p>{product.specifications}</p>
+            <small>{locale === "zh" ? "来源" : "Source"} · {product.sourcePage}</small>
+            {Object.entries(product).map(([key, value]) => (
+              <input key={key} type="hidden" name={key} value={value} />
+            ))}
+          </fieldset>
+        )}
         <div
           aria-hidden="true"
           style={{ position: "absolute", insetInlineStart: "-9999px" }}
@@ -436,11 +471,12 @@ export function RfqFormClient({
         <button
           type="submit"
           className="sf-btn sf-btn-block"
-          disabled={submitting}
+          disabled={!ready || submitting}
         >
           {submitting ? t.submitting : t.submit}
         </button>
 
+        <noscript>{locale === "zh" ? "请启用 JavaScript 以提交询盘。" : "Enable JavaScript to send an inquiry."}</noscript>
         {submittedMsg ? (
           <p
             role="status"
@@ -460,5 +496,38 @@ export function RfqFormClient({
         ) : null}
       </form>
     </>
+  );
+}
+
+/** 在服务端渲染的对比表上按型号、材质和多项尺寸筛选。 */
+export function ComparisonFilter({ captionId, zh }: { captionId: string; zh: boolean }) {
+  const [ready, setReady] = useState(false);
+  useEffect(() => setReady(true), []);
+  const [query, setQuery] = useState("");
+  const [count, setCount] = useState<number>();
+  /** 同时匹配所有输入项，保留表头及原有详情链接。 */
+  function filterRows(value: string) {
+    setQuery(value);
+    const rows = document.getElementById(captionId)?.closest("table")?.querySelectorAll("tbody tr");
+    const tokens = value.toLowerCase().trim().split(/\s+/);
+    let matches = 0;
+    rows?.forEach((row) => {
+      const text = (row.textContent ?? "").toLowerCase();
+      const shown = tokens.every((token) => text.includes(token));
+      row.toggleAttribute("hidden", !shown);
+      if (shown) matches++;
+    });
+    setCount(matches);
+  }
+  return (
+    <div className="sf-filter">
+      <label htmlFor={captionId + "-query"}>{zh ? "筛选型号与参数" : "Filter models and specifications"}</label>
+      <input type="search" disabled={!ready} id={captionId + "-query"} className="sf-input" value={query}
+        onChange={(e) => filterRows(e.currentTarget.value)} />
+      <button type="button" disabled={!ready} onClick={() => filterRows("")}>{zh ? "重置" : "Reset"}</button>
+      <output aria-live="polite">{count === undefined ? "" : count === 0
+        ? (zh ? "没有匹配型号，请调整条件" : "No matches. Try fewer filters.")
+        : count + (zh ? " 个结果" : " results")}</output>
+    </div>
   );
 }

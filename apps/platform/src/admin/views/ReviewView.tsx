@@ -88,7 +88,7 @@ export function ReviewView({ slug, isAdmin, onNavigate }: ReviewViewProps) {
               <Tag color={automation.crawler?.configured ? "blue" : undefined}>
                 爬虫 · {automation.crawler?.provider || "未配置"}
               </Tag>
-              <Tag color={mastra ? "blue" : undefined}>Mastra · {mastra ? automation.engine : "未配置"}</Tag>
+              <Tag color={mastra ? "blue" : undefined}>AI 分析 · {mastra ? automation.engine : "未配置"}</Tag>
               <Tag color={bot ? "blue" : undefined}>Rakazo · {bot ? automation.shared_bot ? "复用情报 Bot" : "已配置" : "未配置"}</Tag>
               <span className="muted-text">仅显示配置状态，未探测连通性</span>
             </Space>
@@ -102,7 +102,7 @@ export function ReviewView({ slug, isAdmin, onNavigate }: ReviewViewProps) {
                   options={Object.entries(modes).map(([value, label]) => ({ value, label }))} />
                 <Popconfirm title={"提交" + areas[area] + "检查？"} disabled={disabled}
                   description={<div style={{ maxWidth: 275 }}>
-                    将向{mode === "joint" ? " Mastra 和 Rakazo " : mode === "bot" ? " Rakazo " : " Mastra "}发送 {filtered.length} 项汇总证据，可能产生调用费用。{mode === "joint" && "Bot 还会收到分析建议。"}
+                    将向{mode === "joint" ? " AI 分析服务和 Rakazo " : mode === "bot" ? " Rakazo " : " AI 分析服务 "}发送 {filtered.length} 项汇总证据，可能产生调用费用。{mode === "joint" && "Bot 还会收到分析建议。"}
                     {shared && "当前复用 KnowFrame 情报 Bot，返回格式需验证。"}
                   </div>}
                   okText="确认提交" cancelText="取消" onConfirm={() => { void submit(); }}>

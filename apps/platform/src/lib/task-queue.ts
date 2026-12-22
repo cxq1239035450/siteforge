@@ -5,7 +5,7 @@ import type { ReviewRequest, ReviewRun, ReviewWorkspace, TaskItem, WorkspaceSnap
 import { AdminHttpError, requireTaskAdmin } from "./admin-auth";
 import { reviewerVersion, requestAdvice } from "./automation-review";
 import { inspectWorkspace } from "./workspace";
-import { MastraError } from "@siteforge/adapters/src/mastra";
+import { AgentError } from "@siteforge/adapters/src/agent";
 import { ReviewError } from "@siteforge/adapters/src/rakazo";
 import { chargeTask, claimTask, createTask, dbReady, pendingTasks, updateTask } from "./task-store";
 
@@ -84,7 +84,7 @@ export async function enqueueReview(
 
 /** 仅对明确的临时上游失败自动重试。调用结果不确定、权限和格式错误需要人工复查。 */
 function retryable(error: unknown) {
-  return (error instanceof MastraError || error instanceof ReviewError) &&
+  return (error instanceof AgentError || error instanceof ReviewError) &&
     /HTTP (?:429|502|503|504)|无法连接 Rakazo/.test(error.message);
 }
 
@@ -120,7 +120,7 @@ async function executeJob(data: JobData) {
       const checks = snapshot.checks.filter(item => run.area === "all" || run.area === item.area);
       if (!checks.length) throw new AdminHttpError(400, "当前范围无可用证据");
       run.state = stage === "mastra" ? "planning" : "reviewing";
-      const label = stage === "mastra" ? "Mastra 分析" : "Rakazo 复核";
+      const label = stage === "mastra" ? "AI 分析" : "Rakazo 复核";
       if (!await updateTask(tenant, id, attempt, { stage: label, run })) return;
       stop.throwIfAborted();
       await chargeTask(tenant, id, attempt, stage);
@@ -136,7 +136,7 @@ async function executeJob(data: JobData) {
   } catch (error) {
     const retry = attempt < options.attempts && retryable(error) && !stop.aborted;
     const reason = stop.aborted ? "任务中断或超时" : error instanceof AdminHttpError ||
-      error instanceof MastraError || error instanceof ReviewError ? error.message : "任务处理失败，请核对服务状态";
+      error instanceof AgentError || error instanceof ReviewError ? error.message : "任务处理失败，请核对服务状态";
     const persisted = await updateTask(tenant, id, attempt, {
       state: retry ? "queued" : "failed", stage: retry ? "临时失败，等待重试" : "复核终止", error: reason,
     });

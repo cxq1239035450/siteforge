@@ -1,16 +1,22 @@
 import type {
   AdminDashboardSummary,
+  AgentArchitecturePayload,
   ApiResponse,
   BlueprintClonePreview,
   CreateSiteFromDossierInput,
+  CreateSiteFromMaterialsInput,
   CreateTenantAccountInput,
   LoginParams,
   LoginResult,
   MaintenanceExecutionSummary,
+  MaterialsParseResult,
   SessionProfile,
   SiteAuditPayload,
+  SiteBuildRun,
   SiteInquiryCollection,
   SiteProductsPayload,
+  SiteSupplementPayload,
+  TemplateSiteCatalog,
   TenantAccountItem,
   TenantSiteItem,
   WorkspaceSnapshot,
@@ -67,7 +73,10 @@ async function requestAdmin<T>(
 ): Promise<T> {
   const token = getStoredToken();
   const headers = new Headers(init.headers);
-  if (!headers.has("Content-Type") && init.body) {
+  // FormData 必须由浏览器自动生成带 boundary 的 multipart 请求头。
+  const isFormData =
+    typeof FormData !== "undefined" && init.body instanceof FormData;
+  if (!headers.has("Content-Type") && init.body && !isFormData) {
     headers.set("Content-Type", "application/json");
   }
   if (token) {
@@ -75,7 +84,10 @@ async function requestAdmin<T>(
   }
 
   const res = await fetch(path, { ...init, headers });
-  const payload = (await res.json()) as ApiResponse<T>;
+  const payload = (await res.json().catch(() => ({
+    code: -1,
+    message: res.status === 413 ? "上传内容超过服务器限制" : "",
+  }))) as ApiResponse<T>;
   if (!res.ok || payload.code !== 0) {
     if (res.status === 401 && token && token === getStoredToken()) {
       setStoredToken("");
@@ -157,6 +169,30 @@ export function createSite(
   });
 }
 
+/** 上传公司资料文件与手动粘贴文本，返回待核对的资料草稿。 */
+export function parseMaterials(
+  files: File[],
+  manualText?: string
+): Promise<MaterialsParseResult> {
+  const body = new FormData();
+  files.forEach((file) => body.append("files", file, file.name));
+  if (manualText?.trim()) body.append("manual_text", manualText);
+  return requestAdmin<MaterialsParseResult>("/api/admin/materials", {
+    method: "POST",
+    body,
+  });
+}
+
+/** 以核对后的公司资料与模板站点设计生成并开通新独立站。 */
+export function createSiteFromMaterials(
+  input: CreateSiteFromMaterialsInput
+): Promise<TenantSiteItem> {
+  return requestAdmin<TenantSiteItem>("/api/admin/sites", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
 /** 按受管文件 SHA-256 指纹增量同步目标工作区内的双态企业独立站工程。 */
 export function ejectSiteRepo(
   slug: string,
@@ -171,6 +207,27 @@ export function ejectSiteRepo(
   );
 }
 
+/** 获取按六大维度整理并排名的标杆模板站库。 */
+export function fetchTemplateSites(params?: {
+  dimension?: string;
+  keyword?: string;
+}): Promise<TemplateSiteCatalog> {
+  const qs = new URLSearchParams();
+  if (params?.dimension) qs.set("dimension", params.dimension);
+  if (params?.keyword) qs.set("q", params.keyword);
+  const query = qs.toString();
+  return requestAdmin<TemplateSiteCatalog>(
+    `/api/admin/templates${query ? `?${query}` : ""}`
+  );
+}
+
+/** 获取当前多 Agent 协作架构清单与脱敏实时接入状态。 */
+export function fetchAgentArchitecture(): Promise<AgentArchitecturePayload> {
+  return requestAdmin<AgentArchitecturePayload>("/api/admin/agents", {
+    cache: "no-store",
+  });
+}
+
 /** 逆向抓取参考网站蓝图与区块映射关系。 */
 export function cloneReferenceBlueprint(
   referenceUrl: string
@@ -179,6 +236,21 @@ export function cloneReferenceBlueprint(
     method: "POST",
     body: JSON.stringify({ reference_url: referenceUrl }),
   });
+}
+
+/** 获取站点建站时生成的待补充资料。 */
+export function fetchSiteSupplement(slug: string): Promise<SiteSupplementPayload> {
+  return requestAdmin<SiteSupplementPayload>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/supplement`
+  );
+}
+
+/** 获取站点最近一次建站总控记录（六类职责执行、返工与遗留问题）。 */
+export function fetchSiteBuildRun(slug: string): Promise<SiteBuildRun> {
+  return requestAdmin<SiteBuildRun>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/build-run`,
+    { cache: "no-store" }
+  );
 }
 
 /** 获取指定站点的核验产品列表与量化规格参数。 */

@@ -1,6 +1,10 @@
 import type {
   AuditFinding, CompiledTenantSite, EnterpriseDossier, SeoGeoAuditReport,
 } from "@siteforge/contracts";
+import { isSourcedMeasurement, measureCatalogCoverage, measureDossierCoverage } from "./coverage";
+export { isSourcedMeasurement, measureCatalogCoverage, measureDossierCoverage } from "./coverage";
+
+export type ScoringVersion = "v1" | "v2";
 
 type Layer = AuditFinding["layer"];
 type Scope = NonNullable<SeoGeoAuditReport["scope"]>;
@@ -16,6 +20,7 @@ const MEDIA: Layer = "cwv-performance";
 
 /** 按实测范围汇总结果。仅 checkedLayers 内的分值有效，不将未检查的项目计入平均值。 */
 class Audit {
+  coverage?: ReturnType<typeof measureCatalogCoverage>;
   readonly findings: AuditFinding[] = [];
   readonly metrics: Metrics = {
     pagesAudited: 0, tablesCount: 0, faqItemsCount: 0,
@@ -30,13 +35,28 @@ class Audit {
     this.findings.push({ layer, severity, id, message, remediation, evidence: evidence.slice(0, 320), urlOrFile, autoFixable: false });
   }
 
+  /** 清单按受影响路由比例扣分，阻断至少扣 35 分，仍由交付门禁单独拦截。单页实测及历史复评沿用原口径。 */
+  private score(layer: Layer) {
+    if (!this.layers.includes(layer)) return 0;
+    const findings = this.findings.filter(f => f.layer === layer);
+    if (!this.coverage) {
+      return Math.max(0, 100 - findings.reduce((sum, f) => sum + (f.severity === "blocker" ? 35 : 8), 0));
+    }
+    if (layer === STRUCTURE && this.coverage.structure !== undefined) return this.coverage.structure;
+    if (layer === FACTS && this.coverage.facts !== undefined) return this.coverage.facts;
+    const affected = new Set(findings.map(f => f.urlOrFile));
+    if (!affected.size) return 100;
+    const rate = Math.min(1, affected.size / Math.max(this.metrics.pagesAudited, 1));
+    const penalty = findings.some(f => f.severity === "blocker") ? 35 + 65 * rate : 35 * rate;
+    return Math.max(0, 100 - Math.ceil(penalty));
+  }
+
   /** 区分阻断项和可后续改善的发现。 */
   report(): SeoGeoAuditReport {
-    const score = (layer: Layer) => this.layers.includes(layer)
-      ? Math.max(0, 100 - this.findings.filter(f => f.layer === layer).reduce((sum, f) => sum + (f.severity === "blocker" ? 35 : 8), 0))
-      : 0;
+    const score = (layer: Layer) => this.score(layer);
     return {
       scope: this.scope, checkedLayers: this.layers, tenantId: this.tenantId, target: this.target,
+      ...(this.scope === "html" ? {} : { scoringVersion: this.coverage ? "v2" as const : "v1" as const }),
       auditedAt: new Date().toISOString(), metrics: this.metrics,
       overallScore: this.scope === "manifest" && !this.metrics.pagesAudited ? 0 :
         Math.round(this.layers.reduce((total, layer) => total + score(layer), 0) / this.layers.length),
@@ -130,27 +150,41 @@ function checkRobots(audit: Audit, robots: string) {
   }
 }
 
+/** 同语言的首页、目录页与详情页复用问答只统计一次。 */
+function faqKey(locale: string, question: string) {
+  return locale + "/" + question.normalize("NFKC").toLowerCase().replace(/[\s\p{P}]+/gu, "");
+}
+
 /** 将档案、编译清单和外部单页分别检查，避免混用检查结论。 */
 export class SeoGeoAuditor {
   /** 资料预审不计入网页或 JSON-LD 实测量。 */
-  auditDossierReadiness(dossier: EnterpriseDossier): SeoGeoAuditReport {
+  auditDossierReadiness(dossier: EnterpriseDossier, version: ScoringVersion = "v2"): SeoGeoAuditReport {
     const audit = new Audit("dossier", dossier.tenantId, "dossier:" + dossier.tenantId, [LANG, STRUCTURE, FACTS]);
+    if (version === "v2") audit.coverage = measureDossierCoverage(dossier);
     checkDefault(audit, dossier);
     audit.metrics.quantitativeFactsCount = dossier.trustSignals.factoryMetrics.length;
+    const faqKeys = new Set<string>();
     for (const product of dossier.products) {
       const path = "/products/" + product.slug;
       audit.metrics.quantitativeFactsCount += product.specs.length;
-      audit.metrics.faqItemsCount += product.faqs.length;
-      if (product.specs.length < 3) audit.add(FACTS, "opportunity", "GEO_LOW_SPEC_DENSITY_" + product.slug.toUpperCase(),
-        "可用于选型的产品参数较少", "从已核验的手册补充关键规格、单位和来源。", product.specs.length + " 条参数", path);
-      if (product.faqs.length < 2) audit.add(STRUCTURE, "opportunity", "GEO_EXPAND_BUYER_FAQ_" + product.slug.toUpperCase(),
-        "买家问答较少", "结合真实询盘补充设备适配范围或安装条件。", product.faqs.length + " 条问答", path);
+      for (const faq of product.faqs) for (const locale of dossier.locales) {
+        if (faq.question[locale] && faq.answer[locale]) faqKeys.add(faqKey(locale, faq.question[locale]));
+      }
+      audit.metrics.faqItemsCount = faqKeys.size;
+      const available = audit.coverage ? product.specs.filter(s => isSourcedMeasurement(s, product.sku)).length : product.specs.length;
+      if (available < 3 && (!audit.coverage || product.sku)) audit.add(FACTS, "opportunity", "GEO_LOW_SPEC_DENSITY_" + product.slug.toUpperCase(),
+        "可用于选型的产品参数较少", "从已核验的手册补充关键规格、单位和来源。", available + " 条参数", path);
+      const count = audit.coverage ? Math.min(...dossier.locales.map(locale =>
+        audit.coverage?.pages.get("/" + locale + path)?.faq ?? 0)) : product.faqs.length;
+      if (count < 2) audit.add(STRUCTURE, "opportunity", "GEO_EXPAND_BUYER_FAQ_" + product.slug.toUpperCase(),
+        "买家问答较少", "结合真实询盘补充适用场景与选型限制。", count + " 条问答", path);
     }
+    if (audit.coverage) audit.metrics.quantitativeFactsCount = audit.coverage.quantitativeFactsCount;
     return audit.report();
   }
 
   /** 仅检查清单中的路由、区块与结构化数据，不推断线上页面是否可访问。 */
-  auditCompiledSite(site: CompiledTenantSite): SeoGeoAuditReport {
+  auditCompiledSite(site: CompiledTenantSite, version: ScoringVersion = "v2"): SeoGeoAuditReport {
     const audit = new Audit("manifest", site.tenantId, site.domain, site.pages.length ? [SEO, LANG, STRUCTURE, FACTS, SCHEMA] : [SEO, LANG]);
     checkDefault(audit, site);
     audit.metrics.pagesAudited = site.pages.length;
@@ -159,6 +193,8 @@ export class SeoGeoAuditor {
       return audit.report();
     }
     const domain = site.domain.replace(/\/$/, "");
+    if (version === "v2") audit.coverage = measureCatalogCoverage(site);
+    const faqKeys = new Set<string>();
     const routes = new Map(site.pages.map(page => [page.route, page]));
     for (const page of site.pages) {
       const path = page.route;
@@ -176,29 +212,45 @@ export class SeoGeoAuditor {
       }
       const specBlocks = page.blocks.filter(b => b.blockType === "ProductSpecTableBlock");
       const specs = specBlocks.flatMap(b => records(b.props.specs));
+      const attributes = specBlocks.flatMap(b => records(b.props.attributes));
+      const allDatasheetRows = [...specs, ...attributes];
       const faq = page.blocks.filter(b => b.blockType === "BuyerFaqAccordionBlock").flatMap(b => records(b.props.items));
       audit.metrics.tablesCount += specBlocks.length + page.blocks.filter(b => b.blockType === "ComparisonMatrixBlock").length;
       audit.metrics.quantitativeFactsCount += specs.length;
-      audit.metrics.faqItemsCount += faq.length;
+      for (const item of faq) if (item.question && item.answer) faqKeys.add(faqKey(page.locale, String(item.question)));
+      audit.metrics.faqItemsCount = faqKeys.size;
       if (page.pageType === "product-detail") {
-        if (!specs.length) audit.add(STRUCTURE, "warning", "PRODUCT_MISSING_SPECS", "产品缺少规格表内容",
+        const coverage = audit.coverage?.pages.get(path);
+        if (!(coverage?.hasTable ?? allDatasheetRows.length)) audit.add(STRUCTURE, "warning", "PRODUCT_MISSING_SPECS", "产品缺少规格表内容",
           "补充可见的规格表和对应参数。", "规格记录 0 条", path);
-        const missing = specs.filter(s => !String(s.verifiedSource ?? "").trim());
-        if (missing.length) audit.add(FACTS, "warning", "MISSING_SOURCE", "部分参数未标明来源",
-          "在企业档案中补充原始文件和页码。", missing.map(s => s.label).join("、"), path);
-        if (faq.length < 2) audit.add(STRUCTURE, "opportunity", "FAQ_COVERAGE", "可补充买家常问的问题",
-          "结合真实询盘补充设备适配范围、安装条件或选型限制，审核后发布。", "问答 " + faq.length + " 条", path);
+        const missing = allDatasheetRows.filter(s => !String(s.verifiedSource ?? "").trim());
+        if (coverage?.missingSource ?? missing.length) audit.add(FACTS, "warning", "MISSING_SOURCE", "部分参数缺少可读内容或来源",
+          "在企业档案中补充参数、原始文件和页码。",
+          missing.map(s => s.label).join("、") || "不完整的行数 " + coverage?.missingSource, path);
+        if (coverage?.numbered && !coverage.measured) audit.add(FACTS, "opportunity", "MODEL_MEASUREMENT_MISSING",
+          "款号无带来源的数值规格", "核对原厂数据表并补充实际参数，系列概览及工厂产量不代替产品数值。",
+          "可溯源数值 0 条", path);
+        const available = coverage?.faq ?? faq.length;
+        if (available < 2) audit.add(STRUCTURE, "opportunity", "FAQ_COVERAGE", "可补充买家常问的问题",
+          "结合实际选型需求补充有实质答案的独立问答，审核后发布。", "问答 " + available + " 条", path);
         if (!page.jsonLdGraph.some(e => e["@type"] === "Product")) audit.add(SCHEMA, "warning", "PRODUCT_SCHEMA_MISSING",
           "未提供产品结构化数据", "从产品规格表生成 Product 实体。", "Product 实体 0 个", path);
       }
       const fields = new Set([
         ...specBlocks.map(b => b.props.productName),
         ...specs.map(s => [s.value, s.unit].filter(Boolean).join(" ")),
+        ...attributes.map(a => String(a.value ?? "")),
         ...faq.flatMap(f => [f.question, f.answer]),
         ...page.blocks.map(b => b.props.headline),
       ]);
       checkEntities(audit, page.jsonLdGraph, text => fields.has(text), path);
     }
+    if (audit.coverage && audit.coverage.distinctSlots < audit.coverage.faqSlots) {
+      audit.add(STRUCTURE, "opportunity", "FAQ_REPETITION", "多款复用相同答案",
+        "通用采购说明可保留在公共问答页，详情页按产品差异回答具体问题。",
+        "按每页前两条有效问答统计，同语言独立答案 " + audit.coverage.distinctSlots + "/" + audit.coverage.faqSlots);
+    }
+    if (audit.coverage) audit.metrics.quantitativeFactsCount = audit.coverage.quantitativeFactsCount;
     return audit.report();
   }
 

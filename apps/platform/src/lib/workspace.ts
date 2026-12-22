@@ -1,5 +1,5 @@
 import { getCrawlerStatus } from "@siteforge/adapters";
-import { getMastraStatus } from "@siteforge/adapters/src/mastra";
+import { getAgentStatus } from "@siteforge/adapters/src/agent";
 import { getRakazoStatus } from "@siteforge/adapters/src/rakazo";
 import { createHash } from "node:crypto";
 import { WorkspaceSnapshotSchema, type WorkspaceSnapshot } from "@siteforge/contracts";
@@ -56,13 +56,14 @@ export async function inspectWorkspace(slug: string): Promise<WorkspaceSnapshot>
   const revision = createHash("sha256").update(JSON.stringify([
     dossier, { ...site, generatedAt: undefined }, maintenance?.executed_at, live, checks,
   ])).digest("hex");
+  const agent = getAgentStatus();
   return WorkspaceSnapshotSchema.parse({
     schema_version: 1, tenant_id: slug, revision, checks,
     checked_at: new Date().toISOString(), maintenance_at: maintenance?.executed_at ?? null,
     automation: {
       shared_bot: process.env.SITEFORGE_SHARED_REVIEWER === "1",
-      mastra: getMastraStatus().configured ? "configured" : "not_connected",
-      engine: getMastraStatus().engine, crawler: getCrawlerStatus(),
+      mastra: agent.configured ? "configured" : "not_connected",
+      engine: agent.engine, crawler: getCrawlerStatus(),
       bot: getRakazoStatus().configured ? "configured" : "not_connected", access: "read_only",
     },
   });

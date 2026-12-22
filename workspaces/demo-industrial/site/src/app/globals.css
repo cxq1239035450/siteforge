@@ -706,3 +706,278 @@ a:hover {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ==================== Core Highlights Block ==================== */
+.sf-feature-intro {
+  margin: 0.65rem 0 0;
+  max-inline-size: 72ch;
+  color: var(--sf-muted);
+  font-size: 1rem;
+  line-height: 1.7;
+}
+
+.sf-feature-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 1.25rem;
+}
+
+.sf-feature-card {
+  position: relative;
+  padding: 1.5rem 1.4rem 1.4rem;
+  border-radius: 0.95rem;
+  background: #ffffff;
+  border: 1px solid var(--sf-border);
+  box-shadow: var(--sf-shadow-card);
+}
+
+.sf-feature-card::before {
+  content: "";
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 1.4rem;
+  block-size: 3px;
+  border-radius: 0 0 3px 3px;
+  background: var(--sf-accent);
+}
+
+.sf-feature-card h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1.1rem;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--sf-primary);
+}
+
+.sf-feature-card p {
+  margin: 0;
+  color: var(--sf-muted);
+  font-size: 0.95rem;
+  line-height: 1.65;
+}
+
+/* ==================== Reference Design Variants: fonts / radius / header / hero / cards ==================== */
+.sf-storefront {
+  --sf-font-heading: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --sf-font-body: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --sf-accent-strong: var(--sf-accent);
+  --sf-header-bg: rgba(255, 255, 255, 0.9);
+  font-family: var(--sf-font-body);
+}
+
+@supports (color: color-mix(in oklab, #4f46e5 12%, white)) {
+  .sf-storefront {
+    --sf-accent-strong: color-mix(in oklab, var(--sf-accent) 85%, black);
+  }
+}
+
+.sf-storefront :is(h1, h2, h3, h4, .sf-brand-link, .sf-footer-brand) {
+  font-family: var(--sf-font-heading);
+}
+
+/* Radius: soft keeps the base radii above */
+.sf-storefront[data-radius="sharp"] :is(.sf-btn, .sf-input, .sf-textarea, .sf-nav-link, .sf-lang-switch, .sf-lang-pill, .sf-brand-mark, .sf-badge, .sf-pill-neutral, .sf-cert-pill, .sf-td-source, .sf-card, .sf-metric-card, .sf-feature-card, .sf-factory-panel, .sf-address-card, .sf-rfq-contact-item, .sf-rfq-form-card, .sf-hero-media, .table-wrapper, .sf-data-table tr) {
+  border-radius: 2px;
+}
+
+.sf-storefront[data-radius="sharp"] .sf-accordion :is(details, summary) {
+  border-radius: 2px;
+}
+
+.sf-storefront[data-radius="round"] :is(.sf-btn, .sf-nav-link, .sf-lang-switch, .sf-lang-pill, .sf-badge, .sf-pill-neutral, .sf-cert-pill, .sf-td-source) {
+  border-radius: 999px;
+}
+
+.sf-storefront[data-radius="round"] :is(.sf-input, .sf-textarea, .sf-brand-mark, .sf-data-table tr) {
+  border-radius: 0.9rem;
+}
+
+.sf-storefront[data-radius="round"] :is(.sf-card, .sf-metric-card, .sf-feature-card, .sf-factory-panel, .sf-rfq-form-card, .sf-hero-media, .table-wrapper) {
+  border-radius: 1.5rem;
+}
+
+.sf-storefront[data-radius="round"] :is(.sf-address-card, .sf-rfq-contact-item) {
+  border-radius: 1.15rem;
+}
+
+.sf-storefront[data-radius="round"] .sf-accordion :is(details, summary) {
+  border-radius: 1.25rem;
+}
+
+/* Header: dark uses primary, brand uses a darkened accent; both colors are clamped to >= 4.5:1 against white */
+.sf-storefront[data-header="dark"] {
+  --sf-header-bg: var(--sf-primary);
+}
+
+.sf-storefront[data-header="brand"] {
+  --sf-header-bg: var(--sf-accent-strong);
+}
+
+.sf-storefront:is([data-header="dark"], [data-header="brand"]) .sf-site-header {
+  background: var(--sf-header-bg);
+  border-block-end-color: rgba(255, 255, 255, 0.14);
+  backdrop-filter: none;
+  color: #ffffff;
+}
+
+.sf-storefront:is([data-header="dark"], [data-header="brand"]) :is(.sf-brand-link, .sf-brand-link:hover) {
+  color: #ffffff;
+}
+
+.sf-storefront:is([data-header="dark"], [data-header="brand"]) .sf-brand-mark {
+  background: #ffffff;
+  color: var(--sf-header-bg);
+}
+
+.sf-storefront:is([data-header="dark"], [data-header="brand"]) .sf-nav-link {
+  color: #ffffff;
+}
+
+.sf-storefront:is([data-header="dark"], [data-header="brand"]) .sf-nav-link:hover {
+  background: rgba(0, 0, 0, 0.22);
+  color: #ffffff;
+}
+
+.sf-storefront:is([data-header="dark"], [data-header="brand"]) .sf-nav-link[aria-current="page"] {
+  background: rgba(0, 0, 0, 0.28);
+  color: #ffffff;
+}
+
+.sf-storefront:is([data-header="dark"], [data-header="brand"]) .sf-nav-link[aria-current="page"]::after {
+  background: #ffffff;
+}
+
+.sf-storefront:is([data-header="dark"], [data-header="brand"]) .sf-lang-switch {
+  background: rgba(0, 0, 0, 0.2);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.sf-storefront:is([data-header="dark"], [data-header="brand"]) :is(.sf-lang-pill, .sf-lang-pill:hover) {
+  color: #ffffff;
+}
+
+.sf-storefront:is([data-header="dark"], [data-header="brand"]) .sf-lang-pill[aria-current="true"] {
+  background: #ffffff;
+  border-color: #ffffff;
+  color: var(--sf-header-bg);
+}
+
+.sf-storefront:is([data-header="dark"], [data-header="brand"]) :is(.sf-nav-link, .sf-lang-pill, .sf-brand-link):focus-visible {
+  outline-color: #ffffff;
+}
+
+/* Hero: split is the base layout above */
+.sf-storefront[data-hero="centered"] .sf-hero-split,
+.sf-storefront[data-hero="centered"] .sf-hero-split:has(.sf-hero-media) {
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  text-align: center;
+}
+
+.sf-storefront[data-hero="centered"] :is(.sf-hero-title, .sf-hero-lead) {
+  margin-inline: auto;
+}
+
+.sf-storefront[data-hero="centered"] .sf-cta-row {
+  justify-content: center;
+}
+
+.sf-storefront[data-hero="centered"] .sf-hero-media {
+  inline-size: 100%;
+  max-inline-size: 960px;
+}
+
+.sf-storefront[data-hero="centered"] .sf-hero::before {
+  mask-image: radial-gradient(ellipse at 50% 20%, black 35%, transparent 80%);
+}
+
+.sf-storefront[data-hero="banner"] .sf-hero {
+  border-block-end: 0;
+  background: linear-gradient(135deg var(--in-oklab), var(--sf-primary) 0%, var(--sf-accent-strong) 100%);
+  color: #ffffff;
+}
+
+.sf-storefront[data-hero="banner"] .sf-hero::before {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+}
+
+.sf-storefront[data-hero="banner"] .sf-hero :is(.sf-hero-title, .sf-hero-lead) {
+  color: #ffffff;
+}
+
+.sf-storefront[data-hero="banner"] .sf-hero .sf-badge {
+  background: rgba(0, 0, 0, 0.22);
+  border-color: rgba(255, 255, 255, 0.4);
+  color: #ffffff;
+}
+
+.sf-storefront[data-hero="banner"] .sf-hero .sf-badge::before {
+  background: #ffffff;
+}
+
+.sf-storefront[data-hero="banner"] .sf-hero .sf-btn {
+  background: #ffffff;
+  color: var(--sf-primary);
+}
+
+.sf-storefront[data-hero="banner"] .sf-hero .sf-btn:hover {
+  background: #ffffff;
+  text-decoration: underline;
+}
+
+.sf-storefront[data-hero="banner"] .sf-hero .sf-btn.sf-btn-secondary {
+  background: transparent;
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.75);
+}
+
+.sf-storefront[data-hero="banner"] .sf-hero .sf-btn.sf-btn-secondary:hover {
+  background: rgba(0, 0, 0, 0.2);
+}
+
+.sf-storefront[data-hero="banner"] .sf-hero .sf-btn:focus-visible {
+  outline-color: #ffffff;
+}
+
+.sf-storefront[data-hero="banner"] .sf-hero .sf-hero-media {
+  border-color: rgba(255, 255, 255, 0.25);
+}
+
+/* Cards: bordered is the base style above */
+.sf-storefront[data-cards="elevated"] :is(.sf-card, .sf-metric-card, .sf-feature-card, .sf-factory-panel, .sf-address-card, .sf-rfq-contact-item, .sf-rfq-form-card, .table-wrapper) {
+  border-color: transparent;
+  box-shadow: var(--sf-shadow-elevated);
+}
+
+.sf-storefront[data-cards="elevated"] .sf-accordion details {
+  border-color: transparent;
+  box-shadow: var(--sf-shadow-card);
+}
+
+.sf-storefront[data-cards="flat"] :is(.sf-card, .sf-metric-card, .sf-feature-card, .sf-factory-panel, .sf-address-card, .sf-rfq-contact-item, .sf-rfq-form-card) {
+  background: var(--sf-surface);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.sf-storefront[data-cards="flat"] .sf-section-alt :is(.sf-card, .sf-metric-card, .sf-feature-card, .sf-factory-panel, .sf-address-card, .sf-rfq-contact-item, .sf-rfq-form-card) {
+  background: var(--sf-canvas);
+}
+
+.sf-storefront[data-cards="flat"] .sf-card:has(a.sf-card-link:hover) {
+  border-color: var(--sf-accent-border);
+}
+
+.sf-storefront[data-cards="flat"] .sf-accordion details {
+  box-shadow: none;
+}
+
+@media (forced-colors: active) {
+  .sf-feature-card,
+  .sf-address-card,
+  .sf-rfq-contact-item {
+    border: 1px solid CanvasText;
+  }
+}

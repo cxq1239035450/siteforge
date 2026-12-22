@@ -19,6 +19,12 @@ interface HeroProps {
   metrics: Array<{ label: string; value: string; unit?: string; verifiedSource: string }>;
 }
 
+interface FeatureHighlightsProps {
+  heading: string;
+  intro?: string;
+  items: Array<{ title: string; description: string; verifiedSource: string }>;
+}
+
 interface CategoryProps {
   heading: string;
   categories: Array<{
@@ -144,6 +150,33 @@ export function BlockRenderer({ blocks }: { blocks: StandaloneBlock[] }) {
                       ))}
                     </dl>
                   ) : null}
+                </div>
+              </section>
+            );
+          }
+
+          case "FeatureHighlightsBlock": {
+            const p = block.props as unknown as FeatureHighlightsProps;
+            if (!p.items || p.items.length === 0) return null;
+            const headingId = `${block.blockId}-heading`;
+            return (
+              <section key={block.blockId} className="sf-section" aria-labelledby={headingId}>
+                <div className="sf-container">
+                  <div className="sf-section-header">
+                    <span className="sf-eyebrow">CORE STRENGTHS</span>
+                    <HeadingTag id={headingId} className="sf-section-title">
+                      {p.heading}
+                    </HeadingTag>
+                    {p.intro ? <p className="sf-feature-intro">{p.intro}</p> : null}
+                  </div>
+                  <div className="sf-feature-grid">
+                    {p.items.map((item) => (
+                      <article key={item.title} className="sf-feature-card">
+                        <h3>{item.title}</h3>
+                        <p>{item.description}</p>
+                      </article>
+                    ))}
+                  </div>
                 </div>
               </section>
             );
