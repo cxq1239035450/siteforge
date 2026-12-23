@@ -5,12 +5,15 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   copyFileSync,
+  lstatSync,
+  createReadStream,
   existsSync,
   mkdirSync,
   readFileSync,
   readdirSync,
   renameSync,
   rmSync,
+  statSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -133,6 +136,53 @@ export function stageMaterialUpload(
   };
 }
 
+/** 流式计算磁盘文件的 SHA-256 摘要，避免大体积画册 PDF 全量读入内存。 */
+async function sha256FileHex(filePath: string): Promise<string> {
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(filePath)) {
+    hash.update(chunk as Buffer);
+  }
+  return hash.digest("hex");
+}
+
+/** 直接从磁盘路径复制原件与图片到暂存目录，供大包异步工作区零内存峰值交接建站。 */
+export async function stageMaterialUploadFromPaths(
+  actor: string,
+  files: Array<{ name: string; sourcePath: string }>,
+  mediaFiles: Array<{ name: string; sourcePath: string }> = [],
+): Promise<{ upload_id: string; expires_at: string; files: StagedMaterialFile[] }> {
+  pruneExpiredMaterialUploads();
+  const uploadId = randomUUID();
+  const dir = join(stagingRoot(), uploadId);
+  const filesDir = join(dir, "files");
+  mkdirSync(filesDir, { recursive: true });
+  if (mediaFiles.length > 0) {
+    const mediaDir = join(dir, "media");
+    mkdirSync(mediaDir, { recursive: true });
+    for (const img of mediaFiles) {
+      if (!existsSync(img.sourcePath)) continue;
+      copyFileSync(img.sourcePath, join(mediaDir, img.name));
+    }
+  }
+  const createdAt = new Date();
+  const manifest: StagedMaterialFile[] = [];
+  for (const file of files) {
+    if (!existsSync(file.sourcePath)) continue;
+    const dest = join(filesDir, file.name);
+    copyFileSync(file.sourcePath, dest);
+    const size = statSync(dest).size;
+    const sha256 = await sha256FileHex(dest);
+    manifest.push({ name: file.name, sha256, size });
+  }
+  const meta: StagedMeta = { actor, created_at: createdAt.toISOString(), files: manifest };
+  writeFileSync(join(dir, "meta.json"), JSON.stringify(meta, null, 2), "utf8");
+  return {
+    upload_id: uploadId,
+    expires_at: new Date(createdAt.getTime() + MATERIAL_UPLOAD_TTL_MS).toISOString(),
+    files: manifest,
+  };
+}
+
 /** 校验暂存编号格式、提交人与有效期，返回暂存目录与清单。 */
 export function inspectMaterialUpload(uploadId: string, actor: string): { dir: string; meta: StagedMeta } {
   if (!UUID.test(uploadId)) throw new AdminHttpError(400, "资料暂存编号格式无效");
@@ -144,15 +194,35 @@ export function inspectMaterialUpload(uploadId: string, actor: string): { dir: s
   return { dir, meta };
 }
 
+/** 已提交任务的私有副本不受暂存区清理影响，读取前复核所有权、清单和文件摘要。 */
+export function inspectQueuedUpload(dir: string, actor: string) {
+  const meta = readMeta(dir);
+  if (!meta || meta.actor !== actor) throw new AdminHttpError(409, "建站资料与提交账号不匹配");
+  for (const file of meta.files) {
+    if (typeof file.name !== "string" || !file.name || /[/\\:]/.test(file.name) || file.name.startsWith("."))
+      throw new AdminHttpError(409, "建站原件名称无效");
+    const path = join(dir, "files", file.name);
+    if (!existsSync(path) || !lstatSync(path).isFile() || sha256Hex(readFileSync(path)) !== file.sha256)
+      throw new AdminHttpError(409, "建站资料内容已变化，请重新上传");
+  }
+  return { dir, meta };
+}
+
 /** 认领暂存资料：移入站点工作区目录后删除暂存目录，返回移入的文件名。清单写入以点开头的文件，上传文件名无法与之重名。 */
-export function claimMaterialUpload(uploadId: string, actor: string, destDir: string): string[] {
-  const { dir, meta } = inspectMaterialUpload(uploadId, actor);
+export function claimMaterialUpload(uploadId: string, actor: string, destDir: string, snapshot?: string): string[] {
+  if (!UUID.test(uploadId)) throw new AdminHttpError(400, "资料暂存编号格式无效");
+  const { dir, meta } = snapshot ? inspectQueuedUpload(snapshot, actor) : inspectMaterialUpload(uploadId, actor);
   mkdirSync(destDir, { recursive: true });
   const moved: string[] = [];
   for (const file of meta.files) {
     const from = join(dir, "files", file.name);
     if (!existsSync(from)) continue;
     const to = join(destDir, file.name);
+    if (snapshot) {
+      copyFileSync(from, to);
+      moved.push(file.name);
+      continue;
+    }
     try {
       renameSync(from, to);
     } catch {
@@ -167,6 +237,8 @@ export function claimMaterialUpload(uploadId: string, actor: string, destDir: st
     JSON.stringify({ upload_id: uploadId, actor: meta.actor, created_at: meta.created_at, claimed_at: new Date().toISOString(), files: meta.files }, null, 2),
     "utf8",
   );
-  rmSync(dir, { recursive: true, force: true });
+  const original = join(stagingRoot(), uploadId.toLowerCase());
+  if (!snapshot || JSON.stringify(readMeta(original)) === JSON.stringify(meta))
+    rmSync(original, { recursive: true, force: true });
   return moved;
 }

@@ -9,6 +9,7 @@ import {
   categoryFromName,
   createEmptyMaterialsDraft,
   mergeMaterialDrafts,
+  normalizeStyleNumber,
   slugifyMaterialKey,
   splitLocalizedText,
 } from "@siteforge/ingestor";
@@ -522,11 +523,17 @@ function groundOutput(name: string, output: AiOutput, sourceText: string): Mater
   }
 
   output.products.forEach((product, index) => {
+    const rawSku = product.sku?.trim() ?? "";
+    const sku = normalizeStyleNumber(rawSku);
     const names: Record<string, string> = {};
     if (product.name_en?.trim()) names.en = product.name_en.trim();
     if (product.name_zh?.trim()) names.zh = product.name_zh.trim();
-    const label = product.sku?.trim() || names.en || names.zh || `#${index + 1}`;
-    const identity = product.sku?.trim() || names.zh || names.en;
+    // 图片副本文件名会把「(2)」带进款号和品名，统一回原款号以便同款合并。
+    if (rawSku && sku !== rawSku) {
+      for (const key of Object.keys(names)) names[key] = names[key].split(rawSku).join(sku).trim();
+    }
+    const label = sku || names.en || names.zh || `#${index + 1}`;
+    const identity = rawSku || names.zh || names.en;
     const ref = product.source?.trim();
     const identified = Boolean(ref && identity && grounded(ref, identity));
     const specs = groundSpecs(product.specs, `产品 ${label} 的`);
@@ -570,8 +577,8 @@ function groundOutput(name: string, output: AiOutput, sourceText: string): Mater
     const summaries: Record<string, string> = product.summary?.trim() ? splitLocalizedText(product.summary) : {};
     if (product.summary_en?.trim() && !summaries.en) summaries.en = product.summary_en.trim();
     draft.products.push({
-      slug: slugifyMaterialKey(product.sku ?? "") || slugifyMaterialKey(names.en ?? "") || `product-${index + 1}`,
-      sku: product.sku?.trim() || undefined,
+      slug: slugifyMaterialKey(sku) || slugifyMaterialKey(names.en ?? "") || `product-${index + 1}`,
+      sku: sku || undefined,
       ...(identified ? { verifiedSource: ref } : { reviewNote: "缺少款号或品名的准确页行，需人工核验" }),
       categorySlug,
       names,

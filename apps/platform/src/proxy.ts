@@ -1,3 +1,5 @@
+import { liveDirectory } from "./lib/release-store";
+import { resolveWorkspaceRoot } from "./lib/admin-auth";
 import { NextResponse, type NextRequest } from "next/server";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -55,6 +57,14 @@ export function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
   const requestHeaders = new Headers(req.headers);
   requestHeaders.set("x-siteforge-locale", "zh-CN");
+  if (pathname.startsWith("/preview/")) {
+    requestHeaders.set("x-siteforge-locale", pathname.split("/")[4] || "zh-CN");
+    const res = NextResponse.next({ request: { headers: requestHeaders } });
+    res.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+    res.headers.set("Cache-Control", "private, no-store");
+    res.headers.set("Referrer-Policy", "no-referrer");
+    return res;
+  }
   if (pathname.startsWith("/sites/")) {
     requestHeaders.set("x-siteforge-locale", pathname.split("/")[3] || "zh-CN");
     return NextResponse.next({request: {headers: requestHeaders}});
@@ -85,16 +95,12 @@ export function proxy(req: NextRequest) {
   if (pathname === "/robots.txt" || pathname === "/sitemap.xml") {
     const type = pathname === "/robots.txt" ? "text/plain" : "application/xml";
     const file = pathname.slice(1);
-    const candidates = [
-      join(process.cwd(), "workspaces", match.tenantId, "site", "public", file),
-      join(resolve(process.cwd(), "..", ".."), "workspaces", match.tenantId, "site", "public", file),
-    ];
-    for (const path of candidates) {
-      if (existsSync(path)) {
-        return new NextResponse(readFileSync(path, "utf8"), {
-          headers: { "Content-Type": type + "; charset=utf-8" },
-        });
-      }
+    const active = liveDirectory(resolveWorkspaceRoot(), match.tenantId);
+    const path = active && join(active, "public", file);
+    if (path && existsSync(path)) {
+      return new NextResponse(readFileSync(path, "utf8"), {
+        headers: { "Content-Type": type + "; charset=utf-8", "Cache-Control": "no-cache" },
+      });
     }
     return new NextResponse(null, { status: 404 });
   }

@@ -44,6 +44,8 @@ export class AdminHttpError extends Error {
 
 /** 定位工作区根目录以统一读写持久化数据文件。 */
 export function resolveWorkspaceRoot(): string {
+  const override = process.env.SITEFORGE_ROOT?.trim();
+  if (override && existsSync(override)) return resolve(override);
   const cwd = process.cwd();
   const markers = ["workspaces", "pnpm-workspace.yaml", "tenants"];
   if (markers.some((m) => existsSync(join(cwd, m)))) return cwd;
@@ -287,6 +289,32 @@ export function requireSiteAccess(
     throw new AdminHttpError(403, `当前账号未被授权访问站点 "${siteSlug}"`);
   }
   return profile;
+}
+
+/** 预览授权仅在指定站点、版本及短期有效。凭证中不包含登录令牌和会话编号。 */
+function previewSignature(scope: string, expires: number, id: string) {
+  return createHmac("sha256", getSigningSecret()).update(JSON.stringify(["preview", scope, expires, id])).digest();
+}
+
+/** 签发浏览器专用预览凭证。每次使用仍需回查会话和站点归属。 */
+export function signPreview(req: Pick<Request, "headers">, slug: string, run: string) {
+  requireSiteAccess(req, slug);
+  const id = verifySignedToken(req.headers.get("authorization")!.slice(7).trim())!;
+  const expires = Date.now() + 15 * 60 * 1000;
+  return expires + "." + previewSignature(slug + "/" + run, expires, id).toString("hex");
+}
+
+/** 凭证不能跨版本使用，注销、账号停用或取消站点授权立即撤销预览。 */
+export function checkPreview(token: string, slug: string, run: string) {
+  if (!/^\d{13}\.[a-f0-9]{64}$/.test(token)) return false;
+  const [time, signature] = token.split(".");
+  const expires = Number(time);
+  if (expires <= Date.now()) return false;
+  const session = readSessionsStore().find(s => timingSafeEqual(Buffer.from(signature, "hex"),
+    previewSignature(slug + "/" + run, expires, s.token_id)));
+  if (!session) return false;
+  const account = readAccountsStore().find(a => a.id === session.account_id);
+  return !!account && (account.role === "admin" || account.assigned_sites.includes(slug));
 }
 
 /** 查询全部租户账号脱敏列表（仅管理员可调用）。 */

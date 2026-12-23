@@ -1,11 +1,12 @@
 /**
  * @file 建站资料内嵌视觉媒体提取与自动配对
- * @description 从上传的 PDF 画册（提取 /DCTDecode RGB/灰度 JPEG 并映射所在页码）、Word (.docx word/media/*) 及独立图片中提取高清产品与工厂实景图，
+ * @description 从上传的 PDF 画册（提取 JPEG、Flate 包裹的 JPEG 与 RGB 位图并映射所在页码）、Word (.docx word/media/*) 及独立图片中提取高清产品与工厂实景图，
  * 写入工作区 raw-media（编译时同步至 site/public/media/），并按原文来源页码自动关联至首屏、产品卡片与工厂图集。
  */
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { extname, join } from "node:path";
+import { deflateSync, inflateSync } from "node:zlib";
 import type { EnterpriseDossier, MediaAsset } from "@siteforge/contracts";
 import { listZipEntries, readZipEntry } from "./zip-archive";
 
@@ -23,6 +24,8 @@ export interface ExtractedMediaCandidate {
   buffer: Buffer;
   sourceDoc: string;
   page?: number;
+  /** PDF 内图片的间接对象号，用于与页面排版中的图片引用对应。 */
+  objectId?: number;
 }
 
 interface ImageDimensions {
@@ -140,7 +143,9 @@ function mapPdfObjectPages(latin1: string): Map<number, number> {
   let match: RegExpExecArray | null;
   while ((match = objRe.exec(latin1)) !== null) {
     const id = Number(match[1]);
-    const head = match[2].slice(0, 2400);
+    const streamAt = match[2].indexOf("stream");
+    // 版式复杂的页面字典可达数万字符，/Type /Page 常位于末尾，不能按固定长度截断。
+    const head = (streamAt >= 0 ? match[2].slice(0, streamAt) : match[2]).slice(0, 200_000);
     objMap.set(id, head);
     if (/\/Type\s*\/Page\b(?!s)/.test(head)) {
       const resRef = head.match(/\/Resources\s+(\d+)\s+0\s+R/);
@@ -163,58 +168,147 @@ function mapPdfObjectPages(latin1: string): Map<number, number> {
   return imageObjToPage;
 }
 
-/** 从 PDF 二进制流直接提取内嵌 /DCTDecode JPEG 图片并标记页码。 */
+/** 单份 PDF 最多抽取的候选图数量，画册常见 40–100 款，过低会截断后半本的款式图。 */
+const MAX_PDF_IMAGES = 160;
+/** 纯 Flate 位图解压后的像素字节上限，防止异常尺寸耗尽内存。 */
+const MAX_RAW_PIXEL_BYTES = 48 * 1024 * 1024;
+const FLAT_IMAGE_COMPRESSION_RATIO = 8;
+
+const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+
+function crc32(data: Buffer): number {
+  let c = 0xffffffff;
+  for (const byte of data) c = CRC_TABLE[(c ^ byte) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type: string, data: Buffer): Buffer {
+  const head = Buffer.alloc(8);
+  head.writeUInt32BE(data.length, 0);
+  head.write(type, 4, "ascii");
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(Buffer.concat([head.subarray(4), data])), 0);
+  return Buffer.concat([head, data, crc]);
+}
+
+/** 将 PDF 中 8 位 RGB 的 Flate 位图封装为 PNG；带 PNG 预测器的数据流可直接作为 IDAT。 */
+function encodePdfRgbAsPng(width: number, height: number, stream: Buffer, pngPredicted: boolean): Buffer | null {
+  const rowBytes = width * 3;
+  let idat: Buffer;
+  if (pngPredicted) {
+    idat = stream;
+  } else {
+    let raw: Buffer;
+    try {
+      raw = inflateSync(stream, { maxOutputLength: MAX_RAW_PIXEL_BYTES });
+    } catch {
+      return null;
+    }
+    if (raw.length < rowBytes * height) return null;
+    const rows = Buffer.alloc((rowBytes + 1) * height);
+    for (let y = 0; y < height; y += 1) raw.copy(rows, y * (rowBytes + 1) + 1, y * rowBytes, (y + 1) * rowBytes);
+    idat = deflateSync(rows);
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk("IHDR", ihdr),
+    pngChunk("IDAT", idat),
+    pngChunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+/**
+ * 从 PDF 二进制流提取内嵌图片并标记页码：支持 /DCTDecode JPEG、Flate 再包一层的 JPEG，
+ * 以及无透明遮罩的 8 位 RGB Flate 位图（转为 PNG）。JPX 与灰度遮罩通道不提取。
+ */
 export function extractImagesFromPdfBuffer(sourceDoc: string, buf: Buffer): ExtractedMediaCandidate[] {
   const latin1 = buf.toString("latin1");
   const pageMap = mapPdfObjectPages(latin1);
   const results: ExtractedMediaCandidate[] = [];
-  let pos = 0;
-  while (pos < buf.length && results.length < MAX_EXTRACTED_IMAGES * 2) {
-    const dct = latin1.indexOf("/DCTDecode", pos);
-    if (dct < 0) break;
-    const streamIdx = latin1.indexOf("stream", dct);
-    if (streamIdx < 0 || streamIdx - dct > 500) {
-      pos = dct + 10;
+  const objRe = /(\d+)\s+0\s+obj\s*<</g;
+  let match: RegExpExecArray | null;
+  while ((match = objRe.exec(latin1)) !== null && results.length < MAX_PDF_IMAGES) {
+    const dictStart = match.index + match[0].length;
+    const streamIdx = latin1.indexOf("stream", dictStart);
+    if (streamIdx < 0) break;
+    const dict = latin1.slice(dictStart, streamIdx);
+    if (/endobj/.test(dict)) continue;
+    if (dict.length > 4000 || !/\/Subtype\s*\/Image\b/.test(dict)) {
+      const skip = latin1.indexOf("endstream", streamIdx);
+      if (skip > 0) objRe.lastIndex = skip;
       continue;
     }
-    const headerSlice = latin1.slice(Math.max(0, dct - 320), streamIdx);
-    // 跳过复合 Flate+DCT 压缩或 SMask 透明遮罩灰度辅助通道
-    if (/\/FlateDecode/.test(headerSlice)) {
-      pos = streamIdx + 6;
-      continue;
-    }
+    const filterMatch = dict.match(/\/Filter\s*(\/\w+|\[[^\]]*\])/);
+    const filters = filterMatch ? [...filterMatch[1].matchAll(/\/(\w+)/g)].map((m) => m[1]) : [];
     let start = streamIdx + 6;
     if (buf[start] === 0x0d) start += 1;
     if (buf[start] === 0x0a) start += 1;
-    const end = latin1.indexOf("endstream", start);
-    if (end <= start) break;
-    let trimEnd = end;
-    while (trimEnd > start && (buf[trimEnd - 1] === 0x0a || buf[trimEnd - 1] === 0x0d)) {
-      trimEnd -= 1;
+    const declared = dict.match(/\/Length\s+(\d+)(?!\s+\d+\s+R)/);
+    let end = declared ? start + Number(declared[1]) : -1;
+    if (end < 0 || end > buf.length || !/^\s*endstream/.test(latin1.slice(end, end + 12))) {
+      end = latin1.indexOf("endstream", start);
+      while (end > start && (buf[end - 1] === 0x0a || buf[end - 1] === 0x0d)) end -= 1;
     }
-    const slice = buf.subarray(start, trimEnd);
-    const dim = inspectJpegDimensions(slice);
+    if (end <= start) continue;
+    objRe.lastIndex = end;
+    const stream = buf.subarray(start, end);
+    const objectId = Number(match[1]);
+
+    let image: Buffer | null = null;
+    let ext: ".jpg" | ".png" = ".jpg";
+    let dim: ImageDimensions | null = null;
+    // 带软遮罩的图是抠图素材（logo、透明底商品），丢掉透明通道后背景会变黑，不适合直接展示。
+    const masked = /\/SMask\s+\d+\s+\d+\s+R/.test(dict);
+    if (filters.length === 1 && filters[0] === "DCTDecode") {
+      image = Buffer.from(stream);
+    } else if (masked) {
+      continue;
+    } else if (filters.length === 2 && filters[0] === "FlateDecode" && filters[1] === "DCTDecode") {
+      try {
+        image = inflateSync(stream, { maxOutputLength: MAX_SINGLE_IMAGE_BYTES });
+      } catch {
+        image = null;
+      }
+    } else if (filters.length === 1 && filters[0] === "FlateDecode") {
+      const width = Number(dict.match(/\/Width\s+(\d+)/)?.[1] ?? 0);
+      const height = Number(dict.match(/\/Height\s+(\d+)/)?.[1] ?? 0);
+      const predictor = Number(dict.match(/\/Predictor\s+(\d+)/)?.[1] ?? 1);
+      const rgb = /\/ColorSpace\s*\/DeviceRGB\b/.test(dict) && /\/BitsPerComponent\s+8\b/.test(dict);
+      if (rgb && width > 0 && height > 0 && width * height * 3 <= MAX_RAW_PIXEL_BYTES &&
+          (predictor === 1 || predictor >= 10)) {
+        image = encodePdfRgbAsPng(width, height, stream, predictor >= 10);
+        ext = ".png";
+        // 实拍图压缩比通常在 5 倍以内，渐变底板与纯色装饰图可达 20 倍以上。
+        if (image && (width * height * 3) / image.length > FLAT_IMAGE_COMPRESSION_RATIO) image = null;
+        if (image) dim = { width, height, channels: 3 };
+      }
+    }
+    if (!image) continue;
+    if (ext === ".jpg") dim = inspectJpegDimensions(image);
     // PDF 中单通道灰度图多为软遮罩 (SMask)，仅保留 3 通道彩色实拍图
-    if (dim && dim.channels === 3 && isUsableShowcaseImage(dim, slice.length)) {
-      const objHeader = latin1.slice(Math.max(0, dct - 480), dct);
-      const objMatches = [...objHeader.matchAll(/(\d+)\s+0\s+obj\b/g)];
-      const objId = objMatches.length ? Number(objMatches[objMatches.length - 1][1]) : undefined;
-      const copy = Buffer.from(slice);
-      results.push({
-        sha256: createHash("sha256").update(copy).digest("hex"),
-        ext: ".jpg",
-        width: dim.width,
-        height: dim.height,
-        buffer: copy,
-        sourceDoc,
-        page: objId ? pageMap.get(objId) : undefined,
-      });
-    }
-    pos = end + 9;
+    if (!dim || dim.channels !== 3 || !isUsableShowcaseImage(dim, image.length)) continue;
+    results.push({
+      sha256: createHash("sha256").update(image).digest("hex"),
+      ext,
+      width: dim.width,
+      height: dim.height,
+      buffer: image,
+      sourceDoc,
+      page: pageMap.get(objectId),
+      objectId,
+    });
   }
   return results;
 }
-
 /** 从 Word (.docx) 压缩包内的 word/media/* 提取内嵌图片。 */
 export function extractImagesFromDocxBuffer(sourceDoc: string, buf: Buffer): ExtractedMediaCandidate[] {
   const results: ExtractedMediaCandidate[] = [];
@@ -328,11 +422,55 @@ export function enrichDossierWithMaterialMedia(params: {
 
   if (!candidates.length) return { extractedCount: 0 };
 
-  // 按清晰度（像素面积）与横向构图微调排序，同时优先保留不同页码的代表图
-  const selected = candidates
+  // 预先定位与产品 SKU 精确同名或唯一同页匹配的图片，确保单品实拍图不被 24 张通用大图上限截断
+  const preAnchors = dossier.products.map((product) =>
+    [
+      ...parseSourceAnchor(product.verifiedSource),
+      ...product.specs.flatMap((spec) => parseSourceAnchor(spec.verifiedSource)),
+    ].filter((a) => a.page !== undefined)
+  );
+  const preMatches = dossier.products.map((product, index) => {
+    const tokens = [product.sku, product.slug]
+      .map((v) => v?.trim().toLowerCase())
+      .filter(Boolean);
+    const exact = candidates.filter(
+      (image) =>
+        /\.(?:jpe?g|png|webp)$/i.test(image.sourceDoc) &&
+        tokens.includes(image.sourceDoc.replace(/\.[^.]+$/, "").toLowerCase())
+    );
+    if (exact.length) return exact;
+    return candidates.filter((image) =>
+      preAnchors[index].some(
+        (a) =>
+          a.doc === image.sourceDoc &&
+          a.page === image.page &&
+          preAnchors.filter((refs) => refs.some((r) => r.doc === a.doc && r.page === a.page))
+            .length === 1
+      )
+    );
+  });
+  const priorityShas = new Set<string>();
+  for (const group of preMatches) {
+    if (group.length === 1) priorityShas.add(group[0].sha256);
+  }
+  for (const img of candidates) {
+    if (
+      img.width >= img.height &&
+      /工厂|车间|产线|样品间|factory|workshop/i.test(img.sourceDoc)
+    ) {
+      priorityShas.add(img.sha256);
+    }
+  }
+
+  const priorityCandidates = candidates.filter((c) => priorityShas.has(c.sha256)).slice(0, 180);
+  const generalCandidates = candidates
+    .filter((c) => !priorityShas.has(c.sha256))
     .sort((a, b) => b.width * b.height - a.width * a.height)
-    .slice(0, MAX_EXTRACTED_IMAGES)
-    .sort((a, b) => (a.page ?? 999) - (b.page ?? 999));
+    .slice(0, MAX_EXTRACTED_IMAGES);
+
+  const selected = [...priorityCandidates, ...generalCandidates].sort(
+    (a, b) => (a.page ?? 999) - (b.page ?? 999)
+  );
 
   mkdirSync(rawMediaDir, { recursive: true });
   const existingFilesInRawMedia = existsSync(rawMediaDir) ? readdirSync(rawMediaDir) : [];
@@ -408,16 +546,23 @@ export function enrichDossierWithMaterialMedia(params: {
     ...dossier.trustSignals.factoryMetrics.flatMap((m) => parseSourceAnchor(m.verifiedSource)),
     ...(dossier.highlights ?? []).flatMap((h) => parseSourceAnchor(h.verifiedSource)),
   ];
-  const factoryHits = stored
-    .filter(
-      (img) =>
-        !img.used &&
-        img.width >= img.height &&
-        factoryAnchors.some(
-          (a) => a.doc === img.sourceDoc && a.page !== undefined && a.page === img.page
-        )
-    )
-    .slice(0, 4);
+  const anchorFactoryHits = stored.filter(
+    (img) =>
+      !img.used &&
+      img.width >= img.height &&
+      factoryAnchors.some(
+        (a) => a.doc === img.sourceDoc && a.page !== undefined && a.page === img.page
+      )
+  );
+  const namedFactoryHits = stored.filter(
+    (img) =>
+      !img.used &&
+      img.width >= img.height &&
+      !anchorFactoryHits.includes(img) &&
+      /工厂|车间|产线|样品间|factory|workshop/i.test(img.sourceDoc) &&
+      !/截图/i.test(img.sourceDoc)
+  );
+  const factoryHits = [...anchorFactoryHits, ...namedFactoryHits].slice(0, 4);
 
   if (!dossier.factoryMedia?.length && factoryHits.length > 0) {
     for (const img of factoryHits) img.used = true;
@@ -426,10 +571,20 @@ export function enrichDossierWithMaterialMedia(params: {
 
   // 3. 首屏主视觉图：优先选高分辨率横向大图（宽 >= 高）
   if (!dossier.heroMedia) {
+    const nonSlideLandscape = stored
+      .filter(
+        (img) =>
+          !img.used &&
+          img.width >= img.height * 1.1 &&
+          !/截图|目录|授权书|Logo|decor/i.test(img.sourceDoc)
+      )
+      .sort((a, b) => b.width * b.height - a.width * a.height)[0];
     const heroCandidate =
+      nonSlideLandscape ??
       stored
         .filter((img) => img.width >= img.height * 1.1)
-        .sort((a, b) => b.width * b.height - a.width * a.height)[0] ?? stored[0];
+        .sort((a, b) => b.width * b.height - a.width * a.height)[0] ??
+      stored[0];
     if (heroCandidate) {
       dossier.heroMedia = toAsset(heroCandidate, brandAlt, true);
     }

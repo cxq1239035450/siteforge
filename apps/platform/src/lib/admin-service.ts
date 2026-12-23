@@ -1,9 +1,9 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import {
   EnterpriseDossierSchema,
-  TemplateBlueprintSchema,
+  MaterialsDraftSchema,
   type AdminDashboardSummary,
   type BlueprintClonePreview,
   type CreateSiteFromDossierInput,
@@ -32,15 +32,19 @@ import {
   SiteGeneratorEngine,
   inspectCustomizedSiteFiles,
   resolveTenantWorkspacePaths,
+  readWorkspaceBlueprint,
   type TenantWorkspacePaths,
 } from "@siteforge/generator";
 import { SeoGeoAuditor } from "@siteforge/seo-geo";
 import { MaintainerEngine } from "@siteforge/maintainer";
 import { AdminHttpError, resolveWorkspaceRoot } from "./admin-auth";
 import { listAllTenantIds, loadCompiledTenantSite } from "./tenant-store";
-import { claimMaterialUpload, inspectMaterialUpload } from "./material-uploads";
+import { claimMaterialUpload, inspectMaterialUpload, inspectQueuedUpload } from "./material-uploads";
+import { archiveMaterialIntakeToWorkspace } from "./material-intake-workspace";
 import { enrichDossierWithMaterialMedia } from "./material-media";
-import { readStoredSkillQuality, evaluateSiteQuality } from "./site-designer-skill";
+import { readStoredSkillQuality } from "./site-designer-skill";
+import type { BuildControl } from "./build-journal";
+import { deployment, pinLiveVersion } from "./release-store";
 import { readSiteBuildRun, runSiteBuild } from "./site-build-orchestrator";
 
 /** 读取指定站点工作区 dossier/dossier.json 中的企业单一事实源档案。 */
@@ -133,15 +137,38 @@ function revision(value: unknown): string {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
 
-/** 复用建站时保存在工作区 dossier/blueprint.json 中的页面蓝图。 */
-async function readBlueprint(slug: string) {
+/** 返回建站时登记的待补充事实标签，没有缺失项时为空数组。 */
+export function readPendingFacts(slug: string): string[] {
+  const stored = readStoredSupplement(resolveTenantWorkspacePaths(resolveWorkspaceRoot(), slug));
+  return stored ? stored.gaps.map((gap) => gap.label) : [];
+}
+
+/** 返回建站时登记的待补充事实（含字段路径），没有缺失项时为空数组。 */
+export function readPendingGaps(slug: string): MaterialsGap[] {
+  return readStoredSupplement(resolveTenantWorkspacePaths(resolveWorkspaceRoot(), slug))?.gaps ?? [];
+}
+
+/** 补充事实后把剩余缺口写入 artifacts，原始 raw 清单保留作建站时的记录；清单为空时画像不再显示待补项。 */
+export function writePendingGaps(slug: string, gaps: MaterialsGap[], dossier: EnterpriseDossier): void {
   const paths = resolveTenantWorkspacePaths(resolveWorkspaceRoot(), slug);
-  if (existsSync(paths.blueprintFile)) {
-    return TemplateBlueprintSchema.parse(
-      JSON.parse(readFileSync(paths.blueprintFile, "utf8"))
-    );
-  }
-  return new IngestorEngine().buildTemplateBlueprint({
+  mkdirSync(paths.artifactsDir, { recursive: true });
+  const generatedAt = new Date().toISOString();
+  const stored: StoredSupplement = { generated_at: generatedAt, gaps };
+  writeFileSync(join(paths.artifactsDir, SUPPLEMENT_JSON), JSON.stringify(stored, null, 2), "utf8");
+  const draft = MaterialsDraftSchema.parse({
+    brandName: dossier.brandName,
+    legalName: dossier.legalName,
+    contact: { email: dossier.contact.email, phone: dossier.contact.phone, addresses: dossier.contact.addresses },
+    products: dossier.products,
+  });
+  const siteName = dossier.brandName.zh ?? dossier.brandName[dossier.defaultLocale] ?? dossier.legalName;
+  const markdown = buildMaterialsSupplement(draft, gaps, { siteName, slug, generatedAt });
+  if (markdown) writeFileSync(join(paths.artifactsDir, SUPPLEMENT_MARKDOWN), markdown, "utf8");
+}
+/** 复用工作区的结构与表现文件，兼容仅有旧蓝图的站点。 */
+export async function readBlueprint(slug: string) {
+  const paths = resolveTenantWorkspacePaths(resolveWorkspaceRoot(), slug);
+  return readWorkspaceBlueprint(paths) ?? new IngestorEngine().buildTemplateBlueprint({
     baseTemplateId: "b2b-industrial-payload-v2",
   });
 }
@@ -198,6 +225,7 @@ export async function listAuthorizedSites(
     const supplement = readStoredSupplement(paths);
     const skillQuality = readStoredSkillQuality(paths.artifactsDir);
     const buildRun = readSiteBuildRun(root, slug);
+    const published = deployment(paths);
 
     items.push({
       slug,
@@ -223,6 +251,8 @@ export async function listAuthorizedSites(
         ? { pending_facts: supplement.gaps.map((gap) => gap.label) }
         : {}),
       ...(skillQuality ? { skill_quality: skillQuality } : {}),
+      published: published ? !!published.active : existsSync(paths.siteCompiledJsonFile),
+      ...(buildRun?.candidate_hash && buildRun.run_id !== published?.active?.id ? { candidate_id: buildRun.run_id } : {}),
       ...(buildRun ? { build_outcome: buildRun.outcome } : {}),
     });
   }
@@ -272,7 +302,8 @@ function referencePath(url: string): string {
 /** 核验建站资料并一次性生成单个企业工作区的 dossier/（企业资料）与 site/（双态独立站）。 */
 export async function createAndProvisionSite(
   input: CreateSiteFromDossierInput,
-  access?: CrawlAccess
+  access?: CrawlAccess,
+  control?: BuildControl
 ): Promise<TenantSiteItem> {
   const root = resolveWorkspaceRoot();
   const paths = resolveTenantWorkspacePaths(root, input.slug);
@@ -390,7 +421,7 @@ export async function createAndProvisionSite(
   return provisionTenantSite({
     slug: input.slug,
     dossier,
-    access,
+    access, control,
     referenceUrl: input.reference_url || undefined,
     afterProvision: (paths) => {
       writeFileSync(paths.intakeFile, input.initial_specs_markdown, "utf8");
@@ -398,8 +429,9 @@ export async function createAndProvisionSite(
   });
 }
 
-/** 抓取参考页（可选）、生成蓝图并交由建站总控按六类职责开通工作区，两种建站入口共用此流程。 */
+/** 抓取参考页（可选）、生成蓝图并交由建站总控按七类职责开通工作区，两种建站入口共用此流程。 */
 async function provisionTenantSite(options: {
+  control?: BuildControl;
   slug: string;
   dossier: EnterpriseDossier;
   access?: CrawlAccess;
@@ -407,7 +439,7 @@ async function provisionTenantSite(options: {
   designOverrides?: { primaryColor?: string; accentColor?: string };
   recordStylesheets?: boolean;
   pendingFacts?: string[];
-  beforeProvision?: () => void;
+  beforeProvision?: (candidate: TenantWorkspacePaths) => void;
   afterProvision?: (paths: TenantWorkspacePaths) => void;
 }): Promise<TenantSiteItem> {
   const { slug, dossier, access } = options;
@@ -425,7 +457,7 @@ async function provisionTenantSite(options: {
   const { site, quality: skillQuality, run } = await runSiteBuild({
     workspaceRoot: root,
     slug,
-    mode: "create",
+    mode: "create", control: options.control,
     source: "admin",
     dossier,
     pendingFacts: options.pendingFacts,
@@ -464,7 +496,7 @@ async function provisionTenantSite(options: {
       if (overrides?.accentColor) blueprint.designTokens.accentColor = overrides.accentColor;
       return {
         blueprint,
-        skipped: !origin,
+        record: origin, skipped: !origin,
         summary: origin
           ? `采集参考页 ${origin.url}（${origin.engine ?? origin.mode}），外链样式 ${referenceCss.length} 份`
           : "未提供参考页，使用平台基础模板",
@@ -478,10 +510,14 @@ async function provisionTenantSite(options: {
       }
     },
     curateMedia: options.beforeProvision,
-    afterWrite: (workspacePaths) => {
+    crawlSkeletonSample: access ? async (url) => {
+      const page = await meteredCrawl({ ...access, tenant: "@platform", url, purpose: "blueprint" });
+      return { html: page.rawHtml, css: page.stylesheets ?? [] };
+    } : undefined,
+    afterWrite: (workspacePaths, record) => {
       options.afterProvision?.(workspacePaths);
-      if (origin) {
-        writeFileSync(workspacePaths.referenceFile, JSON.stringify(origin, null, 2), "utf8");
+      if (record) {
+        writeFileSync(workspacePaths.referenceFile, JSON.stringify(record, null, 2), "utf8");
       }
     },
   });
@@ -506,13 +542,16 @@ async function provisionTenantSite(options: {
     updated_at: site.generatedAt,
     skill_quality: skillQuality,
     build_outcome: run.outcome,
+    candidate_id: run.run_id,
+    published: false,
   };
 }
 /** 依据人工核对后的公司资料草稿与参考模板站生成企业站，只采用资料中的事实。 */
 export async function createSiteFromMaterials(
   input: CreateSiteFromMaterialsInput,
   access: CrawlAccess,
-  actor: string = access.actor
+  actor: string = access.actor,
+  control?: BuildControl
 ): Promise<TenantSiteItem> {
   const root = resolveWorkspaceRoot();
   const paths = resolveTenantWorkspacePaths(root, input.slug);
@@ -534,9 +573,10 @@ export async function createSiteFromMaterials(
     }
     throw new AdminHttpError(422, "资料草稿未通过企业档案校验，请核对字段格式");
   }
-  const stagedUpload = input.upload_id
-    ? inspectMaterialUpload(input.upload_id, actor)
+  const upload = () => input.upload_id
+    ? control?.uploadSnapshot ? inspectQueuedUpload(control.uploadSnapshot, actor) : inspectMaterialUpload(input.upload_id, actor)
     : null;
+  upload();
   const generatedAt = new Date().toISOString();
   const siteName =
     dossier.brandName.zh ?? dossier.brandName[dossier.defaultLocale] ?? dossier.legalName;
@@ -549,27 +589,22 @@ export async function createSiteFromMaterials(
   const created = await provisionTenantSite({
     slug: input.slug,
     dossier,
-    access,
+    access, control,
     referenceUrl: input.reference_url || undefined,
     designOverrides: input.design_overrides,
     recordStylesheets: true,
     pendingFacts: gaps.map((gap) => gap.label),
-    beforeProvision: () => {
-      // 抓取耗时期间暂存可能过期，开通前再核一次，并提取内嵌产品/工厂实拍图写入 raw-media。
-      if (input.upload_id) {
-        const verified = inspectMaterialUpload(input.upload_id, actor);
-        enrichDossierWithMaterialMedia({
-          dossier,
-          sourceDirs: [join(verified.dir, "files"), join(verified.dir, "media"), paths.rawMediaDir],
-          rawMediaDir: paths.rawMediaDir,
-        });
-      } else if (stagedUpload) {
-        enrichDossierWithMaterialMedia({
-          dossier,
-          sourceDirs: [join(stagedUpload.dir, "files"), join(stagedUpload.dir, "media"), paths.rawMediaDir],
-          rawMediaDir: paths.rawMediaDir,
-        });
-      }
+    beforeProvision: (candidate) => {
+      const verified = upload();
+      if (!verified) return;
+      // 在素材角色执行之前提供原件，以便按 PDF 页码和图像对象核验款号。
+      const original = join(candidate.rawDir, "materials");
+      cpSync(join(verified.dir, "files"), original, { recursive: true });
+      enrichDossierWithMaterialMedia({
+        dossier,
+        sourceDirs: [original, join(verified.dir, "media"), paths.rawMediaDir],
+        rawMediaDir: candidate.rawMediaDir,
+      });
     },
     afterProvision: (workspacePaths) => {
       mkdirSync(workspacePaths.rawDir, { recursive: true });
@@ -584,25 +619,28 @@ export async function createSiteFromMaterials(
         writeFileSync(join(workspacePaths.rawDir, SUPPLEMENT_JSON), JSON.stringify(stored, null, 2), "utf8");
       }
       if (input.upload_id) {
-        claimMaterialUpload(input.upload_id, actor, join(workspacePaths.rawDir, "materials"));
+        claimMaterialUpload(input.upload_id, actor, join(workspacePaths.rawDir, "materials"), control?.uploadSnapshot);
+      }
+      if (input.intake_id) {
+        try {
+          archiveMaterialIntakeToWorkspace(
+            input.intake_id,
+            actor,
+            join(workspacePaths.rawDir, "normalized"),
+          );
+        } catch {
+          // 可读目录归档为增强留存，若暂存已过期不阻断主站开通
+        }
       }
     },
   });
   return gaps.length ? { ...created, pending_facts: gaps.map((gap) => gap.label) } : created;
 }
 
-/** 按 SHA-256 受管清单增量同步或刷新工作区内的双态企业独立站工程。 */
-export async function ejectTenantStandalone(
-  slug: string,
-  options: { force?: boolean } = {}
-): Promise<WorkspaceSyncResult> {
-  const root = resolveWorkspaceRoot();
-  const dossier = loadTenantDossier(slug);
-  const blueprint = await readBlueprint(slug);
-  const site = new SiteGeneratorEngine().compileSiteManifest(dossier, blueprint);
-  const quality = evaluateSiteQuality({ dossier, blueprint, site, workspaceRoot: root });
-  if (!quality.deliverable) throw new AdminHttpError(409, "交付被阻止：" + quality.blockers.join("；"));
-  return syncTenantWorkspace(slug, options);
+/** 交付只复制通过审批的版本，不重编工作目录。 */
+export async function ejectTenantStandalone(slug: string, _options: { force?: boolean } = {}): Promise<WorkspaceSyncResult> {
+  const { exportApprovedSite } = await import("./build-versions");
+  return exportApprovedSite(slug);
 }
 
 /** 仅刷新本地预览和双态模板，不将同步结果视为交付验收。 */
@@ -610,6 +648,7 @@ export async function syncTenantWorkspace(slug: string, options: { force?: boole
   const root = resolveWorkspaceRoot();
   const dossier = loadTenantDossier(slug);
   const blueprint = await readBlueprint(slug);
+  pinLiveVersion(resolveTenantWorkspacePaths(root, slug));
   const result = new SiteGeneratorEngine().provisionWorkspace({
     workspaceRoot: root,
     dossier,
@@ -819,6 +858,7 @@ export async function approveFaqProposal(
     verifiedSource: target.groundedSourceRefs.join(", "),
   });
 
+  pinLiveVersion(resolveTenantWorkspacePaths(root, slug));
   const { paths } = new SiteGeneratorEngine().provisionWorkspace({
     workspaceRoot: root,
     dossier,
