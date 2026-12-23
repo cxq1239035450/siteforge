@@ -1,4 +1,31 @@
+import { visibleMetrics } from "./factory-metrics";
+import { REQUIRED_BLOCK_TYPES } from "./structure-rules";
+export * from "./structure-rules";
+import { writeWorkspaceBlueprint } from "./blueprint-files";
+export * from "./blueprint-files";
+export { metricIssue } from "./factory-metrics";
 import { checkDelivery } from "./delivery";
+import {
+  INDUSTRY_PAGE_SLUGS,
+  collectTopicGroups,
+  industryPageCopy,
+  qualitySteps,
+  resolveIndustryPages,
+  samplingSteps,
+  topicFaqs,
+  topicProductLinks,
+} from "./industry-pages";
+export {
+  INDUSTRY_FEATURE_LAYOUT,
+  INDUSTRY_PAGE_CATALOG,
+  INDUSTRY_PAGE_SLUGS,
+  MAX_INDUSTRY_PAGES,
+  applyIndustryPlan,
+  availableIndustryPages,
+  defaultIndustryPlan,
+  industryPageCopy,
+  industryPageEvidence,
+} from "./industry-pages";
 export { checkDelivery, browserVerified } from "./delivery";
 import { createHash } from "node:crypto";
 import {
@@ -12,9 +39,11 @@ import {
 import { dirname, join } from "node:path";
 import {
   CompiledTenantSiteSchema,
+  type BlockPresentation,
   type CompiledBlock,
   type CompiledPage,
   type CompiledTenantSite,
+  type DesignTokens,
   type EnterpriseDossier,
   type IndustryKind,
   type MediaAsset,
@@ -38,11 +67,23 @@ export {
   STOREFRONT_VARIANT_CSS,
   buildFontStack,
   buildStandaloneSiteFiles,
+  ensureContrastOnDark,
   ensureContrastOnWhite,
   resolveStorefrontTheme,
   safeHexColor,
   sanitizeFontName,
+  type ButtonStyleVariant,
+  type CardVariant,
+  type DensityVariant,
+  type HeaderVariant,
+  type HeroVariant,
+  type MediaFrameVariant,
+  type RadiusVariant,
+  type SectionRhythmVariant,
+  type SkeletonVariant,
   type StorefrontTheme,
+  type SurfaceMoodVariant,
+  type TypographyMoodVariant,
 } from "./standalone-templates";
 
 export {
@@ -55,6 +96,88 @@ export {
 /** 合并大小写、空白和标点差异，语言之间独立计数。 */
 export function normalizeFaq(value: string) {
   return value.normalize("NFKC").toLowerCase().replace(/[\s\p{P}]+/gu, "");
+}
+
+/** 结合设计令牌、骨架与行业特征为高频区块分配差异化版式变体，并优先应用蓝图显式覆写。 */
+function resolveDefaultBlockPresentation(
+  block: CompiledBlock,
+  tokens: DesignTokens,
+  industry: IndustryKind,
+  overrides?: Record<string, BlockPresentation>
+): BlockPresentation | undefined {
+  const inferred: BlockPresentation = {};
+  const mood = tokens.surfaceMood;
+  const skeleton = tokens.storefrontSkeleton;
+  const typo = tokens.typographyMood;
+
+  switch (block.blockType) {
+    case "HeroMetricsBlock": {
+      if (
+        tokens.heroVariant === "editorial-fullbleed" ||
+        tokens.heroVariant === "bento-showcase" ||
+        tokens.heroVariant === "industrial-spec"
+      ) {
+        inferred.variant = tokens.heroVariant;
+      }
+      break;
+    }
+    case "ProductShowcaseGridBlock": {
+      const products = (block.props as { products?: Array<{ image?: unknown }> }).products ?? [];
+      const photoCount = products.filter((item) => Boolean(item.image)).length;
+      if (skeleton === "brand-catalogue" || mood === "warm-editorial") {
+        inferred.variant = industry === "apparel" ? "asymmetric-feature" : "lookbook-grid";
+      } else if (skeleton === "industrial-precision" || (industry === "components" && tokens.density === "compact")) {
+        inferred.variant = "compact-list";
+      } else if (mood === "dark-tech" || (photoCount >= 4 && tokens.heroVariant === "bento-showcase")) {
+        inferred.variant = "asymmetric-feature";
+      }
+      break;
+    }
+    case "FeatureHighlightsBlock": {
+      if (skeleton === "brand-catalogue" || mood === "warm-editorial" || typo === "editorial-serif") {
+        inferred.variant = "numbered-editorial";
+      } else if (mood === "dark-tech" || skeleton === "conversion-landing" || tokens.heroVariant === "bento-showcase") {
+        inferred.variant = "bento-grid";
+      }
+      break;
+    }
+    case "CategoryMatrixBlock": {
+      const cats = (block.props as { categories?: Array<{ coverImage?: unknown }> }).categories ?? [];
+      const hasCovers = cats.some((c) => Boolean(c.coverImage));
+      if ((skeleton === "brand-catalogue" || mood === "warm-editorial") && hasCovers) {
+        inferred.variant = "editorial-tiles";
+      } else if (skeleton === "industrial-precision" || mood === "industrial-grid") {
+        inferred.variant = "compact-directory";
+      }
+      break;
+    }
+    case "FactoryProofGalleryBlock": {
+      if (mood === "warm-editorial" || typo === "editorial-serif") {
+        inferred.variant = "editorial-dossier";
+      } else if (mood === "industrial-grid" || mood === "dark-tech" || skeleton === "conversion-landing") {
+        inferred.variant = "split-showcase";
+      }
+      break;
+    }
+    case "ProcessTimelineBlock": {
+      if (skeleton === "industrial-precision" || mood === "industrial-grid") {
+        inferred.variant = "connected-rail";
+      } else if (skeleton === "brand-catalogue" || mood === "warm-editorial") {
+        inferred.variant = "vertical-editorial";
+      }
+      break;
+    }
+    default:
+      break;
+  }
+
+  const merged: BlockPresentation = {
+    ...inferred,
+    ...(block.presentation ?? {}),
+    ...(overrides?.[block.blockType] ?? {}),
+    ...(overrides?.[block.blockId] ?? {}),
+  };
+  return Object.keys(merged).length > 0 ? merged : undefined;
 }
 
 export type DeliveryMode = "fleet-hosted" | "standalone-eject" | "dual-ready";
@@ -467,12 +590,12 @@ function selectHeroMetrics(
   featuredProduct: ProductEntity | undefined,
   locale: string
 ): Array<{ label: string; value: string; unit?: string; verifiedSource: string }> {
-  const allFactory = dossier.trustSignals.factoryMetrics.map((m) => ({
+  const allFactory = visibleMetrics(dossier, locale).map((m) => ({
     label: pickLocalized(m.label, locale, m.key),
     value: m.value,
     unit: m.unit,
     verifiedSource: m.verifiedSource,
-    historical: /^(?:19|20)\d{2}\s*年/.test(pickLocalized(m.label, locale, m.key)),
+    historical: /^(?:19|20)\d{2}(?:\s*年|\b)/.test(m.label.zh || pickLocalized(m.label, locale, m.key)),
   }));
   const currentMetrics = allFactory.filter((m) => !m.historical);
   const chosenFactory = (currentMetrics.length >= 3 ? currentMetrics : allFactory).slice(0, 4);
@@ -491,7 +614,9 @@ function selectHeroMetrics(
   ].slice(0, 4);
 }
 
-type NavKey = "home" | "products" | "about" | "faq" | "contact";
+type NavKey = "home" | "products" | "industry" | "about" | "faq" | "contact";
+
+const PLAIN_ABOUT_LABELS: Record<string, string> = { en: "About Us", zh: "关于我们", vi: "Về chúng tôi" };
 
 /** 按参考站导航类别的首次出现顺序重排已存在的导航项，未出现的类别保持默认相对顺序排在后面。 */
 function orderNavigation<T>(
@@ -552,6 +677,9 @@ export class SiteGeneratorEngine {
         (layout) => layout.pageType === "faq" && layout.sections.length > 0
       );
     const highlights = dossier.highlights ?? [];
+    const industryPages = resolveIndustryPages(dossier, blueprint, industry);
+    // 行业版“关于”标签写的是工厂/资质，已有对应专题页时改用中性标签，避免导航出现同名入口。
+    const plainAbout = industryPages.some((kind) => kind === "capability" || kind === "quality");
 
     const navigation: CompiledTenantSite["navigation"] = {};
     /** 多系列目录定位到首页完整矩阵，单系列仍直接进入产品列表。 */
@@ -581,7 +709,14 @@ export class SiteGeneratorEngine {
               },
             ]
           : []),
-        { key: "about", item: { label: ui.about, href: `/${locale}/about` } },
+        ...industryPages.map((kind) => ({
+          key: "industry" as const,
+          item: {
+            label: industryPageCopy(kind, industry, locale).nav,
+            href: `/${locale}/${INDUSTRY_PAGE_SLUGS[kind]}`,
+          },
+        })),
+        { key: "about", item: { label: plainAbout ? PLAIN_ABOUT_LABELS[locale] ?? PLAIN_ABOUT_LABELS.en : ui.about, href: `/${locale}/about` } },
         ...(faqPageEnabled
           ? [
               {
@@ -616,6 +751,8 @@ export class SiteGeneratorEngine {
       const ui = getUi(locale, industry);
       const brand = pickLocalized(dossier.brandName, locale, dossier.legalName);
 
+      // 机构实体保留原始注册名，页面标题与摘要使用对应语言的品牌和主营业务。
+      const registeredName = locale !== "zh" && /\p{Script=Han}/u.test(dossier.legalName) ? "" : dossier.legalName;
       const orgSchema: Record<string, unknown> = {
         "@context": "https://schema.org",
         "@type": "Organization",
@@ -670,7 +807,7 @@ export class SiteGeneratorEngine {
       const factoryGallery = (dossier.factoryMedia ?? [])
         .map((m) => toBlockImage(m, locale, brand))
         .filter((img): img is NonNullable<typeof img> => Boolean(img));
-      const factoryMetrics = dossier.trustSignals.factoryMetrics
+      const factoryMetrics = visibleMetrics(dossier, locale)
         .slice(0, 8)
         .map((m) => ({
           label: pickLocalized(m.label, locale, m.key),
@@ -706,11 +843,14 @@ export class SiteGeneratorEngine {
         ],
       });
 
+      const localHighlights = highlights.filter(h => !/^Verified Manufacturing Strength \d+$/i.test(h.title[locale] ?? "") &&
+          !/^Backed by .+ verified operational capability \(Source:/i.test(h.description[locale] ?? ""));
+
       const makeHighlightsBlock = (
         idPrefix: string,
         limit?: number
       ): CompiledBlock[] => {
-        const subset = limit ? highlights.slice(0, limit) : highlights;
+        const subset = limit ? localHighlights.slice(0, limit) : localHighlights;
         return subset.length > 0
           ? [
               {
@@ -908,7 +1048,7 @@ export class SiteGeneratorEngine {
           ? joinDistinct([brand, featuredName], " — ")
           : categoryHeadlinePart
             ? joinDistinct([brand, categoryHeadlinePart], " — ")
-            : joinDistinct([brand, dossier.legalName || featuredName], " — "));
+            : joinDistinct([brand, registeredName || featuredName], " — "));
 
       const featuredRawSummary = featuredProduct
         ? pickLocalized(featuredProduct.summaries, locale)
@@ -927,7 +1067,7 @@ export class SiteGeneratorEngine {
       const heroSpotlightItems = Array.from(
         new Set(
           [
-            ...highlights.slice(0, 4).map((h) => pickLocalized(h.title, locale)),
+            ...localHighlights.slice(0, 4).map((h) => pickLocalized(h.title, locale)),
             ...dossier.categories
               .slice(0, 3)
               .map((c) => pickLocalized(c.names, locale)),
@@ -1119,7 +1259,8 @@ export class SiteGeneratorEngine {
         route: `/${locale}`,
         locale,
         pageType: "home",
-        title: joinDistinct([brand, dossier.legalName], " | "),
+        title: joinDistinct([brand, registeredName || (locale === "en" &&
+          !/\p{Script=Han}/u.test(computedHeroHeadline) && computedHeroHeadline.length <= 60 ? computedHeroHeadline : "")], " | "),
         description: computedHeroSubheadline,
         canonicalUrl: `${baseDomain}/${locale}`,
         alternates: buildAlternates(""),
@@ -1230,6 +1371,13 @@ export class SiteGeneratorEngine {
           answer: pickLocalized(f.answer, locale),
         })), prod.faqs.length);
 
+        // 无款号且没有规格或属性的服装条目只代表产品线，向买家说明询价所需信息。
+        const apparelWithoutDetails = industry === "apparel" && !localizedSpecs.length && !localizedAttributes.length;
+        // 服装款式缺参数时同样改为询价引导，避免公开页面出现内部待补资料提示。
+        const seriesOnly = apparelWithoutDetails && (locale === "zh" || locale === "en");
+        const detailsHeading = seriesOnly ? (locale === "zh" ? "询价前准备" : "What to include in your request")
+          : industry === "apparel" && !localizedSpecs.length && localizedAttributes.length && (locale === "zh" || locale === "en")
+            ? (locale === "zh" ? "款式与配色" : "Style and colours") : ui.specsHeading;
         const prodBlocks: CompiledBlock[] = [
           {
             blockId: `prod-${prod.slug}-${locale}-hero`,
@@ -1262,11 +1410,17 @@ export class SiteGeneratorEngine {
             blockId: `prod-${prod.slug}-${locale}-spectable`,
             blockType: "ProductSpecTableBlock",
             props: {
-              heading: ui.specsHeading,
-              caption: `${prodName} — ${ui.specsHeading}`,
+              heading: detailsHeading,
+              caption: `${prodName} — ${detailsHeading}`,
               productName: prodName,
               sku: prod.sku,
-              summary: prodSummary,
+              summary: seriesOnly
+                ? prod.sku
+                  ? locale === "zh" ? "请附上款号、尺码分布、配色和预计数量，向工厂确认面料、工艺与打样安排。"
+                    : "Share the style number, size breakdown, colours and estimated quantities to confirm fabric, construction and sampling with the factory."
+                  : locale === "zh" ? "这是系列概览。请附上参考款式、尺码和预计数量，向工厂确认具体规格与样品。"
+                    : "This is a collection overview. Share a reference style, sizing and estimated quantities to check sample options and specifications with the factory."
+                : prodSummary,
               applications: prod.applications,
               ...(prodGallery.length > 1 ? { gallery: prodGallery } : {}),
               specs: localizedSpecs,
@@ -1278,11 +1432,11 @@ export class SiteGeneratorEngine {
                 value: ui.specColValue,
                 source: ui.specColSource,
               },
-              ...(localizedSpecs.length === 0 && localizedAttributes.length === 0
+              ...(!apparelWithoutDetails && localizedSpecs.length === 0 && localizedAttributes.length === 0
                 ? { pendingLabel: `${ui.specsHeading}: ${ui.pending}` }
                 : {}),
             },
-            sourceFactRefs: [`products.${prod.slug}.specs`],
+            sourceFactRefs: [`products.${prod.slug}.names`, `products.${prod.slug}.specs`, `products.${prod.slug}.attributes`],
           },
           makeFactoryBlock(`prod-${prod.slug}-${locale}`),
           ...(localizedFaqs.length > 0
@@ -1393,7 +1547,7 @@ export class SiteGeneratorEngine {
         pageType: "about",
         title: `${ui.about} | ${brand}`,
         description: joinDistinct(
-          [dossier.legalName || brand, dossier.trustSignals.certifications.join(", ")],
+          [registeredName || brand, dossier.trustSignals.certifications.join(", ")],
           " — "
         ),
         canonicalUrl: `${baseDomain}/${locale}/about`,
@@ -1401,7 +1555,8 @@ export class SiteGeneratorEngine {
         blocks: [
           ...makeHighlightsBlock(`about-${locale}`),
           makeFactoryBlock(`about-${locale}`),
-          ...makeProcessBlock(`about-${locale}`),
+          // 工艺流程已有独立的定制专题页时，关于页不再重复展示。
+          ...(industryPages.includes("customization") ? [] : makeProcessBlock(`about-${locale}`)),
           ...(partnerBrands.length > 0
             ? [
                 {
@@ -1486,6 +1641,128 @@ export class SiteGeneratorEngine {
         });
       }
 
+      for (const kind of industryPages) {
+        const copy = industryPageCopy(kind, industry, locale);
+        const slug = INDUSTRY_PAGE_SLUGS[kind];
+        const route = `/${locale}/${slug}`;
+        const id = `industry-${slug}-${locale}`;
+        const blocks: CompiledBlock[] = [{
+          blockId: `${id}-hero`,
+          blockType: "HeroMetricsBlock",
+          props: {
+            badge: brand,
+            headline: copy.title,
+            subheadline: copy.intro,
+            primaryCtaLabel: ui.requestQuote,
+            primaryCtaHref: `/${locale}/contact`,
+            ...(dossier.categories.length ? { secondaryCtaLabel: ui.viewCatalog, secondaryCtaHref: catalogHref(locale) } : {}),
+            ...(kind === "capability" && factoryGallery[0] ? { heroImage: factoryGallery[0] } : {}),
+            metrics: kind === "capability" ? factoryMetrics.slice(0, 4) : [],
+          },
+          sourceFactRefs: ["brandName", ...(kind === "capability" ? ["trustSignals.factoryMetrics"] : [])],
+        }];
+        const stepsBlock = (steps: typeof processSteps, heading: string): CompiledBlock[] => steps.length ? [{
+          blockId: `${id}-process`,
+          blockType: "ProcessTimelineBlock",
+          props: {
+            heading,
+            steps: steps.map((s, idx) => ({
+              stepNumber: String(idx + 1).padStart(2, "0"),
+              title: pickLocalized(s.title, locale),
+              description: pickLocalized(s.description, locale),
+              verifiedSource: s.verifiedSource,
+            })),
+          },
+          sourceFactRefs: ["processSteps"],
+        }] : [];
+        const faqItems = kind === "sampling" || kind === "customization"
+          ? topicFaqs(dossier, kind).slice(0, 12).map((f, i) => ({
+              id: `${id}-faq-${i + 1}`,
+              question: pickLocalized(f.question, locale),
+              answer: pickLocalized(f.answer, locale),
+            })).filter((f) => f.question && f.answer)
+          : [];
+        if (kind === "applications" || kind === "fabrics-craft") {
+          const groups = collectTopicGroups(dossier, kind, locale);
+          blocks.push({
+            blockId: `${id}-topics`,
+            blockType: "TopicIndexBlock",
+            props: {
+              heading: copy.title,
+              countLabel: ui.unitVerified,
+              items: groups.map((g) => ({
+                name: g.name,
+                ...(g.note ? { note: g.note } : {}),
+                productCount: g.products.length,
+                products: topicProductLinks(g.products, locale),
+                ...(g.verifiedSource ? { verifiedSource: g.verifiedSource } : {}),
+              })),
+            },
+            sourceFactRefs: [kind === "applications" ? "products[].applications" : "products[].attributes"],
+          });
+          if (kind === "fabrics-craft") blocks.push(...makeHighlightsBlock(id));
+        } else if (kind === "customization") {
+          blocks.push(...stepsBlock(processSteps, copy.title));
+        } else if (kind === "sampling") {
+          blocks.push(...stepsBlock(samplingSteps(dossier), copy.title));
+        } else if (kind === "capability") {
+          blocks.push(...makeHighlightsBlock(id), makeFactoryBlock(id));
+        } else if (kind === "quality") {
+          if (dossier.trustSignals.certifications.length) {
+            blocks.push({
+              blockId: `${id}-certifications`,
+              blockType: "BrandLogoWallBlock",
+              props: {
+                heading: copy.title,
+                brands: [],
+                certifications: dossier.trustSignals.certifications,
+                regions: dossier.trustSignals.clientRegions,
+              },
+              sourceFactRefs: ["trustSignals.certifications"],
+            });
+          }
+          blocks.push(...stepsBlock(qualitySteps(dossier), ui.processHeading), makeFactoryBlock(id));
+        }
+        if (faqItems.length) {
+          blocks.push({
+            blockId: `${id}-faq`,
+            blockType: "BuyerFaqAccordionBlock",
+            props: { heading: ui.faqHeading, groupName: `${id}-faq`, items: faqItems },
+            sourceFactRefs: ["products[].faqs"],
+          });
+        }
+        blocks.push(makeRfqBlock(id));
+        pages.push({
+          route,
+          locale,
+          pageType: "industry-feature",
+          title: `${copy.title} | ${brand}`,
+          description: `${copy.intro} — ${brand}`,
+          canonicalUrl: `${baseDomain}${route}`,
+          alternates: buildAlternates(`/${slug}`),
+          blocks,
+          jsonLdGraph: [
+            {
+              "@context": "https://schema.org",
+              "@type": "BreadcrumbList",
+              itemListElement: [
+                { "@type": "ListItem", position: 1, name: ui.home, item: `${baseDomain}/${locale}` },
+                { "@type": "ListItem", position: 2, name: copy.nav, item: `${baseDomain}${route}` },
+              ],
+            },
+            ...(faqItems.length ? [{
+              "@context": "https://schema.org",
+              "@type": "FAQPage",
+              mainEntity: faqItems.map((f) => ({
+                "@type": "Question",
+                name: f.question,
+                acceptedAnswer: { "@type": "Answer", text: f.answer },
+              })),
+            }] : []),
+          ],
+        });
+      }
+
       pages.push({
         route: `/${locale}/contact`,
         locale,
@@ -1531,6 +1808,28 @@ export class SiteGeneratorEngine {
         return Math.max(0, rfqRank - 0.2);
       };
       page.blocks.sort((a, b) => rank(a) - rank(b));
+      const hiddenSet = new Set(blueprint.hiddenBlocks ?? []);
+      if (hiddenSet.size > 0) {
+        page.blocks = page.blocks.filter(
+          (block) =>
+            REQUIRED_BLOCK_TYPES.has(block.blockType) ||
+            (!hiddenSet.has(block.blockId) && !hiddenSet.has(block.blockType))
+        );
+      }
+      for (const block of page.blocks) {
+        const resolved = resolveDefaultBlockPresentation(
+          block,
+          blueprint.designTokens,
+          industry,
+          blueprint.blockVariants
+        );
+        if (resolved) block.presentation = resolved;
+      }
+      // 整站骨架只列出有内容的区块，未列入的首页区块视为空区块隐藏。
+      const skeleton = blueprint.designTokens.storefrontSkeleton;
+      if (page.pageType === "home" && skeleton && skeleton !== "standard") {
+        page.blocks = page.blocks.filter((b) => order.has(b.blockType));
+      }
       // 仅调整默认工业蓝图，参考站与自定义区块顺序保持原样。
       if (page.pageType === "home" && blueprint.templateId === "b2b-industrial-payload-v2" &&
           layout.sections.join(",") === "HeroMetricsBlock,FeatureHighlightsBlock,CategoryMatrixBlock,ProductSpecTableBlock,FactoryProofGalleryBlock,ComparisonMatrixBlock,BuyerFaqAccordionBlock,RfqInquiryFormBlock") {
@@ -1589,6 +1888,8 @@ export class SiteGeneratorEngine {
       contact: dossier.contact,
       designTokens: {
         ...blueprint.designTokens,
+        // 功能开关写入编译版本，既有快照沿用旧展示，换版式时保留选款能力。
+        ...(industry === "apparel" ? { catalogFinder: blueprint.designTokens.catalogFinder ?? true } : {}),
         headingFont:
           sanitizeFontName(blueprint.designTokens.headingFont) || "Geist",
         bodyFont: sanitizeFontName(blueprint.designTokens.bodyFont) || "Inter",
@@ -1731,8 +2032,7 @@ export class SiteGeneratorEngine {
 
       const diskHash = computeNormalizedSha256(readFileSync(absPath, "utf-8"));
       const isUnmodifiedTemplate =
-        !prevRecord ||
-        diskHash === prevRecord.sha256 ||
+        (prevRecord && diskHash === prevRecord.sha256) ||
         diskHash === targetHash;
 
       if (isUnmodifiedTemplate) {
@@ -1747,7 +2047,7 @@ export class SiteGeneratorEngine {
       } else {
         skippedCustomizedFiles.push(item.relativePath);
         nextManagedFiles[item.relativePath] = {
-          sha256: prevRecord.sha256,
+          sha256: prevRecord?.sha256 ?? targetHash,
           policy: item.policy,
         };
       }
@@ -1801,11 +2101,7 @@ export class SiteGeneratorEngine {
     mkdirSync(paths.inquiriesDir, { recursive: true });
     mkdirSync(paths.artifactsDir, { recursive: true });
 
-    writeFileSync(
-      paths.blueprintFile,
-      JSON.stringify(blueprint, null, 2),
-      "utf-8"
-    );
+    writeWorkspaceBlueprint(paths, blueprint);
     writeFileSync(paths.dossierFile, JSON.stringify(dossier, null, 2), "utf-8");
 
     const materialized = this.materializeStandaloneSite({

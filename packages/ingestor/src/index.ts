@@ -14,6 +14,7 @@ import { analyzeReferencePage, SECTION_KEYWORD_MAP } from "./reference-style";
 export * from "./materials";
 export * from "./materials-template";
 export * from "./materials-supplement";
+export * from "./skeleton-fusion";
 export { analyzeReferencePage, SECTION_PATTERN_BLOCKS, type ReferencePageAnalysis } from "./reference-style";
 export { SECTION_KEYWORD_MAP };
 

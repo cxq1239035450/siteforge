@@ -1276,6 +1276,33 @@ export function analyzeReferencePage(html: string, cssTexts: string[] = []): Ref
     tokenSources.heroVariant = "cascade";
   }
 
+  // 根据参考站提取出的字体、圆角与背景明暗，推断多维视觉表现令牌。
+  if (/serif|playfair|merriweather|lora|georgia|times|宋|明/i.test(tokens.headingFont) && !/sans/i.test(tokens.headingFont)) {
+    tokens.typographyMood = "editorial-serif";
+    tokenSources.typographyMood = "inferred-font";
+  } else if (/mono|jetbrains|ibm plex|space grotesk/i.test(tokens.headingFont)) {
+    tokens.typographyMood = "technical-mono";
+    tokenSources.typographyMood = "inferred-font";
+  }
+  if (tokens.radius === "round") {
+    tokens.buttonStyle = "pill";
+    tokenSources.buttonStyle = "inferred-radius";
+  } else if (tokens.radius === "sharp") {
+    tokens.buttonStyle = "outline-mono";
+    tokenSources.buttonStyle = "inferred-radius";
+  }
+  const surfaceRgb = parseColor(tokens.surfaceColor);
+  if (surfaceRgb) {
+    const surfaceHsl = rgbToHsl(surfaceRgb);
+    if (surfaceHsl.l < 0.22) {
+      tokens.surfaceMood = "dark-tech";
+      tokenSources.surfaceMood = "inferred-surface";
+    } else if (surfaceHsl.h >= 20 && surfaceHsl.h <= 55 && surfaceHsl.s >= 0.12 && surfaceHsl.l >= 0.88) {
+      tokens.surfaceMood = "warm-editorial";
+      tokenSources.surfaceMood = "inferred-surface";
+    }
+  }
+
   return {
     designTokens: tokens,
     tokenSources,

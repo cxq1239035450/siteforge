@@ -17,6 +17,9 @@ const MAX_PROMPT_CHARS = 200_000;
 const MAX_OUTPUT_BYTES = 1_000_000;
 const STDERR_TAIL_CHARS = 4_000;
 const PROBE_TIMEOUT_MS = 8_000;
+const MAX_IMAGES = 24;
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const MAX_IMAGES_TOTAL_BYTES = 24 * 1024 * 1024;
 const READ_ONLY = "只根据下文提供的材料作答。禁止调用任何工具、终端、文件系统或网络，禁止执行任何写操作。仅返回要求的 JSON。\n";
 /** 关闭与文本抽取无关的内置能力，缩小不可信资料可触达的工具面。 */
 const DISABLED_FEATURES = [
@@ -45,6 +48,12 @@ const ConfigSchema = z.object({
   concurrency: z.coerce.number().int().min(1).max(8),
 });
 type Config = z.infer<typeof ConfigSchema>;
+
+/** 随提示词附带给模型查看的图片，只接受 JPEG、PNG 与 WebP。 */
+export interface CodexImageInput {
+  data: Buffer;
+  ext: ".jpg" | ".png" | ".webp";
+}
 
 export class CodexCliError extends AgentError {}
 
@@ -80,7 +89,7 @@ function childEnv(): NodeJS.ProcessEnv {
 /** 组装 `codex exec` 参数：只读沙箱、忽略用户配置与规则、不持久化会话、不联网搜索。 */
 export function buildCodexArgs(
   config: Pick<Config, "model" | "reasoning">,
-  paths: { workDir: string; outputFile: string; schemaFile?: string },
+  paths: { workDir: string; outputFile: string; schemaFile?: string; imageFiles?: string[] },
 ): string[] {
   return [
     "exec", "-",
@@ -95,6 +104,8 @@ export function buildCodexArgs(
     ...DISABLED_FEATURES.flatMap((feature) => ["--disable", feature]),
     ...(config.model ? ["--model", config.model] : []),
     ...(paths.schemaFile ? ["--output-schema", paths.schemaFile] : []),
+    // 图片只作为首条消息的附件交给 CLI 读取，模型侧的 view_image 等工具仍保持关闭。
+    ...(paths.imageFiles ?? []).flatMap((file) => ["--image", file]),
     "--output-last-message", paths.outputFile,
   ];
 }
@@ -213,11 +224,19 @@ export async function runCodexCliTask(
   prompt: string,
   signal?: AbortSignal,
   jsonSchema?: Record<string, unknown>,
+  images: CodexImageInput[] = [],
 ): Promise<{ text: string; runId: string; engine: string }> {
   const settings = readConfig();
   if (!settings.success) throw new CodexCliError("Codex CLI 未配置或配置无效");
   const config = settings.data;
   if (!prompt.trim()) throw new CodexCliError("Codex CLI 任务内容为空");
+  if (images.length > MAX_IMAGES) throw new CodexCliError("单次任务最多附带 " + MAX_IMAGES + " 张图片");
+  if (images.some((image) => image.data.byteLength > MAX_IMAGE_BYTES || ![".jpg", ".png", ".webp"].includes(image.ext))) {
+    throw new CodexCliError("附带图片格式不支持或单张超过 8 MiB");
+  }
+  if (images.reduce((sum, image) => sum + image.data.byteLength, 0) > MAX_IMAGES_TOTAL_BYTES) {
+    throw new CodexCliError("附带图片总量超过 24 MiB");
+  }
   const task = READ_ONLY + prompt;
   if (task.length > MAX_PROMPT_CHARS) throw new CodexCliError("Codex CLI 任务超过 " + MAX_PROMPT_CHARS + " 字符，请精简资料");
   const runId = "siteforge-codex-" + randomUUID();
@@ -236,7 +255,17 @@ export async function runCodexCliTask(
       schemaFile = join(dir, "schema.json");
       await writeFile(schemaFile, JSON.stringify(jsonSchema), "utf8");
     }
-    await execCodex(config.command, buildCodexArgs(config, { workDir, outputFile, schemaFile }), workDir, task, stop);
+    const imageFiles: string[] = [];
+    if (images.length) {
+      const imageDir = join(dir, "images");
+      await mkdir(imageDir);
+      for (const [index, image] of images.entries()) {
+        const file = join(imageDir, `image-${String(index + 1).padStart(2, "0")}${image.ext}`);
+        await writeFile(file, image.data);
+        imageFiles.push(file);
+      }
+    }
+    await execCodex(config.command, buildCodexArgs(config, { workDir, outputFile, schemaFile, imageFiles }), workDir, task, stop);
     return { text: await readOutput(outputFile), runId, engine: ENGINE };
   } catch (error) {
     if (signal?.aborted) throw new CodexCliError("Codex CLI 任务已取消");

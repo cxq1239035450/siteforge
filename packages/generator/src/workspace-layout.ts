@@ -9,6 +9,9 @@ export interface TenantWorkspacePaths {
   intakeFile: string;
   dossierFile: string;
   blueprintFile: string;
+  structureFile: string;
+  designFile: string;
+  legacyOverridesFile: string;
   referenceFile: string;
   draftsDir: string;
   draftProposalsFile: string;
@@ -66,6 +69,9 @@ export function resolveTenantWorkspacePaths(
     intakeFile: join(rawDir, "admin-dossier-intake.md"),
     dossierFile: join(dossierDir, "dossier.json"),
     blueprintFile: join(dossierDir, "blueprint.json"),
+    structureFile: join(dossierDir, "structure.json"),
+    designFile: join(dossierDir, "design.json"),
+    legacyOverridesFile: join(dossierDir, "theme-overrides.json"),
     referenceFile: join(dossierDir, "reference.json"),
     draftsDir,
     draftProposalsFile: join(draftsDir, "flywheel-faq-proposals.json"),

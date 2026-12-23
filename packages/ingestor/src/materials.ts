@@ -68,6 +68,11 @@ export function slugifyMaterialKey(value: string): string {
     .slice(0, 80);
 }
 
+/** 去除款号尾部由文件副本名带入的序号（如「REP253 (2)」），用于识别同一款式。 */
+export function normalizeStyleNumber(value: string): string {
+  return value.trim().replace(/(?:\s*[(（]\s*\d{1,2}\s*[)）])+$/u, "").trim();
+}
+
 /** 与参数表解析一致地生成参数键，保证不同格式的同名参数能去重。 */
 function specKey(label: string): string {
   return label.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "_").replace(/^_|_$/g, "");
@@ -903,8 +908,8 @@ const POSITIONAL_PRODUCT_SLUG = /^product-\d+(?:-\d+)?$/;
 
 /** 判断两份资料中的产品是否为同一产品：型号优先，其次是由型号或英文名生成的标识，最后比对名称。 */
 function isSameProduct(a: DraftProduct, b: DraftProduct): boolean {
-  const skuA = a.sku?.trim().toLowerCase();
-  const skuB = b.sku?.trim().toLowerCase();
+  const skuA = a.sku && normalizeStyleNumber(a.sku).toLowerCase();
+  const skuB = b.sku && normalizeStyleNumber(b.sku).toLowerCase();
   if (skuA && skuB) return skuA === skuB;
   if (a.slug === b.slug && !POSITIONAL_PRODUCT_SLUG.test(a.slug)) return true;
   const names = new Set(Object.values(a.names).map((v) => v.trim().toLowerCase()).filter(Boolean));

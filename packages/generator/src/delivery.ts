@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { isDeepStrictEqual as same } from "node:util";
-import type { CompiledTenantSite, EnterpriseDossier, ProductEntity } from "@siteforge/contracts";
+import type { BuildFinding, CompiledTenantSite, EnterpriseDossier, ProductEntity } from "@siteforge/contracts";
 import type { TenantWorkspacePaths } from "./workspace-layout";
 
 interface ReviewedProduct extends Pick<ProductEntity, "slug" | "names" | "summaries" | "specs" | "attributes"> {
@@ -61,34 +61,42 @@ export function browserVerified(site: CompiledTenantSite, paths: TenantWorkspace
 }
 
 /** 将原件复核、生成内容与浏览器结果分别判定，评分不能抵消阻断项。 */
-export function checkDelivery(dossier: EnterpriseDossier, site: CompiledTenantSite, paths?: TenantWorkspacePaths) {
+export function checkDelivery(dossier: EnterpriseDossier, site: CompiledTenantSite, paths?: TenantWorkspacePaths, findings?: BuildFinding[]) {
   const blockers = new Set<string>();
+  /** 直接在产生问题处记录归属，中文提示可以独立调整。 */
+  function report(code: string, owner: BuildFinding["owner"], message: string, product?: string, page?: string, auto = false) {
+    if (!blockers.has(message)) findings?.push({ code, owner, message, product, page, auto_fix: auto });
+    blockers.add(message);
+  }
+  const reportFacts = (message: string, product?: string) => report("facts", "fact-dossier-agent", message, product);
+  const render = (message: string, page: string) => report("render", "ui-forge-agent", message, undefined, page);
   const review = paths && evidence<CatalogReview>(join(paths.dossierDir, "catalog-review.json"));
   if (review && (!review.documents || !Array.isArray(review.products) ||
       review.products.some((p) => typeof p?.source !== "string" || !Array.isArray(p.images) ||
         p.images.some((img) => !img || typeof img.path !== "string")))) {
-    return ["原件与商品对应复核记录损坏"];
+    reportFacts("原件与商品对应复核记录损坏");
+    return [...blockers];
   }
   const catalog = new Map(review?.products?.map((row) => [row.slug, row]));
   if (dossier.products.length && (!review || !Object.keys(review.documents ?? {}).length)) {
-    blockers.add("缺少独立的原件与商品对应复核记录");
+    reportFacts("缺少独立的原件与商品对应复核记录");
   }
   if (review && paths) {
     for (const [name, expected] of Object.entries(review.documents)) {
       if (!name || name === "." || name === ".." || basename(name) !== name || !expected || hash(join(paths.rawDir, "materials", name)) !== expected)
-        blockers.add("原件已变化或缺失：" + name);
+        reportFacts("原件已变化或缺失：" + name);
     }
     if (!same(review.contact, dossier.contact) || !same(review.partnerBrands, dossier.partnerBrands ?? []))
-      blockers.add("联络信息或客户背书与复核记录不符");
+      reportFacts("联络信息或客户背书与复核记录不符");
     if (catalog.size !== review.products.length || catalog.size !== dossier.products.length || new Set(dossier.products.map((p) => p.slug)).size !== catalog.size)
-      blockers.add("产品清单缺项或重复");
+      reportFacts("产品清单缺项或重复");
   }
   const pages = new Map(site.pages.map((page) => [page.route, page]));
   const block = (route: string, type: string) => pages.get(route)?.blocks.find((b) => b.blockType === type)?.props;
   const rfq = (route: string, locale: string) => {
     const form = block(route, "RfqInquiryFormBlock");
     if (form?.tenantId !== dossier.tenantId || form.locale !== locale || form.submitEndpoint !== "/api/inquiries")
-      blockers.add(route + " 询盘端点、租户或语言错误");
+      render(route + " 询盘端点、租户或语言错误", route);
     return form;
   };
   const missingSpecs: string[] = [];
@@ -96,18 +104,18 @@ export function checkDelivery(dossier: EnterpriseDossier, site: CompiledTenantSi
   for (const p of dossier.products) {
     const id = p.sku || p.slug;
     const row = catalog.get(p.slug);
-    if (review && !row) blockers.add(id + " 缺少逐款复核");
+    if (review && !row) reportFacts(id + " 缺少逐款复核", id);
     if (p.reviewNote || row?.review) pending.push(id);
     if (p.sku && !p.specs.some((s) => /\d/.test(s.value) && s.verifiedSource)) missingSpecs.push(id);
     if (row && paths && review) {
       if (!row.source || !review.documents[row.source.split("#")[0]] || row.source !== p.verifiedSource ||
-          row.sku !== (p.sku ?? "") || row.category !== p.categorySlug) blockers.add(id + " 款号、品类或原件锚点不符");
-      if (!same(row.names, p.names) || !same(row.summaries, p.summaries)) blockers.add(id + " 品名或描述偏离原件复核稿");
-      if (!same(row.specs, p.specs) || !same(row.attributes, p.attributes)) blockers.add(id + " 尺寸、材质或属性错误");
+          row.sku !== (p.sku ?? "") || row.category !== p.categorySlug) reportFacts(id + " 款号、品类或原件锚点不符", id);
+      if (!same(row.names, p.names) || !same(row.summaries, p.summaries)) reportFacts(id + " 品名或描述偏离原件复核稿", id);
+      if (!same(row.specs, p.specs) || !same(row.attributes, p.attributes)) reportFacts(id + " 尺寸、材质或属性错误", id);
       if (row.images.length !== p.mediaAssets.length || row.images.some((img, i) =>
         !img.source || !img.sha256 || img.path !== p.mediaAssets[i]?.path || img.source !== p.mediaAssets[i]?.verifiedSource ||
         !/^\/media\/[^/\\]+$/.test(img.path) || [paths.rawMediaDir, paths.sitePublicMediaDir].some((dir) =>
-          hash(join(dir, basename(img.path))) !== img.sha256))) blockers.add(id + " 商品图片或图片来源不符");
+          hash(join(dir, basename(img.path))) !== img.sha256))) report("media-source", "media-curator-agent", id + " 商品图片或图片来源不符", id);
     }
     for (const locale of site.locales) {
       const route = "/" + locale + "/products/" + p.slug;
@@ -116,34 +124,39 @@ export function checkDelivery(dossier: EnterpriseDossier, site: CompiledTenantSi
       const category = block("/" + locale + "/categories/" + p.categorySlug, "ProductShowcaseGridBlock");
       const card = (category?.products as Array<{slug: string; name: string; href: string; image?: {src: string}; keyFacts: Array<{value: string}> }> | undefined)?.find((c) => c.slug === p.slug);
       const photo = (p.mediaAssets.find((m) => m.isHero) ?? p.mediaAssets[0])?.path;
-      if (!card || card.href !== route || card.name !== p.names[locale] || card.image?.src !== photo ||
-          (hero?.heroImage as {src?: string} | undefined)?.src !== photo || hero?.headline !== p.names[locale] ||
-          (p.summaries[locale] && hero?.subheadline !== p.summaries[locale])) blockers.add(route + " 图文或分类卡片不一致");
+      // 摘要只是重复品名或款号时，生成器会改写为带分类与参数的描述，此时不要求逐字一致。
+      const summary = p.summaries[locale]?.trim();
+      const ownSummary = summary && ![p.names[locale], p.sku].some((v) => v?.trim().toLowerCase() === summary.toLowerCase());
+      if (!p.names[locale]?.trim()) reportFacts(id + " 缺少 " + locale + " 品名", id);
+      if (!card || card.href !== route || card.name !== p.names[locale] || hero?.headline !== p.names[locale] ||
+          (ownSummary && hero?.subheadline !== summary)) render(route + " 图文或分类卡片不一致", route);
+      if (card?.image?.src !== photo || (hero?.heroImage as {src?: string} | undefined)?.src !== photo)
+        report("media-render", "ui-forge-agent", route + " 图文或分类卡片图片与档案不一致", id, route);
       const facts = [...p.specs.map((s) => ({ key: s.key, label: s.label[locale], value: s.value, unit: s.unit })),
         ...(p.attributes ?? []).map((a) => ({ key: a.key, label: a.label[locale], value: a.value[locale], unit: undefined }))];
       const rows = [...(table?.specs as typeof facts ?? []), ...(table?.attributes as typeof facts ?? [])];
       if (!table || rows.length !== facts.length || facts.some((f, i) => f.key !== rows[i]?.key ||
           f.value !== rows[i]?.value || f.unit !== rows[i]?.unit || f.label !== rows[i]?.label ||
           (i < 3 && card?.keyFacts?.[i]?.value !== [f.value, f.unit].filter(Boolean).join(" "))))
-        blockers.add(route + " 关键参数缺失或显示值错误");
+        render(route + " 关键参数缺失或显示值错误", route);
       const context = rfq(route, locale)?.product;
       if (hero?.primaryCtaHref !== "/" + locale + "/contact?product=" + p.slug ||
           !same(context, { sku: p.sku ?? "", productName: p.names[locale], sourcePage: route,
             specifications: facts.map((f) => [f.label, f.value, f.unit].filter(Boolean).join(" ")).join(" · ") }))
-        blockers.add(route + " 询盘入口或预填内容不完整");
+        render(route + " 询盘入口或预填内容不完整", route);
     }
   }
-  if (missingSpecs.length) blockers.add("缺少数值规格：" + missingSpecs.join("、"));
-  if (pending.length) blockers.add("待人工核验：" + pending.join("、"));
+  if (missingSpecs.length) reportFacts("缺少数值规格：" + missingSpecs.join("、"));
+  if (pending.length) reportFacts("待人工核验：" + pending.join("、"));
   for (const locale of site.locales) {
     rfq("/" + locale + "/contact", locale);
     const home = pages.get("/" + locale)?.blocks ?? [];
     const featured = home.slice(0, 3).map((b) => b.blockType);
     if (dossier.industry === "apparel" && !featured.includes("ProductShowcaseGridBlock"))
-      blockers.add(locale + " 首页未突出服装系列");
+      report("home-featured", "ia-cro-planner-agent", locale + " 首页未突出服装系列", undefined, "/" + locale, true);
     if (dossier.industry === "components" && !featured.includes("ComparisonMatrixBlock"))
-      blockers.add(locale + " 首页缺少参数选型入口");
+      report("home-featured", "ia-cro-planner-agent", locale + " 首页缺少参数选型入口", undefined, "/" + locale, true);
   }
-  if (!paths || !browserVerified(site, paths)) blockers.add("缺少当前版本完整的移动端、桌面端询盘与可见性实测，或实测未通过");
+  if (!paths || !browserVerified(site, paths)) report("browser-check", "critic-qa-agent", "缺少当前版本完整的移动端、桌面端询盘与可见性实测，或实测未通过");
   return [...blockers];
 }
