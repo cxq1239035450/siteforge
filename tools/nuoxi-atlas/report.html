@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>诺希集团 · 三代官网同场测试</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#112f39;background:#f2f5f4;font:16px/1.75 system-ui,"Microsoft YaHei",sans-serif}
+main,header>div{max-width:1650px;margin:auto;padding:clamp(22px,4vw,68px)}
+header{background:#0a1d2c;color:white}header small{letter-spacing:.18em;color:#7de1d6}h1{font-size:clamp(30px,4vw,65px);margin:16px 0;letter-spacing:-.04em}h2{font-size:clamp(23px,2vw,35px);line-height:1.3;margin:0 0 18px}
+header p{color:#e0eaef}header a{color:#8ff3e1}p{max-width:1000px;margin:.8em 0}a{color:#00635c;text-underline-offset:4px}
+section{margin-bottom:3.4rem}nav,fieldset{display:flex;flex-wrap:wrap;gap:8px;border:0;align-items:center}nav{margin-bottom:24px;gap:18px}fieldset{margin:0;padding:0}button{border:1px solid #789296;background:transparent;color:#0d3940;padding:8px 16px;cursor:pointer;font:inherit;min-height:46px}button[aria-pressed=true]{background:#0c333e;color:white}
+#gallery,.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}.cards{margin:36px 0 16px}.cards>div{border-top:1px solid #61808c;padding-top:14px}.cards strong{display:block;font-size:clamp(24px,3vw,50px);font-variant-numeric:tabular-nums}.cards a{font-weight:600}.cards small{color:#d5dcdf;letter-spacing:0}figure{min-width:0;margin:0}figcaption{font-size:1.03rem;font-weight:bold;margin-bottom:8px}img{display:block;width:100%;margin:auto;border:1px solid #b9cecb}body.mobile img{max-width:375px}.scroll{overflow:auto;margin:18px 0}table{width:100%;min-width:660px;border-collapse:collapse;text-align:left;background:white;font-variant-numeric:tabular-nums}th,td{padding:12px 18px;border-bottom:1px solid #d6dfdc}thead{background:#123643;color:white}td:last-child{background:#e2f3ef;font-weight:650}tr>*{width:22%}tr>*:first-child{width:34%}li{margin:.65em 0;max-width:1050px}footer{border-top:1px solid #b7c8c6;padding-top:18px}.tip{font-size:14px;color:#425860}.links{display:flex;gap:1.2rem;flex-wrap:wrap}
+@media(max-width:800px){#gallery{grid-template-columns:1fr}.cards{gap:8px}.cards a{font-size:13px}.cards small{font-size:11px}button{padding:7px 12px}nav{gap:10px}}
+</style>
+<header><div><small>SITEFORGE　/　KYLE HOPE GROUP</small>
+<h1>诺希集团 · 三代官网同场测试</h1>
+<p>第三版把 44 个款号与 7 个系列整理成 10 个品类。每个中英文详情页均有两条有效回答。三版都缺少可追溯的产品数值规格。</p>
+<div class="cards" id="summary"></div><small>建站质量 / SEO 与 GEO 清单分　·　统一 v2，满分各 100</small>
+</div></header>
+<main>
+<section><h2>查看三版页面</h2>
+<nav aria-label="选择截图"></nav><div id="gallery"></div>
+<p class="tip">点击截图看原图。三份独立 Next.js 生产构建，同一台机器，1440 × 900 与 375 × 812。对照款号均为 HY29916。旧站运行在副本目录，未覆盖旧档案或模板。</p></section>
+<section><h2>谁更适合买家选款</h2>
+<ul><li>综合官网的首屏直接展示四类入口与产能，适合快速浏览。只有 7 个款号，23 个目录条目没有配图。</li>
+<li>第二版用人物摄影突出服装款式，扩展到 44 个款号。每个详情页只有一个通用问题，无法直接比较。</li>
+<li>第三版以集团画册封面和原始标识引导浏览。首屏可进入常用品类或搜索。试试 <a href="http://127.0.0.1:3213/zh#finder">搜索 HY66</a>，选中一款后再搜索 HY29916，比较两款并进入详情。可看 <a href="zh-compare.png">手机比较界面</a> 和 <a href="zh-factories.png">集团与工厂长图</a>。</li>
+<li>第三版首屏的城市图没有直接呈现衣服，产品辨识主要依靠标题和分类，第二版的服饰摄影更直观。城市图来自集团封面，不表示图中楼宇归属。</li></ul>
+<div id="catalog"></div>
+</section>
+<section><h2>同一批清单，两套规则</h2><div id="quality"></div>
+<p>v1 每个 FAQ 不足的详情页扣 8 分，13 个问题页就能把这一层扣到零。v2 的内容可提取性看可读表格覆盖（45%）、双问题覆盖（40%）和答案多样性（15%），证据分看逐页来源（60%）与款号数值规格覆盖（40%）。按语言和详情页统计。图片、文案和结构也结合覆盖率、七项检查、浏览器记录评估。</p>
+<p>第三版 v1 清单得分虽达到 100，仍没有款式的可溯源数值参数。按 v2，三个站的证据分均为 60。清单总分平均五个受检层，不含浏览器性能。对比同时改变了内容、模板及流程，无法单独归因于 AI。</p></section>
+<section><h2>浏览器与 Lighthouse</h2><div id="lab"></div>
+<p>使用 Edge 和 Lighthouse 12.8.2 在本地中文首页模拟手机，轮换站点顺序跑三轮，每项取中位数。第三版启用响应式图片后，手机端同一张封面图传输量由约 998 KB 降至 45 KB。机器负载与缓存会影响时间，实验数据不代表线上访问、排名、转化或真实用户 Core Web Vitals。提交在浏览器内模拟，未发送邮件或访问外部业务服务。</p>
+<p>第三版另在 SiteForge 平台渲染下完成四组询盘测试。<a href="fleet/nuoxi-atlas.json">平台验收记录</a>　<a href="inventory.json">130 页巡检</a></p>
+<p class="links" id="links"></p></section>
+<section><h2>原件、设计与复审</h2><p>16 个本地 PDF 副本去重后为集团简介 29 页与足球画册 2 页。第三站从原件重新提取，保留页码、图片和款号对应。历史合作标明年份，没有作为当前资质。原件没有给出逐款面料克重、尺码表或起订量。</p>
+<p>规划与复审由 Codex CLI 分两次完成。只传通用行业、匿名条件、枚举与检查结果。第一轮选择系列优先、横幅、平面产品卡、证据优先和基地展示。第二轮未发现需自动调整的项目。档案与素材绑定在本地完成。</p>
+<p>设计调研涵盖 <a href="https://www.awwwards.com/sites/pentagram">Awwwards 获奖记录</a>、<a href="https://www.pentagram.com/">Pentagram 分类索引</a>、<a href="https://www.nike.com/">Nike 主题与系列</a>、<a href="https://www.apple.com/iphone/">Apple 型号对比</a> 与 <a href="https://www.patagonia.com/our-footprint/">Patagonia 证据展示</a>。</p></section>
+<footer>仅供本机验收。正式发布前须完成独立图款复核、素材授权确认、原厂规格补录、正式域名及询盘收件验证。</footer></main>
+<script>
+const records=__SCORES__;
+const names=["原综合官网","第二版集团站","第三版集团站"];
+const byId=id=>document.getElementById(id);
+const state=["zh","1440","home"];
+function render(){
+ document.body.classList.toggle("mobile",state[1]==="375");
+ byId("gallery").innerHTML=records.map((r,i)=>{
+ const path=[r.id,...state].join("-")+".png";
+ return '<figure><figcaption>'+names[i]+'</figcaption><a href="'+path+'" target="_blank"><img src="'+path+'" alt="'+names[i]+'页面截图"></a></figure>'
+ }).join("");
+ document.querySelectorAll("fieldset").forEach((group,i)=>group.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",String(b.value===state[i]))));
+}
+[{zh:"中文",en:"English"},{"1440":"电脑","375":"手机"},{home:"首页",category:"分类",detail:"产品",contact:"询盘"}].forEach((group,i)=>{
+ const field=document.createElement("fieldset");field.setAttribute("aria-label",["语言","设备","页面"][i]);
+ for(const [value,text] of Object.entries(group)){
+ const btn=document.createElement("button");btn.textContent=text;btn.value=value;btn.onclick=()=>{state[i]=value;render()};field.append(btn)
+ }
+ document.querySelector("nav").append(field);
+});
+render();
+byId('summary').innerHTML=records.map((r,i)=>'<div><a href="http://127.0.0.1:'+(3211+i)+'/zh">'+names[i]+' ↗</a><strong>'+r.v2.join(' / ')+'</strong><small>'+r.pages+' 页 · '+r.cats+' 个品类</small></div>').join('');
+function table(id,rows){
+ byId(id).innerHTML='<div class="scroll"><table><thead><tr><th>指标</th>'+names.map(n=>'<th scope="col">'+n+'</th>').join('')+'</tr></thead><tbody>'+rows.map(([name,f])=>'<tr><th scope="row">'+name+'</th>'+records.map(r=>'<td>'+f(r)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'
+}
+table("catalog",[["中英文页面",r=>r.pages],["品类",r=>r.cats],["明确款号 / 系列条目",r=>r.models+' / '+(r.products-r.models)],["带图条目 / 总数",r=>r.images+' / '+r.products],["具备两条有效回答的详情页",r=>r.coverage.completeFaqPages+' / '+r.coverage.productPages],["双语双端模拟询盘",r=>r.browser+' / 4']]);
+table("quality",[["v1 建站质量 / 清单分",r=>r.v1.join(" / ")],["v2 建站质量 / 清单分",r=>r.v2.join(" / ")],...['图像覆盖','排版与实测','信息架构与转化','双语文案','技术与结构'].map((s,i)=>['质量 · '+s+'（20）',r=>r.dimensions[i]]),["清单 · 内容可提取性",r=>r.layers.snippabilityParsing],["清单 · 证据完整性",r=>r.layers.eeatGeoEvidence],["清单 · 索引 / 语言 / 结构化数据",r=>[r.layers.gatekeeperIndexing,r.layers.i18nHreflang,r.layers.schemaParity].join(" / ")]]);
+table("lab",[["性能",r=>r.lab.scores.performance],["无障碍自动检查",r=>r.lab.scores.accessibility],["Lighthouse SEO",r=>r.lab.scores.seo],["LCP（秒）",r=>(r.lab.lcp/1000).toFixed(2)],["CLS",r=>r.lab.cls.toFixed(3)],["TBT（毫秒）",r=>Math.round(r.lab.tbt)]]);
+byId("links").innerHTML=records.map((r,i)=>'<span>'+names[i]+' <a href="'+r.id+'-scoring.json">评分</a> · <a href="'+r.id+'.json">浏览器</a> · <a href="'+r.id+'-median.json">实验室</a></span>').join("");
+</script></html>
