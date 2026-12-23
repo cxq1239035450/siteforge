@@ -120,9 +120,18 @@ flowchart TB
 | --- | --- | --- |
 | 忽略规则 | 已完成 | `.gitignore` 忽略 `workspaces/*`（保留 `demo-industrial`、`huachen-laser`）、`bench/`、`.factory-shots/`、`.next-verify/` |
 | CI | 已完成，未推送 | `.github/workflows/ci.yml`：类型检查、测试、编译快照、生产构建 |
-| 编译快照 | 已完成 | `tests/snapshots/compile-snapshot.check.ts`，4 个样本；运行 `pnpm exec vitest run --config vitest.snapshot.config.ts`，设置 `UPDATE_COMPILE_SNAPSHOT=1` 重新生成基准。阶段 1 开始前需在稳定代码上重新生成一次 |
-| 分批提交 | 未开始 | 另一个 agent 正在同一工作目录修改共享文件，需其停止后再提交 |
-| CI 已知阻断 | 待处理 | `tests/storefront-delivery.test.ts` 读取未跟踪的 `workspaces/xg`，干净检出时会失败 |
+| 编译快照 | 已完成 | `tests/snapshots/compile-snapshot.check.ts`，4 个样本；运行 `pnpm exec vitest run --config vitest.snapshot.config.ts`，设置 `UPDATE_COMPILE_SNAPSHOT=1` 重新生成基准。已确认与提交后的代码一致 |
+| 分批提交 | 已完成 | `codex/design-layers` 上 9 个提交（1df45dd…37f3003）。客户专用脚本 `tools/nuoxi-atlas`、`/runway` 演示页与个人文档未提交 |
+| CI 已知阻断 | 已修复 | 本机没有 `workspaces/xg` 时跳过依赖它的 5 个用例（`droid/structure-delivery`，8bfeeaf） |
+
+### 阶段 1 进度（12-23，分支 `droid/structure-delivery`）
+
+| 项目 | 状态 | 说明 |
+| --- | --- | --- |
+| 拆分 structure.json / design.json | 已完成（Codex） | `packages/generator/src/blueprint-files.ts`；优化模式按 `editedLayers` 只写被编辑的层 |
+| 页面编译器注册表 | 已完成 | `packages/generator/src/compile/`：7 个页面模块与 `registry.ts`，`index.ts` 由 2278 行降到约 550 行。本机 20 个站点变体（三个行业、全部页面类型）的编译输出与拆分前逐字节一致 |
+| 结构硬规则集中管理 | 已完成 | `siteStructureIssues`：空页、首屏顺序、询盘区、产品规格表、空专题页、导航同名与断链。交付检查与设计台共用；设计台只拦截编辑新增的问题 |
+| 总控抽包 | 未开始 | 总控依赖 `site-designer-skill` 等平台模块，与设计台改动面重叠，需先与 Codex 协调 |
 
 ## 六、分阶段路线
 
