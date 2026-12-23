@@ -1,7 +1,14 @@
-import { evaluateSiteQuality } from "../../platform/src/lib/site-designer-skill";
+import { exportApprovedSite } from "../../platform/src/lib/build-versions";
+import { withSiteJobLock } from "../../platform/src/lib/site-job-lock";
+import { pinLiveVersion } from "../../platform/src/lib/release-store";
 import { runSiteBuild } from "../../platform/src/lib/site-build-orchestrator";
+import {
+  readSkeletonLibrary,
+  refreshSkeletonLibrary,
+  updateSkeletonAdminUrls,
+} from "../../platform/src/lib/skeleton-library";
 import { readFileSync, existsSync } from "node:fs";
-import { EnterpriseDossierSchema, TemplateBlueprintSchema } from "@siteforge/contracts";
+import { EnterpriseDossierSchema } from "@siteforge/contracts";
 import {
   FirecrawlAdapter,
   extractWebPage,
@@ -13,6 +20,7 @@ import {
   SiteGeneratorEngine,
   findSiteForgeRoot,
   listWorkspaceTenantIds,
+  readWorkspaceBlueprint,
   resolveTenantWorkspacePaths,
 } from "@siteforge/generator";
 import { SeoGeoAuditor } from "@siteforge/seo-geo";
@@ -37,15 +45,10 @@ function loadDossier(tenantId: string) {
   return EnterpriseDossierSchema.parse(raw);
 }
 
-/** 命令行与后台共用工作区 dossier/blueprint.json 保存的蓝图。 */
+/** 命令行与后台从相同的结构和表现文件装配编译输入。 */
 async function loadBlueprint(tenantId: string, ingestor: IngestorEngine) {
   const paths = resolveTenantWorkspacePaths(getWorkspaceRoot(), tenantId);
-  if (existsSync(paths.blueprintFile)) {
-    return TemplateBlueprintSchema.parse(
-      JSON.parse(readFileSync(paths.blueprintFile, "utf8"))
-    );
-  }
-  return ingestor.buildTemplateBlueprint({
+  return readWorkspaceBlueprint(paths) ?? ingestor.buildTemplateBlueprint({
     baseTemplateId: "b2b-industrial-payload-v2",
   });
 }
@@ -104,12 +107,14 @@ async function main() {
         const dossier = loadDossier(slug);
         const blueprint = await loadBlueprint(slug, ingestor);
         if (command === "eject") {
-          const quality = evaluateSiteQuality({ dossier, blueprint, workspaceRoot, site: generator.compileSiteManifest(dossier, blueprint) });
-          if (!quality.deliverable) throw new Error("交付被阻止：" + quality.blockers.join("；"));
+          const exported = await withSiteJobLock(slug, "build", "cli", async () => exportApprovedSite(slug));
+          console.log("已导出审核通过的正式版", exported.output_dir, exported.files_count, "个文件");
+          continue;
         }
         let res: ReturnType<typeof generator.provisionWorkspace>;
         if (command === "provision") {
-          const hasBlueprint = existsSync(resolveTenantWorkspacePaths(workspaceRoot, slug).blueprintFile);
+          const paths = resolveTenantWorkspacePaths(workspaceRoot, slug);
+          const hasBlueprint = existsSync(paths.designFile) || existsSync(paths.blueprintFile);
           const build = await runSiteBuild({
             workspaceRoot,
             slug,
@@ -132,6 +137,7 @@ async function main() {
             console.log(`  ! [${f.owner}] ${f.message}`);
           }
         } else {
+          pinLiveVersion(resolveTenantWorkspacePaths(workspaceRoot, slug));
           res = generator.provisionWorkspace({
             workspaceRoot,
             dossier,
@@ -232,6 +238,31 @@ async function main() {
       break;
     }
 
+    case "skeletons": {
+      const action = positional[0] ?? "list";
+      if (action === "add" || action === "remove") {
+        if (!positional[1]) throw new Error("请提供站点网址");
+        const library = updateSkeletonAdminUrls(action, positional[1]);
+        console.log(`自选骨架站点 ${library.admin_urls.length} 个`);
+        break;
+      }
+      if (action === "refresh") {
+        const result = await refreshSkeletonLibrary(async (url) => {
+          const page = await firecrawl.extractWebPage(url);
+          return { html: page.rawHtml, css: page.stylesheets ?? [] };
+        }, { onlyStale: flags.has("--stale") });
+        console.log(`\n[SiteForge] 骨架库刷新：成功 ${result.ok}，人机校验跳过 ${result.blocked}，失败 ${result.failed}`);
+        for (const s of result.skipped) console.log(`  跳过 ${s.url}：${s.reason}`);
+        break;
+      }
+      const library = readSkeletonLibrary();
+      console.log(`\n[SiteForge] 骨架库 · 最近刷新 ${library.refreshed_at ?? "从未"}`);
+      for (const s of library.samples) {
+        console.log(`  [${s.status}] ${s.archetype.padEnd(20)} ${s.url}  ${s.blocks.join(" > ") || s.reason || ""}`);
+      }
+      break;
+    }
+
     default: {
       console.log(`
 SiteForge v2 CLI — 多工作区双态编译与 SEO/GEO 运维编排
@@ -240,6 +271,7 @@ SiteForge v2 CLI — 多工作区双态编译与 SEO/GEO 运维编排
   pnpm site:sync [tenantId|--all] [--force] 按 SHA-256 指纹增量同步母版代码到独立站
   pnpm site:audit <tenantOrUrl>           检查企业档案和编译清单，或检查单页 HTML
   pnpm site:maintain <tenantId>           巡检清单链接并生成待审 FAQ 草案
+  pnpm site:skeletons [list|refresh [--stale]|add <url>|remove <url>]  维护整站骨架库
 `);
     }
   }

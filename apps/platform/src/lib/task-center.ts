@@ -6,7 +6,7 @@ import { enqueueReview, queueStatus } from "./task-queue";
 import { reviewerVersion } from "./automation-review";
 import { probeServices } from "./service-probes";
 import {
-  cancelTask, getTask, getUsage, lastProbes, listConfigEvents, listTasks, saveProbes, setUsage,
+  cancelTask, switchBuildTask, getTask, getUsage, lastProbes, listConfigEvents, listTasks, saveProbes, setUsage,
 } from "./task-store";
 
 /** 保留平台级采集账本，禁止租户通过自造 slug 查询未授权任务。 */
@@ -14,6 +14,8 @@ export async function checkTaskScope(slug: string, admin: boolean) {
   if (slug === "@platform" && admin) return;
   if (!/^[a-z0-9-]+$/.test(slug)) throw new AdminHttpError(400, "站点标识无效");
   const site = await loadCompiledTenantSite(slug);
+  if (admin && !site && process.env.SITEFORGE_DATABASE_URL &&
+      (await listTasks(slug, 20)).some(task => task.build?.mode === "create")) return;
   if (!site || site.tenantId !== slug) throw new AdminHttpError(404, "未找到对应站点");
 }
 
@@ -62,10 +64,13 @@ export async function changeTask(slug: string, actor: string, input: TaskAction)
   switch (input.action) {
     case "probe": return probeTaskSystem(actor, slug);
     case "configure": return setUsage(slug, actor, input.limit, input.prices);
+    case "pause":
+    case "resume": return switchBuildTask(slug, input.id, actor, input.action);
     case "cancel": return cancelTask(slug, input.id, actor);
     case "retry": {
       const task = await getTask(slug, input.id);
       if (!task) throw new AdminHttpError(404, "未找到任务");
+      if (task.build) return (await import("./build-tasks")).retryBuild(task, actor);
       if (!task.run || task.kind !== "review" || !["failed", "cancelled"].includes(task.state)) {
         throw new AdminHttpError(409, "只能重试失败或已取消的复核");
       }

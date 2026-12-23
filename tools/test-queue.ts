@@ -15,6 +15,7 @@ import {
 import { GET as getReview, POST as postReview } from "../apps/platform/src/app/api/admin/sites/[slug]/review/route";
 import { GET as getTasks, POST as postTasks } from "../apps/platform/src/app/api/admin/sites/[slug]/tasks/route";
 import { authenticateAccount } from "../apps/platform/src/lib/admin-auth";
+import { verifyBuildQueue } from "./verify-build-queue";
 import { createAndProvisionSite, loadTenantDossier } from "../apps/platform/src/lib/admin-service";
 import { dbReady, closeStore, claimTask, getTask, updateTask } from "../apps/platform/src/lib/task-store";
 import { startReviewWorker, queueStatus } from "../apps/platform/src/lib/task-queue";
@@ -63,7 +64,7 @@ function fakeFetch(): typeof fetch {
           mock.editDossier = false;
           const dossier = loadTenantDossier(slug);
           dossier.products[0].specs[0].value = "42";
-          writeFileSync(join(process.cwd(), "tenants", slug, "dossier.json"), JSON.stringify(dossier));
+          writeFileSync(join(process.cwd(), "workspaces", slug, "dossier", "dossier.json"), JSON.stringify(dossier));
         }
         const output = JSON.stringify({ status: "SUCCESS", structured_output: advice(text) });
         return Response.json({ status: "success", result: { engine: "agy", output, durationMs: 1 } });
@@ -153,7 +154,8 @@ async function verify(): Promise<void> {
     Object.assign(process.env, {
       SITEFORGE_DATABASE_URL: db.href, SITEFORGE_QUEUE_NAME: queueName, SITEFORGE_AUTH_SECRET: randomUUID(),
       SITEFORGE_BOOTSTRAP_ADMIN_PASSWORD: adminPassword, SITEFORGE_BOOTSTRAP_TENANT_PASSWORD: tenantPassword,
-      AGENT_PROVIDER: "mastra", MASTRA_API_URL: mastra, MASTRA_ASSISTANT_ENGINE: "agy", MASTRA_API_KEY: "test-key",
+      SITEFORGE_SKELETON_LIVE_CRAWL: "off",
+      AGENT_PROVIDER: "mastra", MASTRA_API_URL: "", MASTRA_ASSISTANT_ENGINE: "agy", MASTRA_API_KEY: "test-key",
       MASTRA_POLL_INTERVAL_MS: "2", MASTRA_AGY_WORKFLOW_ID: "agy-task", MASTRA_REQUEST_TIMEOUT_MS: "12000",
       REVIEWER_PROVIDER: "rakazo", RAKAZO_URL: rakazo, RAKAZO_API_KEY: "test-key", RAKAZO_SITEFORGE_BOT: "fake-review",
       RAKAZO_REQUEST_TIMEOUT_MS: "12000", RAKAZO_REVIEW_TIMEOUT_MS: "15000",
@@ -164,12 +166,15 @@ async function verify(): Promise<void> {
     await dbReady();
     const admin = authenticateAccount("admin", adminPassword).access_token;
     const member = authenticateAccount("demo_operator", tenantPassword).access_token;
-    await createAndProvisionSite(CreateSiteFromDossierInputSchema.parse({
+    const seed = CreateSiteFromDossierInputSchema.parse({
       slug, domain: "https://site.example", locales: ["en", "zh"], default_locale: "en",
       brand_en: "Sample", brand_zh: "测试工厂", legal_name: "Sample Inc", address_en: "Sample", address_zh: "示例地址",
       contact_email: "test@example.org", contact_phone: "10000000", initial_product_name_en: "Station",
       initial_product_name_zh: "工作站", initial_product_sku: "st-01", initial_specs_markdown: "| Power | 10 | kW |",
-    }));
+    });
+    await createAndProvisionSite(seed);
+    // 测试夹具不执行模型，复核队列开始时才启用替身。
+    process.env.MASTRA_API_URL = mastra;
     const review = (body?: ReviewRequest, token = admin) => call<ReviewWorkspace>("review", token, body);
     const tasks = (body?: unknown, token = admin) => call<TaskCenter>("tasks", token, body);
     const { snapshot } = await review(undefined, member);
@@ -287,6 +292,10 @@ async function verify(): Promise<void> {
     await call("review", admin, { ...input, revision: latest.revision }, 429);
     assert.equal(mock.unexpected, 0);
     console.log("通过 管理员权限撤回、执行前拦截与站点配额限制");
+    await stop();
+    stop = undefined;
+    await tasks({ action: "configure", prices, limit: 60 });
+    await verifyBuildQueue({ root, admin, member, seed, until });
   } finally {
     mock.blockBot = false;
     await stop?.();

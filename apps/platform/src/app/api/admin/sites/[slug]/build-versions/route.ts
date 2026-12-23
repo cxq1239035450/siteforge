@@ -1,0 +1,54 @@
+import type { NextRequest } from "next/server";
+import { z } from "zod";
+import { BuildDecisionSchema } from "@siteforge/contracts";
+import {
+  AdminHttpError, handleAdminApiError, okJson, requireAdminSession, requireSiteAccess, signPreview,
+} from "../../../../../../lib/admin-auth";
+import { assertSiteSlug } from "../../../../../../lib/site-job-lock";
+import { buildVersions, decideVersion, inspectBuild, previewUrl } from "../../../../../../lib/build-versions";
+import { PREVIEW_COOKIE } from "../../../../../../lib/build-preview";
+import { readBuildTask } from "../../../../../../lib/build-tasks";
+
+type Context = { params: Promise<{ slug: string }> };
+
+/** 已授权站点可查历史。尚在创建的站点只有管理员可用任务编号查询。 */
+export async function GET(req: NextRequest, context: Context) {
+  try {
+    const { slug } = await context.params;
+    const query = new URL(req.url).searchParams;
+    if (query.has("task")) {
+      requireAdminSession(req);
+      const id = z.string().uuid().safeParse(query.get("task"));
+      if (!id.success || !/^[a-z0-9-]+$/.test(slug)) throw new AdminHttpError(400, "任务标识无效");
+      return okJson(await readBuildTask(slug, id.data));
+    }
+    const session = requireSiteAccess(req, slug);
+    assertSiteSlug(slug);
+    const id = query.get("run");
+    const admin = session.role === "admin";
+    return okJson(id ? inspectBuild(slug, id, admin) : await buildVersions(slug, admin));
+  } catch (error) { return handleAdminApiError(error); }
+}
+
+/** 预览授权只写入指定路径的短期 Cookie。复核、发布和回退必须由管理员执行。 */
+export async function POST(req: NextRequest, context: Context) {
+  try {
+    const { slug } = await context.params;
+    requireSiteAccess(req, slug);
+    const parsed = BuildDecisionSchema.safeParse(await req.json().catch(() => null));
+    if (!parsed.success) throw new AdminHttpError(400, "版本参数不正确");
+    const decision = parsed.data;
+    if (decision.action === "preview") {
+      assertSiteSlug(slug);
+      const response = okJson({ url: previewUrl(slug, decision.run_id) });
+      response.headers.set("Cache-Control", "private, no-store");
+      response.cookies.set(PREVIEW_COOKIE, signPreview(req, slug, decision.run_id), {
+        path: "/preview/" + slug + "/" + decision.run_id, httpOnly: true, sameSite: "strict",
+        secure: new URL(req.url).protocol === "https:", maxAge: 900,
+      });
+      return response;
+    }
+    const { username } = requireAdminSession(req);
+    return okJson(await decideVersion(slug, username, decision));
+  } catch (error) { return handleAdminApiError(error); }
+}

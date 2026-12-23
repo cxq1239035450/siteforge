@@ -4,7 +4,7 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import { Pool, type PoolClient } from "pg";
-import { ReviewRunSchema, type ReviewRun, type ServiceProbe, type TaskEvent, type TaskItem, type TaskUsage } from "@siteforge/contracts";
+import { BuildTaskInfoSchema, type BuildTaskInfo, ReviewRunSchema, type ReviewRun, type ServiceProbe, type TaskEvent, type TaskItem, type TaskUsage } from "@siteforge/contracts";
 import { AdminHttpError } from "./admin-auth";
 
 const MAX_ATTEMPTS = 3;
@@ -68,6 +68,14 @@ const MIGRATIONS = [
     checked_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     probes jsonb NOT NULL
   );`,
+  `ALTER TABLE sf_tasks DROP CONSTRAINT sf_tasks_kind_check,
+      DROP CONSTRAINT sf_tasks_state_check, DROP CONSTRAINT sf_tasks_attempts_check,
+      ADD COLUMN build jsonb,
+      ADD CONSTRAINT sf_tasks_kind_check CHECK (kind IN ('review','crawl','build')),
+      ADD CONSTRAINT sf_tasks_state_check CHECK (state IN ('queued','running','complete','failed','cancelled','stale') OR (state='paused' AND kind='build')),
+      ADD CONSTRAINT sf_tasks_attempts_check CHECK (attempts >= 0 AND (kind='build' OR attempts <= 3)),
+      ADD CONSTRAINT sf_build_input CHECK ((kind='build') = (build IS NOT NULL));
+    CREATE UNIQUE INDEX sf_active_build ON sf_tasks(tenant) WHERE kind='build' AND state IN ('queued','running','paused');`,
 ];
 
 let pool: Pool | undefined;
@@ -165,6 +173,7 @@ function task(row: TaskRow): TaskItem {
     units: row.units, cost: Number(row.cost), events: row.events,
     ...(row.provider_id ? { provider_id: row.provider_id } : {}),
     ...(row.error ? { error: row.error } : {}),
+    ...(row.build ? { build: BuildTaskInfoSchema.parse(row.build) } : {}),
     ...(row.run ? { run: ReviewRunSchema.parse(row.run) } : {}),
   };
 }
@@ -240,18 +249,20 @@ function requireQuota(usage: TaskUsage): void {
 
 /** 幂等键包含租户、用途和资料版本。只有未完成或成功的任务可以复用。 */
 export async function createTask(input: {
-  tenant: string; actor: string; kind: "review" | "crawl"; revision: string; key: string; run?: ReviewRun;
+  tenant: string; actor: string; kind: TaskItem["kind"]; needsQuota?: boolean; build?: BuildTaskInfo; id?: string; revision: string; key: string; run?: ReviewRun;
 }): Promise<TaskItem> {
   const { tenant, actor, kind, revision, key, run } = input;
   if (!tenant || !actor || !key || (run && (kind !== "review" || run.tenant_id !== tenant ||
       run.revision !== revision || !ReviewRunSchema.safeParse(run).success))) {
     throw new AdminHttpError(400, "请检查任务所用的站点、版本及请求标识");
   }
+  if ((kind === "build") !== !!input.build || (input.build && !BuildTaskInfoSchema.safeParse(input.build).success))
+    throw new AdminHttpError(400, "建站任务信息无效");
   const hash = createHash("sha256").update(JSON.stringify([tenant, kind, revision, key])).digest("hex");
   return withStore(async (client) => {
     await lockSettings(client, tenant);
     const existing = await client.query<TaskRow>(`SELECT * FROM sf_tasks
-      WHERE tenant=$1 AND kind=$2 AND request_hash=$3 AND state IN ('queued','running','complete')`,
+      WHERE tenant=$1 AND kind=$2 AND request_hash=$3 AND state IN ('queued','running','complete','paused')`,
     [tenant, kind, hash]);
     if (existing.rows[0]) return task(existing.rows[0]);
     if (kind === "review") {
@@ -260,14 +271,18 @@ export async function createTask(input: {
       );
       if (active.rowCount) throw new AdminHttpError(409, "本站已有复核任务，请稍后刷新");
     }
-    requireQuota(await readUsage(client, tenant));
+    if (kind === "build") {
+      const active = await client.query("SELECT 1 FROM sf_tasks WHERE tenant=$1 AND kind='build' AND state IN ('queued','running','paused')", [tenant]);
+      if (active.rowCount) throw new AdminHttpError(409, "本站已有建站任务，请查看任务中心");
+    }
+    if (kind !== "build" || input.needsQuota) requireQuota(await readUsage(client, tenant));
     const crawl = kind === "crawl";
-    const stage = crawl ? "开始抓取" : "等待复核";
+    const stage = crawl ? "开始抓取" : kind === "build" ? "等待建站" : "等待复核";
     const result = await client.query<TaskRow>(
-      `INSERT INTO sf_tasks(id,tenant,kind,request_hash,state,stage,actor,attempts,revision,run,events)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb) RETURNING *`,
-      [run?.id ?? randomUUID(), tenant, kind, hash, crawl ? "running" : "queued", stage, actor,
-        crawl ? 1 : 0, revision, run ?? null, JSON.stringify([event(actor, stage)])],
+      `INSERT INTO sf_tasks(id,tenant,kind,request_hash,state,stage,actor,attempts,revision,run,events,build)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12) RETURNING *`,
+      [run?.id ?? input.id ?? randomUUID(), tenant, kind, hash, crawl ? "running" : "queued", stage, actor,
+        crawl ? 1 : 0, revision, run ?? null, JSON.stringify([event(actor, stage)]), input.build ?? null],
     );
     return task(result.rows[0]);
   });
@@ -302,13 +317,14 @@ export async function listTasks(tenant: string, limit = 50): Promise<TaskItem[]>
   const size = Number.isSafeInteger(limit) ? Math.min(Math.max(limit, 0), 500) : 50;
   return withStore(async (client) => {
     const result = await client.query<TaskRow>(
-      "SELECT * FROM sf_tasks WHERE tenant=$1 ORDER BY created_at DESC,id DESC LIMIT $2", [tenant, size],
+      "SELECT * FROM sf_tasks WHERE tenant=$1 ORDER BY (state IN ('queued','running','paused')) DESC,created_at DESC,id DESC LIMIT $2", [tenant, size],
     );
     return result.rows.map(task);
   });
 }
 
 interface Progress {
+  build?: BuildTaskInfo;
   state?: TaskItem["state"];
   stage?: string;
   run?: ReviewRun;
@@ -327,7 +343,8 @@ async function transition(
   const entries = patch.stage ? [event(actor, stage)] : [];
   const record = patch.run ?? current.run;
   let run: ReviewRun | undefined;
-  if (record) {
+  if (state === "paused" && current.kind !== "build") throw new AdminHttpError(409, "仅建站支持暂停");
+  if (record && state !== "paused") {
     if (current.kind !== "review" || record.tenant_id !== current.tenant ||
         record.id !== current.id || record.revision !== current.revision) {
       throw new AdminHttpError(409, "复核记录与任务不一致");
@@ -337,27 +354,27 @@ async function transition(
     run = ReviewRunSchema.parse({ ...record, state: runState, updated_at: new Date().toISOString(), error });
   }
   const result = await client.query<TaskRow>(
-    `UPDATE sf_tasks SET state=$5,stage=$6,attempts=$7,run=$8,error=$9,
+    `UPDATE sf_tasks SET state=$5,stage=$6,attempts=$7,run=$8,error=$9,build=$12,
         provider_id=COALESCE($10,provider_id), events=events || $11::jsonb, updated_at=clock_timestamp()
       WHERE tenant=$1 AND id=$2 AND state=$3 AND attempts=$4 RETURNING *`,
     [current.tenant, current.id, current.state, current.attempts, state, stage, attempts,
-      run ?? null, error ?? null, patch.provider_id ?? null, JSON.stringify(entries)],
+      run ?? null, error ?? null, patch.provider_id ?? null, JSON.stringify(entries), patch.build ?? current.build ?? null],
   );
   if (!result.rows[0]) throw new AdminHttpError(409, "任务已更新，请重新读取");
   return task(result.rows[0]);
 }
 
-/** 取消只影响排队或执行中的本站复核，已计入的调用保留在历史用量中。 */
+/** 取消只影响未结束的复核或建站，已计入的调用保留在历史用量中。 */
 export async function cancelTask(tenant: string, id: string, actor: string): Promise<TaskItem> {
   return withStore(async (client) => {
     const current = await findTask(client, tenant, id, true);
     if (!current) throw new AdminHttpError(404, "未找到任务");
-    if (current.kind !== "review") throw new AdminHttpError(409, "仅可取消复核任务");
+    if (current.kind === "crawl") throw new AdminHttpError(409, "不能取消同步抓取任务");
     if (current.state === "cancelled") return current;
-    if (current.state !== "queued" && current.state !== "running") {
+    if (current.state !== "queued" && current.state !== "running" && current.state !== "paused") {
       throw new AdminHttpError(409, "已结束的任务无法取消");
     }
-    return transition(client, current, { state: "cancelled", stage: "已取消复核" }, actor);
+    return transition(client, current, { state: "cancelled", stage: current.build ? "已取消建站" : "已取消复核" }, actor);
   });
 }
 
@@ -371,7 +388,7 @@ export async function pendingTasks(): Promise<TaskItem[]> {
     );
     for (const row of expired.rows) {
       const current = task(row);
-      const retry = current.kind === "review" && current.attempts < MAX_ATTEMPTS;
+      const retry = current.kind !== "crawl" && current.attempts - (current.build?.pauses ?? 0) < MAX_ATTEMPTS;
       const stage = retry ? "执行超时，重新排队" : current.kind === "crawl" ? "抓取超时" : "执行超时，已达到最大尝试次数";
       await transition(client, current, {
         state: retry ? "queued" : "failed", stage, error: retry ? undefined : stage,
@@ -386,8 +403,8 @@ export async function pendingTasks(): Promise<TaskItem[]> {
 export async function claimTask(tenant: string, id: string): Promise<TaskItem | null> {
   return withStore(async (client) => {
     const current = await findTask(client, tenant, id, true);
-    if (current?.state !== "queued" || current.attempts >= MAX_ATTEMPTS) return null;
-    return transition(client, current, { state: "running", stage: `开始第 ${current.attempts + 1} 次复核` });
+    if (current?.state !== "queued" || current.attempts - (current.build?.pauses ?? 0) >= MAX_ATTEMPTS) return null;
+    return transition(client, current, { state: "running", stage: `开始第 ${current.attempts + 1} 次${current.build ? "建站" : "复核"}` });
   });
 }
 
@@ -406,8 +423,8 @@ export async function updateTask(
     }
     const current = await findTask(client, tenant, id, true);
     if (current?.state !== "running" || current.attempts !== attempt) return false;
-    if (patch.state === "queued" && (current.kind !== "review" || attempt >= MAX_ATTEMPTS)) {
-      const stage = current.kind === "review" ? "已达到最大尝试次数" : "同步抓取失败";
+    if (patch.state === "queued" && (current.kind === "crawl" || attempt - (current.build?.pauses ?? 0) >= MAX_ATTEMPTS)) {
+      const stage = current.kind !== "crawl" ? "已达到最大尝试次数" : "同步抓取失败";
       await transition(client, current, { ...patch, state: "failed", stage, error: patch.error || stage });
     } else {
       await transition(client, current, patch);
@@ -457,5 +474,42 @@ export async function lastProbes(): Promise<ServiceProbe[]> {
   return withStore(async client => {
     const { rows } = await client.query<{ probes: ServiceProbe[] }>("SELECT probes FROM sf_service_checks ORDER BY id DESC LIMIT 1");
     return rows[0]?.probes ?? [];
+  });
+}
+
+/** 只锁定选中租户的建站任务。暂停的任务保留互斥权，但不占用执行器。 */
+export async function switchBuildTask(tenant: string, id: string, actor: string, action: "pause" | "resume") {
+  return withStore(async client => {
+    const current = await findTask(client, tenant, id, true);
+    if (!current?.build) throw new AdminHttpError(404, "找不到对应的建站任务");
+    const pause = action === "pause";
+    if (pause ? !["running", "queued"].includes(current.state) : current.state !== "paused")
+      throw new AdminHttpError(409, "当前状态无法执行此操作");
+    const pauses = (current.build.pauses ?? 0) + Number(pause && current.state === "running");
+    return transition(client, current, { state: pause ? "paused" : "queued", build: { ...current.build, pauses },
+      stage: pause ? "已暂停，保留完成的阶段" : "从已确认阶段继续" }, actor);
+  });
+}
+
+/** 最后一次租约判定与任务完成共用同一把行锁，取消和提交按取得行锁的次序生效。 */
+export async function commitBuildTask(tenant: string, id: string, attempt: number,
+  outcome: "blocked" | "deliverable", save: () => void) {
+  return withStore(async client => {
+    const current = await findTask(client, tenant, id, true);
+    if (current?.state !== "running" || current.attempts !== attempt || !current.build)
+      throw new AdminHttpError(409, "建站尝试已失效");
+    save();
+    return transition(client, current, {
+      state: "complete", stage: outcome === "blocked" ? "候选已生成，交付受阻" : "候选通过检查，等待审批",
+      build: { ...current.build, progress: 6, outcome },
+    });
+  });
+}
+
+/** 不受任务中心历史分页影响，按站点读取唯一活动建站任务。 */
+export async function activeBuild(tenant: string) {
+  return withStore(async client => {
+    const result = await client.query<TaskRow>("SELECT * FROM sf_tasks WHERE tenant=$1 AND kind='build' AND state IN ('queued','running','paused')", [tenant]);
+    return result.rows[0] ? task(result.rows[0]) : null;
   });
 }

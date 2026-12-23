@@ -54,7 +54,7 @@ export function getAgentArchitectureSnapshot(visibleSlugs: string[] = []): Agent
   const agent = getAgentStatus();
   const crawler = getCrawlerStatus();
   const rakazo = getRakazoStatus();
-  const queueConfigured = Boolean(process.env.SITEFORGE_REDIS_URL?.trim());
+  const queueConfigured = Boolean(process.env.SITEFORGE_REDIS_URL?.trim() && process.env.SITEFORGE_DATABASE_URL?.trim());
   const sharedReviewer = process.env.SITEFORGE_SHARED_REVIEWER === "1";
 
   const runtime: AgentRuntimeSummary = {
@@ -83,7 +83,7 @@ export function getAgentArchitectureSnapshot(visibleSlugs: string[] = []): Agent
       stage_label: "总控底座",
       execution_mode: "deterministic",
       runtime_state: queueConfigured ? "online" : "builtin",
-      runtime_label: queueConfigured ? "队列已接入" : "本地同步运行",
+      runtime_label: queueConfigured ? "队列已配置" : "本地同步运行",
       engine_summary: queueConfigured
         ? "BullMQ + Redis + PostgreSQL + Zod 契约校验"
         : "本地进程编排 + Zod 契约校验（未配置 Redis 队列）",
@@ -93,7 +93,7 @@ export function getAgentArchitectureSnapshot(visibleSlugs: string[] = []): Agent
         "按请求实时校验管理员与租户站点授权边界，防止越权触发建站或外站采集",
         "使用 Zod 严格校验每个 Agent 的 JSON 交付物，阻止自由文本或非法字段向下游传播",
         "管理同站任务去重、指数退避重试与 2 轮返工熔断，避免 Agent 死循环消耗预算",
-        "统筹双态工作区 workspaces/<slug>/{dossier,site} 的文件落盘与任务审计日志",
+        "保存每次建站的七阶段检查点和独立候选，复验后由管理员批准发布或回退上一版",
       ],
       inputs: ["建站/复核/采集请求", "会话权限档案", "各 Agent 契约产出"],
       outputs: ["任务状态流与审计事件", "合规校验后的工作区快照"],
@@ -102,9 +102,9 @@ export function getAgentArchitectureSnapshot(visibleSlugs: string[] = []): Agent
         "不向前端或日志泄露密码哈希、上游 API Key 与原始凭证",
       ],
       current_capabilities: [
-        "已上线建站总控：按 资料 → 视觉 DNA → 素材 → 规划 → 锻造 → 复核 固定顺序调度六类职责，逐步契约校验并落盘 build-run.json",
+        "已上线建站总控：按 资料 → 视觉 DNA → 素材 → 行业结构 → 规划 → 锻造 → 复核 固定顺序调度七类职责，逐步契约校验并落盘 build-run.json",
         "已上线阻断项归属与定向返工：对比度派回锻造、首页入口派回规划，最多 2 轮，退步即回滚",
-        "已上线 BullMQ 异步任务队列、PostgreSQL 状态存储与日度用量配额控制",
+        "建站与复核复用 BullMQ 和 PostgreSQL。建站支持暂停、取消、按角色续跑与日度配额",
       ],
       next_upgrades: [
         "建站总控接入异步任务队列，支持长耗时建站的进度推送与取消",
@@ -242,8 +242,47 @@ export function getAgentArchitectureSnapshot(visibleSlugs: string[] = []): Agent
       related_view: "sites",
     },
     {
-      id: "ia-cro-planner-agent",
+      id: "industry-architect-agent",
       code: "AGT-04",
+      name: "行业结构设计 Agent",
+      english_name: "Industry Architect Agent",
+      stage: "planning",
+      stage_label: "阶段 2 · 行业结构",
+      execution_mode: "llm-agent",
+      runtime_state: agent.configured ? "online" : "needs_config",
+      runtime_label: agent.configured ? "已配置就绪" : "待配置模型（按行业默认结构）",
+      engine_summary: agent.configured
+        ? `${agentEngineLabel} · 行业专题页白名单挑选`
+        : "未配置 AGENT_PROVIDER（按行业默认优先级选取专题页）",
+      mission:
+        "按服装、工业设备、通用（含零部件）三类行业决定主导航中的专题页，让不同行业的站点结构贴合各自采购方的决策路径。",
+      responsibilities: [
+        "按行业白名单列出可选专题页：服装为定制流程、面料与工艺、打样与起订；工业与通用为应用场景、工厂实力、质量与认证",
+        "逐页核对档案事实是否足以支撑该页，资料不足的专题页不进入候选",
+        "由模型在可用专题页中挑选最多 3 个并按采购关注度排序，结果写入设计蓝图 industryPlan",
+      ],
+      inputs: ["IndustryBrief 行业与可用专题页充足度", "dossier.json 工艺、认证、应用与属性事实"],
+      outputs: ["TemplateBlueprint.industryPlan 行业结构方案", "industry-feature 专题页布局"],
+      guardrails: [
+        "模型只能从本地核对过的可用专题页中挑选，回执超出白名单即回退默认结构",
+        "专题页内容全部来自档案事实，不向模型发送客户身份或资料原文",
+      ],
+      current_capabilities: [
+        "已上线服装、工业、通用三类行业的专题页白名单与默认优先级",
+        "编译时按当前资料再次核对，资料变动后不会生成空专题页",
+      ],
+      next_upgrades: [
+        "为零部件行业建立独立的专题页白名单（如材料牌号、公差能力）",
+      ],
+      code_refs: [
+        "apps/platform/src/lib/industry-planning.ts",
+        "packages/generator/src/industry-pages.ts",
+      ],
+      related_view: "sites",
+    },
+    {
+      id: "ia-cro-planner-agent",
+      code: "AGT-05",
       name: "信息架构与转化规划 Agent",
       english_name: "IA & CRO Planner Agent",
       stage: "planning",
@@ -285,7 +324,7 @@ export function getAgentArchitectureSnapshot(visibleSlugs: string[] = []): Agent
     },
     {
       id: "ui-forge-agent",
-      code: "AGT-05",
+      code: "AGT-06",
       name: "前端精修与双态锻造引擎",
       english_name: "UI Forge & Site Designer",
       stage: "forge",
@@ -326,7 +365,7 @@ export function getAgentArchitectureSnapshot(visibleSlugs: string[] = []): Agent
     },
     {
       id: "critic-qa-agent",
-      code: "AGT-06",
+      code: "AGT-07",
       name: "独立复核与质量审稿 Agent",
       english_name: "Independent Critic & QA Agent",
       stage: "verification",

@@ -1,6 +1,7 @@
 import { REGISTERED_CORE_BLOCKS } from "@siteforge/blocks";
-import type { CompiledTenantSite, EnterpriseDossier, ProductEntity, TemplateBlueprint } from "@siteforge/contracts";
-import { getAgentStatus } from "@siteforge/adapters/src/agent";
+import type { CompiledTenantSite, EnterpriseDossier, ProductEntity, SkeletonCandidate, TemplateBlueprint } from "@siteforge/contracts";
+import { enforceSkeletonRules } from "@siteforge/ingestor";
+import { AgentError, getAgentStatus } from "@siteforge/adapters/src/agent";
 import { detectDossierIndustry, normalizeFaq, SiteGeneratorEngine } from "@siteforge/generator";
 import { SeoGeoAuditor } from "@siteforge/seo-geo";
 import {
@@ -14,7 +15,17 @@ export interface DesignPlanningOptions {
   aiMode?: "private" | "off" | "source-refinement";
   planningReceipt?: PlanReceipt;
   applyPlannedLayout?: boolean;
+  /** 本地骨架融合产出的首页候选，模型只能从中挑选；为空时沿用旧版排布规则。 */
+  skeletonCandidates?: SkeletonCandidate[];
   signal?: AbortSignal;
+  beforeModel?: () => Promise<void>;
+}
+
+/** 本次规划采用的首页骨架：候选清单、当前选中项与选择来源。 */
+export interface SkeletonChoice {
+  candidates: SkeletonCandidate[];
+  chosen: string;
+  chosenBy: "model" | "fallback" | "rework";
 }
 
 export interface DesignPlan {
@@ -29,6 +40,26 @@ export interface DesignPlan {
   reviewStatus: "skipped" | "rejected" | "applied" | "unchanged" | "rolled-back";
   before?: StorefrontSignals;
   after?: StorefrontSignals;
+  skeleton?: SkeletonChoice;
+}
+
+/** 从档案提取不含企业身份的行业与版型特征，规划与对话调整共用。 */
+export function storefrontBrief(dossier: EnterpriseDossier): StorefrontBrief {
+  const total = dossier.products.length;
+  const coverage = (count: number) => count === 0 ? "none" as const : count >= total ? "full" as const : "partial" as const;
+  return {
+    industry: dossier.industry ?? detectDossierIndustry(dossier),
+    grouped: dossier.categories.length > 1,
+    photography: [dossier.heroMedia, ...dossier.products.flatMap(p => p.mediaAssets)]
+      .some(m => m && !/\.svg($|[?#])/i.test(m.path)),
+    facilities: Boolean(dossier.factoryMedia?.some(m => m.verifiedSource) || dossier.processSteps?.length),
+    specifications: dossier.products.some(p => p.specs.some(s => s.verifiedSource && /\d/.test(s.value))),
+    scale: total <= 12 ? "few" : total <= 60 ? "medium" : "large",
+    photoCoverage: coverage(dossier.products.filter(p => p.mediaAssets.some(m => !/\.svg($|[?#])/i.test(m.path))).length),
+    specCoverage: coverage(dossier.products.filter(p => p.specs.some(s => s.verifiedSource && /\d/.test(s.value))).length),
+    brands: Boolean(dossier.partnerBrands?.length),
+    process: Boolean(dossier.processSteps?.length),
+  };
 }
 
 /** 预研计划可复用到同类场景。发起任务时不加载本地资料原文或客户端传入的提示词。 */
@@ -36,35 +67,35 @@ export async function planSite(dossier: EnterpriseDossier, blueprint: TemplateBl
   options.signal?.throwIfAborted();
   const home = blueprint.pageLayouts.find(p => p.pageType === "home");
   const initial = home?.sections.join() === REGISTERED_CORE_BLOCKS.join();
-  const brief: StorefrontBrief = {
-    industry: dossier.industry ?? detectDossierIndustry(dossier),
-    grouped: dossier.categories.length > 1,
-    photography: [dossier.heroMedia, ...dossier.products.flatMap(p => p.mediaAssets)]
-      .some(m => m && !/\.svg($|[?#])/i.test(m.path)),
-    facilities: Boolean(dossier.factoryMedia?.some(m => m.verifiedSource) || dossier.processSteps?.length),
-    specifications: dossier.products.some(p => p.specs.some(s => s.verifiedSource && /\d/.test(s.value))),
-  };
+  const brief = storefrontBrief(dossier);
+  const layoutEditable = !blueprint.sourceUrl && !blueprint.reference && (options.applyPlannedLayout ?? initial);
+  const candidates = layoutEditable ? options.skeletonCandidates ?? [] : [];
   const state: DesignPlan = {
-    planning: "disabled", brief, applied: [], reviewStatus: "skipped",
-    layoutEditable: !blueprint.sourceUrl && !blueprint.reference &&
-      (options.applyPlannedLayout ?? initial),
+    planning: "disabled", brief, applied: [], reviewStatus: "skipped", layoutEditable,
+    // 没有模型或模型回执无效时，按本地匹配分最高的候选排版。
+    ...(candidates.length ? { skeleton: { candidates, chosen: candidates[0].id, chosenBy: "fallback" as const } } : {}),
   };
   if (options.aiMode === "off") return state;
   if (options.aiMode === "source-refinement") return { ...state, planning: "source-refinement" };
   const agent = getAgentStatus();
   if (!agent.configured && !options.planningReceipt) return { ...state, planning: "unconfigured" };
+  if (!options.planningReceipt) await options.beforeModel?.();
   try {
     const receipt = options.planningReceipt ? planReceiptSchema.parse(options.planningReceipt)
-      : await requestStorefrontPlan(brief, options.signal);
+      : await requestStorefrontPlan(brief, options.signal, candidates);
     if (JSON.stringify(receipt.brief) !== JSON.stringify(brief) || (agent.configured && receipt.engine !== agent.engine)) {
+      if (options.beforeModel) throw new AgentError("规划回执与任务配置不符");
       return { ...state, planning: "rejected" };
     }
+    const picked = candidates.find(c => c.id === receipt.skeleton);
     return {
       ...state, planning: options.planningReceipt ? "reused" : "fresh",
       selection: receipt.selection, engine: receipt.engine, runId: receipt.runId,
+      ...(picked ? { skeleton: { candidates, chosen: picked.id, chosenBy: "model" as const } } : {}),
     };
-  } catch {
+  } catch (error) {
     options.signal?.throwIfAborted();
+    if (options.beforeModel) throw error instanceof AgentError ? error : new AgentError("规划回执未通过契约校验");
     return { ...state, planning: "rejected" };
   }
 }
@@ -79,35 +110,92 @@ function orderSections(blueprint: TemplateBlueprint, pageType: "home" | "product
   return true;
 }
 
+/** 把骨架候选写入首页区块顺序与设计令牌；返回实际改动项。规划选定的首屏与卡片优先于候选默认值。 */
+export function applySkeletonCandidate(blueprint: TemplateBlueprint, candidate: SkeletonCandidate,
+  selection?: Pick<StorefrontSelection, "hero" | "cards">): string[] {
+  const tokens = blueprint.designTokens;
+  const applied: string[] = [];
+  const visual = {
+    heroVariant: selection?.hero ?? candidate.hero,
+    cardStyle: selection?.cards ?? candidate.cards,
+    storefrontSkeleton: candidate.archetype,
+  };
+  const editorial = candidate.archetype === "editorial";
+  if (Object.entries(visual).some(([k, v]) => Reflect.get(tokens, k) !== v) ||
+      (tokens.storefrontLayout === "editorial") !== editorial) {
+    Object.assign(tokens, visual);
+    if (editorial) tokens.storefrontLayout = "editorial";
+    else Reflect.deleteProperty(tokens, "storefrontLayout");
+    applied.push("visual");
+  }
+  const home = blueprint.pageLayouts.find(l => l.pageType === "home");
+  if (home && home.sections.join() !== candidate.home.join()) {
+    home.sections = [...candidate.home];
+    applied.push("home");
+  }
+  return applied;
+}
+
+/** 已有骨架时，对话优化改变浏览路径只把对应入口提前，并重新套用骨架硬规则。 */
+function shiftSkeletonJourney(plan: DesignPlan, blueprint: TemplateBlueprint, journey: StorefrontSelection["journey"]) {
+  const home = blueprint.pageLayouts.find(l => l.pageType === "home");
+  if (!home) return false;
+  const leads = {
+    collections: ["CategoryMatrixBlock", "ProductShowcaseGridBlock"],
+    capabilities: ["FeatureHighlightsBlock", "FactoryProofGalleryBlock", "ProcessTimelineBlock"],
+    comparison: ["ComparisonMatrixBlock"],
+  }[journey];
+  const lead = leads.find(b => home.sections.includes(b));
+  if (!lead || home.sections.indexOf(lead) <= 2) return false;
+  const moved = home.sections.filter(b => b !== lead);
+  moved.splice(1, 0, lead);
+  const { home: next } = enforceSkeletonRules(moved, {
+    industry: plan.brief.industry, categories: plan.brief.grouped ? 2 : 1, products: 0,
+    photoRatio: 0, specRatio: 0, available: home.sections,
+  });
+  if (next.join() === home.sections.join()) return false;
+  home.sections = next;
+  return true;
+}
+
 /** 把已验证的编排决定转为真实路由区块与设计令牌，未授权的参考站排序保持不变。 */
 export function applySitePlan(plan: DesignPlan, blueprint: TemplateBlueprint) {
+  if (!plan.layoutEditable) return;
   const chosen = plan.selection;
-  if (!chosen || !plan.layoutEditable) return;
+  const skeleton = plan.skeleton?.candidates.find(c => c.id === plan.skeleton?.chosen);
+  if (skeleton) plan.applied.push(...applySkeletonCandidate(blueprint, skeleton, chosen));
+  if (!chosen) return;
   const tokens = blueprint.designTokens;
-  const visual = {
-    heroVariant: chosen.hero,
-    cardStyle: chosen.cards,
-    ...(tokens.storefrontLayout === undefined && chosen.layout === "editorial" &&
-        plan.brief.industry === "apparel" && plan.brief.grouped && plan.brief.photography
-      ? { storefrontLayout: "editorial" as const } : {}),
-  };
-  if (Object.entries(visual).some(([k, v]) => Reflect.get(tokens, k) !== v)) {
-    Object.assign(tokens, visual);
-    plan.applied.push("visual");
+  const active = tokens.storefrontSkeleton && tokens.storefrontSkeleton !== "standard";
+  if (!skeleton) {
+    const visual = {
+      heroVariant: chosen.hero,
+      cardStyle: chosen.cards,
+      ...(!active && tokens.storefrontLayout === undefined && chosen.layout === "editorial" &&
+          plan.brief.grouped && plan.brief.photography
+        ? { storefrontLayout: "editorial" as const } : {}),
+    };
+    if (Object.entries(visual).some(([k, v]) => Reflect.get(tokens, k) !== v)) {
+      Object.assign(tokens, visual);
+      plan.applied.push("visual");
+    }
+    if (active) {
+      if (shiftSkeletonJourney(plan, blueprint, chosen.journey)) plan.applied.push("home");
+    } else {
+      const evidence = ["FactoryProofGalleryBlock", "ProcessTimelineBlock"];
+      if (chosen.proof === "process") evidence.reverse();
+      const catalog = ["CategoryMatrixBlock", "ProductShowcaseGridBlock"];
+      if (chosen.journey === "comparison" && plan.brief.specifications) catalog.unshift("ComparisonMatrixBlock");
+      else catalog.push("ComparisonMatrixBlock");
+      const story = ["FeatureHighlightsBlock", ...evidence, "BrandLogoWallBlock"];
+      const sequence = chosen.journey === "capabilities" && plan.brief.facilities ? [...story, ...catalog] : [...catalog, ...story];
+      if (orderSections(blueprint, "home", ["HeroMetricsBlock", ...sequence, "BuyerFaqAccordionBlock"])) plan.applied.push("home");
+    }
   }
-  const evidence = ["FactoryProofGalleryBlock", "ProcessTimelineBlock"];
-  if (chosen.proof === "process") evidence.reverse();
-  const catalog = ["CategoryMatrixBlock", "ProductShowcaseGridBlock"];
-  if (chosen.journey === "comparison" && plan.brief.specifications) catalog.unshift("ComparisonMatrixBlock");
-  else catalog.push("ComparisonMatrixBlock");
-  const story = ["FeatureHighlightsBlock", ...evidence, "BrandLogoWallBlock"];
-  const sequence = chosen.journey === "capabilities" && plan.brief.facilities ? [...story, ...catalog] : [...catalog, ...story];
-  if (orderSections(blueprint, "home", ["HeroMetricsBlock", ...sequence, "BuyerFaqAccordionBlock"])) plan.applied.push("home");
   const detail = ["FactoryProofGalleryBlock", "BuyerFaqAccordionBlock"];
   if (chosen.detail === "sampling") detail.reverse();
   if (orderSections(blueprint, "product-detail", ["HeroMetricsBlock", "ProductSpecTableBlock", ...detail])) plan.applied.push("product-detail");
 }
-
 /** 仅从该款原始证据中选取尚未解释的选购要点，允许有缺件的产品继续保持待复核。 */
 function buyerQuestion(product: ProductEntity, kind: StorefrontSelection["question"], locales: string[]) {
   if (product.reviewNote || !product.sku || product.faqs.length >= 2 || locales.some(l => l !== "zh" && l !== "en")) return;
@@ -200,15 +288,17 @@ function repair(plan: DesignPlan, decision: StorefrontReview, dossier: Enterpris
 
 /** 只执行一轮受约束修复。预编译后再次跑技能与 SEO 审计，新增问题时舍弃本轮补丁。 */
 export async function reviewSitePlan(plan: DesignPlan, dossier: EnterpriseDossier, blueprint: TemplateBlueprint,
-  preview: CompiledTenantSite, signal?: AbortSignal) {
+  preview: CompiledTenantSite, signal?: AbortSignal, beforeModel?: () => Promise<void>) {
   signal?.throwIfAborted();
   plan.before = reviewSignals(dossier, preview);
   plan.after = plan.before;
   if (!plan.selection || !getAgentStatus().configured) return preview;
+  await beforeModel?.();
   try {
     plan.review = await requestStorefrontReview(plan.selection, plan.before, signal);
-  } catch {
+  } catch (error) {
     signal?.throwIfAborted();
+    if (beforeModel) throw error instanceof AgentError ? error : new AgentError("复审回执未通过契约校验");
     plan.reviewStatus = "rejected";
     return preview;
   }

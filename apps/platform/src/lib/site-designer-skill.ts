@@ -54,7 +54,7 @@ export interface DimensionScore {
 export const THEME_PRESETS: Record<string, ThemePresetDefinition> = {
   "athletic-craft": {
     id: "athletic-craft",
-    label: "现代运动鞋服供应链（炭黑 + 赤陶活力橙 + 圆角悬浮卡）",
+    label: "现代运动鞋服供应链（炭黑 + 赤陶活力橙 + 暖调画册）",
     industry: "apparel",
     tokens: {
       primaryColor: "#18181B",
@@ -66,13 +66,19 @@ export const THEME_PRESETS: Record<string, ThemePresetDefinition> = {
       textColor: "#1C1917",
       radius: "round",
       headerStyle: "dark",
-      heroVariant: "split",
+      heroVariant: "editorial-fullbleed",
       cardStyle: "elevated",
+      surfaceMood: "warm-editorial",
+      density: "airy",
+      sectionRhythm: "alternating-tint",
+      buttonStyle: "pill",
+      mediaFrame: "studio-cutout",
+      typographyMood: "geometric-bold",
     },
   },
   "editorial-apparel": {
     id: "editorial-apparel",
-    label: "质感时装与纺织工坊（深墨绿 + 古铜棕 + 衬线标题）",
+    label: "质感时装与纺织工坊（深墨绿 + 古铜棕 + 衬线编辑部）",
     industry: "apparel",
     tokens: {
       primaryColor: "#1C2A24",
@@ -84,13 +90,19 @@ export const THEME_PRESETS: Record<string, ThemePresetDefinition> = {
       textColor: "#1F2421",
       radius: "soft",
       headerStyle: "light",
-      heroVariant: "split",
+      heroVariant: "editorial-fullbleed",
       cardStyle: "bordered",
+      surfaceMood: "warm-editorial",
+      density: "airy",
+      sectionRhythm: "uniform",
+      buttonStyle: "underline-editorial",
+      mediaFrame: "studio-cutout",
+      typographyMood: "editorial-serif",
     },
   },
   "cleanroom-hvac": {
     id: "cleanroom-hvac",
-    label: "洁净过滤与流体环境（深海蓝 + 洁净青蓝 + 精密描边卡）",
+    label: "洁净过滤与流体环境（深海蓝 + 洁净青蓝 + 精密网格）",
     industry: "components",
     tokens: {
       primaryColor: "#0F2942",
@@ -102,13 +114,19 @@ export const THEME_PRESETS: Record<string, ThemePresetDefinition> = {
       textColor: "#0F172A",
       radius: "soft",
       headerStyle: "dark",
-      heroVariant: "split",
+      heroVariant: "industrial-spec",
       cardStyle: "bordered",
+      surfaceMood: "industrial-grid",
+      density: "compact",
+      sectionRhythm: "alternating-tint",
+      buttonStyle: "solid",
+      mediaFrame: "framed-border",
+      typographyMood: "technical-mono",
     },
   },
   "mould-plastics": {
     id: "mould-plastics",
-    label: "精密模具与注塑五金（石墨灰蓝 + 工业翠绿）",
+    label: "精密模具与注塑五金（石墨灰蓝 + 工业翠绿 + 精密网格）",
     industry: "components",
     tokens: {
       primaryColor: "#1E293B",
@@ -120,8 +138,14 @@ export const THEME_PRESETS: Record<string, ThemePresetDefinition> = {
       textColor: "#1E293B",
       radius: "soft",
       headerStyle: "dark",
-      heroVariant: "split",
+      heroVariant: "industrial-spec",
       cardStyle: "bordered",
+      surfaceMood: "industrial-grid",
+      density: "compact",
+      sectionRhythm: "high-contrast-bands",
+      buttonStyle: "outline-mono",
+      mediaFrame: "framed-border",
+      typographyMood: "technical-mono",
     },
   },
   "precision-cnc": {
@@ -138,13 +162,19 @@ export const THEME_PRESETS: Record<string, ThemePresetDefinition> = {
       textColor: "#0F172A",
       radius: "sharp",
       headerStyle: "dark",
-      heroVariant: "split",
+      heroVariant: "industrial-spec",
       cardStyle: "bordered",
+      surfaceMood: "industrial-grid",
+      density: "balanced",
+      sectionRhythm: "high-contrast-bands",
+      buttonStyle: "outline-mono",
+      mediaFrame: "framed-border",
+      typographyMood: "technical-mono",
     },
   },
   "laser-photonics": {
     id: "laser-photonics",
-    label: "激光光电与精密仪器（深曜石蓝 + 钴蓝通栏横幅）",
+    label: "激光光电与精密仪器（深曜石暗夜 + 钴蓝 Bento 科技风）",
     industry: "industrial",
     tokens: {
       primaryColor: "#0B132B",
@@ -156,13 +186,19 @@ export const THEME_PRESETS: Record<string, ThemePresetDefinition> = {
       textColor: "#0F172A",
       radius: "soft",
       headerStyle: "brand",
-      heroVariant: "banner",
+      heroVariant: "bento-showcase",
       cardStyle: "elevated",
+      surfaceMood: "dark-tech",
+      density: "balanced",
+      sectionRhythm: "uniform",
+      buttonStyle: "solid",
+      mediaFrame: "framed-border",
+      typographyMood: "geometric-bold",
     },
   },
   "green-energy": {
     id: "green-energy",
-    label: "新能源与环保新材（森林深绿 + 青碧强调色）",
+    label: "新能源与环保新材（森林深绿 + 青碧胶囊 + Bento 展示）",
     industry: "general",
     tokens: {
       primaryColor: "#063729",
@@ -174,13 +210,19 @@ export const THEME_PRESETS: Record<string, ThemePresetDefinition> = {
       textColor: "#0F2922",
       radius: "round",
       headerStyle: "light",
-      heroVariant: "split",
+      heroVariant: "bento-showcase",
       cardStyle: "elevated",
+      surfaceMood: "clean-white",
+      density: "airy",
+      sectionRhythm: "alternating-tint",
+      buttonStyle: "pill",
+      mediaFrame: "edge-to-edge",
+      typographyMood: "modern-sans",
     },
   },
   "global-supply": {
     id: "global-supply",
-    label: "国际工贸与综合制造（海军深蓝 + 勃艮第红）",
+    label: "国际工贸与综合制造（海军深蓝 + 勃艮第红 + 衬线权威风）",
     industry: "general",
     tokens: {
       primaryColor: "#172554",
@@ -194,6 +236,12 @@ export const THEME_PRESETS: Record<string, ThemePresetDefinition> = {
       headerStyle: "dark",
       heroVariant: "split",
       cardStyle: "elevated",
+      surfaceMood: "clean-white",
+      density: "balanced",
+      sectionRhythm: "high-contrast-bands",
+      buttonStyle: "solid",
+      mediaFrame: "edge-to-edge",
+      typographyMood: "editorial-serif",
     },
   },
 };
@@ -912,6 +960,14 @@ export function applyDeterministicSkillRefinement(params: {
     const { storefrontLayout } = blueprint.designTokens;
     blueprint.designTokens = { ...preset.tokens, ...(storefrontLayout ? { storefrontLayout } : {}) };
   } else {
+    if (!blueprint.sourceUrl) {
+      blueprint.designTokens.surfaceMood ??= preset.tokens.surfaceMood;
+      blueprint.designTokens.density ??= preset.tokens.density;
+      blueprint.designTokens.sectionRhythm ??= preset.tokens.sectionRhythm;
+      blueprint.designTokens.buttonStyle ??= preset.tokens.buttonStyle;
+      blueprint.designTokens.mediaFrame ??= preset.tokens.mediaFrame;
+      blueprint.designTokens.typographyMood ??= preset.tokens.typographyMood;
+    }
     if (
       !blueprint.designTokens.headingFont ||
       blueprint.designTokens.headingFont === blueprint.designTokens.bodyFont
@@ -1100,9 +1156,13 @@ export function applyDeterministicSkillRefinement(params: {
     }
     if (
       !dossier.companyProfile.summary.en?.trim() ||
-      CJK_RE.test(dossier.companyProfile.summary.en)
+      CJK_RE.test(dossier.companyProfile.summary.en) ||
+      / specializes in the manufacturing and supply of .+ with traceable technical documentation\.$/.test(dossier.companyProfile.summary.en)
     ) {
-      dossier.companyProfile.summary.en = `${dossier.brandName.en}${cleanAsciiLegal ? ` (${dossier.legalName})` : ""} specializes in the manufacturing and supply of ${catSummaryEn || "verified B2B products"} with traceable technical documentation.`;
+      // 类别可由现有目录证明，资料是否齐全必须交由事实核验。
+      const catalog = catSummaryEn && !CJK_RE.test(catSummaryEn) ? catSummaryEn : "";
+      dossier.companyProfile.summary.en = (dossier.brandName.en || dossier.legalName) +
+        (catalog ? " · " + catalog : "");
     }
     dossier.companyProfile.summary.vi = dossier.companyProfile.summary.en;
   }
@@ -1969,7 +2029,8 @@ export function evaluateSiteQuality(input: {
     advisories.push("评分 v2 依据内容覆盖率、技能检查及匹配版本的浏览器验收。清单分不代表搜索排名或转化率。");
   }
   const totalScore = dimensions.reduce((sum, d) => sum + d.score, 0);
-  const blockers = checkDelivery(dossier, site, paths);
+  const findings: import("@siteforge/contracts").BuildFinding[] = [];
+  const blockers = checkDelivery(dossier, site, paths, findings);
   if (seo.confirmedBlockers.length) blockers.push("SEO/GEO 清单有阻断项");
   if (totalScore < 85) blockers.push("质量分低于 85");
   if (sweep.crawlSummary.brokenLinks.length || sweep.crawlSummary.brokenHreflangPairs.length)
@@ -2011,6 +2072,7 @@ export function evaluateSiteQuality(input: {
     tenantId: dossier.tenantId,
     scoringVersion: version,
     totalScore,
+    findings,
     blockers,
     deliverable: !blockers.length,
     maxScore: 100 as const,

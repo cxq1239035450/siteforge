@@ -112,6 +112,11 @@ async function executeJob(data: JobData) {
     state: "stale", stage: "资料或复核配置已变化", error: "请按最新资料重新复核",
   });
   try {
+    if (task.build) {
+      const { executeBuildTask } = await import("./build-tasks");
+      await executeBuildTask(task, stop);
+      return;
+    }
     if (!run) throw new AdminHttpError(400, "复核任务缺少参数");
     for (const stage of ["mastra", "bot"] as const) {
       if (stage === "mastra" ? run.mode === "bot" || run.plan : run.mode === "mastra" || run.review) continue;
@@ -134,11 +139,14 @@ async function executeJob(data: JobData) {
     if (!await currentEvidence(run, task.actor)) { await stale(); return; }
     await updateTask(tenant, id, attempt, { state: "complete", stage: "复核完成，待人工核对", run });
   } catch (error) {
-    const retry = attempt < options.attempts && retryable(error) && !stop.aborted;
+    const transient = retryable(error) || (task.build && error instanceof AdminHttpError &&
+      (error.status === 503 || (error.status === 409 && error.message.includes("正在执行"))));
+    const retry = attempt - (task.build?.pauses ?? 0) < options.attempts && transient && !stop.aborted;
     const reason = stop.aborted ? "任务中断或超时" : error instanceof AdminHttpError ||
       error instanceof AgentError || error instanceof ReviewError ? error.message : "任务处理失败，请核对服务状态";
+    const staleInput = task.build && error instanceof AdminHttpError && error.status === 409 && /变更|已变化/.test(error.message);
     const persisted = await updateTask(tenant, id, attempt, {
-      state: retry ? "queued" : "failed", stage: retry ? "临时失败，等待重试" : "复核终止", error: reason,
+      state: retry ? "queued" : staleInput ? "stale" : "failed", stage: retry ? "临时失败，等待重试" : task.build ? "建站终止" : "复核终止", error: reason,
     });
     if (persisted && retry) throw new Error("临时服务异常，等待重试");
   } finally {
@@ -154,7 +162,7 @@ async function deliver(queue: Queue<JobData>, task: TaskItem) {
     if (state !== "failed" && state !== "completed") return;
     await prior.remove();
   }
-  await queue.add("review", { tenant: task.tenant, id: task.id }, { jobId: task.id });
+  await queue.add(task.kind, { tenant: task.tenant, id: task.id }, { jobId: task.id });
 }
 
 /** 启动独立 Worker，周期扫描数据库中未投递的任务，进程关闭时等待在途任务。 */

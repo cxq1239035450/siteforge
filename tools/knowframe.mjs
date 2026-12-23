@@ -60,12 +60,12 @@ for (const name of ["SITEFORGE_DATABASE_URL", "SITEFORGE_REDIS_URL"]) {
   if (local[name]) env[name] ??= local[name];
 }
 const scripts = {
-  forge: "apps/cli/src/index.ts", check: "tools/check-knowframe.ts",
+  build: "tools/site-build.ts", forge: "apps/cli/src/index.ts", check: "tools/check-knowframe.ts",
   smoke: "tools/smoke-knowframe.ts", worker: "tools/review-worker.ts",
 };
 const web = action === "dev" || action === "start";
 if (!web && !Object.hasOwn(scripts, action)) throw new Error("不支持的启动模式");
-const needsQueue = web || action === "smoke" || action === "worker";
+const needsQueue = web || action === "build" || action === "smoke" || action === "worker";
 if (needsQueue && !(env.SITEFORGE_DATABASE_URL && env.SITEFORGE_REDIS_URL)) {
   throw new Error("请先 pnpm infra:up 或配置 SITEFORGE_DATABASE_URL 和 SITEFORGE_REDIS_URL");
 }

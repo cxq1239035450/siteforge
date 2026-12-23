@@ -1,0 +1,570 @@
+{
+  "schema_version": 1,
+  "refreshed_at": "2026-12-23T02:51:15.982Z",
+  "admin_urls": [],
+  "samples": [
+    {
+      "id": "seo-canva",
+      "url": "https://www.canva.com",
+      "source": "catalog",
+      "dimension": "seo-leaders",
+      "archetype": "conversion-landing",
+      "status": "failed",
+      "reason": "页面可识别的区块不足",
+      "captured_at": "2026-12-23T02:49:51.772Z",
+      "blocks": [
+        "HeroMetricsBlock"
+      ],
+      "patterns": [
+        "hero",
+        "news",
+        "other",
+        "other",
+        "other"
+      ],
+      "hero_variant": "banner",
+      "nav_kinds": [
+        "other"
+      ],
+      "rhythm": "airy",
+      "unmapped": [
+        "news"
+      ]
+    },
+    {
+      "id": "seo-hubspot",
+      "url": "https://www.hubspot.com",
+      "source": "catalog",
+      "dimension": "seo-leaders",
+      "archetype": "brand-catalogue",
+      "status": "ok",
+      "captured_at": "2026-12-23T02:49:51.788Z",
+      "blocks": [
+        "FactoryProofGalleryBlock"
+      ],
+      "patterns": [
+        "video",
+        "about",
+        "other",
+        "other",
+        "other",
+        "other",
+        "news",
+        "other"
+      ],
+      "hero_variant": "banner",
+      "card_style": "flat",
+      "nav_kinds": [
+        "other",
+        "services",
+        "contact",
+        "about",
+        "home",
+        "products",
+        "solutions",
+        "download"
+      ],
+      "rhythm": "balanced",
+      "unmapped": [
+        "video",
+        "news"
+      ]
+    },
+    {
+      "id": "seo-zapier",
+      "url": "https://zapier.com",
+      "source": "catalog",
+      "dimension": "seo-leaders",
+      "archetype": "brand-catalogue",
+      "status": "ok",
+      "captured_at": "2026-12-23T02:49:51.791Z",
+      "blocks": [
+        "HeroMetricsBlock",
+        "ProcessTimelineBlock",
+        "FactoryProofGalleryBlock",
+        "BuyerFaqAccordionBlock"
+      ],
+      "patterns": [
+        "hero",
+        "process",
+        "other",
+        "other",
+        "other",
+        "stats",
+        "other",
+        "process",
+        "faq",
+        "other",
+        "other"
+      ],
+      "hero_variant": "split",
+      "card_style": "flat",
+      "nav_kinds": [
+        "home",
+        "other",
+        "download",
+        "contact"
+      ],
+      "rhythm": "dense",
+      "unmapped": []
+    },
+    {
+      "id": "design-linear",
+      "url": "https://linear.app",
+      "source": "catalog",
+      "dimension": "design-leaders",
+      "archetype": "brand-catalogue",
+      "status": "failed",
+      "reason": "页面可识别的区块不足",
+      "captured_at": "2026-12-23T02:50:02.141Z",
+      "blocks": [
+        "HeroMetricsBlock",
+        "FactoryProofGalleryBlock"
+      ],
+      "patterns": [
+        "hero",
+        "about"
+      ],
+      "hero_variant": "split",
+      "nav_kinds": [
+        "products",
+        "download",
+        "other",
+        "contact"
+      ],
+      "rhythm": "airy",
+      "unmapped": []
+    },
+    {
+      "id": "design-stripe",
+      "url": "https://stripe.com",
+      "source": "catalog",
+      "dimension": "design-leaders",
+      "archetype": "brand-catalogue",
+      "status": "ok",
+      "captured_at": "2026-12-23T02:50:02.145Z",
+      "blocks": [
+        "HeroMetricsBlock",
+        "FactoryProofGalleryBlock",
+        "FeatureHighlightsBlock"
+      ],
+      "patterns": [
+        "hero",
+        "other",
+        "other",
+        "stats",
+        "other",
+        "features",
+        "news"
+      ],
+      "hero_variant": "banner",
+      "card_style": "flat",
+      "nav_kinds": [
+        "home",
+        "products",
+        "solutions",
+        "other"
+      ],
+      "rhythm": "balanced",
+      "unmapped": [
+        "news"
+      ]
+    },
+    {
+      "id": "design-vercel",
+      "url": "https://vercel.com",
+      "source": "catalog",
+      "dimension": "design-leaders",
+      "archetype": "brand-catalogue",
+      "status": "failed",
+      "reason": "页面可识别的区块不足",
+      "captured_at": "2026-12-23T02:50:02.148Z",
+      "blocks": [],
+      "patterns": [
+        "other",
+        "other",
+        "other"
+      ],
+      "hero_variant": "banner",
+      "card_style": "flat",
+      "nav_kinds": [
+        "products",
+        "download",
+        "other",
+        "contact"
+      ],
+      "rhythm": "airy",
+      "unmapped": []
+    },
+    {
+      "id": "geo-cloudflare",
+      "url": "https://www.cloudflare.com/learning/",
+      "source": "catalog",
+      "dimension": "geo-ai-leaders",
+      "archetype": "conversion-landing",
+      "status": "failed",
+      "reason": "页面可识别的区块不足",
+      "captured_at": "2026-12-23T02:50:10.267Z",
+      "blocks": [
+        "FactoryProofGalleryBlock"
+      ],
+      "patterns": [
+        "other",
+        "about",
+        "other"
+      ],
+      "hero_variant": "centered",
+      "card_style": "bordered",
+      "nav_kinds": [
+        "home",
+        "products",
+        "solutions",
+        "download",
+        "other",
+        "contact"
+      ],
+      "rhythm": "airy",
+      "unmapped": []
+    },
+    {
+      "id": "geo-atlassian",
+      "url": "https://www.atlassian.com",
+      "source": "catalog",
+      "dimension": "geo-ai-leaders",
+      "archetype": "brand-catalogue",
+      "status": "ok",
+      "captured_at": "2026-12-23T02:50:10.270Z",
+      "blocks": [
+        "HeroMetricsBlock",
+        "FactoryProofGalleryBlock"
+      ],
+      "patterns": [
+        "hero",
+        "other",
+        "other",
+        "stats",
+        "other",
+        "other",
+        "other"
+      ],
+      "hero_variant": "banner",
+      "card_style": "flat",
+      "nav_kinds": [
+        "other",
+        "home",
+        "products"
+      ],
+      "rhythm": "balanced",
+      "unmapped": []
+    },
+    {
+      "id": "geo-ahrefs",
+      "url": "https://ahrefs.com",
+      "source": "catalog",
+      "dimension": "geo-ai-leaders",
+      "archetype": "brand-catalogue",
+      "status": "ok",
+      "captured_at": "2026-12-23T02:50:10.271Z",
+      "blocks": [
+        "HeroMetricsBlock",
+        "CategoryMatrixBlock",
+        "BuyerFaqAccordionBlock"
+      ],
+      "patterns": [
+        "hero",
+        "video",
+        "other",
+        "other",
+        "other",
+        "other",
+        "products",
+        "faq"
+      ],
+      "hero_variant": "centered",
+      "card_style": "flat",
+      "nav_kinds": [
+        "other",
+        "cases"
+      ],
+      "rhythm": "balanced",
+      "unmapped": [
+        "video"
+      ]
+    },
+    {
+      "id": "industrial-keyence",
+      "url": "https://www.keyence.com",
+      "source": "catalog",
+      "dimension": "industrial-b2b",
+      "archetype": "industrial-precision",
+      "status": "failed",
+      "reason": "页面可识别的区块不足",
+      "captured_at": "2026-12-23T02:50:24.177Z",
+      "blocks": [
+        "HeroMetricsBlock",
+        "CategoryMatrixBlock"
+      ],
+      "patterns": [
+        "other",
+        "hero",
+        "products"
+      ],
+      "hero_variant": "banner",
+      "card_style": "bordered",
+      "nav_kinds": [
+        "home",
+        "about",
+        "other",
+        "products",
+        "solutions",
+        "download",
+        "services",
+        "contact"
+      ],
+      "rhythm": "airy",
+      "unmapped": []
+    },
+    {
+      "id": "industrial-abb",
+      "url": "https://global.abb",
+      "source": "catalog",
+      "dimension": "industrial-b2b",
+      "archetype": "industrial-precision",
+      "status": "failed",
+      "reason": "抓取超时",
+      "captured_at": "2026-12-23T02:50:24.180Z",
+      "blocks": [],
+      "patterns": [],
+      "nav_kinds": [],
+      "rhythm": "balanced",
+      "unmapped": []
+    },
+    {
+      "id": "industrial-bosch-rexroth",
+      "url": "https://www.boschrexroth.com",
+      "source": "catalog",
+      "dimension": "industrial-b2b",
+      "archetype": "industrial-precision",
+      "status": "failed",
+      "reason": "页面可识别的区块不足",
+      "captured_at": "2026-12-23T02:50:24.181Z",
+      "blocks": [
+        "FactoryProofGalleryBlock"
+      ],
+      "patterns": [
+        "other",
+        "news",
+        "about"
+      ],
+      "hero_variant": "banner",
+      "card_style": "flat",
+      "nav_kinds": [
+        "other"
+      ],
+      "rhythm": "airy",
+      "unmapped": [
+        "news"
+      ]
+    },
+    {
+      "id": "cro-shopify",
+      "url": "https://www.shopify.com",
+      "source": "catalog",
+      "dimension": "cro-conversion",
+      "archetype": "conversion-landing",
+      "status": "ok",
+      "captured_at": "2026-12-23T02:50:44.198Z",
+      "blocks": [
+        "HeroMetricsBlock",
+        "BrandLogoWallBlock"
+      ],
+      "patterns": [
+        "hero",
+        "other",
+        "logos",
+        "video",
+        "video",
+        "other",
+        "video",
+        "other",
+        "other",
+        "other",
+        "other",
+        "news",
+        "other",
+        "other"
+      ],
+      "hero_variant": "banner",
+      "card_style": "flat",
+      "nav_kinds": [
+        "other"
+      ],
+      "rhythm": "dense",
+      "unmapped": [
+        "video",
+        "news"
+      ]
+    },
+    {
+      "id": "cro-notion",
+      "url": "https://www.notion.so",
+      "source": "catalog",
+      "dimension": "cro-conversion",
+      "archetype": "conversion-landing",
+      "status": "failed",
+      "reason": "页面可识别的区块不足",
+      "captured_at": "2026-12-23T02:50:44.200Z",
+      "blocks": [],
+      "patterns": [
+        "other",
+        "video",
+        "other",
+        "other"
+      ],
+      "hero_variant": "centered",
+      "card_style": "flat",
+      "nav_kinds": [
+        "home",
+        "products",
+        "other",
+        "download",
+        "contact"
+      ],
+      "rhythm": "airy",
+      "unmapped": [
+        "video"
+      ]
+    },
+    {
+      "id": "cro-figma",
+      "url": "https://www.figma.com",
+      "source": "catalog",
+      "dimension": "cro-conversion",
+      "archetype": "conversion-landing",
+      "status": "ok",
+      "captured_at": "2026-12-23T02:50:44.201Z",
+      "blocks": [
+        "HeroMetricsBlock",
+        "BrandLogoWallBlock",
+        "ProcessTimelineBlock",
+        "CategoryMatrixBlock"
+      ],
+      "patterns": [
+        "hero",
+        "logos",
+        "other",
+        "process",
+        "other",
+        "other",
+        "products",
+        "other"
+      ],
+      "hero_variant": "banner",
+      "nav_kinds": [
+        "home",
+        "products",
+        "solutions",
+        "other",
+        "download",
+        "contact"
+      ],
+      "rhythm": "balanced",
+      "unmapped": []
+    },
+    {
+      "id": "perf-astro",
+      "url": "https://astro.build",
+      "source": "catalog",
+      "dimension": "performance-cwv",
+      "archetype": "brand-catalogue",
+      "status": "ok",
+      "captured_at": "2026-12-23T02:51:03.800Z",
+      "blocks": [
+        "HeroMetricsBlock",
+        "FactoryProofGalleryBlock"
+      ],
+      "patterns": [
+        "hero",
+        "other",
+        "stats",
+        "other",
+        "other",
+        "other",
+        "other",
+        "other",
+        "other"
+      ],
+      "hero_variant": "banner",
+      "card_style": "flat",
+      "nav_kinds": [
+        "other"
+      ],
+      "rhythm": "balanced",
+      "unmapped": []
+    },
+    {
+      "id": "perf-tailwindcss",
+      "url": "https://tailwindcss.com",
+      "source": "catalog",
+      "dimension": "performance-cwv",
+      "archetype": "brand-catalogue",
+      "status": "failed",
+      "reason": "页面可识别的区块不足",
+      "captured_at": "2026-12-23T02:51:03.803Z",
+      "blocks": [
+        "HeroMetricsBlock"
+      ],
+      "patterns": [
+        "other",
+        "hero",
+        "other",
+        "other",
+        "other",
+        "other",
+        "other"
+      ],
+      "hero_variant": "split",
+      "card_style": "bordered",
+      "nav_kinds": [],
+      "rhythm": "balanced",
+      "unmapped": []
+    },
+    {
+      "id": "perf-basecamp",
+      "url": "https://basecamp.com",
+      "source": "catalog",
+      "dimension": "performance-cwv",
+      "archetype": "brand-catalogue",
+      "status": "ok",
+      "captured_at": "2026-12-23T02:51:03.804Z",
+      "blocks": [
+        "HeroMetricsBlock",
+        "FactoryProofGalleryBlock",
+        "FeatureHighlightsBlock",
+        "BuyerFaqAccordionBlock"
+      ],
+      "patterns": [
+        "hero",
+        "other",
+        "video",
+        "testimonials",
+        "video",
+        "stats",
+        "other",
+        "features",
+        "other",
+        "faq"
+      ],
+      "hero_variant": "split",
+      "card_style": "flat",
+      "nav_kinds": [
+        "home"
+      ],
+      "rhythm": "dense",
+      "unmapped": [
+        "video",
+        "testimonials"
+      ]
+    }
+  ]
+}
