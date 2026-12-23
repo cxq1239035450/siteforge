@@ -1,6 +1,5 @@
-import { readFileSync } from "node:fs";
+import { apparelFixture } from "./fixtures/apparel";
 import { describe, expect, it } from "vitest";
-import { EnterpriseDossierSchema, TemplateBlueprintSchema } from "@siteforge/contracts";
 import { SiteGeneratorEngine } from "@siteforge/generator";
 import { measureCatalogCoverage, SeoGeoAuditor } from "@siteforge/seo-geo";
 import { evaluateSiteQuality } from "../apps/platform/src/lib/site-designer-skill";
@@ -9,9 +8,7 @@ const auditor = new SeoGeoAuditor();
 
 /** 按同一原始资料构建不同规模的内存样本，不修改租户目录。 */
 function fixture(count: number) {
-  const dir = "workspaces/nuoxi-preview/dossier/";
-  const dossier = EnterpriseDossierSchema.parse(JSON.parse(readFileSync(dir + "dossier.json", "utf8")));
-  const blueprint = TemplateBlueprintSchema.parse(JSON.parse(readFileSync(dir + "blueprint.json", "utf8")));
+  const { dossier, blueprint } = apparelFixture();
   const first = dossier.products[0];
   dossier.products = Array.from({ length: count }, (_, index) => ({
     ...structuredClone(first),

@@ -1,15 +1,13 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { EnterpriseDossierSchema, TemplateBlueprintSchema } from "@siteforge/contracts";
+import { apparelFixture } from "./fixtures/apparel";
 import { SiteGeneratorEngine } from "@siteforge/generator";
 import { inspectStorefrontSkills, storefrontSkillGuidance } from "../apps/platform/src/lib/storefront-skills";
 
 /** 用已有的双语目录测试编译行为，不向源工作区写入文件。 */
 function fixture() {
-  const dir = join(process.cwd(), "workspaces", "nuoxi-preview", "dossier");
-  const dossier = EnterpriseDossierSchema.parse(JSON.parse(readFileSync(join(dir, "dossier.json"), "utf8")));
-  const blueprint = TemplateBlueprintSchema.parse(JSON.parse(readFileSync(join(dir, "blueprint.json"), "utf8")));
+  const { dossier, blueprint } = apparelFixture();
   dossier.heroMedia = dossier.products[0].mediaAssets[0];
   return { dossier, compile: () => new SiteGeneratorEngine().compileSiteManifest(dossier, blueprint) };
 }

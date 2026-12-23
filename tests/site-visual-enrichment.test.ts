@@ -1,4 +1,4 @@
-import { deflateRawSync, crc32 } from "node:zlib";
+import { deflateRawSync, deflateSync, crc32 } from "node:zlib";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -298,6 +298,55 @@ describe("多行业内容丰满度、视觉区块编排与内嵌图片提取", (
     }
   });
 
+  it("从 Flate 包裹的 JPEG 与 RGB 位图提取图片，跳过抠图与渐变底板，并识别长页面字典的页码", () => {
+    const jpg = buildMinimalJpeg(800, 600);
+    let seed = 7;
+    const noise = Buffer.alloc(300 * 200 * 3);
+    for (let i = 0; i < noise.length; i += 1) noise[i] = (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) >>> 24;
+    const flat = Buffer.alloc(400 * 300 * 3, 0xd8);
+    const objects: Array<[string, Buffer]> = [
+      [`/Type /XObject /Subtype /Image /Width 800 /Height 600 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter [/FlateDecode /DCTDecode]`, deflateSync(jpg)],
+      [`/Type /XObject /Subtype /Image /Width 800 /Height 600 /ColorSpace /DeviceRGB /BitsPerComponent 8 /SMask 9 0 R /Filter [/FlateDecode /DCTDecode]`, deflateSync(buildMinimalJpeg(800, 600, 7000))],
+      [`/Type /XObject /Subtype /Image /Width 300 /Height 200 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode`, deflateSync(noise)],
+      [`/Type /XObject /Subtype /Image /Width 400 /Height 300 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode`, deflateSync(flat)],
+    ];
+    const fonts = Array.from({ length: 300 }, (_, i) => `/F${i} 99 0 R`).join(" ");
+    const parts: Buffer[] = [Buffer.from(
+      `%PDF-1.7\n1 0 obj\n<< /Resources << /Font << ${fonts} >> /XObject << /Im2 2 0 R /Im3 3 0 R /Im4 4 0 R /Im5 5 0 R >> >> /Type /Page >>\nendobj\n`,
+      "latin1",
+    )];
+    objects.forEach(([dict, data], i) => {
+      parts.push(Buffer.from(`${i + 2} 0 obj\n<< ${dict} /Length ${data.length} >>\nstream\n`, "latin1"), data, Buffer.from("\nendstream\nendobj\n", "latin1"));
+    });
+    parts.push(Buffer.from("%%EOF", "latin1"));
+    const images = extractImagesFromPdfBuffer("brochure.pdf", Buffer.concat(parts));
+    expect(images.map((img) => [img.ext, img.width, img.height, img.page, img.objectId])).toEqual([
+      [".jpg", 800, 600, 1, 2],
+      [".png", 300, 200, 1, 4],
+    ]);
+    expect(images[0].buffer.equals(jpg)).toBe(true);
+    expect(inspectPngDimensions(images[1].buffer)).toMatchObject({ width: 300, height: 200 });
+  });
+
+  it("资料包中按文件名标注的车间与样品间实拍图进入工厂图集", () => {
+    const tmp = mkdtempSync(join(tmpdir(), "sf-factory-test-"));
+    try {
+      const srcDir = join(tmp, "media");
+      mkdirSync(srcDir, { recursive: true });
+      writeFileSync(join(srcDir, "p23_国内工厂1_车间_2.jpg"), buildMinimalJpeg(1600, 900, 6400));
+      writeFileSync(join(srcDir, "p24_国内工厂2_办公室样品间_3.jpg"), buildMinimalJpeg(1600, 900, 6500));
+      writeFileSync(join(srcDir, "p30_工厂截图.jpg"), buildMinimalJpeg(1600, 900, 6600));
+      const { dossier } = buildDossierFromMaterials(
+        parseStructuredMaterial("brief.md", "# 公司信息\n- 中文品牌: 测试品牌\n\n## 产品: 运动套装\n- 型号: S-01\n").draft,
+        { tenantId: "factory-demo", domain: "https://factory-demo.example.com", locales: ["zh", "en"], defaultLocale: "zh" },
+      );
+      enrichDossierWithMaterialMedia({ dossier, sourceDirs: [srcDir], rawMediaDir: join(tmp, "raw-media") });
+      expect(dossier.factoryMedia).toHaveLength(2);
+      expect(dossier.factoryMedia?.every((m) => /^\/media\/asset-/.test(m.path))).toBe(true);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
   it("siteforge-site-designer v2 行业主题预设全部满足 WCAG AA 对比度且五维质量审计器能精准识别伪双语/模板色并给出旗舰级评分", async () => {
     const contrastOnWhite = (hex: string) => {
       const m = hex.replace("#", "");

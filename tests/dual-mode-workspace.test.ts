@@ -7,6 +7,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -25,6 +26,7 @@ import {
   executeSiteMaintenance,
   queryTenantInquiries,
 } from "../apps/platform/src/lib/admin-service";
+import { promoteVersion } from "../apps/platform/src/lib/release-store";
 import { POST as submitInquiry } from "../apps/platform/src/app/api/inquiries/route";
 
 function collectAllFiles(dir: string): string[] {
@@ -84,7 +86,9 @@ describe("单工作区双分区 (dossier + 双态裁剪 site + 哈希防覆盖�
 
     // 1. 企业资料分区完整性
     expect(existsSync(paths.dossierFile)).toBe(true);
-    expect(existsSync(paths.blueprintFile)).toBe(true);
+    expect(existsSync(paths.blueprintFile)).toBe(false);
+    expect(existsSync(paths.structureFile)).toBe(true);
+    expect(existsSync(paths.designFile)).toBe(true);
     expect(existsSync(paths.intakeFile)).toBe(true);
     expect(existsSync(paths.rawMediaDir)).toBe(true);
 
@@ -199,6 +203,10 @@ describe("单工作区双分区 (dossier + 双态裁剪 site + 哈希防覆盖�
       }),
     }) as unknown as NextRequest;
 
+    expect((await submitInquiry(req.clone() as NextRequest)).status).toBe(400);
+    expect(existsSync(paths.inquiriesFile)).toBe(false);
+    // 仅在独立测试目录模拟旧站已有正式版本，检查回流询盘仍可归档。
+    promoteVersion(paths, paths.siteDir, randomUUID(), "test");
     const res = await submitInquiry(req);
     expect(res.status).toBe(200);
     expect(existsSync(paths.inquiriesFile)).toBe(true);

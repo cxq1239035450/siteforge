@@ -5,6 +5,9 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { extractWebPage, type FirecrawlScrapeResult } from "@siteforge/adapters";
 import { meteredCrawl } from "../apps/platform/src/lib/metered-crawl";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { mkdtempSync, rmSync } from "node:fs";
 import * as auth from "../apps/platform/src/lib/admin-auth";
 import { chargeTask, createTask, updateTask } from "../apps/platform/src/lib/task-store";
 import { POST as preview } from "../apps/platform/src/app/api/admin/blueprint/clone/route";
@@ -17,12 +20,13 @@ vi.mock("@siteforge/adapters", async (load) => ({
   extractWebPage: vi.fn(),
 }));
 vi.mock("../apps/platform/src/lib/task-store", () => ({
-  createTask: vi.fn(), updateTask: vi.fn(), chargeTask: vi.fn(),
+  createTask: vi.fn(), updateTask: vi.fn(), chargeTask: vi.fn(), activeBuild: async () => null,
 }));
 vi.mock("../apps/platform/src/lib/tenant-store", () => ({
   loadCompiledTenantSite: vi.fn(async (tenantId: string) => ({ tenantId, domain: "https://other.example", pages: [] })),
 }));
 
+let isolated: string | undefined;
 const actor = "admin";
 const tenant = "metered-qa";
 const url = "https://public.example/path?query=private";
@@ -53,6 +57,7 @@ beforeEach(() => {
   vi.spyOn(auth, "requireSiteAccess").mockReturnValue(session);
 });
 afterEach(() => {
+  if (isolated) { rmSync(isolated, { recursive: true, force: true }); isolated = undefined; }
   vi.restoreAllMocks();
   vi.resetAllMocks();
   vi.unstubAllEnvs();
@@ -141,6 +146,10 @@ describe("后台抓取计量", () => {
   });
 
   it("建站按新站标识检查额度，额度不足不访问参考站也不创建站点", async () => {
+    isolated = mkdtempSync(join(tmpdir(), "sf-quota-"));
+    vi.stubEnv("SITEFORGE_ROOT", isolated);
+    vi.stubEnv("SITEFORGE_REDIS_URL", "redis://fixture");
+    vi.spyOn(auth, "requireTaskAdmin").mockReturnValue(undefined);
     vi.mocked(createTask).mockRejectedValueOnce(new auth.AdminHttpError(429, "额度不足"));
     const response = await provision(request({
       slug: tenant, reference_url: url, brand_en: "Demo", brand_zh: "示例", legal_name: "Example Ltd",
@@ -149,7 +158,7 @@ describe("后台抓取计量", () => {
       initial_product_name_zh: "冲床", initial_product_sku: "T-01", initial_specs_markdown: "| Power | 10 | kW |",
     }));
     expect(response.status).toBe(429);
-    expect(vi.mocked(createTask).mock.calls[0][0]).toMatchObject({ tenant, actor });
+    expect(vi.mocked(createTask).mock.calls[0][0]).toMatchObject({ tenant, actor, kind: "build", needsQuota: true });
     expect(extractWebPage).not.toHaveBeenCalled();
   });
 });

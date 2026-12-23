@@ -30,11 +30,11 @@ afterAll(() => {
 });
 
 describe("Agent Architecture Snapshot & API Route", () => {
-  it("describes 1 orchestrator + 6 specialized agents across 5 pipeline stages without leaking secrets", () => {
+  it("describes 1 orchestrator + 7 specialized agents across 5 pipeline stages without leaking secrets", () => {
     const snapshot = getAgentArchitectureSnapshot();
     expect(snapshot.stages).toHaveLength(5);
     expect(AGENT_PIPELINE_STAGES.map((s) => s.order)).toEqual([0, 1, 2, 3, 4]);
-    expect(snapshot.agents).toHaveLength(7);
+    expect(snapshot.agents).toHaveLength(8);
 
     const ids = new Set<string>();
     const codes = new Set<string>();
@@ -73,7 +73,7 @@ describe("Agent Architecture Snapshot & API Route", () => {
       data: { agents: unknown[]; runtime: { max_rework_rounds: number } };
     };
     expect(adminBody.code).toBe(0);
-    expect(adminBody.data.agents).toHaveLength(7);
+    expect(adminBody.data.agents).toHaveLength(8);
     expect(adminBody.data.runtime.max_rework_rounds).toBe(2);
 
     const tenant = createTenantSubAccount({

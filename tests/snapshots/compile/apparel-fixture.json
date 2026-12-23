@@ -1,0 +1,350 @@
+{
+  "pages": {
+    "/en": {
+      "pageType": "home",
+      "digest": "75b7c0951e200b1a"
+    },
+    "/en/about": {
+      "pageType": "about",
+      "digest": "78aaf4d41a69135b"
+    },
+    "/en/categories/athletic-footwear": {
+      "pageType": "category-index",
+      "digest": "db1a530b88124365"
+    },
+    "/en/categories/teamwear": {
+      "pageType": "category-index",
+      "digest": "c375a4d21cc8ec54"
+    },
+    "/en/categories/yoga-fitness-wear": {
+      "pageType": "category-index",
+      "digest": "d78d538a1806961a"
+    },
+    "/en/contact": {
+      "pageType": "contact",
+      "digest": "ace1a45f5facd605"
+    },
+    "/en/products/3125fl0010-m": {
+      "pageType": "product-detail",
+      "digest": "c42903e2492bb27d"
+    },
+    "/en/products/3136fl4162": {
+      "pageType": "product-detail",
+      "digest": "095082f78acac5ba"
+    },
+    "/en/products/3156fl0373": {
+      "pageType": "product-detail",
+      "digest": "e8290358ed59464c"
+    },
+    "/en/products/hy29806": {
+      "pageType": "product-detail",
+      "digest": "0b26a841568cdad5"
+    },
+    "/en/products/hy29916": {
+      "pageType": "product-detail",
+      "digest": "fd2a0022967d044e"
+    },
+    "/en/products/hy30206": {
+      "pageType": "product-detail",
+      "digest": "96a05aeb986f0433"
+    },
+    "/en/products/hy30307": {
+      "pageType": "product-detail",
+      "digest": "72f5a755e5b5dc17"
+    },
+    "/en/products/line-10": {
+      "pageType": "product-detail",
+      "digest": "afed94f8b79e52c9"
+    },
+    "/en/products/line-11": {
+      "pageType": "product-detail",
+      "digest": "7655419855e4f3ab"
+    },
+    "/en/products/line-12": {
+      "pageType": "product-detail",
+      "digest": "9a9d4e3a0fbe7295"
+    },
+    "/en/products/line-13": {
+      "pageType": "product-detail",
+      "digest": "3aac9988ca4fb107"
+    },
+    "/en/products/line-14": {
+      "pageType": "product-detail",
+      "digest": "d19219e4ae09c3ee"
+    },
+    "/en/products/line-15": {
+      "pageType": "product-detail",
+      "digest": "1175c5e525b99489"
+    },
+    "/en/products/line-16": {
+      "pageType": "product-detail",
+      "digest": "d73a7554d3a8aebe"
+    },
+    "/en/products/line-17": {
+      "pageType": "product-detail",
+      "digest": "4b62f77e5088d4b6"
+    },
+    "/en/products/line-18": {
+      "pageType": "product-detail",
+      "digest": "454fbaeafe7da460"
+    },
+    "/en/products/line-19": {
+      "pageType": "product-detail",
+      "digest": "b7aed3637235bf54"
+    },
+    "/en/products/line-20": {
+      "pageType": "product-detail",
+      "digest": "e86960121a393eee"
+    },
+    "/en/products/line-21": {
+      "pageType": "product-detail",
+      "digest": "c53db7c18f13d929"
+    },
+    "/en/products/line-22": {
+      "pageType": "product-detail",
+      "digest": "97d43b5abafe3461"
+    },
+    "/en/products/line-23": {
+      "pageType": "product-detail",
+      "digest": "c8196559bc315f22"
+    },
+    "/en/products/line-24": {
+      "pageType": "product-detail",
+      "digest": "a6d452c51d9f0c53"
+    },
+    "/en/products/line-25": {
+      "pageType": "product-detail",
+      "digest": "8b393a1ccb296328"
+    },
+    "/en/products/line-26": {
+      "pageType": "product-detail",
+      "digest": "7620ce1b3511d414"
+    },
+    "/en/products/line-27": {
+      "pageType": "product-detail",
+      "digest": "3643f006c101bc0f"
+    },
+    "/en/products/line-28": {
+      "pageType": "product-detail",
+      "digest": "0f85d36a130ccbb7"
+    },
+    "/en/products/line-29": {
+      "pageType": "product-detail",
+      "digest": "e0de5625a1140044"
+    },
+    "/en/products/line-30": {
+      "pageType": "product-detail",
+      "digest": "9de15af1a0bda9ec"
+    },
+    "/en/products/line-31": {
+      "pageType": "product-detail",
+      "digest": "2e551564a833683d"
+    },
+    "/en/products/line-32": {
+      "pageType": "product-detail",
+      "digest": "1d79e34c4752cd82"
+    },
+    "/en/products/line-33": {
+      "pageType": "product-detail",
+      "digest": "62ee71b294b22180"
+    },
+    "/en/products/line-34": {
+      "pageType": "product-detail",
+      "digest": "10630f6218c08cfe"
+    },
+    "/en/products/line-35": {
+      "pageType": "product-detail",
+      "digest": "9fc83289084d5924"
+    },
+    "/en/products/line-36": {
+      "pageType": "product-detail",
+      "digest": "c0417260d279718c"
+    },
+    "/en/products/line-7": {
+      "pageType": "product-detail",
+      "digest": "78f4d92d8260e56a"
+    },
+    "/en/products/line-8": {
+      "pageType": "product-detail",
+      "digest": "3055c900b1b70a9a"
+    },
+    "/en/products/line-9": {
+      "pageType": "product-detail",
+      "digest": "63d7bcedd5e212ea"
+    },
+    "/zh": {
+      "pageType": "home",
+      "digest": "a0c4d062932863c8"
+    },
+    "/zh/about": {
+      "pageType": "about",
+      "digest": "ae8893fc55e277b1"
+    },
+    "/zh/categories/athletic-footwear": {
+      "pageType": "category-index",
+      "digest": "ab9c17502a27cb23"
+    },
+    "/zh/categories/teamwear": {
+      "pageType": "category-index",
+      "digest": "0d49a5ee9f57a72d"
+    },
+    "/zh/categories/yoga-fitness-wear": {
+      "pageType": "category-index",
+      "digest": "079c589198a44cbf"
+    },
+    "/zh/contact": {
+      "pageType": "contact",
+      "digest": "271623ea6f5f3a9d"
+    },
+    "/zh/products/3125fl0010-m": {
+      "pageType": "product-detail",
+      "digest": "a758a5de0b10252f"
+    },
+    "/zh/products/3136fl4162": {
+      "pageType": "product-detail",
+      "digest": "f4c721cb2cbd4fd6"
+    },
+    "/zh/products/3156fl0373": {
+      "pageType": "product-detail",
+      "digest": "29900f30a9c70bf1"
+    },
+    "/zh/products/hy29806": {
+      "pageType": "product-detail",
+      "digest": "6766efbfee8e7e2a"
+    },
+    "/zh/products/hy29916": {
+      "pageType": "product-detail",
+      "digest": "b90f34428530b2f9"
+    },
+    "/zh/products/hy30206": {
+      "pageType": "product-detail",
+      "digest": "8e005bf463411974"
+    },
+    "/zh/products/hy30307": {
+      "pageType": "product-detail",
+      "digest": "f577de5eee2d251c"
+    },
+    "/zh/products/line-10": {
+      "pageType": "product-detail",
+      "digest": "90453a12157af650"
+    },
+    "/zh/products/line-11": {
+      "pageType": "product-detail",
+      "digest": "0de4cfcdb698a11d"
+    },
+    "/zh/products/line-12": {
+      "pageType": "product-detail",
+      "digest": "f9e003e59f6170ef"
+    },
+    "/zh/products/line-13": {
+      "pageType": "product-detail",
+      "digest": "d5d822be670f06c8"
+    },
+    "/zh/products/line-14": {
+      "pageType": "product-detail",
+      "digest": "46ed4dbfa71b0835"
+    },
+    "/zh/products/line-15": {
+      "pageType": "product-detail",
+      "digest": "3521c59643266fc6"
+    },
+    "/zh/products/line-16": {
+      "pageType": "product-detail",
+      "digest": "7cb9ba10e7199a75"
+    },
+    "/zh/products/line-17": {
+      "pageType": "product-detail",
+      "digest": "3b57805611d93db8"
+    },
+    "/zh/products/line-18": {
+      "pageType": "product-detail",
+      "digest": "3129c0d69934860c"
+    },
+    "/zh/products/line-19": {
+      "pageType": "product-detail",
+      "digest": "841e373fda91b143"
+    },
+    "/zh/products/line-20": {
+      "pageType": "product-detail",
+      "digest": "c461271dde3fc46e"
+    },
+    "/zh/products/line-21": {
+      "pageType": "product-detail",
+      "digest": "814bfab266e24d0e"
+    },
+    "/zh/products/line-22": {
+      "pageType": "product-detail",
+      "digest": "48cefa6e5b32c206"
+    },
+    "/zh/products/line-23": {
+      "pageType": "product-detail",
+      "digest": "1b1757ec9dd93143"
+    },
+    "/zh/products/line-24": {
+      "pageType": "product-detail",
+      "digest": "577a0fc8908da4d8"
+    },
+    "/zh/products/line-25": {
+      "pageType": "product-detail",
+      "digest": "094d33fd2ad838c7"
+    },
+    "/zh/products/line-26": {
+      "pageType": "product-detail",
+      "digest": "2a752e63f3e02a93"
+    },
+    "/zh/products/line-27": {
+      "pageType": "product-detail",
+      "digest": "c7ce8f67968de4df"
+    },
+    "/zh/products/line-28": {
+      "pageType": "product-detail",
+      "digest": "5a26297ac9cff7ec"
+    },
+    "/zh/products/line-29": {
+      "pageType": "product-detail",
+      "digest": "6e595a39dc26ad99"
+    },
+    "/zh/products/line-30": {
+      "pageType": "product-detail",
+      "digest": "d02aa3ba2b7956a2"
+    },
+    "/zh/products/line-31": {
+      "pageType": "product-detail",
+      "digest": "140a853988780f78"
+    },
+    "/zh/products/line-32": {
+      "pageType": "product-detail",
+      "digest": "57972265eae197db"
+    },
+    "/zh/products/line-33": {
+      "pageType": "product-detail",
+      "digest": "5b119f42cbbe90ea"
+    },
+    "/zh/products/line-34": {
+      "pageType": "product-detail",
+      "digest": "7292b8545d8d2da1"
+    },
+    "/zh/products/line-35": {
+      "pageType": "product-detail",
+      "digest": "7536e7f4cb3d927c"
+    },
+    "/zh/products/line-36": {
+      "pageType": "product-detail",
+      "digest": "56a8eb749ed251b4"
+    },
+    "/zh/products/line-7": {
+      "pageType": "product-detail",
+      "digest": "306242050b4ceed3"
+    },
+    "/zh/products/line-8": {
+      "pageType": "product-detail",
+      "digest": "9257698b5b5fd63d"
+    },
+    "/zh/products/line-9": {
+      "pageType": "product-detail",
+      "digest": "2974ff9e85b4e29c"
+    }
+  },
+  "navigation": "729ac58016a56234",
+  "extras": "0f37d1aebeece6c1"
+}

@@ -16,6 +16,7 @@ import {
   buildDossierFromMaterials,
   buildMaterialsSupplement,
   mergeMaterialDrafts,
+  normalizeStyleNumber,
   parseStructuredMaterial,
   splitLocalizedText,
 } from "@siteforge/ingestor";
@@ -370,6 +371,21 @@ describe("资料组装为企业档案", () => {
     const full = new SiteGeneratorEngine().compileSiteManifest(complete.dossier, blueprint);
     expect(full.pages.flatMap((p) => p.blocks).some((b) => "pendingLabel" in b.props)).toBe(false);
   });
+  it("服装站款式缺参数时给出询价引导，不公开显示待补充", async () => {
+    const draft = parseStructuredMaterial("brief.md", "# 公司信息\n- 中文品牌: 诺希\n\n## 产品: REP253\n- 型号: REP253\n").draft;
+    const { dossier } = buildDossierFromMaterials(draft, { ...site, tenantId: "nuoxi-apparel" });
+    dossier.industry = "apparel";
+    const blueprint = await new IngestorEngine().buildTemplateBlueprint({});
+    const compiled = new SiteGeneratorEngine().compileSiteManifest(dossier, blueprint);
+    for (const locale of ["zh", "en", "vi"]) {
+      const page = compiled.pages.find((p) => p.route === `/${locale}/products/rep253`);
+      const spec = page?.blocks.find((b) => b.blockType === "ProductSpecTableBlock");
+      expect(spec, locale).toBeDefined();
+      expect(spec?.props.pendingLabel, locale).toBeUndefined();
+    }
+    const zh = compiled.pages.find((p) => p.route === "/zh/products/rep253")?.blocks.find((b) => b.blockType === "ProductSpecTableBlock");
+    expect(zh?.props).toMatchObject({ heading: "询价前准备", summary: expect.stringContaining("款号") });
+  });
 
   it("资料齐全时生成符合契约且补齐全部语言的档案", () => {
     const draft = parseStructuredMaterial("资料.md", MATERIALS_MARKDOWN_TEMPLATE).draft;
@@ -419,6 +435,32 @@ describe("AI 抽取的原文落地校验", () => {
     expect(draft.warnings.some((w) => w.includes("Max speed"))).toBe(true);
     expect(draft.warnings.some((w) => w.includes("Repeatability") && w.includes("brochure.pdf"))).toBe(true);
     expect(draft.warnings).toContain("AI 抽取结果需逐项核对来源后再建站");
+  });
+  it("图片副本文件名带入的「(2)」后缀不产生重复款号", async () => {
+    const source = "[[p6]]\nREP253 (2)\nREP253\nHY30003-B (2) 连帽皮肤衣\nHY30003-B 连帽皮肤衣";
+    const product = (sku: string, name: string | null) => ({
+      sku, name_en: null, name_zh: name, category: null, summary: null, applications: [], specs: [], faqs: [],
+    });
+    agent.runAgentTask.mockResolvedValue({
+      runId: "run-dup",
+      engine: "codex-cli",
+      text: JSON.stringify({
+        brand_en: null, brand_zh: null, legal_name: null, founded_year: null, email: null, phone: null,
+        address_en: null, address_zh: null, country_code: null, certifications: [], regions: [],
+        profile: null, metrics: [], highlights: [],
+        products: [
+          { ...product("REP253 (2)", null), source: "catalog.pdf#p6" },
+          { ...product("REP253", null), source: "catalog.pdf#p6" },
+          { ...product("HY30003-B (2)", "HY30003-B (2) 连帽皮肤衣"), source: "catalog.pdf#p6" },
+          { ...product("HY30003-B", "HY30003-B 连帽皮肤衣"), source: "catalog.pdf#p6" },
+        ],
+      }),
+    });
+    const draft = await extractMaterialsWithAi("catalog.pdf", source);
+    expect(draft.products.map((p) => [p.slug, p.sku])).toEqual([["rep253", "REP253"], ["hy30003-b", "HY30003-B"]]);
+    expect(draft.products[1].names.zh).toBe("HY30003-B 连帽皮肤衣");
+    expect(normalizeStyleNumber("HY29976-C （3）")).toBe("HY29976-C");
+    expect(normalizeStyleNumber("ABC-2")).toBe("ABC-2");
   });
 
   it("本机 Codex CLI 使用大分段，agy 使用短分段，未配置时不调用", async () => {
@@ -527,7 +569,7 @@ describe("资料上传接口与建站", () => {
     const dossier = JSON.parse(readFileSync(paths.dossierFile, "utf8"));
     expect(dossier.products[0].sku).toBe("RG-600");
     expect(dossier.products[0].specs[0].verifiedSource).toBe("RG-600手册.pdf#p4");
-    const blueprint = JSON.parse(readFileSync(paths.blueprintFile, "utf8"));
+    const blueprint = JSON.parse(readFileSync(paths.designFile, "utf8"));
     expect(blueprint.designTokens.primaryColor).toBe("#112233");
     expect(existsSync(join(paths.rawDir, "materials-draft.json"))).toBe(true);
     expect(readdirSync(join(paths.rawDir, "materials")).sort()).toEqual([".upload-manifest.json", "manual-input.md", "资料.md"].sort());

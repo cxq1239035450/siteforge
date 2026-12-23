@@ -11,11 +11,18 @@ import { POST } from "../apps/platform/src/app/api/inquiries/route";
 import { queryTenantInquiries } from "../apps/platform/src/lib/admin-service";
 import { applyDeterministicSkillRefinement, evaluateSiteQuality } from "../apps/platform/src/lib/site-designer-skill";
 
+import { reviewedApparelFixture } from "./fixtures/apparel";
+const tempCatalogues: string[] = [];
 const root = process.cwd();
 const engine = new SiteGeneratorEngine();
 
 /** 在内存里重新编译送审目录，绝不修改工作区资料或真实询盘。 */
 function fixture(slug: string) {
+  if (slug === "nuoxi-preview" && !existsSync(resolveTenantWorkspacePaths(root, slug).dossierFile)) {
+    const sample = reviewedApparelFixture();
+    tempCatalogues.push(sample.root);
+    return { ...sample, site: engine.compileSiteManifest(sample.dossier, sample.blueprint) };
+  }
   const paths = resolveTenantWorkspacePaths(root, slug);
   const dossier = EnterpriseDossierSchema.parse(JSON.parse(readFileSync(paths.dossierFile, "utf8")));
   const blueprint = TemplateBlueprintSchema.parse(JSON.parse(readFileSync(paths.blueprintFile, "utf8")));
@@ -23,7 +30,10 @@ function fixture(slug: string) {
   return { paths, dossier, blueprint, site };
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  for (const dir of tempCatalogues.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
 
 describe("原件与交付阻断", () => {
   it("7 款足球服逐款对应，瑜伽类没有误配厂房；不凭 HY 或 31 前缀猜鞋类", () => {

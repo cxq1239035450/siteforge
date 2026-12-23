@@ -73,8 +73,8 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-describe("建站总控调度六类职责", () => {
-  it("后台建站按固定顺序执行六类职责、逐步通过契约并落盘运行记录", async () => {
+describe("建站总控调度七类职责", () => {
+  it("后台建站按固定顺序执行七类职责、逐步通过契约并落盘运行记录", async () => {
     const created = await createAndProvisionSite(input);
     const file = join(root, "workspaces", slug, "dossier", "artifacts", "build-run.json");
     const run = SiteBuildRunSchema.parse(JSON.parse(readFileSync(file, "utf8")));
@@ -95,7 +95,7 @@ describe("建站总控调度六类职责", () => {
     expect(run.rework[0]).toMatchObject({ outcome: "improved", dispatched: [{ role: "ui-forge-agent", actions: ["darken-primary"] }] });
     expect(run.steps.some((s) => s.role === "ui-forge-agent" && s.round === 1)).toBe(true);
     expect(run.open_findings.some((f) => f.code.startsWith("contrast"))).toBe(false);
-    const saved = JSON.parse(readFileSync(join(root, "workspaces", "contrast-fix", "dossier", "blueprint.json"), "utf8"));
+    const saved = JSON.parse(readFileSync(join(root, "workspaces", "contrast-fix", "dossier", "design.json"), "utf8"));
     expect(contrastWithWhite(saved.designTokens.primaryColor)).toBeGreaterThanOrEqual(4.5);
     expect(run.open_findings.every((f) => !f.auto_fix)).toBe(true);
   });
@@ -118,6 +118,17 @@ describe("建站总控调度六类职责", () => {
     expect(run.open_findings).toContainEqual(expect.objectContaining({ code: "contrast-primary", owner: "ui-forge-agent", auto_fix: true }));
   });
 
+  it("返工产生无效契约时保留原档案，并将失败步骤写入审计记录", async () => {
+    const { run } = await build("invalid-fix", { fixers: {
+      "ui-forge-agent": ({ dossier }) => { dossier.tenantId = ""; return ["bad-edit"]; },
+    } });
+    expect(run.rework).toHaveLength(1);
+    expect(run.rework[0].outcome).toBe("rolled-back");
+    expect(run.steps.at(-1)).toMatchObject({ contract: "failed", round: 1 });
+    expect(run.outcome).toBe("blocked");
+    expect(JSON.parse(readFileSync(join(root, "workspaces", "invalid-fix", "dossier", "dossier.json"), "utf8")).tenantId).toBe("invalid-fix");
+  });
+
   it("返工让问题变多时回滚到返工前状态并停止", async () => {
     const { run } = await build("rolled-back", {
       fixers: {
@@ -130,7 +141,7 @@ describe("建站总控调度六类职责", () => {
     });
     expect(run.rework).toHaveLength(1);
     expect(run.rework[0].outcome).toBe("rolled-back");
-    const saved = JSON.parse(readFileSync(join(root, "workspaces", "rolled-back", "dossier", "blueprint.json"), "utf8"));
+    const saved = JSON.parse(readFileSync(join(root, "workspaces", "rolled-back", "dossier", "design.json"), "utf8"));
     expect(saved.designTokens.primaryColor).toBe("#F2F2F2");
     expect(saved.designTokens.accentColor).not.toBe("#FAFAFA");
   });
@@ -143,6 +154,7 @@ describe("建站总控调度六类职责", () => {
       collectReference: async () => ({ blueprint: stored, skipped: true, summary: "沿用工作区已存蓝图" }),
     });
     expect(run.steps.find((s) => s.role === "ia-cro-planner-agent")?.status).toBe("skipped");
+    expect(run.steps.find((s) => s.role === "industry-architect-agent")?.status).toBe("skipped");
     expect(run.rework).toEqual([]);
     expect(run.open_findings.some((f) => f.code === "contrast-primary")).toBe(true);
   });

@@ -1,0 +1,66 @@
+{
+  "pages": {
+    "/en": {
+      "pageType": "home",
+      "digest": "46d7bbfa229fc7b8"
+    },
+    "/en/about": {
+      "pageType": "about",
+      "digest": "34961f957582d160"
+    },
+    "/en/categories/cnc-polishing-machines": {
+      "pageType": "category-index",
+      "digest": "6ae2f52545012020"
+    },
+    "/en/contact": {
+      "pageType": "contact",
+      "digest": "0f7b1ff04902d693"
+    },
+    "/en/products/4-station-cnc-polisher-ap400": {
+      "pageType": "product-detail",
+      "digest": "47cbe8e893bc5b65"
+    },
+    "/vi": {
+      "pageType": "home",
+      "digest": "7303618ff2785943"
+    },
+    "/vi/about": {
+      "pageType": "about",
+      "digest": "0f9eee87ecd9688a"
+    },
+    "/vi/categories/cnc-polishing-machines": {
+      "pageType": "category-index",
+      "digest": "218f5e36a1be1139"
+    },
+    "/vi/contact": {
+      "pageType": "contact",
+      "digest": "fce0589d018c8df8"
+    },
+    "/vi/products/4-station-cnc-polisher-ap400": {
+      "pageType": "product-detail",
+      "digest": "c1cdb3d3974e7965"
+    },
+    "/zh": {
+      "pageType": "home",
+      "digest": "45f5d93bc17f29b7"
+    },
+    "/zh/about": {
+      "pageType": "about",
+      "digest": "c68778463e525e8d"
+    },
+    "/zh/categories/cnc-polishing-machines": {
+      "pageType": "category-index",
+      "digest": "0f58868636470bc1"
+    },
+    "/zh/contact": {
+      "pageType": "contact",
+      "digest": "9f391170805810d3"
+    },
+    "/zh/products/4-station-cnc-polisher-ap400": {
+      "pageType": "product-detail",
+      "digest": "aa72efdf8b21bf7f"
+    }
+  },
+  "navigation": "195b14a65c7a40f4",
+  "extras": "ed02f6ea93b6ee8c"
+}

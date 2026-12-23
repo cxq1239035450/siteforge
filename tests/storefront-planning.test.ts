@@ -22,7 +22,8 @@ const selection = {
 const review = {
   navigation: "keep", productFaq: "features", missingDescriptions: "category-summary", duplicateSummaries: "append-model",
 };
-const brief = {industry: "apparel" as const, photography: true, grouped: true, specifications: false, facilities: true};
+const brief = {industry: "apparel" as const, photography: true, grouped: true, specifications: false, facilities: true,
+  scale: "few" as const, photoCoverage: "full" as const, specCoverage: "none" as const, brands: false, process: false};
 const temporary: string[] = [];
 
 /** 构造两件不同审批状态的商品和不得外发的私有字段。 */

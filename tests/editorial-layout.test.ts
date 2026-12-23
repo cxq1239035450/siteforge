@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { apparelFixture } from "./fixtures/apparel";
 import { describe, it, expect } from "vitest";
 import { EnterpriseDossierSchema, DesignTokensSchema } from "@siteforge/contracts";
 import { IngestorEngine } from "@siteforge/ingestor";
@@ -26,6 +27,27 @@ describe("选款目录版式", () => {
       expect(page.content.includes("editorialSections(")).toBe(mode==="editorial");
     }
   });
+  it("服装站标准版保留选款能力并支持显式关闭，导出与平台共用源码", () => {
+    const { dossier, blueprint } = apparelFixture();
+    blueprint.designTokens.storefrontLayout = "standard";
+    const generator = new SiteGeneratorEngine();
+    for (const enable of [undefined, false]) {
+      blueprint.designTokens.catalogFinder = enable;
+      const site = generator.compileSiteManifest(dossier, blueprint);
+      const files = buildStandaloneSiteFiles({ site, dossier, robotsTxt: "", sitemapXml: "" });
+      expect(site.designTokens.catalogFinder).toBe(enable ?? true);
+      const finder = files.find(f => f.relativePath.endsWith("editorial/Finder.tsx"));
+      const page = files.find(f => f.relativePath.endsWith("[[...slug]]/page.tsx"))!;
+      if (enable === false) {
+        expect(finder).toBeUndefined();
+        expect(page.content).not.toContain("editorialSections(");
+      } else {
+        expect(finder?.content).toBe(readFileSync("apps/platform/src/components/editorial/Finder.tsx", "utf8"));
+        expect(page.content).toContain("catalogOnly: true");
+      }
+    }
+  });
+
   it("品牌图片仅限经过约束的站内媒体", () => {
     const schema = DesignTokensSchema.shape.brandImage;
     expect(schema.safeParse("/media/wordmark.webp").success).toBe(true);

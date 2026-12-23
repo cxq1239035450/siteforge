@@ -1,0 +1,78 @@
+{
+  "pages": {
+    "/en": {
+      "pageType": "home",
+      "digest": "eaf24b6d42889ce7"
+    },
+    "/en/about": {
+      "pageType": "about",
+      "digest": "7421c075f5c2d1ba"
+    },
+    "/en/categories/core-equipment": {
+      "pageType": "category-index",
+      "digest": "c461b6845af5038f"
+    },
+    "/en/contact": {
+      "pageType": "contact",
+      "digest": "997245bc86c095ff"
+    },
+    "/en/products/hc-12000g": {
+      "pageType": "product-detail",
+      "digest": "4d92925f6444031a"
+    },
+    "/en/products/hc-3000w-robotic-welder": {
+      "pageType": "product-detail",
+      "digest": "f7b0ea1956d41445"
+    },
+    "/vi": {
+      "pageType": "home",
+      "digest": "f3d07e5334f6a25d"
+    },
+    "/vi/about": {
+      "pageType": "about",
+      "digest": "5200ff94c5df0fc8"
+    },
+    "/vi/categories/core-equipment": {
+      "pageType": "category-index",
+      "digest": "23bbda016ca23eda"
+    },
+    "/vi/contact": {
+      "pageType": "contact",
+      "digest": "f6c1da0bf1289ee1"
+    },
+    "/vi/products/hc-12000g": {
+      "pageType": "product-detail",
+      "digest": "2ee8135c84dc0c60"
+    },
+    "/vi/products/hc-3000w-robotic-welder": {
+      "pageType": "product-detail",
+      "digest": "b31e9ac3986cf33b"
+    },
+    "/zh": {
+      "pageType": "home",
+      "digest": "efd6a1de56837f54"
+    },
+    "/zh/about": {
+      "pageType": "about",
+      "digest": "bef16a7761656e18"
+    },
+    "/zh/categories/core-equipment": {
+      "pageType": "category-index",
+      "digest": "66e352c601f90672"
+    },
+    "/zh/contact": {
+      "pageType": "contact",
+      "digest": "e2c4199bf4be9254"
+    },
+    "/zh/products/hc-12000g": {
+      "pageType": "product-detail",
+      "digest": "e555698bf209fb85"
+    },
+    "/zh/products/hc-3000w-robotic-welder": {
+      "pageType": "product-detail",
+      "digest": "ee8966903edba404"
+    }
+  },
+  "navigation": "04bedede12c3c03f",
+  "extras": "361847fd590946c7"
+}

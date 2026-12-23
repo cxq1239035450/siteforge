@@ -258,7 +258,7 @@ describe("参考站风格变体、核心优势区块与 FAQ 页", () => {
     });
     const byPath = new Map(files.map((f) => [f.relativePath, f.content]));
 
-    const css = byPath.get("src/app/globals.css") ?? "";
+    const css = (byPath.get("src/app/globals.css") ?? "").replace(/\r\n/g, "\n");
     expect(css).toContain(STOREFRONT_VARIANT_CSS);
     for (const selector of [
       '[data-radius="sharp"]',
@@ -274,11 +274,16 @@ describe("参考站风格变体、核心优势区块与 FAQ 页", () => {
     ]) {
       expect(css, selector).toContain(selector);
     }
-    const platformCss = readFileSync(
-      resolve(process.cwd(), "apps", "platform", "src", "app", "globals.css"),
+    const sharedCss = readFileSync(
+      resolve(process.cwd(), "packages", "storefront-ui", "src", "storefront.css"),
       "utf-8"
     );
-    expect(platformCss.replace(/\r\n/g, "\n")).toContain(STOREFRONT_VARIANT_CSS);
+    expect(sharedCss.replace(/\r\n/g, "\n")).toContain(STOREFRONT_VARIANT_CSS);
+    const platformLayout = readFileSync(
+      resolve(process.cwd(), "apps", "platform", "src", "app", "layout.tsx"),
+      "utf-8"
+    );
+    expect(platformLayout).toContain("@siteforge/storefront-ui/storefront.css");
 
     const renderer = byPath.get("src/components/BlockRenderer.tsx") ?? "";
     expect(renderer).toContain('case "FeatureHighlightsBlock"');
