@@ -2,7 +2,7 @@
 
 本文把现有代码、[视觉自由度演进规划](VISUAL-FREEDOM-ROADMAP.md) 与行业结构设计（AGT-04）放到同一张图里，确定后续升级的分层、分工与顺序。建站流程现状见 [建站任务和版本交付](SITE-BUILD-P0.md)，平台现状见 [工作台与自动化接入设计](ARCHITECTURE.md)。
 
-> 状态：规划草案，待第五节的三项决策确认后执行。
+> 进度见第五节。工程基线、蓝图分层存取与设计台接入已在本地分批提交。其余阶段保留规划状态。
 
 ---
 
@@ -104,7 +104,7 @@ flowchart TB
 
 ---
 
-## 五、待决策事项
+## 五、分工建议与实施进度
 
 | 编号 | 问题 | 建议 |
 | --- | --- | --- |
@@ -121,8 +121,21 @@ flowchart TB
 | 忽略规则 | 已完成 | `.gitignore` 忽略 `workspaces/*`（保留 `demo-industrial`、`huachen-laser`）、`bench/`、`.factory-shots/`、`.next-verify/` |
 | CI | 已完成，未推送 | `.github/workflows/ci.yml`：类型检查、测试、编译快照、生产构建 |
 | 编译快照 | 已完成 | `tests/snapshots/compile-snapshot.check.ts`，4 个样本；运行 `pnpm exec vitest run --config vitest.snapshot.config.ts`，设置 `UPDATE_COMPILE_SNAPSHOT=1` 重新生成基准。阶段 1 开始前需在稳定代码上重新生成一次 |
-| 分批提交 | 未开始 | 另一个 agent 正在同一工作目录修改共享文件，需其停止后再提交 |
-| CI 已知阻断 | 待处理 | `tests/storefront-delivery.test.ts` 读取未跟踪的 `workspaces/xg`，干净检出时会失败 |
+| 分批提交 | 已完成本地提交 | 按契约、渲染、生成器、平台服务、管理端、测试与文档分批提交。客户工作区和本机注册表变更保留在本地 |
+| 交付测试 | 已解除本地资料依赖 | 使用合成服装和零部件样本，在临时目录验证原件、表单及询盘，不跳过缺少私有资料的用例 |
+
+### 旧站迁移
+
+新站和新候选分别保存 `dossier/structure.json` 和 `dossier/design.json`。前者保存模板、参考结构、行业方案、页面布局和显隐。后者保存 `designTokens`、白名单 `designTokens.themeOverrides` 与 `blockVariants`。编译前按原蓝图契约组装，托管和独立站共用渲染源码。导航仍由现有编译器根据结构生成。
+
+```bash
+pnpm site:migrate-design --all
+pnpm site:migrate-design demo-industrial --apply
+```
+
+第一条只读检查全部站点，固定生成时间后比对整份编译清单。第二条在站点写锁内重新检查并迁移指定站点，重复执行不会重写已拆分的文件。批量写入可使用 `--all --apply`，每个站点独立完成。未迁移的旧站继续读取 `blueprint.json` 和可选的 `theme-overrides.json`，冲突时以内嵌值为准。第一次保存会自动拆分并保留原文件。两份新文件一旦启用，缺失其一或契约校验失败时需恢复完整文件。
+
+迁移不修改事实、已发布文件或历史候选。源文件摘要变化会使旧候选失效，审批和导出前要重新建站并验收。设计台仅提交修改字段，过期草稿返回 409。对话优化只改视觉，排序与显隐通过设计台大纲调整。页面编译器注册表、总控抽包和区块锻造仍按后续阶段实施。
 
 ## 六、分阶段路线
 

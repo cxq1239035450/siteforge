@@ -46,6 +46,7 @@ pnpm site:maintain demo-industrial
 
 - `site:clone <urlOrHtmlPath>` 分析配色和区块，仅输出建议。后台建站向导会保存生成时的蓝图。
 - `site:build <tenantId>` 通过任务中心运行 1 个总控与 6 个角色，生成隔离候选。在企业画像中预览和验收，管理员批准后发布。
+- `site:migrate-design <tenantId|--all>` 只读比对分层前后的编译清单。追加 `--apply` 后按站点写入 `dossier/structure.json` 和 `dossier/design.json`，保留旧蓝图与旧样式文件。详见[迁移与版本说明](docs/UPGRADE-FRAMEWORK.md#旧站迁移)。
 - `site:provision <tenantId>` 沿用企业档案和已存蓝图在本地编译候选，不切换正式版本。
 - `site:audit <tenantId>` 校验档案与清单，存在阻断时返回非零。传入完整网址时检查爬虫返回的单页 HTML。
 - `site:maintain <tenantId>` 扫描清单链接并更新问答草稿。后台巡检另存最近一次摘要。

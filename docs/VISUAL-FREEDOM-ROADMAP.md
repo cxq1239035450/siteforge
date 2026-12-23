@@ -28,7 +28,7 @@
 
 ### 2.1 目标
 
-解决「AI 黑盒出稿后，运营或设计师想精细调整某一屏的版式、顺序、明暗对比和图片裁切，却只能靠自然语言整站重抽」的痛点。借鉴 `Puck` 与 `Onlook` 的交互范式，所有可视化编辑只修改 `blueprint.json` 中的结构与表现参数，**绝不破坏企业事实源与出处锚点**。
+解决「AI 黑盒出稿后，运营或设计师想精细调整某一屏的版式、顺序、明暗对比和图片裁切，却只能靠自然语言整站重抽」的痛点。借鉴 `Puck` 与 `Onlook` 的交互范式，大纲排序与显隐写入 `structure.json`，视觉参数写入 `design.json`，**绝不破坏企业事实源与出处锚点**。
 
 ### 2.2 核心架构设计
 
@@ -56,7 +56,7 @@ flowchart LR
 3. **升级对话优化为“选区级局部改版”**
    - 扩展 `POST /api/admin/sites/[slug]/optimize`，允许附带 `target_block_id`。
    - 当指定 `target_block_id` 时，模型仅输出针对该区块的 `presentation` JSON Patch（受严格 Zod 枚举约束），改动粒度精确到单屏，且继续复用 [site-optimizer.ts](../apps/platform/src/lib/site-optimizer.ts) 的质量前后打分与多步撤销栈。
-4. **租户级受控 CSS 变量覆写层（`dossier/theme-overrides.json`）**
+4. **租户级受控 CSS 变量覆写层（`dossier/design.json` 中的 `designTokens.themeOverrides`）**
    - 仅允许白名单内的 CSS Custom Properties（如 `--sf-container-max`、`--sf-section-py`、`--sf-radius-card`、`--sf-heading-scale`、`--sf-letter-spacing-heading`），服务端校验数值范围与单位，编译期自动注入托管端与独立导出站，杜绝任意 CSS 注入或破坏移动端布局。
 
 ### 2.4 验收标准
@@ -125,5 +125,5 @@ flowchart TB
 | 阶段 | 前置依赖 | 预计周期 | 核心交付物 |
 |---|---|---|---|
 | **方案一（基线）** | 无 | 1.5–2 周 | `@siteforge/storefront-ui` 共享包、扩展 Design Tokens、6 区块变体矩阵、规划器与预设升级 |
-| **方案二（中期）** | 方案一的 `presentation` 协议与共享渲染包 | 2.5–3 周 | 后台三栏可视化设计台、选区级 AI 局部改版、`theme-overrides.json` 白名单覆盖 |
+| **方案二（中期）** | 方案一的 `presentation` 协议与共享渲染包 | 2.5–3 周 | 后台三栏可视化设计台、选区级 AI 局部改版、`designTokens.themeOverrides` 白名单覆盖 |
 | **方案三（高阶）** | 方案一共享包 + BullMQ 异步队列 + Playwright 浏览器验收 | 4–6 周 | AST 安全扫描器、单区块锻造沙箱、多模态 Vision Critic、自定义区块双端加载与提升机制 |
