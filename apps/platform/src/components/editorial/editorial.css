@@ -44,6 +44,15 @@
 .ed-grid strong {font-size:1.125rem}
 .ed-grid p {font-size:.88rem;color:#405164;margin:.5em 0 0}
 .ed-picker,.ed-catalog {scroll-margin-top:64px}
+.sf-picker {--ed-line:var(--sf-border,#d7dfdf);--ed-gutter:clamp(1.2rem,5.4vw,6rem)}
+.sf-picker .ed-item {grid-row:auto}
+.sf-picker .ed-summary {font-size:.94rem;line-height:1.6;margin:0;overflow-wrap:anywhere}
+.sf-picker .ed-item small {overflow-wrap:anywhere}
+.sf-picker .ed-compare th {min-width:7rem}
+.sf-picker .ed-compare :is(td,th) {padding:.65rem}
+.sf-picker .ed-compare th button {padding:.4rem;margin:0}
+.sf-picker .ed-compare a {color:var(--sf-primary)}
+.sf-picker :focus-visible {outline:3px solid var(--sf-accent);outline-offset:3px}
 .ed-catalog+.ed-picker {padding-top:1.8rem}
 .ed-tools,.ed-compare>div:first-child {display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin:24px 0}
 .ed-tools input,.ed-tools select,.ed-picker button {background:white;color:var(--sf-primary);border:1px solid #849098;font:inherit;min-height:48px;padding:.72rem 1rem;max-width:100%;border-radius:0}

@@ -1,6 +1,7 @@
 import React from "react";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
+import "@siteforge/storefront-ui/storefront.css";
 import "./globals.css";
 
 export const metadata: Metadata = {

@@ -20,6 +20,7 @@
     "@siteforge/ingestor": "workspace:*",
     "@siteforge/maintainer": "workspace:*",
     "@siteforge/seo-geo": "workspace:*",
+    "@siteforge/storefront-ui": "workspace:*",
     "antd": "5.29.3",
     "bullmq": "5.81.6",
     "mammoth": "1",

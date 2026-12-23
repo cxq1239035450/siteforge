@@ -6,7 +6,7 @@ type Block = { blockId: string; blockType: string; props: unknown };
 type Page = { route: string; locale: string; pageType: string; blocks: Block[] };
 type Context = {
   blocks: Block[]; pages: Page[]; brand: string; locale: string; pageType: string;
-  linkPrefix?: string; mediaPrefix?: string;
+  linkPrefix?: string; mediaPrefix?: string; catalogOnly?: boolean;
 };
 type Hero = {
   headline: string; subheadline: string; heroImage?: Picture; primaryCtaLabel: string;
@@ -24,7 +24,7 @@ function evidence(source: string, zh: boolean) {
 }
 
 /** 仅替换有明确数据来源的目录模块，保留 AI 编排的顺序、其他默认区块及询盘校验。 */
-export function editorialSections({ blocks, pages, brand, locale, pageType, linkPrefix = "", mediaPrefix = "" }: Context) {
+export function editorialSections({ blocks, pages, brand, locale, pageType, linkPrefix = "", mediaPrefix = "", catalogOnly = false }: Context) {
   const sections: Record<string, ReactNode> = {};
   const zh = locale === "zh";
   const home = pageType === "home";
@@ -37,13 +37,14 @@ export function editorialSections({ blocks, pages, brand, locale, pageType, link
   for (const [index, block] of blocks.entries()) {
     const Heading = index === 0 ? "h1" : "h2";
     const { blockId, props, blockType } = block;
+    if (catalogOnly && blockType !== "ProductShowcaseGridBlock") continue;
     if (home && blockType === "HeroMetricsBlock") {
       const hero = props as Hero;
       if (!hero.heroImage) continue;
       sections[blockId] = <>
         <section className="ed-hero">
           <Image {...image(hero.heroImage)} sizes="100vw" fetchPriority="high" loading="eager"
-            unoptimized={!hero.heroImage.src.startsWith("/media/")} />
+            unoptimized={mediaPrefix.startsWith("/preview/") || !hero.heroImage.src.startsWith("/media/")} />
           <div className="ed-wrap">
             <div className="ed-label">{brand}{hero.badge && "　/　" + hero.badge}</div>
             <Heading>{hero.headline}</Heading>
@@ -68,7 +69,7 @@ export function editorialSections({ blocks, pages, brand, locale, pageType, link
         <div className="ed-grid">
           {categories.map(c => <a href={linkPrefix+c.href} key={c.href}>
             {c.coverImage && <Image {...image(c.coverImage)} sizes="(max-width:800px) 46vw, (max-width:1120px) 30vw, 18vw"
-              unoptimized={!c.coverImage.src.startsWith("/media/")} loading="lazy" alt="" />}
+              unoptimized={mediaPrefix.startsWith("/preview/") || !c.coverImage.src.startsWith("/media/")} loading="lazy" alt="" />}
             <div><strong>{c.name}　↗</strong><p>{c.description}</p></div>
           </a>)}
         </div>
@@ -80,9 +81,12 @@ export function editorialSections({ blocks, pages, brand, locale, pageType, link
         .map(p=>p.blocks.find(b=>b.blockType==="ProductShowcaseGridBlock")?.props as Grid | undefined) : [];
       // 按系列轮换第一款，首批可见结果不会被同一系列占满。
       const all = collections.flatMap(c=>c?.products.map((p,i)=>({p,i})) ?? []).sort((a,b)=>a.i-b.i).map(row=>row.p);
-      const items = (all.length ? all : grid.products).map(({name,sku,href,image:photo,categoryName,keyFacts})=>
-        ({name,sku,categoryName,href:linkPrefix+href,image:photo && image(photo),keyFacts}));
-      sections[blockId] = <Finder zh={zh} categoryPage={categoryPage} items={items}
+      // 标准版首批沿用总控选出的实拍款，其余系列也能从首页直接搜索。
+      const featured = new Set(grid.products.map(p => p.href));
+      const pool = catalogOnly ? [...grid.products, ...all.filter(p => !featured.has(p.href))] : all;
+      const items = (pool.length ? pool : grid.products).map(({name,sku,href,image:photo,categoryName,keyFacts,summary})=>
+        ({name,sku,categoryName,href:linkPrefix+href,image:photo && image(photo),keyFacts,summary:catalogOnly ? summary : undefined}));
+      sections[blockId] = <Finder zh={zh} categoryPage={categoryPage} items={items} catalogOnly={catalogOnly} primary={index === 0}
         heading={home ? (zh ? "查找与比较款式" : "Find and compare styles") : grid.heading}
         intro={home ? (zh ? "可同时对比三款，选定后进入详情咨询样品。" : "Compare up to three styles, then open a style to ask for a sample.") : grid.subheading} />;
     }
@@ -108,7 +112,7 @@ export function editorialSections({ blocks, pages, brand, locale, pageType, link
         <dl>{data.metrics?.map(m=><div key={m.label}><dt>{m.label}</dt><dd>{m.value} {m.unit}</dd></div>)}</dl>
         <div className="ed-photos">{data.gallery.slice(0,home ? 3 : undefined).map((p,i)=>
           <figure key={p.src}><Image {...image(p)} sizes="(max-width:800px) 90vw, 30vw"
-            unoptimized={!p.src.startsWith("/media/")} loading={i===0 && index===0?"eager":"lazy"} /><figcaption>{p.alt}</figcaption></figure>)}</div>
+            unoptimized={mediaPrefix.startsWith("/preview/") || !p.src.startsWith("/media/")} loading={i===0 && index===0?"eager":"lazy"} /><figcaption>{p.alt}</figcaption></figure>)}</div>
         {home && <a href={base+"/about"}>{zh ? "了解集团与生产基地" : "Explore the group and facilities"} ↗</a>}
       </div></section>;
     }
