@@ -1,5 +1,7 @@
 # SiteForge 任务中心与真实联调
 
+建站的七个角色、候选历史、断点续跑、浏览器验收、审批与回退见[建站任务和版本交付](SITE-BUILD-P0.md)。
+
 ## 启动和停止
 
 在项目根目录运行。需要 Node.js 22、pnpm 10 和可用的 Docker Compose。已有 PostgreSQL 与 Redis 时也可以显式提供独立的 `SITEFORGE_DATABASE_URL` 和 `SITEFORGE_REDIS_URL`，跳过本地容器初始化。首次使用本站仍需按 [README](../README.md) 配置登录签名密钥和初始密码。
@@ -25,6 +27,7 @@ pnpm start:knowframe --hostname 127.0.0.1 -p 3111
 
 | 使用场景 | 行为 |
 | --- | --- |
+| 建站 | `pnpm site:build <slug>` 提交 1 个总控与 7 个角色的建站任务，`--verify <runId>` 实测候选，`--inspect <runId> --require-deliverable` 区分任务完成与可审批。 |
 | 创建复核 | 先在 PostgreSQL 写入任务和提交时的检查证据，执行器每 2 秒补投。Redis 只传租户和任务号。服务端重新验证管理员角色、版本和阶段权限。 |
 | 去重 | 站点、内容版本、复核范围、模式及服务配置共同确定请求。相同请求复用执行中或已成功的记录。同站不同复核同时进行会返回 409。 |
 | 执行 | 默认并发 3。每阶段核对口令与检查编号，保留已通过校验的 Mastra 结果。Bot 与模型的结论由人核实，不自动发布。 |

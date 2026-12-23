@@ -8,7 +8,7 @@
 | SEO / GEO | 核对规范网址、语言回链、参数、问答和结构化数据 | 区分阻断、需核实、可优化和未检测项 |
 | 长期维护 | 手动巡检、查看询盘、审核多语言 FAQ | 上次巡检记录、待审问答及已通过记录 |
 
-[建站三种方案](docs/BUILD-OPTIONS.md) · [任务中心与联调记录](docs/TASKS.md) · [工作区架构](docs/ARCHITECTURE.md) · [KnowFrame 接入与技能](docs/KNOWFRAME.md)
+[建站任务、审批与回退](docs/SITE-BUILD-P0.md) · [建站三种方案](docs/BUILD-OPTIONS.md) · [任务中心与联调记录](docs/TASKS.md) · [工作区架构](docs/ARCHITECTURE.md) · [KnowFrame 接入与技能](docs/KNOWFRAME.md)
 
 ## 本地使用
 
@@ -45,10 +45,11 @@ pnpm site:maintain demo-industrial
 ```
 
 - `site:clone <urlOrHtmlPath>` 分析配色和区块，仅输出建议。后台建站向导会保存生成时的蓝图。
-- `site:provision <tenantId>` 重新生成并注册托管站点。域名已被其他站点使用时终止。
+- `site:build <tenantId>` 通过任务中心运行 1 个总控与 6 个角色，生成隔离候选。在企业画像中预览和验收，管理员批准后发布。
+- `site:provision <tenantId>` 沿用企业档案和已存蓝图在本地编译候选，不切换正式版本。
 - `site:audit <tenantId>` 校验档案与清单，存在阻断时返回非零。传入完整网址时检查爬虫返回的单页 HTML。
 - `site:maintain <tenantId>` 扫描清单链接并更新问答草稿。后台巡检另存最近一次摘要。
-- `site:eject <tenantId>` 在 `output-sites/` 写入独立工程骨架，重复导出会覆盖同名文件。独立版仍缺少完整渲染和询盘后端，不能直接用于交付。
+- `site:eject <tenantId>` 复验已获批准的正式版本，按运行编号保存至 `output-sites/<tenantId>/<runId>/site/`。现有导出内容与候选不一致时停止。
 
 ## 当前范围
 
