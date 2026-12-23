@@ -82,6 +82,9 @@ const heroNames: Record<DesignTokens["heroVariant"], string> = {
   split: "左右分栏",
   centered: "居中",
   banner: "通栏横幅",
+  "editorial-fullbleed": "全幅画册深底",
+  "bento-showcase": "拼盘网格",
+  "industrial-spec": "工业规格总览",
 };
 const cardNames: Record<DesignTokens["cardStyle"], string> = {
   bordered: "描边",

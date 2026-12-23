@@ -72,6 +72,9 @@ const HERO_LABELS: Record<TemplateSiteItem["design_tokens"]["heroVariant"], stri
   split: "左右分栏",
   centered: "居中构图",
   banner: "通栏横幅",
+  "editorial-fullbleed": "全幅画册深底",
+  "bento-showcase": "拼盘网格",
+  "industrial-spec": "工业规格总览",
 };
 
 const CARD_LABELS: Record<TemplateSiteItem["design_tokens"]["cardStyle"], string> = {

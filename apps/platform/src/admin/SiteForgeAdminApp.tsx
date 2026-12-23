@@ -18,12 +18,14 @@ import type { MenuProps } from "antd";
 import {
   ApartmentOutlined,
   AppstoreOutlined,
+  BgColorsOutlined,
   DashboardOutlined,
   DownOutlined,
   ExportOutlined,
   FileSearchOutlined,
   FormOutlined,
   GlobalOutlined,
+  IdcardOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
   ProfileOutlined,
@@ -33,6 +35,7 @@ import {
   SyncOutlined,
   TeamOutlined,
 } from "@ant-design/icons";
+import { SitePreview } from "./views/BuildControls";
 import type { SessionProfile, TenantSiteItem } from "@siteforge/contracts";
 import "./admin.css";
 import { AdminThemeProvider } from "./AdminThemeProvider";
@@ -56,6 +59,9 @@ import { MaintenanceFlywheelView } from "./views/MaintenanceFlywheelView";
 import { ReviewView } from "./views/ReviewView";
 import { TaskCenterView } from "./views/TaskCenterView";
 import { AccountsView } from "./views/AccountsView";
+import { EnterpriseProfileView } from "./views/EnterpriseProfileView";
+import { DesignStudioView } from "./views/DesignStudioView";
+import { MaterialIntakeDock } from "./views/MaterialIntakeDock";
 
 const PAGE_LABELS: Record<string, string> = {
   dashboard: "管理总览",
@@ -69,9 +75,13 @@ const PAGE_LABELS: Record<string, string> = {
   review: "智能复核",
   tasks: "任务中心",
   accounts: "租户账号管理",
+  profile: "企业画像",
+  studio: "可视化设计台",
 };
 
 const SITE_WORKSPACE_KEYS = new Set([
+  "profile",
+  "studio",
   "products",
   "inquiries",
   "seo-geo",
@@ -237,6 +247,8 @@ export function SiteForgeAdminApp() {
   ];
 
   const workspaceChildren: NonNullable<MenuProps["items"]> = [
+    { key: "profile", icon: <IdcardOutlined />, label: "企业画像" },
+    { key: "studio", icon: <BgColorsOutlined />, label: "可视化设计台" },
     {
       key: "products",
       icon: <ShoppingOutlined />,
@@ -422,18 +434,7 @@ export function SiteForgeAdminApp() {
               ) : null}
 
               {currentSiteObj && !isSiteWorkspace ? (
-                <Tooltip title={`打开 ${currentSiteObj.name} 独立站前台`}>
-                  <Button
-                    size="middle"
-                    icon={<ExportOutlined />}
-                    aria-label="打开前台预览"
-                    href={currentSiteObj.preview_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    前台预览
-                  </Button>
-                </Tooltip>
+                <SitePreview site={currentSiteObj} />
               ) : null}
 
               <span
@@ -519,16 +520,7 @@ export function SiteForgeAdminApp() {
 
               {!publicScope && currentSiteObj ? (
                 <div className="site-context-actions">
-                  <Button
-                    size="small"
-                    icon={<ExportOutlined />}
-                    href={currentSiteObj.preview_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    disabled={!currentSiteObj.pages_count}
-                  >
-                    打开前台预览
-                  </Button>
+                  <SitePreview site={currentSiteObj} small />
                 </div>
               ) : null}
             </div>
@@ -563,6 +555,21 @@ export function SiteForgeAdminApp() {
                 onNavigate={setActiveKey}
               />
             ) : null}
+            {activeKey === "profile" ? (currentSiteObj ? (
+              <EnterpriseProfileView
+                key={selectedSite}
+                slug={selectedSite}
+                previewUrl={currentSiteObj.preview_url}
+                onSiteChanged={() => void refreshAuthorizedSites()}
+              />
+            ) : <p>暂无可查看画像的授权站点</p>) : null}
+            {activeKey === "studio" ? (currentSiteObj ? (
+              <DesignStudioView
+                key={selectedSite}
+                slug={selectedSite}
+                onNavigate={setActiveKey}
+              />
+            ) : <p>暂无可编辑设计的授权站点</p>) : null}
             {activeKey === "products" ? (
               <ProductsDossierView selectedSiteSlug={selectedSite} />
             ) : null}
@@ -587,6 +594,9 @@ export function SiteForgeAdminApp() {
             {activeKey === "accounts" && isAdmin ? <AccountsView /> : null}
           </main>
         </div>
+        {isAdmin ? (
+          <MaterialIntakeDock onNavigateToSites={() => setActiveKey("sites")} />
+        ) : null}
       </div>
     </AdminThemeProvider>
   );

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
   Button,
@@ -28,7 +28,13 @@ import {
   message,
 } from "antd";
 import {
-  MATERIAL_BATCH_MIB, MATERIAL_DOCUMENTS_MIB, MATERIAL_FILE_MIB, MATERIAL_FILES, materialUploadSizeError,
+  INTAKE_ACCEPTED_EXTENSIONS,
+  INTAKE_BATCH_MIB,
+  INTAKE_EXTRACTED_BUDGET_MIB,
+  INTAKE_MAX_NORMALIZED_FILES,
+  INTAKE_MAX_UPLOAD_FILES,
+  INTAKE_SINGLE_DOC_MIB,
+  materialIntakeUploadSizeError,
 } from "../../lib/material-upload-limits";
 import type { FormRule, TableProps, UploadFile, UploadProps } from "antd";
 import {
@@ -65,10 +71,20 @@ import {
   fetchSiteSupplement,
   fetchSites,
   fetchTemplateSites,
-  parseMaterials,
   setSelectedSiteSlug,
 } from "../api";
 import { MaterialsReview } from "./MaterialsReview";
+import { MaterialIntakeWorkbench } from "./MaterialIntakeWorkbench";
+import {
+  cancelActiveMaterialIntake,
+  clearActiveIntake,
+  confirmIntakeDirectoryAndExtract,
+  consumeAutoBuildFlag,
+  launchBackgroundMaterialIntake,
+  setIntakeWizardModalOpen,
+  useMaterialIntakeState,
+} from "../intake-coordinator";
+import { SitePreview, BuildProgress } from "./BuildControls";
 import { BuildRunTimeline } from "./BuildRunTimeline";
 import {
   ReferenceStylePreview,
@@ -107,6 +123,7 @@ interface BuilderFormValues {
 interface ParsedMaterials {
   result: MaterialsParseResult;
   signature: string;
+  intakeId?: string;
 }
 
 const languages: { label: string; value: SiteLocale }[] = [
@@ -138,7 +155,7 @@ const nextLabels = [
   "生成站点",
 ];
 
-const ACCEPTED_EXTENSIONS = [".zip", ".md", ".markdown", ".txt", ".csv", ".json", ".pdf", ".docx"];
+const ACCEPTED_EXTENSIONS: readonly string[] = INTAKE_ACCEPTED_EXTENSIONS;
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 
 /** 核对企业、参数与参考页，生成后进入当前站点的检查工作区。 */
@@ -160,6 +177,24 @@ export function SitesAndBuilderView({
   const [createOpen, setCreateOpen] = useState(false);
   const [step, setStep] = useState(0);
   const [created, setCreated] = useState<TenantSiteItem | null>(null);
+  const trackKey = "siteforge:builds:" + session.username;
+  const [pending, setPending] = useState<Record<string, string>>({});
+  useEffect(() => {
+    if (!isAdmin) return;
+    try { setPending(JSON.parse(sessionStorage.getItem(trackKey) || "{}")); } catch { setPending({}); }
+  }, [isAdmin, trackKey]);
+
+  /** 新站登记前按任务号追踪，刷新页面后可恢复。 */
+  function trackBuild(tenant: string, id?: string) {
+    setPending(previous => {
+      const next = { ...previous };
+      if (id) next[tenant] = id;
+      else delete next[tenant];
+      try { sessionStorage.setItem(trackKey, JSON.stringify(next)); } catch { /* 仅保留当前页进度 */ }
+      return next;
+    });
+  }
+
   const [submitError, setSubmitError] = useState("");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [buildRunSlug, setBuildRunSlug] = useState<string | null>(null);
@@ -170,6 +205,15 @@ export function SitesAndBuilderView({
   const [manualText, setManualText] = useState("");
   const [parsing, setParsing] = useState(false);
   const [parsed, setParsed] = useState<ParsedMaterials | null>(null);
+  const intake = useMaterialIntakeState();
+  const syncedUploadIdRef = useRef<string>("");
+  const intakeRunning =
+    Boolean(intake.upload?.active) ||
+    intake.job?.stage === "uploading" ||
+    intake.job?.stage === "scanning" ||
+    intake.job?.stage === "normalizing" ||
+    intake.job?.stage === "vision_ocr" ||
+    intake.job?.stage === "extracting_draft";
   const [overrides, setOverrides] = useState<DesignOverrides>({});
   const [templateSites, setTemplateSites] = useState<TemplateSiteItem[]>([]);
   const locales = Form.useWatch("locales", form) ?? [];
@@ -188,16 +232,23 @@ export function SitesAndBuilderView({
       manualText.trim(),
     [fileList, manualText]
   );
-  const materialsStale = !!parsed && parsed.signature !== signature;
+  const materialsStale =
+    !!parsed &&
+    parsed.signature !== signature &&
+    parsed.result.upload_id !== intake.job?.parse_result?.upload_id;
   const draft = parsed?.result.draft ?? null;
   const pendingPreview =
     draft && !materialsStale
       ? previewPendingFacts(mergeFacts(draft, watchedFacts ?? {}), locales, defaultLocale)
       : null;
   const materialsBlocker = !parsed
-    ? "请先上传资料或粘贴文本，然后点击「解析资料」。"
+    ? intake.job?.stage === "ready_for_review"
+      ? "可读目录树已就绪，请在上方目录工作台点击「确认可读目录」后再继续。"
+      : intakeRunning
+        ? "资料正在后台处理中，可随时收起到后台操作其他功能。"
+        : "请先导入资料包或粘贴文本，转译为可读目录树并确认。"
     : materialsStale
-      ? "资料已变更，请重新解析后再继续。"
+      ? "待上传文件列表已变更，请重新导入转译后再继续。"
       : (pendingPreview?.blocker ?? "");
   const pendingFacts = pendingPreview?.pending ?? [];
   const wizardPreview =
@@ -251,6 +302,41 @@ export function SitesAndBuilderView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialReferenceUrl, isAdmin]);
 
+  useEffect(() => {
+    setIntakeWizardModalOpen(createOpen);
+  }, [createOpen]);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    const onOpenWorkbench = () => {
+      setCreateOpen(true);
+      if (step === 0 && intake.job) setStep(1);
+    };
+    window.addEventListener("siteforge-open-intake-workbench", onOpenWorkbench);
+    return () => window.removeEventListener("siteforge-open-intake-workbench", onOpenWorkbench);
+  }, [isAdmin, intake.job, step]);
+
+  useEffect(() => {
+    const pr = intake.job?.parse_result;
+    if (!intake.job || intake.job.stage !== "draft_ready" || !pr) return;
+    if (syncedUploadIdRef.current === pr.upload_id) return;
+    syncedUploadIdRef.current = pr.upload_id;
+    setParsed({ result: pr, signature, intakeId: intake.job.intake_id });
+    prefillFacts(pr.draft);
+    const shouldAutoBuild = consumeAutoBuildFlag();
+    const failed = pr.files.filter((file) => file.status === "failed").length;
+    messageApi.success(
+      `已从可读目录提取 ${pr.draft.products.length} 款产品` +
+        (failed ? `，${failed} 个文件未提取成功` : "")
+    );
+    if (shouldAutoBuild) {
+      window.setTimeout(() => {
+        void triggerAutoBuildAfterConfirm(pr, intake.job!.intake_id);
+      }, 60);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [intake.job?.stage, intake.job?.parse_result?.upload_id]);
+
   const filteredSites = sites.filter((site) =>
     [site.name, site.slug, site.domain]
       .join(" ")
@@ -295,6 +381,8 @@ export function SitesAndBuilderView({
       setParsed(null);
       setOverrides({});
       setSubmitError("");
+      syncedUploadIdRef.current = "";
+      clearActiveIntake();
     }
   };
 
@@ -305,7 +393,7 @@ export function SitesAndBuilderView({
       messageApi.warning(`${file.name}：不支持该格式，请把资料文件夹压缩成 .zip，或上传 ${ACCEPTED_EXTENSIONS.slice(1).join(" ")}`);
       return Upload.LIST_IGNORE;
     }
-    const sizeError = materialUploadSizeError([file]);
+    const sizeError = materialIntakeUploadSizeError([file]);
     if (sizeError) {
       messageApi.warning(sizeError);
       return Upload.LIST_IGNORE;
@@ -316,13 +404,13 @@ export function SitesAndBuilderView({
   /** 维护待上传文件列表，超出数量或总大小时保留先选的文件。 */
   const changeFiles: UploadProps["onChange"] = ({ fileList: next }) => {
     let kept = next;
-    if (kept.length > MATERIAL_FILES) {
-      kept = kept.slice(0, MATERIAL_FILES);
-      messageApi.warning({ key: "materials-count", content: `最多上传 ${MATERIAL_FILES} 个文件，多出的文件未加入` });
+    if (kept.length > INTAKE_MAX_UPLOAD_FILES) {
+      kept = kept.slice(0, INTAKE_MAX_UPLOAD_FILES);
+      messageApi.warning({ key: "materials-count", content: `最多直接拖入 ${INTAKE_MAX_UPLOAD_FILES} 个文件，更多文件请打包成 .zip 上传` });
     }
     const withinTotal: UploadFile[] = [];
     for (const file of kept) {
-      const error = materialUploadSizeError([...withinTotal, file]);
+      const error = materialIntakeUploadSizeError([...withinTotal, file]);
       if (error) {
         messageApi.warning({ key: "materials-total", content: error + "，多出的文件未加入" });
       } else {
@@ -332,36 +420,83 @@ export function SitesAndBuilderView({
     setFileList(withinTotal);
   };
 
-  /** 上传并解析资料，结果替换之前的草稿并预填必填信息。 */
+  /** 启动后台非阻塞流式上传与全格式可读目录树转译（先停在可读目录树预览等待确认）。 */
   const runParse = async () => {
     const files = fileList
       .map((file) => file.originFileObj)
       .filter((file): file is NonNullable<typeof file> => !!file);
     if (!files.length && !manualText.trim()) {
-      messageApi.warning("请先选择文件或粘贴资料文本");
+      messageApi.warning("请先选择压缩包/资料文件或粘贴资料文本");
       return;
     }
-    const sizeError = materialUploadSizeError(files, manualText.trim() ? new TextEncoder().encode(manualText).length : 0);
+    const sizeError = materialIntakeUploadSizeError(
+      files,
+      manualText.trim() ? new TextEncoder().encode(manualText).length : 0
+    );
     if (sizeError) {
       messageApi.warning(sizeError);
       return;
     }
     setParsing(true);
     try {
-      const result = await parseMaterials(files, manualText);
-      setParsed({ result, signature });
-      prefillFacts(result.draft);
-      const failed = result.files.filter((file) => file.status === "failed").length;
-      messageApi.success(
-        `已解析 ${result.draft.products.length} 个产品` +
-          (failed ? `，${failed} 个文件解析失败` : "") +
-          (result.skipped.length ? `，跳过 ${result.skipped.length} 个文件` : "")
-      );
+      setParsed(null);
+      syncedUploadIdRef.current = "";
+      await launchBackgroundMaterialIntake({
+        files,
+        manualText,
+      });
+      messageApi.info("已启动后台流式导入与可读目录转译，期间可随时收起窗口操作其他功能");
     } catch (err) {
-      messageApi.error(err instanceof Error ? err.message : "资料解析失败");
+      messageApi.error(err instanceof Error ? err.message : "创建资料工作区失败");
     } finally {
       setParsing(false);
     }
+  };
+
+  /** 在可读目录树中点击「确认目录，生成核对草稿」。 */
+  const handleConfirmExtractOnly = async (selectedPaths: string[]) => {
+    try {
+      await confirmIntakeDirectoryAndExtract({ selectedPaths, autoBuild: false });
+    } catch (err) {
+      messageApi.error(err instanceof Error ? err.message : "确认可读目录失败");
+    }
+  };
+
+  /** 在可读目录树中点击「确认可读目录并开始建站」：校验站点标识与域名后自动串联提取与建站。 */
+  const handleConfirmAndStartBuild = async (selectedPaths: string[]) => {
+    try {
+      await form.validateFields(stepFields[0]);
+    } catch {
+      setStep(0);
+      messageApi.warning("请先填写第 1 步的站点标识 (Slug) 与正式域名，再回到公司资料点击确认开始建站");
+      return;
+    }
+    try {
+      await confirmIntakeDirectoryAndExtract({ selectedPaths, autoBuild: true });
+    } catch (err) {
+      messageApi.error(err instanceof Error ? err.message : "确认可读目录失败");
+    }
+  };
+
+  /** 当「确认可读目录并开始建站」完成事实提取后，若必填主体齐备则直接发起建站。 */
+  const triggerAutoBuildAfterConfirm = async (
+    parseResult: MaterialsParseResult,
+    intakeId: string
+  ) => {
+    const currentValues = form.getFieldsValue(true);
+    const merged = mergeFacts(parseResult.draft, currentValues);
+    const check = previewPendingFacts(
+      merged,
+      currentValues.locales ?? ["en", "zh"],
+      currentValues.default_locale
+    );
+    if (check.blocker) {
+      setCreateOpen(true);
+      setStep(1);
+      messageApi.warning(`可读目录已提取完毕：${check.blocker}`);
+      return;
+    }
+    await submit(parseResult, intakeId);
   };
 
   /** 用资料草稿中识别到的事实覆盖必填信息，未识别的项保留已填写内容。 */
@@ -403,8 +538,13 @@ export function SitesAndBuilderView({
   };
 
   /** 合并人工补全的事实后提交建站请求。 */
-  const submit = async () => {
-    if (!parsed) return;
+  const submit = async (
+    overrideResult?: MaterialsParseResult,
+    overrideIntakeId?: string
+  ) => {
+    const activeResult = overrideResult ?? parsed?.result;
+    const activeIntakeId = overrideIntakeId ?? parsed?.intakeId;
+    if (!activeResult) return;
     const formValues: BuilderFormValues = form.getFieldsValue(true);
     const design = Object.fromEntries(
       Object.entries(overrides).filter(([, value]) => typeof value === "string" && HEX_COLOR.test(value))
@@ -415,14 +555,30 @@ export function SitesAndBuilderView({
       locales: formValues.locales,
       default_locale: formValues.default_locale,
       reference_url: formValues.reference_url?.trim() || undefined,
-      upload_id: parsed.result.upload_id,
-      materials: mergeFacts(parsed.result.draft, formValues),
+      upload_id: activeResult.upload_id,
+      ...(activeIntakeId ? { intake_id: activeIntakeId } : {}),
+      materials: mergeFacts(activeResult.draft, formValues),
       design_overrides: Object.keys(design).length ? design : undefined,
     };
     setSaving(true);
     setSubmitError("");
     try {
       const result = await createSiteFromMaterials(input);
+      if ("task" in result) {
+        trackBuild(result.task.tenant, result.task.id);
+        setCreateOpen(false);
+        setStep(0);
+        form.resetFields();
+        setParsed(null);
+        setPreview(null);
+        setFileList([]);
+        setOverrides({});
+        setManualText("");
+        syncedUploadIdRef.current = "";
+        clearActiveIntake();
+        messageApi.success("任务已排队，可在站点列表查看进度");
+        return;
+      }
       setCreated(result);
       setStep(4);
       setKeyword("");
@@ -431,6 +587,7 @@ export function SitesAndBuilderView({
         ...prev.filter((site) => site.slug !== result.slug),
       ]);
       setSelectedSiteSlug(result.slug);
+      clearActiveIntake();
       onSiteChanged();
     } catch (err) {
       const text = err instanceof Error ? err.message : "生成失败，请稍后重试";
@@ -442,16 +599,16 @@ export function SitesAndBuilderView({
   };
 
   /** 按 SHA-256 指纹增量同步工作区内的双态独立站工程，自动保护人工定制文件。 */
-  const handleEject = async (slug: string) => {
+  const handleEject = async (slug: string, action: "sync" | "export" = "sync") => {
     try {
       setEjectingSlug(slug);
-      const res = await ejectSiteRepo(slug);
+      const res = await ejectSiteRepo(slug, { action });
       const customNote =
         res.skipped_customized_files.length > 0
           ? `，已保护跳过 ${res.skipped_customized_files.length} 个定制文件`
           : "";
       messageApi.success(
-        `已同步双态独立站（更新 ${res.updated_files.length} 个文件${customNote}）`
+        action === "export" ? "已导出正式版至 " + res.output_dir : `已同步双态独立站（更新 ${res.updated_files.length} 个文件${customNote}）`
       );
       await loadSites();
     } catch (err) {
@@ -570,16 +727,7 @@ export function SitesAndBuilderView({
       width: isAdmin ? 320 : 240,
       render: (_, item) => (
         <Space size={6} wrap>
-          <Button
-            size="small"
-            icon={<EyeOutlined />}
-            href={item.preview_url}
-            target="_blank"
-            rel="noopener noreferrer"
-            disabled={!item.pages_count}
-          >
-            预览
-          </Button>
+          <SitePreview site={item} small />
           <Button
             size="small"
             onClick={() => visit(item.slug, "products")}
@@ -614,7 +762,7 @@ export function SitesAndBuilderView({
               description={
                 "同步最新母版与 site.json 至 workspaces/" +
                 item.slug +
-                "/site；已人工定制的模板文件将被自动保护不覆盖。"
+                "/site。保留人工定制文件，正式站不受影响。"
               }
               onConfirm={() => handleEject(item.slug)}
               okText="增量同步"
@@ -630,6 +778,8 @@ export function SitesAndBuilderView({
               </Button>
             </Popconfirm>
           )}
+          {isAdmin && <Button size="small" disabled={!!ejectingSlug || !item.published}
+            onClick={() => void handleEject(item.slug, "export")}>导出正式版</Button>}
         </Space>
       ),
     },
@@ -672,6 +822,17 @@ export function SitesAndBuilderView({
         )}
       </div>
 
+      {isAdmin && Object.entries(pending).map(([tenant, id]) => <BuildProgress key={id} job={{ tenant, id }}
+        onDismiss={() => trackBuild(tenant)} onRetry={next => trackBuild(tenant, next)}
+        onFinish={task => {
+          if (task.state !== "complete") return;
+          trackBuild(tenant);
+          setKeyword("");
+          setSelectedSiteSlug(tenant);
+          void fetchSites().then(setSites).catch(() => messageApi.warning("站点列表刷新失败，请重试"));
+          onSiteChanged();
+          messageApi.success(tenant + " 已生成候选，请查看建站过程并复验");
+        }} />)}
       <Card className="panel-card sf-intake-card">
         <div className="sf-toolbar">
           <div className="sf-toolbar-title">
@@ -717,10 +878,17 @@ export function SitesAndBuilderView({
 
       {isAdmin && (
         <Modal
-          title="新建企业独立站"
+          title={
+            <Space size={10} wrap>
+              <span>新建企业独立站</span>
+              {intakeRunning && (
+                <Tag color="processing">后台预处理运行中 · 可随时关窗操作其他页面</Tag>
+              )}
+            </Space>
+          }
           open={createOpen}
           onCancel={closeBuilder}
-          width={820}
+          width={step === 1 && intake.job ? 1080 : 840}
           keyboard={!saving}
           maskClosable={false}
           closable={!saving}
@@ -731,16 +899,21 @@ export function SitesAndBuilderView({
               <Button onClick={closeBuilder}>返回站点列表</Button>
             ) : (
               <Space wrap>
+                {intakeRunning && (
+                  <Button onClick={() => setCreateOpen(false)}>
+                    收起到后台运行
+                  </Button>
+                )}
                 <Button
-                  disabled={busy}
+                  disabled={saving}
                   onClick={step === 0 ? closeBuilder : () => setStep(step - 1)}
                 >
-                  {step === 0 ? "取消" : "上一步"}
+                  {step === 0 ? "关闭" : "上一步"}
                 </Button>
                 <Button
                   type="primary"
                   loading={saving}
-                  disabled={parsing || cloning}
+                  disabled={parsing || cloning || (step === 1 && !parsed)}
                   onClick={advance}
                 >
                   {nextLabels[step]}
@@ -860,12 +1033,9 @@ export function SitesAndBuilderView({
                 <p className="ant-upload-drag-icon">
                   <InboxOutlined />
                 </p>
-                <p className="ant-upload-text">点击或拖入资料压缩包（把公司资料文件夹压缩成 .zip）</p>
+                <p className="ant-upload-text">点击或拖入大型企业资料压缩包（支持 ~200 MB .zip 及多级子文件夹）</p>
                 <p className="ant-upload-hint">
-                  压缩包可包含子文件夹，会解析其中的 Markdown、TXT、CSV、JSON、PDF、Word (.docx)，并自动提取高清产品/车间图片 (.jpg/.png/.webp) 作为站点配图；Excel、PPT 等会跳过并在结果中列出。单个 ZIP 和每批上传总量均不超过 {MATERIAL_BATCH_MIB} MB。解压后单个文件不超过 {MATERIAL_FILE_MIB} MB，累计最多提取 100 MB，一次最多解析 20 个文档。
-                </p>
-                <p className="ant-upload-hint">
-                  也可直接上传单个文件（如待补充资料.md），单个不超过 {MATERIAL_FILE_MIB} MB，普通文件与粘贴文本合计不超过 {MATERIAL_DOCUMENTS_MIB} MB。
+                  后台非阻塞流式处理：自动将 PDF（含纯图片扫描件视觉大模型直接识图）、Word (.docx)、Excel (.xlsx)、PPT (.pptx)、Markdown/TXT/CSV（自动兼容 GBK）及图片文件夹，按 1:1 原始层级转译为可直接读取的文件与目录树。整批上限 {INTAKE_BATCH_MIB} MB，单本画册 PDF 上限 {INTAKE_SINGLE_DOC_MIB} MB，解压总预算 {INTAKE_EXTRACTED_BUDGET_MIB} MB，最多转译 {INTAKE_MAX_NORMALIZED_FILES} 个文件。
                 </p>
               </Upload.Dragger>
               <div className="sf-materials-hint">
@@ -920,20 +1090,33 @@ export function SitesAndBuilderView({
               <div className="sf-intake-row" style={{ marginTop: 14 }}>
                 <span className="muted-text" style={{ fontSize: 12.5 }}>
                   {parsed
-                    ? `草稿有效期至 ${new Date(parsed.result.expires_at).toLocaleString("zh-CN")}，重新解析会替换当前结果。`
-                    : "解析只生成草稿，生成站点前不会写入企业档案。"}
+                    ? `草稿有效期至 ${new Date(parsed.result.expires_at).toLocaleString("zh-CN")}；可读目录树将在建站时一并归档至站点工作区。`
+                    : "第一步先将所有文件处理为可直接读取的文件与目录树并停在预览界面，点击确认后再开始建站。"}
                 </span>
                 <Button
                   type="primary"
-                  ghost
+                  ghost={Boolean(intake.job)}
                   icon={<FileSearchOutlined />}
                   loading={parsing}
-                  disabled={saving || (!fileList.length && !manualText.trim())}
+                  disabled={saving || intakeRunning || (!fileList.length && !manualText.trim())}
                   onClick={runParse}
                 >
-                  {parsed ? "重新解析" : "解析资料"}
+                  {intake.job ? "重新导入并转译可读目录" : "导入并转译为可读目录"}
                 </Button>
               </div>
+
+              {intake.job && (
+                <MaterialIntakeWorkbench
+                  job={intake.job}
+                  tree={intake.tree}
+                  events={intake.events}
+                  upload={intake.upload}
+                  onMinimizeToBackground={() => setCreateOpen(false)}
+                  onCancel={() => void cancelActiveMaterialIntake()}
+                  onConfirmExtractOnly={(paths) => void handleConfirmExtractOnly(paths)}
+                  onConfirmAndStartBuild={(paths) => void handleConfirmAndStartBuild(paths)}
+                />
+              )}
 
               {parsed && materialsBlocker && (
                 <Alert
@@ -1245,26 +1428,18 @@ export function SitesAndBuilderView({
                 />
               )}
               <p className="muted-text" style={{ fontSize: 12.5, marginTop: 12 }}>
-                生成后站点会立即注册到 SSR 集群并生成多语言 Sitemap；正式域名解析可以之后再切换。
+                系统将生成多语言候选并预留域名。通过核验且管理员批准后，正式站才会对外可见。
               </p>
             </div>
           </Form>
 
           {created && (
             <Result
-              status="success"
-              title={`${created.name} 已编译生成`}
-              subTitle={`已生成工作区 workspaces/${created.slug}/（含 dossier/ 企业资料与 site/ 双态裁剪独立站，共 ${created.pages_count} 个预编译页面），可随时拷至任意外部服务独立运行。`}
+              status={created.build_outcome === "blocked" ? "warning" : "success"}
+              title={created.name + " 已生成候选"}
+              subTitle={"共 " + created.pages_count + " 个页面。请核验资料和浏览器效果，正式站尚未发布。"}
               extra={[
-                <Button
-                  key="preview"
-                  href={created.preview_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  icon={<EyeOutlined />}
-                >
-                  打开前台预览
-                </Button>,
+                <SitePreview key="preview" site={created} />,
                 ...(created.pending_facts?.length
                   ? [
                       <Button
@@ -1277,7 +1452,7 @@ export function SitesAndBuilderView({
                     ]
                   : []),
                 <Button key="build-run" onClick={() => setBuildRunSlug(created.slug)}>
-                  查看六类职责建站过程
+                  查看七类职责建站过程
                 </Button>,
                 <Button
                   key="check"
@@ -1355,7 +1530,7 @@ export function SitesAndBuilderView({
         open={!!buildRunSlug}
         onClose={() => setBuildRunSlug(null)}
       >
-        {buildRunSlug ? <BuildRunTimeline slug={buildRunSlug} /> : null}
+        {buildRunSlug ? <BuildRunTimeline slug={buildRunSlug} key={buildRunSlug} onChange={() => { void fetchSites().then(setSites).catch(() => undefined); onSiteChanged(); }} /> : null}
       </Drawer>
 
       {isAdmin && (

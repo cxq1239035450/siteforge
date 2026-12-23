@@ -11,14 +11,14 @@ import { useSiteWorkspace } from "./useSiteWorkspace";
 import "./task-center.css";
 
 const success = {
-  cancel: "任务已取消", retry: "已提交重试请求", configure: "本站配额已更新", probe: "连通性检查已完成",
+  pause: "已暂停建站", resume: "已恢复建站", cancel: "任务已取消", retry: "已提交重试请求", configure: "本站配额已更新", probe: "连通性检查已完成",
 };
 const stateOptions = [
   { value: "all", label: "全部状态" },
   ...Object.entries(taskStates).map(([value, { label }]) => ({ value, label })),
 ];
 const kindOptions = [
-  { value: "all", label: "全部类型" }, { value: "review", label: "智能复核" }, { value: "crawl", label: "网页抓取" },
+  { value: "all", label: "全部类型" }, { value: "build", label: "站点生成" }, { value: "review", label: "智能复核" }, { value: "crawl", label: "网页抓取" },
 ];
 const pageSize = 10;
 type ManualAction = Extract<TaskAction, { id: string }>;
@@ -34,9 +34,10 @@ function hasActiveTask({ tasks }: TaskCenter) {
   return tasks.some(task => task.state === "queued" || task.state === "running");
 }
 
-/** 抓取同步执行，只有复核任务支持管理员手动取消和重试。 */
+/** 建站可暂停、继续与取消，复核可取消与重试。 */
 function manualAction(task: TaskItem): ManualAction["action"] | undefined {
-  if (task.kind !== "review") return;
+  if (task.kind === "crawl") return;
+  if (task.state === "paused") return "cancel";
   if (task.state === "queued" || task.state === "running") return "cancel";
   if (task.state === "failed" || task.state === "cancelled") return "retry";
 }
@@ -62,7 +63,8 @@ export function TaskCenterView({ slug, isAdmin, onNavigate }: TaskCenterViewProp
     if (!isAdmin || !data?.enabled || writing) return false;
     if ("id" in input) {
       const task = data.tasks.find(item => item.id === input.id && item.tenant === slug);
-      if (!task || manualAction(task) !== input.action) return false;
+      if (!task || (input.action === "pause" || input.action === "resume"
+        ? task.kind !== "build" : manualAction(task) !== input.action)) return false;
     }
     if (!await submit(input)) return false;
     void toast.success(success[input.action]);
@@ -86,7 +88,7 @@ export function TaskCenterView({ slug, isAdmin, onNavigate }: TaskCenterViewProp
   const visible = filtered.slice((current - 1) * pageSize, current * pageSize);
   const refreshLabel = updatedAt?.toLocaleTimeString("zh-CN", { hour12: false });
   const exhausted = !!data.usage && data.usage.used >= data.usage.limit;
-  const reviewing = data.tasks.some(task => manualAction(task) === "cancel");
+  const reviewing = data.tasks.some(task => task.kind === "review" && manualAction(task) === "cancel");
 
   return <div className="task-center">
     {context}
@@ -94,7 +96,7 @@ export function TaskCenterView({ slug, isAdmin, onNavigate }: TaskCenterViewProp
       <div>
         <h1>任务中心</h1>
         <p>{publicScope ? "查看蓝图预览和未指定站点的外部审计记录与用量。平台公共采集单独计算配额。"
-          : "查看本站的抓取和复核进度、历史结果与服务用量。"}{!isAdmin && "当前账号仅可查看。"}</p>
+          : "查看本站的建站、抓取和复核进度、历史结果与服务用量。"}{!isAdmin && "当前账号仅可查看。"}</p>
       </div>
       <Space wrap>
         <Button icon={<ReloadOutlined />} onClick={refresh} loading={reading} disabled={writing}>刷新</Button>
@@ -128,7 +130,7 @@ export function TaskCenterView({ slug, isAdmin, onNavigate }: TaskCenterViewProp
           <ul className="task-list">
             {visible.map(task => {
               const action = isAdmin && manualAction(task);
-              const blocked = action === "retry" && (reviewing || exhausted);
+              const blocked = action === "retry" && ((task.kind === "review" && reviewing) || exhausted);
               return <li key={task.id} className="task-row">
                 <div className="task-summary">
                   <div className="task-name"><TaskStatus state={task.state} /><strong>{taskTitle(task)}</strong></div>
@@ -143,6 +145,10 @@ export function TaskCenterView({ slug, isAdmin, onNavigate }: TaskCenterViewProp
                 <div>
                   <Space wrap>
                     <Button onClick={() => setSelectedId(task.id)}>详情</Button>
+                    {task.build && action === "cancel" && <Button disabled={writing || !!error}
+                      onClick={() => void act({ id: task.id, action: task.state === "paused" ? "resume" : "pause" })}>
+                      {task.state === "paused" ? "继续" : "暂停"}
+                    </Button>}
                     {action && <Button danger={action === "cancel"} disabled={writing || blocked || !!error}
                       onClick={() => setConfirmation({ action, id: task.id })}>
                       {action === "cancel" ? "取消" : "重试"}
@@ -157,9 +163,9 @@ export function TaskCenterView({ slug, isAdmin, onNavigate }: TaskCenterViewProp
           align="end" hideOnSinglePage simple showSizeChanger={false} />
       </Card>
       {selected && <TaskDetails task={selected} isAdmin={isAdmin} onClose={() => setSelectedId("")} />}
-      {isAdmin && confirmation && <Modal open title={retry ? "重试复核任务？" : "取消复核任务？"}
+      {isAdmin && confirmation && <Modal open title={retry ? "重试任务？" : "取消任务？"}
         okText={retry ? "确认重试" : "确认取消"} cancelText="返回"
-        okButtonProps={{ danger: !retry, disabled: conflict || !!error || (retry && (reviewing || exhausted)) }}
+        okButtonProps={{ danger: !retry, disabled: conflict || !!error || (retry && ((target?.kind === "review" && reviewing) || exhausted)) }}
         confirmLoading={writing} onCancel={() => { if (!writing) setConfirmation(undefined); }}
         onOk={() => void act(confirmation)}>
         {target && <p>{slug} · {taskTitle(target)} · 版本 {target.revision.slice(0, 8)}</p>}

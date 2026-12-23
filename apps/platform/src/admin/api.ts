@@ -6,21 +6,36 @@ import type {
   CreateSiteFromDossierInput,
   CreateSiteFromMaterialsInput,
   CreateTenantAccountInput,
+  DesignStudioSaveRequest,
+  DesignStudioState,
+  EnterpriseProfile,
   LoginParams,
+  ProfileFactSaveRequest,
+  ProfileFactSaveResult,
+  ProfileExtractScope,
+  ProfileFactSuggestions,
   LoginResult,
   MaintenanceExecutionSummary,
+  CreateMaterialIntakeInput,
+  MaterialIntakeAction,
+  MaterialIntakeDetail,
+  MaterialIntakeJob,
+  MaterialIntakePreviewPayload,
   MaterialsParseResult,
   SessionProfile,
   SiteAuditPayload,
-  SiteBuildRun,
+  SiteBuildRun, BuildDecision, BuildInspection, BuildJobReceipt, BuildPreview, BuildSubmit, BuildVersions, TaskItem,
   SiteInquiryCollection,
+  SiteOptimizeHistory,
+  SiteOptimizeRequest,
+  SiteOptimizeTurn,
   SiteProductsPayload,
   SiteSupplementPayload,
   TemplateSiteCatalog,
   TenantAccountItem,
   TenantSiteItem,
   WorkspaceSnapshot,
-  WorkspaceSyncResult,
+  WorkspaceSyncResult, WorkspaceOperation,
   ReviewRequest,
   ReviewWorkspace,
   TaskAction,
@@ -162,8 +177,8 @@ export function fetchSites(): Promise<TenantSiteItem[]> {
 /** 根据模板与企业资料自动化生成并开通新独立站。 */
 export function createSite(
   input: CreateSiteFromDossierInput
-): Promise<TenantSiteItem> {
-  return requestAdmin<TenantSiteItem>("/api/admin/sites", {
+): Promise<TenantSiteItem | BuildJobReceipt> {
+  return requestAdmin<TenantSiteItem | BuildJobReceipt>("/api/admin/sites", {
     method: "POST",
     body: JSON.stringify(input),
   });
@@ -186,8 +201,8 @@ export function parseMaterials(
 /** 以核对后的公司资料与模板站点设计生成并开通新独立站。 */
 export function createSiteFromMaterials(
   input: CreateSiteFromMaterialsInput
-): Promise<TenantSiteItem> {
-  return requestAdmin<TenantSiteItem>("/api/admin/sites", {
+): Promise<TenantSiteItem | BuildJobReceipt> {
+  return requestAdmin<TenantSiteItem | BuildJobReceipt>("/api/admin/sites", {
     method: "POST",
     body: JSON.stringify(input),
   });
@@ -196,7 +211,7 @@ export function createSiteFromMaterials(
 /** 按受管文件 SHA-256 指纹增量同步目标工作区内的双态企业独立站工程。 */
 export function ejectSiteRepo(
   slug: string,
-  options: { force?: boolean } = {}
+  options: WorkspaceOperation = { action: "export" }
 ): Promise<WorkspaceSyncResult> {
   return requestAdmin<WorkspaceSyncResult>(
     `/api/admin/sites/${encodeURIComponent(slug)}/eject`,
@@ -245,11 +260,141 @@ export function fetchSiteSupplement(slug: string): Promise<SiteSupplementPayload
   );
 }
 
-/** 获取站点最近一次建站总控记录（六类职责执行、返工与遗留问题）。 */
+/** 获取站点最近一次建站总控记录（七类职责执行、返工与遗留问题）。 */
 export function fetchSiteBuildRun(slug: string): Promise<SiteBuildRun> {
   return requestAdmin<SiteBuildRun>(
     `/api/admin/sites/${encodeURIComponent(slug)}/build-run`,
     { cache: "no-store" }
+  );
+}
+
+/** 获取站点企业画像：公司信息、证据覆盖、版式配色与最近一次建站过程。 */
+export function fetchEnterpriseProfile(slug: string): Promise<EnterpriseProfile> {
+  return requestAdmin<EnterpriseProfile>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/profile`,
+    { cache: "no-store" }
+  );
+}
+
+/** 管理员按企业画像重新跑完整七类职责建站。 */
+export function rebuildSiteFromProfile(slug: string, input: BuildSubmit = {}) {
+  return requestAdmin<SiteBuildRun | BuildJobReceipt>(
+    "/api/admin/sites/" + encodeURIComponent(slug) + "/build-run",
+    { method: "POST", body: JSON.stringify(input) }
+  );
+}
+
+/** 按站点隔离历史、任务查询和审批操作。 */
+function versionsPath(slug: string) {
+  return "/api/admin/sites/" + encodeURIComponent(slug) + "/build-versions";
+}
+
+/** 读取候选历史及当前发布指针。 */
+export function fetchBuildVersions(slug: string) {
+  return requestAdmin<BuildVersions>(versionsPath(slug), { cache: "no-store" });
+}
+
+/** 读取本次运行的阶段、质量证据和返工记录。 */
+export function fetchBuildInspection(slug: string, id: string) {
+  return requestAdmin<BuildInspection>(versionsPath(slug) + "?run=" + encodeURIComponent(id), { cache: "no-store" });
+}
+
+/** 新建站点在注册前也能按任务编号读取进度。 */
+export function fetchBuildTask(slug: string, id: string) {
+  return requestAdmin<TaskItem>(versionsPath(slug) + "?task=" + encodeURIComponent(id), { cache: "no-store" });
+}
+
+/** 建立仅供指定版本浏览的临时授权。 */
+export function authorizePreview(slug: string, id: string) {
+  return requestAdmin<BuildPreview>(versionsPath(slug), {
+    method: "POST", body: JSON.stringify({ action: "preview", run_id: id }),
+  });
+}
+
+/** 提交经过二次确认的审批操作，或启动浏览器复验。 */
+export function decideBuildVersion(slug: string, action: Exclude<BuildDecision["action"], "preview">, run_id: string) {
+  return requestAdmin<BuildVersions>(versionsPath(slug), { method: "POST", body: JSON.stringify({ action, run_id }) });
+}
+
+/** 获取站点对话优化记录。 */
+export function fetchOptimizeHistory(slug: string): Promise<SiteOptimizeHistory> {
+  return requestAdmin<SiteOptimizeHistory>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/optimize`,
+    { cache: "no-store" }
+  );
+}
+
+/** 发送一句话调整站点版式与配色。 */
+export function sendOptimizeMessage(slug: string, input: SiteOptimizeRequest): Promise<{ turn: SiteOptimizeTurn; history: SiteOptimizeHistory }> {
+  return requestAdmin<{ turn: SiteOptimizeTurn; history: SiteOptimizeHistory }>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/optimize`,
+    { method: "POST", body: JSON.stringify(input) }
+  );
+}
+
+/** 撤销最近一次对话改动。 */
+export function undoOptimizeChange(slug: string): Promise<{ turn: SiteOptimizeTurn; history: SiteOptimizeHistory }> {
+  return requestAdmin<{ turn: SiteOptimizeTurn; history: SiteOptimizeHistory }>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/optimize/undo`,
+    { method: "POST" }
+  );
+}
+
+/** 读取可视化设计台状态并续签当前隔离候选预览凭证。 */
+export function fetchDesignStudio(slug: string): Promise<DesignStudioState> {
+  return requestAdmin<DesignStudioState>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/design-studio`,
+    { cache: "no-store" }
+  );
+}
+
+/** 保存可视化设计台草稿并生成新的隔离候选。 */
+export function saveDesignStudio(
+  slug: string,
+  input: DesignStudioSaveRequest
+): Promise<{
+  state: DesignStudioState;
+  candidate_run_id: string;
+  score_before: number;
+  score_after: number;
+}> {
+  return requestAdmin(
+    `/api/admin/sites/${encodeURIComponent(slug)}/design-studio`,
+    { method: "PUT", body: JSON.stringify(input) }
+  );
+}
+
+/** 撤销最近一次可视化设计台保存。 */
+export function undoDesignStudio(
+  slug: string
+): Promise<{ state: DesignStudioState; candidate_run_id: string }> {
+  return requestAdmin(
+    `/api/admin/sites/${encodeURIComponent(slug)}/design-studio`,
+    { method: "POST", body: JSON.stringify({ action: "undo" }) }
+  );
+}
+
+/** 获取最近一次读图提取的待确认建议，没有时为 null。 */
+export function fetchProfileSuggestions(slug: string): Promise<ProfileFactSuggestions | null> {
+  return requestAdmin<ProfileFactSuggestions | null>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/profile/suggestions`,
+    { cache: "no-store" }
+  );
+}
+
+/** 让模型读取本站原件页面图片，按范围生成补充事实建议。 */
+export function extractProfileSuggestions(slug: string, scope: ProfileExtractScope = "all"): Promise<ProfileFactSuggestions> {
+  return requestAdmin<ProfileFactSuggestions>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/profile/suggestions`,
+    { method: "POST", body: JSON.stringify({ scope }) }
+  );
+}
+
+/** 保存管理员确认或手工填写的补充事实。 */
+export function saveProfileFacts(slug: string, input: ProfileFactSaveRequest): Promise<ProfileFactSaveResult> {
+  return requestAdmin<ProfileFactSaveResult>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/profile/facts`,
+    { method: "POST", body: JSON.stringify(input) }
   );
 }
 
@@ -350,4 +495,149 @@ export function removeTenantAccount(id: number): Promise<{ deleted: boolean }> {
   return requestAdmin<{ deleted: boolean }>(`/api/admin/accounts/${id}`, {
     method: "DELETE",
   });
+}
+
+/** 获取当前管理员最近的异步资料预处理与可读目录工作区列表。 */
+export function fetchMaterialIntakes(): Promise<MaterialIntakeJob[]> {
+  return requestAdmin<MaterialIntakeJob[]>("/api/admin/materials/intakes", {
+    cache: "no-store",
+  });
+}
+
+/** 创建异步资料预处理工作区会话（支持 ~200 MB 压缩包流式直传）。 */
+export function createMaterialIntake(
+  input: CreateMaterialIntakeInput
+): Promise<MaterialIntakeJob> {
+  return requestAdmin<MaterialIntakeJob>("/api/admin/materials/intakes", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+/**
+ * 使用 XMLHttpRequest 流式上传单个大体积文件至工作区，
+ * 实时回调已传输字节进度，服务端流式直写磁盘不占用 FormData 堆内存。
+ */
+export function uploadMaterialIntakeFile(
+  intakeId: string,
+  file: File,
+  onProgress?: (loadedBytes: number, totalBytes: number) => void,
+  signal?: AbortSignal
+): Promise<MaterialIntakeJob> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    const url = `/api/admin/materials/intakes/${encodeURIComponent(intakeId)}/upload?name=${encodeURIComponent(file.name)}`;
+    xhr.open("PUT", url, true);
+    const token = getStoredToken();
+    if (token) {
+      xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+    }
+    xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
+
+    xhr.upload.onprogress = (event) => {
+      const total = event.lengthComputable && event.total > 0 ? event.total : file.size;
+      onProgress?.(event.loaded, total);
+    };
+
+    const handleAbort = () => {
+      xhr.abort();
+      reject(new AdminRequestError("已取消文件上传", 499));
+    };
+    if (signal) {
+      if (signal.aborted) {
+        handleAbort();
+        return;
+      }
+      signal.addEventListener("abort", handleAbort, { once: true });
+    }
+
+    xhr.onload = () => {
+      signal?.removeEventListener("abort", handleAbort);
+      let payload: ApiResponse<MaterialIntakeJob> | null = null;
+      try {
+        payload = JSON.parse(xhr.responseText) as ApiResponse<MaterialIntakeJob>;
+      } catch {
+        payload = null;
+      }
+      if (xhr.status >= 200 && xhr.status < 300 && payload && payload.code === 0) {
+        resolve(payload.data);
+        return;
+      }
+      if (xhr.status === 401 && token && token === getStoredToken()) {
+        setStoredToken("");
+        window.dispatchEvent(new Event("siteforge-session-ended"));
+      }
+      reject(
+        new AdminRequestError(
+          payload?.message ||
+            (xhr.status === 413 ? "上传资料体积超出上限" : `上传失败 (${xhr.status})`),
+          xhr.status || 500
+        )
+      );
+    };
+
+    xhr.onerror = () => {
+      signal?.removeEventListener("abort", handleAbort);
+      reject(new AdminRequestError("网络异常导致文件流上传中断", 0));
+    };
+
+    xhr.send(file);
+  });
+}
+
+/** 查询工作区实时进度、标准化目录树与增量执行事件流。 */
+export function fetchMaterialIntakeDetail(
+  intakeId: string,
+  afterSeq = 0
+): Promise<MaterialIntakeDetail> {
+  const qs = afterSeq > 0 ? `?after_seq=${afterSeq}` : "";
+  return requestAdmin<MaterialIntakeDetail>(
+    `/api/admin/materials/intakes/${encodeURIComponent(intakeId)}${qs}`,
+    { cache: "no-store" }
+  );
+}
+
+/** 执行工作区阶段控制：启动后台标准化（start）、确认所选目录提取草稿（confirm）或取消任务（cancel）。 */
+export function actMaterialIntake(
+  intakeId: string,
+  action: MaterialIntakeAction
+): Promise<MaterialIntakeDetail> {
+  return requestAdmin<MaterialIntakeDetail>(
+    `/api/admin/materials/intakes/${encodeURIComponent(intakeId)}`,
+    {
+      method: "POST",
+      body: JSON.stringify(action),
+    }
+  );
+}
+
+/** 读取可读目录树节点的 Markdown 正文、CSV 数据表抽样与提取图片清单。 */
+export function fetchMaterialIntakePreview(
+  intakeId: string,
+  targetPath: string
+): Promise<MaterialIntakePreviewPayload> {
+  return requestAdmin<MaterialIntakePreviewPayload>(
+    `/api/admin/materials/intakes/${encodeURIComponent(intakeId)}/preview?path=${encodeURIComponent(targetPath)}`,
+    { cache: "no-store" }
+  );
+}
+
+/** 按 Bearer 令牌安全拉取工作区内提取图片并生成本地 Blob 预览地址。 */
+export async function fetchMaterialIntakeMediaBlobUrl(
+  intakeId: string,
+  mediaPath: string,
+  signal?: AbortSignal
+): Promise<string> {
+  const token = getStoredToken();
+  const headers = new Headers();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  const res = await fetch(
+    `/api/admin/materials/intakes/${encodeURIComponent(intakeId)}/media?path=${encodeURIComponent(mediaPath)}`,
+    { headers, signal, cache: "force-cache" }
+  );
+  if (!res.ok) {
+    throw new AdminRequestError(`加载图片失败 (${res.status})`, res.status);
+  }
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
 }

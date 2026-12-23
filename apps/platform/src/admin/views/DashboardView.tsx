@@ -1,5 +1,6 @@
 "use client";
 
+import { SitePreview } from "./BuildControls";
 import React, { useEffect, useState, type ReactNode } from "react";
 import {
   Button,
@@ -213,15 +214,7 @@ export function DashboardView({ session, onNavigate }: DashboardViewProps) {
       width: 312,
       render: (_, record) => (
         <Space size={6} wrap>
-          <Button
-            size="small"
-            icon={<ExportOutlined />}
-            href={record.preview_url}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            前台
-          </Button>
+          <SitePreview site={record} small />
           <Button
             size="small"
             onClick={() => jumpToSiteModule(record.slug, "products")}

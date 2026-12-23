@@ -3,10 +3,11 @@ import { Alert, Drawer, Tag } from "antd";
 import {
   CheckCircleFilled, ClockCircleOutlined, CloseCircleFilled, HistoryOutlined, LoadingOutlined, StopOutlined,
 } from "@ant-design/icons";
-import type { TaskEvent, TaskItem } from "@siteforge/contracts";
+import { BuildRoleIdEnum, type TaskEvent, type TaskItem } from "@siteforge/contracts";
 import { areas, modes, ReviewResults } from "./ReviewResults";
 
 export const taskStates = {
+  paused: { label: "已暂停", color: "gold", icon: <ClockCircleOutlined /> },
   queued: { label: "排队中", color: "gold", icon: <ClockCircleOutlined /> },
   running: { label: "运行中", color: "processing", icon: <LoadingOutlined /> },
   complete: { label: "已完成", color: "green", icon: <CheckCircleFilled /> },
@@ -24,7 +25,8 @@ export function taskTime(value: string) {
 }
 
 /** 在列表、详情与二次确认中标明原始复核范围。 */
-export function taskTitle({ kind, run }: TaskItem) {
+export function taskTitle({ kind, run, build }: TaskItem) {
+  if (build) return "站点生成 · " + build.progress + "/" + BuildRoleIdEnum.options.length + (build.outcome === "blocked" ? " · 未放行" : "");
   if (kind === "crawl") return "网页抓取";
   return run ? areas[run.area] + " · " + modes[run.mode] : "智能复核";
 }
