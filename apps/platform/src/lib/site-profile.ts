@@ -75,8 +75,9 @@ export async function readEditorDesign(slug: string) {
   const paths = resolveTenantWorkspacePaths(root, slug);
   const run = readSiteBuildRun(root, slug);
   if (run && (run.mode === "replan" || run.mode === "optimize") && run.slug === slug && run.input_hash === sourceRevision(paths)) {
-    const { candidate } = buildFiles(root, slug, run.run_id);
-    if (run.candidate_hash === candidateRevision(candidate)) {
+    const { candidate, result } = buildFiles(root, slug, run.run_id);
+    if (existsSync(candidate.siteCompiledJsonFile) && existsSync(result) &&
+        run.candidate_hash === candidateRevision(candidate)) {
       const blueprint = readWorkspaceBlueprint(candidate);
       if (blueprint) return { blueprint, stored: readStoredPlan(candidate.artifactsDir), candidateId: run.run_id };
     }

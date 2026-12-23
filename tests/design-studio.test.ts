@@ -15,7 +15,8 @@ import {
   ThemeOverridesSchema,
 } from "@siteforge/contracts";
 import { BlockRenderer, resolveStorefrontTheme } from "@siteforge/storefront-ui";
-import { resolveTenantWorkspacePaths } from "@siteforge/generator";
+import { readWorkspaceBlueprint, resolveTenantWorkspacePaths } from "@siteforge/generator";
+import { buildFiles } from "../apps/platform/src/lib/build-files";
 import { authenticateAccount, createTenantSubAccount } from "../apps/platform/src/lib/admin-auth";
 import { createAndProvisionSite } from "../apps/platform/src/lib/admin-service";
 import {
@@ -137,6 +138,8 @@ describe("方案二：区块级可视化设计台、白名单 CSS 变量与选�
     );
     expect(studioHtml).toContain('data-sf-block-id="home-en-hero"');
     expect(studioHtml).toContain('data-sf-block-type="HeroMetricsBlock"');
+    expect(studioHtml).toContain('data-sf-variant="bento-showcase"');
+    expect(resolveStorefrontTheme({ heroVariant: "split" }, sampleBlock).dataAttributes["data-hero"]).toBe("bento-showcase");
   });
 
   it("双角色权限隔离 + 保存生成隔离候选 + 白名单变量落盘 + 对比度阻断 + 撤销恢复", async () => {
@@ -162,6 +165,8 @@ describe("方案二：区块级可视化设计台、白名单 CSS 变量与选�
       ctx(slug)
     );
     expect(tenantPut.status).toBe(403);
+    expect((await postStudioAction(req(slug + "/design-studio", tenantToken, "POST", { action: "undo" }), ctx(slug))).status).toBe(403);
+    expect((await getStudio(req("other/design-studio", tenantToken), ctx("other"))).status).toBe(403);
 
     // 2. 非法 CSS 变量范围返回 400
     const badRange = await putStudio(
@@ -221,6 +226,63 @@ describe("方案二：区块级可视化设计台、白名单 CSS 变量与选�
     expect(undone.state.theme_overrides).toEqual({});
   });
 
+  it("拒绝越权区块、首屏错位、删除询盘和重复排序，失败不产生修改", async () => {
+    const token = authenticateAccount("admin", "test-studio-admin-pw").access_token;
+    const paths = resolveTenantWorkspacePaths(root, slug);
+    const before = readWorkspaceBlueprint(paths)!;
+    const home = before.pageLayouts.find(l => l.pageType === "home")!;
+    const submit = (body: unknown) => putStudio(req(slug + "/design-studio", token, "PUT", body), ctx(slug));
+    for (const sections of [
+      [...home.sections.slice(1), home.sections[0]],
+      home.sections.filter(s => s !== "RfqInquiryFormBlock"),
+      [...home.sections, home.sections[1]],
+      [...home.sections, "UnknownBlock"],
+    ]) {
+      expect((await submit({ page_layouts: [{ pageType: "home", sections }] })).status).toBe(422);
+    }
+    for (const key of ["home-en-hero", "RfqInquiryFormBlock", "ProductSpecTableBlock", "missing-id"]) {
+      expect((await submit({ hidden_blocks: [key] })).status).toBe(422);
+    }
+    expect((await submit({ block_variants: { "home-en-hero": { variant: "mosaic" } } })).status).toBe(400);
+    expect((await submit({ block_variants: { missing: { tone: "brand" } } })).status).toBe(400);
+    expect(readWorkspaceBlueprint(paths)).toEqual(before);
+    expect(existsSync(join(paths.artifactsDir, "design-studio-undo.json"))).toBe(false);
+  });
+
+  it("结构和表现分开保存，过期草稿不能覆盖新版本，撤销仅恢复最新修改层", async () => {
+    const token = authenticateAccount("admin", "test-studio-admin-pw").access_token;
+    const paths = resolveTenantWorkspacePaths(root, slug);
+    const facts = readFileSync(paths.dossierFile);
+    const live = readFileSync(paths.siteCompiledJsonFile);
+    const oldDesign = readFileSync(paths.designFile);
+    const before = readWorkspaceBlueprint(paths)!;
+    const home = before.pageLayouts.find(l => l.pageType === "home")!;
+    const sections = [...home.sections];
+    [sections[1], sections[2]] = [sections[2], sections[1]];
+    const submit = (body: unknown) => putStudio(req(slug + "/design-studio", token, "PUT", body), ctx(slug));
+    const state = (await (await getStudio(req(slug + "/design-studio", token), ctx(slug))).json()).data;
+    const layout = await submit({ base_revision: state.revision, hidden_blocks: ["home-en-factory"],
+      page_layouts: [{ pageType: "home", sections }] });
+    expect(layout.status).toBe(200);
+    expect(readFileSync(paths.designFile)).toEqual(oldDesign);
+    const structure = readFileSync(paths.structureFile);
+    expect(readWorkspaceBlueprint(paths)?.hiddenBlocks).toEqual(["home-en-factory"]);
+    expect((await submit({ base_revision: state.revision, design_tokens: { density: "airy" } })).status).toBe(409);
+    const result = await submit({ theme_overrides: { cardRadiusPx: 23 } });
+    expect(result.status).toBe(200);
+    const saved = (await result.json()).data;
+    const candidate = buildFiles(root, slug, saved.candidate_run_id).candidate;
+    expect(readWorkspaceBlueprint(candidate)).toEqual(readWorkspaceBlueprint(paths));
+    expect(JSON.parse(readFileSync(candidate.siteCompiledJsonFile, "utf8")).designTokens.themeOverrides.cardRadiusPx).toBe(23);
+    expect(readFileSync(paths.structureFile)).toEqual(structure);
+    const undo = await postStudioAction(req(slug + "/design-studio", token, "POST", { action: "undo" }), ctx(slug));
+    expect(undo.status).toBe(200);
+    expect(readFileSync(paths.structureFile)).toEqual(structure);
+    expect(readFileSync(paths.designFile)).toEqual(oldDesign);
+    expect(readFileSync(paths.dossierFile)).toEqual(facts);
+    expect(readFileSync(paths.siteCompiledJsonFile)).toEqual(live);
+  });
+
   it("选区级 AI 局部改版（target_block_id）仅更新选中区块 presentation 并生成隔离候选", async () => {
     const adminToken = authenticateAccount("admin", "test-studio-admin-pw").access_token;
     agentMock.getAgentStatus.mockReturnValue({ configured: true, provider: "codex-cli", engine: "codex-cli" });
@@ -236,6 +298,12 @@ describe("方案二：区块级可视化设计台、白名单 CSS 变量与选�
       runId: "run-block-patch-1",
     });
 
+    const paths = resolveTenantWorkspacePaths(root, slug);
+    const structure = readFileSync(paths.structureFile);
+    const invalid = await postOptimize(req(slug + "/optimize", adminToken, "POST", {
+      message: "调整区块样式", target_block_id: "missing-id", target_block_type: "FactoryProofGalleryBlock",
+    }), ctx(slug));
+    expect(invalid.status).toBe(404);
     const optRes = await postOptimize(
       req(`${slug}/optimize`, adminToken, "POST", {
         message: "把这个工厂区块改成深色杂志档案风格",
@@ -245,6 +313,7 @@ describe("方案二：区块级可视化设计台、白名单 CSS 变量与选�
       ctx(slug)
     );
     expect(optRes.status).toBe(200);
+    expect(readFileSync(paths.structureFile)).toEqual(structure);
     expect(agentMock.runAgentTask).toHaveBeenCalledTimes(1);
     const body = (await optRes.json()).data;
     expect(body.turn.status).toBe("applied");

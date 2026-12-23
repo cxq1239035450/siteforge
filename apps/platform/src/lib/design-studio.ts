@@ -93,6 +93,18 @@ function resolveActiveCandidateRunId(slug: string): string | null {
   }
 }
 
+/** 只为当前候选提供可用的撤销入口，避免恢复过期或旧格式的快照。 */
+function matchingUndo(path: string, runId: string | null): StudioUndoSnapshot | undefined {
+  if (!runId || !existsSync(path)) return;
+  try {
+    const snapshot = JSON.parse(readFileSync(path, "utf8")) as StudioUndoSnapshot;
+    if (snapshot.run_id === runId && Array.isArray(snapshot.layers) &&
+        snapshot.layers.every(layer => layer === "design" || layer === "structure")) return snapshot;
+  } catch {
+    return;
+  }
+}
+
 /** 读取可视化设计台完整状态：支持管理员与授权租户只读查看，管理员具备编辑与保存权限。 */
 export async function readDesignStudioState(
   slug: string,
@@ -101,11 +113,11 @@ export async function readDesignStudioState(
   const root = resolveWorkspaceRoot();
   const paths = resolveTenantWorkspacePaths(root, slug);
   const dossier = loadTenantDossier(slug);
-  const { blueprint: effectiveBlueprint } = await readEditorDesign(slug);
+  const { blueprint: effectiveBlueprint, candidateId } = await readEditorDesign(slug);
   const themeOverrides = effectiveBlueprint.designTokens.themeOverrides ?? {};
 
   // 编译完整大纲视图（不隐藏区块，以便在左栏显示隐藏状态并允许重新开启）。
-  const outlineBlueprint: TemplateBlueprint = { ...effectiveBlueprint, hiddenBlocks: [] };
+  const outlineBlueprint: TemplateBlueprint = { ...effectiveBlueprint, hiddenBlocks: [], blockVariants: undefined };
   const engine = new SiteGeneratorEngine();
   const fullCompiled = engine.compileSiteManifest(dossier, outlineBlueprint);
   const actualCompiled = engine.compileSiteManifest(dossier, effectiveBlueprint);
@@ -128,11 +140,7 @@ export async function readDesignStudioState(
       block_id: block.blockId,
       block_type: block.blockType,
       heading: extractBlockHeading(block),
-      presentation: {
-        ...(block.presentation ?? {}),
-        ...(effectiveBlueprint.blockVariants?.[block.blockType] ?? {}),
-        ...(effectiveBlueprint.blockVariants?.[block.blockId] ?? {}),
-      },
+      presentation: block.presentation ?? {},
       hidden: !REQUIRED_BLOCK_TYPES.has(block.blockType) && (hiddenSet.has(block.blockId) || hiddenSet.has(block.blockType)),
       locked: REQUIRED_BLOCK_TYPES.has(block.blockType),
       allowed_variants: [...(BLOCK_VARIANT_CATALOG[block.blockType] ?? [])],
@@ -146,7 +154,7 @@ export async function readDesignStudioState(
     });
   }
 
-  const candidateRunId = resolveActiveCandidateRunId(slug);
+  const candidateRunId = candidateId ?? resolveActiveCandidateRunId(slug);
   const previewBaseUrl = candidateRunId
     ? `/preview/${slug}/${candidateRunId}`
     : `/sites/${slug}`;
@@ -179,7 +187,7 @@ export async function readDesignStudioState(
       tokens: p.tokens,
     })),
     contrast: computeContrastReport(effectiveBlueprint.designTokens),
-    can_undo: existsSync(join(paths.artifactsDir, STUDIO_UNDO_FILE)),
+    can_undo: session.role === "admin" && Boolean(matchingUndo(join(paths.artifactsDir, STUDIO_UNDO_FILE), candidateRunId)),
     score: quality.totalScore,
   };
 }
@@ -293,7 +301,7 @@ export async function saveDesignStudioDraft(
       if (target) target.sections = incoming.sections;
     }
 
-    // 6. 对比度门禁校验：若引入新的硬性对比度阻断项则拒绝保存
+    // 若引入新的硬性对比度阻断项则拒绝保存。
     const engine = new SiteGeneratorEngine();
     const baselineSite = engine.compileSiteManifest(dossier, currentBlueprint);
     const baselineQuality = evaluateSiteQuality({ dossier, blueprint: currentBlueprint, site: baselineSite, workspaceRoot: root });
@@ -368,9 +376,8 @@ export async function undoDesignStudioChange(slug: string, session: SessionProfi
     if (!existsSync(undoPath)) {
       throw new AdminHttpError(409, "没有可撤销的设计台改动");
     }
-    const snapshot = JSON.parse(readFileSync(undoPath, "utf8")) as StudioUndoSnapshot;
-    const runId = resolveActiveCandidateRunId(slug);
-    if (!runId || snapshot.run_id !== runId) throw new AdminHttpError(409, "站点已变化，不能覆盖后续编辑");
+    const snapshot = matchingUndo(undoPath, resolveActiveCandidateRunId(slug));
+    if (!snapshot) throw new AdminHttpError(409, "站点已变化，不能覆盖后续编辑");
     const blueprint = TemplateBlueprintSchema.parse(snapshot.blueprint);
     const layers = snapshot.layers;
     const dossier = loadTenantDossier(slug);
