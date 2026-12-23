@@ -15,6 +15,8 @@ import { reviewedApparelFixture } from "./fixtures/apparel";
 const tempCatalogues: string[] = [];
 const root = process.cwd();
 const engine = new SiteGeneratorEngine();
+/** xg 为本地客户资料，不随仓库提交；干净检出时跳过依赖它的用例。 */
+const hasXg = existsSync(resolveTenantWorkspacePaths(root, "xg").dossierFile);
 
 /** 在内存里重新编译送审目录，绝不修改工作区资料或真实询盘。 */
 function fixture(slug: string) {
@@ -70,7 +72,7 @@ describe("原件与交付阻断", () => {
     for (const reason of ["品类", "图片", "描述", "属性"]) expect(reasons).toContain(reason);
   });
 
-  it("30 款规格与 8 个产品线分列，识别 030 材质和 001 卡片、询盘、表格退化", () => {
+  it.skipIf(!hasXg)("30 款规格与 8 个产品线分列，识别 030 材质和 001 卡片、询盘、表格退化", () => {
     const { dossier, site, paths } = fixture("xg");
     expect(dossier.products.filter((p) => p.sku && p.specs.length)).toHaveLength(30);
     expect(dossier.products.filter((p) => !p.sku)).toHaveLength(8);
@@ -90,7 +92,7 @@ describe("原件与交付阻断", () => {
     expect(reasons).toContain("询盘入口");
   });
 
-  it("当前版本须有完整实测，满分或通过标记不能抵消裁切、漏传和过期证据", () => {
+  it.skipIf(!hasXg)("当前版本须有完整实测，满分或通过标记不能抵消裁切、漏传和过期证据", () => {
     const { site } = fixture("xg");
     const temp = mkdtempSync(join(tmpdir(), "sf-browser-"));
     const paths = resolveTenantWorkspacePaths(temp, "xg");
@@ -129,7 +131,7 @@ describe("原件与交付阻断", () => {
     }
   });
 
-  it("英文问题去掉标点与空白后合并，相同答案和空泛话术不加分", () => {
+  it.skipIf(!hasXg)("英文问题去掉标点与空白后合并，相同答案和空泛话术不加分", () => {
     const { dossier, blueprint } = fixture("xg");
     const faq = dossier.products[0].faqs[0];
     for (const p of dossier.products) p.faqs = [];
@@ -153,12 +155,12 @@ describe("隔离写入询盘", () => {
     }));
     expect(html).toMatch(/<button[^>]+type="submit"[^>]+disabled/);
     expect(html).toContain("请启用 JavaScript");
-    expect(readFileSync(join(root, "workspaces/xg/site/src/components/RfqFormClient.tsx"), "utf8"))
-      .toContain("disabled={!ready || submitting}");
+    const xgForm = join(root, "workspaces/xg/site/src/components/RfqFormClient.tsx");
+    if (existsSync(xgForm)) expect(readFileSync(xgForm, "utf8")).toContain("disabled={!ready || submitting}");
   });
 
   for (const tenant of ["xg", "nuoxi-preview"]) for (const locale of ["en", "zh"]) {
-    it(tenant + " " + locale + " 保留商品与来源，拒绝跨站型号、伪造规格和蜜罐", async () => {
+    it.skipIf(tenant === "xg" && !hasXg)(tenant + " " + locale + " 保留商品与来源，拒绝跨站型号、伪造规格和蜜罐", async () => {
       const { site } = fixture(tenant);
       const temp = mkdtempSync(join(tmpdir(), "sf-inquiry-"));
       const paths = resolveTenantWorkspacePaths(temp, tenant);
