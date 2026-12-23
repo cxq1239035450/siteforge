@@ -200,7 +200,28 @@ export const PageTypeEnum = z.enum([
   "about",
   "faq",
   "contact",
+  "industry-feature",
 ]);
+export type PageType = z.infer<typeof PageTypeEnum>;
+
+/** 行业专题页种类：只在资料具备对应事实时生成，不编造内容。 */
+export const IndustryPageKindEnum = z.enum([
+  "customization",
+  "fabrics-craft",
+  "sampling",
+  "applications",
+  "capability",
+  "quality",
+]);
+export type IndustryPageKind = z.infer<typeof IndustryPageKindEnum>;
+
+/** 行业设计职责从白名单中选定的专题页组合，顺序即导航顺序；写入蓝图供编译与重编复用。 */
+export const IndustryPlanSchema = z.object({
+  industry: IndustryKindEnum,
+  pages: z.array(IndustryPageKindEnum).max(3),
+  chosenBy: z.enum(["model", "fallback"]),
+});
+export type IndustryPlan = z.infer<typeof IndustryPlanSchema>;
 
 export const SchemaTypeEnum = z.enum([
   "Organization",
@@ -248,6 +269,104 @@ export const NavKindEnum = z.enum([
   "other",
 ]);
 
+/** 首页整站骨架：standard 为旧版通用排布，editorial 为图册目录，其余三套由骨架融合产出。 */
+export const StorefrontSkeletonEnum = z.enum([
+  "standard",
+  "editorial",
+  "industrial-precision",
+  "brand-catalogue",
+  "conversion-landing",
+]);
+export type StorefrontSkeleton = z.infer<typeof StorefrontSkeletonEnum>;
+
+export const HeroVariantEnum = z.enum([
+  "split",
+  "centered",
+  "banner",
+  "editorial-fullbleed",
+  "bento-showcase",
+  "industrial-spec",
+]);
+export type HeroVariant = z.infer<typeof HeroVariantEnum>;
+
+/** 站点表面视觉气质：纯白克制、暖调画册、精密工业网格与深色科技画布。 */
+export const SurfaceMoodEnum = z.enum([
+  "clean-white",
+  "warm-editorial",
+  "industrial-grid",
+  "dark-tech",
+]);
+export type SurfaceMood = z.infer<typeof SurfaceMoodEnum>;
+
+/** 版面留白与信息密度。 */
+export const DensityEnum = z.enum(["airy", "balanced", "compact"]);
+export type Density = z.infer<typeof DensityEnum>;
+
+/** 整页区块明暗节律。 */
+export const SectionRhythmEnum = z.enum([
+  "uniform",
+  "alternating-tint",
+  "high-contrast-bands",
+]);
+export type SectionRhythm = z.infer<typeof SectionRhythmEnum>;
+
+/** 按钮视觉形态。 */
+export const ButtonStyleEnum = z.enum([
+  "solid",
+  "pill",
+  "outline-mono",
+  "underline-editorial",
+]);
+export type ButtonStyle = z.infer<typeof ButtonStyleEnum>;
+
+/** 产品图与场景图画框处理。 */
+export const MediaFrameEnum = z.enum([
+  "edge-to-edge",
+  "framed-border",
+  "studio-cutout",
+]);
+export type MediaFrame = z.infer<typeof MediaFrameEnum>;
+
+/** 排版体系气质。 */
+export const TypographyMoodEnum = z.enum([
+  "modern-sans",
+  "editorial-serif",
+  "technical-mono",
+  "geometric-bold",
+]);
+export type TypographyMood = z.infer<typeof TypographyMoodEnum>;
+
+export const BlockToneEnum = z.enum(["default", "tinted", "dark", "brand"]);
+export type BlockTone = z.infer<typeof BlockToneEnum>;
+
+export const BlockColumnsEnum = z.enum(["2", "3", "4"]);
+export type BlockColumns = z.infer<typeof BlockColumnsEnum>;
+
+export const BlockMediaRatioEnum = z.enum(["auto", "16:9", "4:3", "1:1", "3:4"]);
+export type BlockMediaRatio = z.infer<typeof BlockMediaRatioEnum>;
+
+/** 单区块受控视觉表现协议：只控制版式变体、色调、列数与画幅，不修改事实内容。 */
+export const BlockPresentationSchema = z.object({
+  variant: z.string().trim().min(1).max(40).optional(),
+  tone: BlockToneEnum.optional(),
+  columns: BlockColumnsEnum.optional(),
+  mediaRatio: BlockMediaRatioEnum.optional(),
+});
+export type BlockPresentation = z.infer<typeof BlockPresentationSchema>;
+
+/** 租户级受控 CSS 变量覆写白名单，严格限制数值范围与单位，防止破坏布局或样式注入。 */
+export const ThemeOverridesSchema = z
+  .object({
+    containerMaxPx: z.number().int().min(960).max(1440).optional(),
+    sectionPyPx: z.number().int().min(32).max(120).optional(),
+    cardRadiusPx: z.number().int().min(0).max(32).optional(),
+    headingScale: z.number().min(0.85).max(1.3).optional(),
+    headingLetterSpacingEm: z.number().min(-0.06).max(0.12).optional(),
+    borderWidthPx: z.number().int().min(0).max(3).optional(),
+  })
+  .strict();
+export type ThemeOverrides = z.infer<typeof ThemeOverridesSchema>;
+
 export const DesignTokensSchema = z.object({
   primaryColor: z.string(),
   accentColor: z.string(),
@@ -258,10 +377,19 @@ export const DesignTokensSchema = z.object({
   textColor: z.string().default("#0F172A"),
   radius: z.enum(["sharp", "soft", "round"]).default("soft"),
   headerStyle: z.enum(["light", "dark", "brand"]).default("light"),
-  heroVariant: z.enum(["split", "centered", "banner"]).default("split"),
+  heroVariant: HeroVariantEnum.default("split"),
   storefrontLayout: z.enum(["standard", "editorial"]).optional(),
+  catalogFinder: z.boolean().optional(),
+  storefrontSkeleton: StorefrontSkeletonEnum.optional(),
   brandImage: z.string().regex(/^\/media\/[a-z0-9_-]+\.(?:webp|png|jpe?g)$/i).optional(),
   cardStyle: z.enum(["bordered", "elevated", "flat"]).default("bordered"),
+  surfaceMood: SurfaceMoodEnum.optional(),
+  density: DensityEnum.optional(),
+  sectionRhythm: SectionRhythmEnum.optional(),
+  buttonStyle: ButtonStyleEnum.optional(),
+  mediaFrame: MediaFrameEnum.optional(),
+  typographyMood: TypographyMoodEnum.optional(),
+  themeOverrides: ThemeOverridesSchema.optional(),
 });
 
 export const TemplateBlueprintSchema = z.object({
@@ -269,6 +397,10 @@ export const TemplateBlueprintSchema = z.object({
   sourceUrl: z.string().url().optional(),
   stack: z.enum(["nextjs-payload", "astro-static"]).default("nextjs-payload"),
   designTokens: DesignTokensSchema,
+  /** 按区块类型或 blockId 声明的默认视觉表现覆写，编译期自动下发到对应区块。 */
+  blockVariants: z.record(z.string(), BlockPresentationSchema).optional(),
+  /** 设计师在可视化设计台中隐藏的非核心区块类型或 blockId。 */
+  hiddenBlocks: z.array(z.string().trim().min(1).max(80)).max(40).optional(),
   /** 参考站结构线索：只含类别枚举，不含第三方文字。 */
   reference: z
     .object({
@@ -276,6 +408,7 @@ export const TemplateBlueprintSchema = z.object({
       sectionPatterns: z.array(SectionPatternEnum).default([]),
     })
     .optional(),
+  industryPlan: IndustryPlanSchema.optional(),
   pageLayouts: z.array(
     z.object({
       pageType: PageTypeEnum,
@@ -286,6 +419,35 @@ export const TemplateBlueprintSchema = z.object({
   ),
 });
 
+/** 表现文件只允许主题与区块表现，局部 CSS 变量沿用令牌白名单。 */
+export const SiteDesignSchema = TemplateBlueprintSchema.pick({
+  designTokens: true, blockVariants: true,
+}).extend({
+  designTokens: DesignTokensSchema.strict(),
+  blockVariants: z.record(z.string().min(1), BlockPresentationSchema.strict()).optional(),
+}).strict();
+export type SiteDesign = z.infer<typeof SiteDesignSchema>;
+
+/** 区块显隐和顺序随页面结构保存，不随视觉预设切换。 */
+export const SiteStructureSchema = TemplateBlueprintSchema.omit({
+  designTokens: true, blockVariants: true,
+}).strict();
+export type SiteStructure = z.infer<typeof SiteStructureSchema>;
+
+/** 编译前按原蓝图契约组装，保持旧站默认值与序列化顺序。 */
+export function composeBlueprint(structure: SiteStructure, design: SiteDesign): TemplateBlueprint {
+  return TemplateBlueprintSchema.parse({ ...SiteStructureSchema.parse(structure), ...SiteDesignSchema.parse(design) });
+}
+
+/** 将原蓝图无损拆分为两份独立校验的工作区文件。 */
+export function splitBlueprint(blueprint: TemplateBlueprint) {
+  const { designTokens, blockVariants, ...structure } = TemplateBlueprintSchema.parse(blueprint);
+  return {
+    structure: SiteStructureSchema.parse(structure),
+    design: SiteDesignSchema.parse({ designTokens, ...(blockVariants ? { blockVariants } : {}) }),
+  };
+}
+
 /**
  * 3. 编译后多租户站点清单 (Compiled Tenant Site Manifest)
  */
@@ -294,6 +456,7 @@ export const CompiledBlockSchema = z.object({
   blockType: z.string(),
   props: z.record(z.string(), z.unknown()),
   sourceFactRefs: z.array(z.string()),
+  presentation: BlockPresentationSchema.optional(),
 });
 
 export const CompiledPageSchema = z.object({
@@ -429,3 +592,4 @@ export type AuditFinding = z.infer<typeof AuditFindingSchema>;
 export type SeoGeoAuditReport = z.infer<typeof SeoGeoAuditReportSchema>;
 
 export * from "./admin";
+export * from "./intake";

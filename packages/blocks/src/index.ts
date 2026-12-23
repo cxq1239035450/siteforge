@@ -266,6 +266,25 @@ export const FeatureHighlightsBlockPropsSchema = z.object({
     .min(1),
 });
 
+/** 行业专题索引：按应用场景或面料等维度归集在册产品，每项都链接到产品详情页。 */
+export const TopicIndexBlockPropsSchema = z.object({
+  eyebrow: z.string().optional(),
+  heading: z.string(),
+  intro: z.string().optional(),
+  countLabel: z.string().optional(),
+  items: z
+    .array(
+      z.object({
+        name: z.string(),
+        note: z.string().optional(),
+        productCount: z.number().int().positive(),
+        products: z.array(z.object({ name: z.string(), href: z.string().startsWith("/") })).min(1).max(6),
+        verifiedSource: z.string().optional(),
+      })
+    )
+    .min(1),
+});
+
 export const CORE_LAYOUT_BLOCK_NAMES = [
   "HeroMetricsBlock",
   "FeatureHighlightsBlock",
@@ -289,6 +308,7 @@ export const BLOCK_REGISTRY_SCHEMAS = {
   ComparisonMatrixBlock: ComparisonMatrixBlockPropsSchema,
   BuyerFaqAccordionBlock: BuyerFaqAccordionBlockPropsSchema,
   RfqInquiryFormBlock: RfqInquiryFormBlockPropsSchema,
+  TopicIndexBlock: TopicIndexBlockPropsSchema,
 } as const;
 
 export type CoreBlockType = (typeof CORE_LAYOUT_BLOCK_NAMES)[number];
@@ -298,11 +318,41 @@ export const REGISTERED_CORE_BLOCKS: CoreBlockType[] = [
   ...CORE_LAYOUT_BLOCK_NAMES,
 ];
 
+/** 核心高频区块支持的视觉变体白名单，供规划器、主题编译与校验器共用。 */
+export const BLOCK_VARIANT_CATALOG: Record<string, readonly string[]> = {
+  HeroMetricsBlock: [
+    "split",
+    "centered",
+    "banner",
+    "editorial-fullbleed",
+    "bento-showcase",
+    "industrial-spec",
+  ],
+  ProductShowcaseGridBlock: [
+    "spec-cards",
+    "lookbook-grid",
+    "asymmetric-feature",
+    "compact-list",
+  ],
+  FeatureHighlightsBlock: ["cards", "bento-grid", "numbered-editorial"],
+  CategoryMatrixBlock: ["cards", "editorial-tiles", "compact-directory"],
+  FactoryProofGalleryBlock: ["mosaic", "split-showcase", "editorial-dossier"],
+  ProcessTimelineBlock: ["grid", "connected-rail", "vertical-editorial"],
+};
+
+export const BlockPresentationSchema = z.object({
+  variant: z.string().trim().min(1).max(40).optional(),
+  tone: z.enum(["default", "tinted", "dark", "brand"]).optional(),
+  columns: z.enum(["2", "3", "4"]).optional(),
+  mediaRatio: z.enum(["auto", "16:9", "4:3", "1:1", "3:4"]).optional(),
+});
+
 export const BlockInstanceSchema = z.object({
   blockId: z.string(),
   blockType: z.string(),
   props: z.record(z.string(), z.unknown()),
   sourceFactRefs: z.array(z.string()),
+  presentation: BlockPresentationSchema.optional(),
 });
 
 export type BlockInstance = z.infer<typeof BlockInstanceSchema>;
@@ -336,6 +386,19 @@ export function validateBlockInstance(instance: BlockInstance): {
       errors: propsCheck.error.issues.map(
         (i) => `[${instance.blockType}] ${i.path.join(".")}: ${i.message}`
       ),
+    };
+  }
+  const allowedVariants = BLOCK_VARIANT_CATALOG[instance.blockType];
+  if (
+    instance.presentation?.variant &&
+    allowedVariants &&
+    !allowedVariants.includes(instance.presentation.variant)
+  ) {
+    return {
+      valid: false,
+      errors: [
+        `[${instance.blockType}] presentation.variant: 不支持的变体 "${instance.presentation.variant}"`,
+      ],
     };
   }
   return { valid: true, errors: [] };
