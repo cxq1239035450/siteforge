@@ -5,31 +5,22 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { NextRequest } from "next/server";
-import { EnterpriseDossierSchema, TemplateBlueprintSchema } from "@siteforge/contracts";
-import { SiteGeneratorEngine, browserVerified, checkDelivery, resolveTenantWorkspacePaths } from "@siteforge/generator";
+import { SiteGeneratorEngine, browserVerified, buildStandaloneSiteFiles, checkDelivery, resolveTenantWorkspacePaths } from "@siteforge/generator";
 import { POST } from "../apps/platform/src/app/api/inquiries/route";
 import { queryTenantInquiries } from "../apps/platform/src/lib/admin-service";
 import { applyDeterministicSkillRefinement, evaluateSiteQuality } from "../apps/platform/src/lib/site-designer-skill";
 
-import { reviewedApparelFixture } from "./fixtures/apparel";
+import { apparelFixture, reviewedCatalogueFixture } from "./fixtures/apparel";
+import { componentsFixture } from "./fixtures/components";
 const tempCatalogues: string[] = [];
 const root = process.cwd();
 const engine = new SiteGeneratorEngine();
-/** xg 为本地客户资料，不随仓库提交；干净检出时跳过依赖它的用例。 */
-const hasXg = existsSync(resolveTenantWorkspacePaths(root, "xg").dossierFile);
 
-/** 在内存里重新编译送审目录，绝不修改工作区资料或真实询盘。 */
-function fixture(slug: string) {
-  if (slug === "nuoxi-preview" && !existsSync(resolveTenantWorkspacePaths(root, slug).dossierFile)) {
-    const sample = reviewedApparelFixture();
-    tempCatalogues.push(sample.root);
-    return { ...sample, site: engine.compileSiteManifest(sample.dossier, sample.blueprint) };
-  }
-  const paths = resolveTenantWorkspacePaths(root, slug);
-  const dossier = EnterpriseDossierSchema.parse(JSON.parse(readFileSync(paths.dossierFile, "utf8")));
-  const blueprint = TemplateBlueprintSchema.parse(JSON.parse(readFileSync(paths.blueprintFile, "utf8")));
-  const site = engine.compileSiteManifest(dossier, blueprint);
-  return { paths, dossier, blueprint, site };
+/** 每次使用独立的合成目录和临时复核记录，避免开发机现有站点影响交付测试。 */
+function fixture(industry: "apparel" | "components") {
+  const sample = reviewedCatalogueFixture(industry === "apparel" ? apparelFixture() : componentsFixture());
+  tempCatalogues.push(sample.root);
+  return { ...sample, site: engine.compileSiteManifest(sample.dossier, sample.blueprint) };
 }
 
 afterEach(() => {
@@ -39,7 +30,7 @@ afterEach(() => {
 
 describe("原件与交付阻断", () => {
   it("7 款足球服逐款对应，瑜伽类没有误配厂房；不凭 HY 或 31 前缀猜鞋类", () => {
-    const { dossier, blueprint } = fixture("nuoxi-preview");
+    const { dossier, blueprint } = fixture("apparel");
     expect(dossier.products).toHaveLength(37);
     for (const p of dossier.products.slice(0, 7)) {
       expect(p.categorySlug).not.toContain("footwear");
@@ -59,21 +50,21 @@ describe("原件与交付阻断", () => {
   });
 
   it("错类、错图、误写鞋底、参数被改均无法通过，重编同一份错误数据也无效", () => {
-    const { dossier, blueprint, paths } = fixture("nuoxi-preview");
+    const { dossier, blueprint, paths, root: workspaceRoot } = fixture("apparel");
     const first = dossier.products[0];
     first.categorySlug = "athletic-footwear";
     first.mediaAssets = [dossier.factoryMedia![0]];
     first.summaries.en = "Cushioned lifestyle sneaker";
     first.attributes![0].value.zh = "鞋底定制";
     const site = engine.compileSiteManifest(dossier, blueprint);
-    const result = evaluateSiteQuality({ dossier, blueprint, site, workspaceRoot: root });
+    const result = evaluateSiteQuality({ dossier, blueprint, site, workspaceRoot });
     expect(result.deliverable).toBe(false);
     const reasons = checkDelivery(dossier, site, paths).join(" ");
     for (const reason of ["品类", "图片", "描述", "属性"]) expect(reasons).toContain(reason);
   });
 
-  it.skipIf(!hasXg)("30 款规格与 8 个产品线分列，识别 030 材质和 001 卡片、询盘、表格退化", () => {
-    const { dossier, site, paths } = fixture("xg");
+  it("30 款规格与 8 个产品线分列，识别 030 材质和 001 卡片、询盘、表格退化", () => {
+    const { dossier, site, paths } = fixture("components");
     expect(dossier.products.filter((p) => p.sku && p.specs.length)).toHaveLength(30);
     expect(dossier.products.filter((p) => !p.sku)).toHaveLength(8);
     expect(dossier.partnerBrands).toEqual([]);
@@ -92,10 +83,10 @@ describe("原件与交付阻断", () => {
     expect(reasons).toContain("询盘入口");
   });
 
-  it.skipIf(!hasXg)("当前版本须有完整实测，满分或通过标记不能抵消裁切、漏传和过期证据", () => {
-    const { site } = fixture("xg");
+  it("当前版本须有完整实测，满分或通过标记不能抵消裁切、漏传和过期证据", () => {
+    const { site } = fixture("components");
     const temp = mkdtempSync(join(tmpdir(), "sf-browser-"));
-    const paths = resolveTenantWorkspacePaths(temp, "xg");
+    const paths = resolveTenantWorkspacePaths(temp, site.tenantId);
     try {
       mkdirSync(paths.artifactsDir, { recursive: true });
       mkdirSync(join(paths.siteDir, "src/data"), { recursive: true });
@@ -131,8 +122,8 @@ describe("原件与交付阻断", () => {
     }
   });
 
-  it.skipIf(!hasXg)("英文问题去掉标点与空白后合并，相同答案和空泛话术不加分", () => {
-    const { dossier, blueprint } = fixture("xg");
+  it("英文问题去掉标点与空白后合并，相同答案和空泛话术不加分", () => {
+    const { dossier, blueprint } = fixture("components");
     const faq = dossier.products[0].faqs[0];
     for (const p of dossier.products) p.faqs = [];
     dossier.products[0].faqs = [faq, { ...faq, question: { zh: "另一个问题？", en: "  " + faq.question.en.toUpperCase() + "!" } },
@@ -150,18 +141,21 @@ describe("隔离写入询盘", () => {
     const { renderToStaticMarkup } = platformRequire("react-dom/server");
     const { createElement } = platformRequire("react");
     const { RfqFormClient } = await import("../apps/platform/src/components/RfqFormClient");
+    const { dossier, site } = fixture("components");
     const html = renderToStaticMarkup(createElement(RfqFormClient, {
-      locale: "zh", tenantId: "xg", headingId: "test", submitEndpoint: "/api/inquiries",
+      locale: "zh", tenantId: site.tenantId, headingId: "test", submitEndpoint: "/api/inquiries",
     }));
     expect(html).toMatch(/<button[^>]+type="submit"[^>]+disabled/);
     expect(html).toContain("请启用 JavaScript");
-    const xgForm = join(root, "workspaces/xg/site/src/components/RfqFormClient.tsx");
-    if (existsSync(xgForm)) expect(readFileSync(xgForm, "utf8")).toContain("disabled={!ready || submitting}");
+    const files = buildStandaloneSiteFiles({ dossier, site, robotsTxt: "", sitemapXml: "" });
+    expect(files.find((file) => file.relativePath === "src/components/RfqFormClient.tsx")?.content)
+      .toContain("disabled={!ready || submitting}");
   });
 
-  for (const tenant of ["xg", "nuoxi-preview"]) for (const locale of ["en", "zh"]) {
-    it.skipIf(tenant === "xg" && !hasXg)(tenant + " " + locale + " 保留商品与来源，拒绝跨站型号、伪造规格和蜜罐", async () => {
-      const { site } = fixture(tenant);
+  for (const industry of ["components", "apparel"] as const) for (const locale of ["en", "zh"]) {
+    it(industry + " " + locale + " 保留商品与来源，拒绝跨站型号、伪造规格和蜜罐", async () => {
+      const { site } = fixture(industry);
+      const tenant = site.tenantId;
       const temp = mkdtempSync(join(tmpdir(), "sf-inquiry-"));
       const paths = resolveTenantWorkspacePaths(temp, tenant);
       mkdirSync(paths.dossierDir, { recursive: true });

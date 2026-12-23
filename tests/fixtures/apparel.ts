@@ -8,9 +8,14 @@ import { resolveTenantWorkspacePaths } from "@siteforge/generator";
 
 const blueprintFile = new URL("../../workspaces/demo-industrial/dossier/blueprint.json", import.meta.url);
 
+/** 各行业样本共用仓内演示模板，每次提供独立副本供测试编辑。 */
+export function fixtureBlueprint() {
+  return TemplateBlueprintSchema.parse(JSON.parse(readFileSync(blueprintFile, "utf8")));
+}
+
 /** 固定产品线数量、原件页码和待核验款号，避免依赖开发机上的私有预览目录。 */
 export function apparelFixture() {
-  const blueprint = TemplateBlueprintSchema.parse(JSON.parse(readFileSync(blueprintFile, "utf8")));
+  const blueprint = fixtureBlueprint();
   const skus = ["HY29916", "HY29806", "3125FL0010-M", "HY30206", "HY30307", "3156FL0373", "3136FL4162"];
   const dossier = EnterpriseDossierSchema.parse({
     tenantId: "nuoxi-preview", industry: "apparel", brandName: { zh: "样品目录", en: "Test catalogue" },
@@ -46,10 +51,9 @@ export function apparelFixture() {
 }
 
 /** 为原件差异测试建立独立基线，返回的数据仍允许测试故意篡改。 */
-export function reviewedApparelFixture() {
-  const data = apparelFixture();
+export function reviewedCatalogueFixture(data: ReturnType<typeof apparelFixture>) {
   const { dossier } = data;
-  const root = mkdtempSync(join(tmpdir(), "sf-apparel-test-"));
+  const root = mkdtempSync(join(tmpdir(), "sf-catalogue-test-"));
   const paths = resolveTenantWorkspacePaths(root, dossier.tenantId);
   const originals = join(paths.rawDir, "materials");
   for (const dir of [originals, paths.sitePublicMediaDir, paths.rawMediaDir]) mkdirSync(dir, { recursive: true });
@@ -57,7 +61,7 @@ export function reviewedApparelFixture() {
   writeFileSync(join(originals, "fixture.pdf"), bytes);
   const hash = (b: Buffer) => createHash("sha256").update(b).digest("hex");
   writeFileSync(join(paths.dossierDir, "catalog-review.json"), JSON.stringify({
-    documents: { "fixture.pdf": hash(bytes) }, contact: dossier.contact, partnerBrands: [],
+    documents: { "fixture.pdf": hash(bytes) }, contact: dossier.contact, partnerBrands: dossier.partnerBrands ?? [],
     products: dossier.products.map(p => ({
       slug: p.slug, names: p.names, summaries: p.summaries, sku: p.sku ?? "", specs: p.specs,
       category: p.categorySlug, attributes: p.attributes, review: p.reviewNote ?? "", source: p.verifiedSource,
