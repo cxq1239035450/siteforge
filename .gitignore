@@ -1,6 +1,8 @@
 node_modules/
 dist/
 .next/
+.next-build/
+.next-verify/
 .turbo/
 .env
 .env.*
@@ -9,6 +11,7 @@ tenants/*/.secrets/
 tenants/*/artifacts/
 tenants/*/snapshots/
 workspaces/*/dossier/.secrets/
+workspaces/*/dossier/highlights.en.draft.json
 workspaces/*/dossier/artifacts/
 workspaces/*/dossier/snapshots/
 workspaces/*/site/node_modules/
@@ -19,9 +22,14 @@ workspaces/*/site/.git/
 workspaces/*/site/data/inquiries/
 **/data/admin/
 **/data/material-uploads/
+**/data/material-intakes/
 output-sites/
 *.tsbuildinfo
 *.log
 .DS_Store
-bench/snapshots/
-bench/reports/
+bench/
+.factory-shots/
+# 客户站点资料不进仓库，仅保留仓库内置的两个演示站点。
+workspaces/*
+!workspaces/demo-industrial/
+!workspaces/huachen-laser/
