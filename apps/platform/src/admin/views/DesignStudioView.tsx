@@ -35,6 +35,7 @@ import {
   SendOutlined,
   WarningOutlined,
 } from "@ant-design/icons";
+import { previewStudioDraft } from "./studio-preview";
 import type {
   BlockPresentation,
   DesignStudioState,
@@ -141,6 +142,9 @@ export function DesignStudioView({ slug, onNavigate }: DesignStudioViewProps) {
   const [dirty, setDirty] = useState(false);
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const [frameReady, setFrameReady] = useState(0);
+  const [overflow, setOverflow] = useState(0);
+  const frameWidth = viewport === "desktop" ? 1440 : 375;
 
   /** 将服务端状态同步到本地草稿表单。 */
   const hydrateFromState = useCallback((data: DesignStudioState) => {
@@ -200,7 +204,7 @@ export function DesignStudioView({ slug, onNavigate }: DesignStudioViewProps) {
   /** 监听预览 iframe 传回的点击选区消息，实现画布点选与大纲/属性面板双向同步。 */
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
-      if (event.origin !== window.location.origin) return;
+      if (event.origin !== window.location.origin || event.source !== iframeRef.current?.contentWindow) return;
       const data = event.data as { type?: string; blockId?: string } | null;
       if (data?.type === "sf-studio-select" && typeof data.blockId === "string") {
         setSelectedBlockId(data.blockId);
@@ -240,7 +244,7 @@ export function DesignStudioView({ slug, onNavigate }: DesignStudioViewProps) {
     if (!selectedBlock) return;
     const key = selectedBlock.block_id;
     setBlockVariants((prev) => {
-      const current = prev[key] ?? selectedBlock.presentation ?? {};
+      const current = prev[key] ?? {};
       const next: BlockPresentation = { ...current, ...patch };
       if (!next.variant) delete next.variant;
       if (!next.tone || next.tone === "default") delete next.tone;
@@ -248,9 +252,6 @@ export function DesignStudioView({ slug, onNavigate }: DesignStudioViewProps) {
       if (!next.mediaRatio || next.mediaRatio === "auto") delete next.mediaRatio;
       return { ...prev, [key]: next };
     });
-    if (selectedBlock.block_type === "HeroMetricsBlock" && patch.variant) {
-      patchToken("heroVariant", patch.variant as DesignTokens["heroVariant"]);
-    }
     setDirty(true);
   };
 
@@ -259,37 +260,79 @@ export function DesignStudioView({ slug, onNavigate }: DesignStudioViewProps) {
     setHiddenBlocks((prev) => {
       const set = new Set(prev);
       if (hide) set.add(blockId);
-      else set.delete(blockId);
+      else {
+        set.delete(blockId);
+        const blockType = activePage?.blocks.find(block => block.block_id === blockId)?.block_type;
+        if (blockType) set.delete(blockType);
+      }
       return [...set];
     });
     setDirty(true);
   };
 
-  /** 上移或下移当前页面布局中的区块顺序（首页锁定 Hero 第一位）。 */
-  const moveBlockOrder = (blockType: string, direction: -1 | 1) => {
-    if (!activePage || !studio?.layout_editable) return;
-    setPageLayouts((prev) =>
-      prev.map((layout) => {
-        if (layout.pageType !== activePage.page_type) return layout;
-        const list = [...layout.sections];
-        if (!list.includes(blockType)) list.splice(Math.max(0, list.length - 1), 0, blockType);
-        const idx = list.indexOf(blockType);
-        const targetIdx = idx + direction;
-        if (idx < 0 || targetIdx < 0 || targetIdx >= list.length) return layout;
-        if (layout.pageType === "home" && (idx === 0 || targetIdx === 0)) return layout;
-        const [moved] = list.splice(idx, 1);
-        list.splice(targetIdx, 0, moved);
-        return { ...layout, sections: list };
-      })
-    );
+  const orderedBlocks = useMemo(() => {
+    if (!activePage) return [];
+    const layout = pageLayouts.find(l => l.pageType === activePage.page_type);
+    const original = studio?.page_layouts.find(l => l.pageType === activePage.page_type);
+    if (!layout || layout === original) return activePage.blocks;
+    const rank = new Map(layout.sections.map((s, idx) => [s, idx]));
+    return [...activePage.blocks].sort((a, b) => (rank.get(a.block_type) ?? 99) - (rank.get(b.block_type) ?? 99));
+  }, [activePage, pageLayouts, studio]);
+
+  const heroFirst = orderedBlocks[0]?.block_type === "HeroMetricsBlock";
+
+  /** 按可见大纲移动区块，保留模板中因资料不足暂未渲染的条目。 */
+  const moveBlockOrder = (from: number, to: number) => {
+    if (!activePage || !studio?.can_manage || !studio.layout_editable || from === to ||
+      !orderedBlocks[from] || !orderedBlocks[to] || (heroFirst && (from === 0 || to === 0))) return;
+    const order = orderedBlocks.map(b => b.block_type);
+    const [moved] = order.splice(from, 1);
+    order.splice(to, 0, moved);
+    setPageLayouts(prev => prev.map(layout => layout.pageType === activePage.page_type
+      ? { ...layout, sections: [...new Set([...order, ...layout.sections])] } : layout));
     setDirty(true);
   };
+
+  /** 固定 iframe 的布局视口，按可用空间缩放并观察当前草稿的横向溢出。 */
+  useEffect(() => {
+    const frame = iframeRef.current;
+    const stage = frame?.parentElement;
+    if (!frame || !stage) return;
+    const resize = () => {
+      const scale = Math.min(1, Math.max(1, stage.clientWidth - 24) / frameWidth);
+      frame.style.transform = "scale(" + scale + ")";
+      frame.style.height = Math.ceil((stage.clientHeight - 24) / scale) + "px";
+    };
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, [frameWidth, frameReady, activePage]);
+
+  useEffect(() => {
+    const frame = iframeRef.current;
+    const doc = frame?.contentDocument;
+    if (!frame || !doc?.documentElement || !tokens || !studio?.candidate_run_id) {
+      setOverflow(0);
+      return;
+    }
+    if (dirty) previewStudioDraft(frame, tokens, overrides, orderedBlocks, blockVariants, hiddenBlocks);
+    const measure = () => setOverflow(Math.max(0, doc.documentElement.scrollWidth - doc.documentElement.clientWidth));
+    const observer = new ResizeObserver(measure);
+    observer.observe(doc.documentElement);
+    const id = requestAnimationFrame(measure);
+    return () => {
+      cancelAnimationFrame(id);
+      observer.disconnect();
+    };
+  }, [studio, tokens, overrides, orderedBlocks, blockVariants, hiddenBlocks, frameReady, frameWidth, dirty]);
 
   /** 应用整套行业视觉预设到草稿令牌。 */
   const applyPreset = (presetId: string) => {
     const preset = studio?.presets.find((p) => p.id === presetId);
     if (!preset) return;
     setTokens((prev) => ({
+      ...prev,
       ...preset.tokens,
       ...(prev?.storefrontLayout ? { storefrontLayout: prev.storefrontLayout } : {}),
       ...(prev?.brandImage ? { brandImage: prev.brandImage } : {}),
@@ -303,12 +346,18 @@ export function DesignStudioView({ slug, onNavigate }: DesignStudioViewProps) {
     if (!tokens || !studio?.can_manage) return;
     setSaving(true);
     try {
+      const changed = (next: unknown, old: unknown) => JSON.stringify(next) !== JSON.stringify(old);
+      const tokenChanges = Object.fromEntries(Object.entries(tokens)
+        .filter(([key, value]) => key !== "themeOverrides" && value !== studio.design_tokens[key as keyof DesignTokens]));
+      const layouts = pageLayouts.filter(layout => changed(layout.sections,
+        studio.page_layouts.find(item => item.pageType === layout.pageType)?.sections));
       const res = await saveDesignStudio(slug, {
-        design_tokens: tokens,
-        theme_overrides: overrides,
-        block_variants: blockVariants,
-        hidden_blocks: hiddenBlocks,
-        ...(studio.layout_editable ? { page_layouts: pageLayouts } : {}),
+        base_revision: studio.revision,
+        ...(Object.keys(tokenChanges).length ? { design_tokens: tokenChanges } : {}),
+        ...(changed(overrides, studio.theme_overrides) ? { theme_overrides: overrides } : {}),
+        ...(changed(blockVariants, studio.block_variants) ? { block_variants: blockVariants } : {}),
+        ...(changed(hiddenBlocks, studio.hidden_blocks) ? { hidden_blocks: hiddenBlocks } : {}),
+        ...(studio.layout_editable && layouts.length ? { page_layouts: layouts } : {}),
       });
       hydrateFromState(res.state);
       setIframeTick((t) => t + 1);
@@ -386,18 +435,6 @@ export function DesignStudioView({ slug, onNavigate }: DesignStudioViewProps) {
   if (!studio || !tokens) {
     return <Empty description="暂无可用的站点设计配置" />;
   }
-
-  const orderedBlocks = useMemo(() => {
-    if (!activePage) return [];
-    const layout = pageLayouts.find((l) => l.pageType === activePage.page_type);
-    if (!layout) return activePage.blocks;
-    const rank = new Map(layout.sections.map((s, idx) => [s, idx]));
-    return [...activePage.blocks].sort((a, b) => {
-      const ra = rank.get(a.block_type) ?? 99;
-      const rb = rank.get(b.block_type) ?? 99;
-      return ra - rb;
-    });
-  }, [activePage, pageLayouts]);
 
   const currentPres: BlockPresentation = selectedBlock
     ? {
@@ -482,7 +519,7 @@ export function DesignStudioView({ slug, onNavigate }: DesignStudioViewProps) {
               type="primary"
               icon={<SaveOutlined />}
               loading={saving}
-              disabled={!dirty && Boolean(studio.candidate_run_id)}
+              disabled={(!dirty && Boolean(studio.candidate_run_id)) || (dirty && (overflow > 1 || !liveContrast?.pass))}
               onClick={() => void handleSaveDraft()}
             >
               保存为隔离候选
@@ -495,6 +532,9 @@ export function DesignStudioView({ slug, onNavigate }: DesignStudioViewProps) {
           ) : null}
         </Space>
       </div>
+
+      {dirty && overflow > 1 ? <Alert type="error" showIcon message={`当前视口横向溢出 ${overflow}px，请调整样式后保存`} /> : null}
+      {dirty && !liveContrast?.pass ? <Alert type="error" showIcon message="配色对比度不足，主色需达到 4.5:1，强调色需达到 3:1" /> : null}
 
       {!studio.layout_editable ? (
         <Alert
@@ -516,7 +556,7 @@ export function DesignStudioView({ slug, onNavigate }: DesignStudioViewProps) {
           <div className="design-studio-block-list">
             {orderedBlocks.map((block, idx) => {
               const isSelected = block.block_id === selectedBlockId;
-              const isHidden = !block.locked && hiddenBlocks.includes(block.block_id);
+              const isHidden = !block.locked && (hiddenBlocks.includes(block.block_id) || hiddenBlocks.includes(block.block_type));
               const pres = {
                 ...block.presentation,
                 ...(blockVariants[block.block_type] ?? {}),
@@ -525,6 +565,16 @@ export function DesignStudioView({ slug, onNavigate }: DesignStudioViewProps) {
               return (
                 <div
                   key={block.block_id}
+                  draggable={studio.can_manage && studio.layout_editable && !(heroFirst && idx === 0)}
+                  onDragStart={e => e.dataTransfer.setData("application/x-siteforge-block", String(idx))}
+                  onDragOver={e => {
+                    if (e.dataTransfer.types.includes("application/x-siteforge-block")) e.preventDefault();
+                  }}
+                  onDrop={e => {
+                    e.preventDefault();
+                    const from = e.dataTransfer.getData("application/x-siteforge-block");
+                    if (from) moveBlockOrder(Number(from), idx);
+                  }}
                   className={`design-studio-block-item ${isSelected ? "is-selected" : ""} ${isHidden ? "is-hidden" : ""}`}
                   onClick={() => handleSelectBlock(block.block_id)}
                   role="button"
@@ -567,17 +617,17 @@ export function DesignStudioView({ slug, onNavigate }: DesignStudioViewProps) {
                             type="text"
                             size="small"
                             aria-label="上移区块"
-                            disabled={idx === 0 || (activePage?.page_type === "home" && idx <= 1)}
+                            disabled={idx === 0 || (heroFirst && idx <= 1)}
                             icon={<ArrowUpOutlined />}
-                            onClick={() => moveBlockOrder(block.block_type, -1)}
+                            onClick={() => moveBlockOrder(idx, idx - 1)}
                           />
                           <Button
                             type="text"
                             size="small"
                             aria-label="下移区块"
-                            disabled={idx === orderedBlocks.length - 1 || (activePage?.page_type === "home" && idx === 0)}
+                            disabled={idx === orderedBlocks.length - 1 || (heroFirst && idx === 0)}
                             icon={<ArrowDownOutlined />}
-                            onClick={() => moveBlockOrder(block.block_type, 1)}
+                            onClick={() => moveBlockOrder(idx, idx + 1)}
                           />
                         </>
                       ) : null}
@@ -625,6 +675,8 @@ export function DesignStudioView({ slug, onNavigate }: DesignStudioViewProps) {
             {iframeSrc ? (
               <iframe
                 ref={iframeRef}
+                onLoad={() => setFrameReady(value => value + 1)}
+                style={{ width: frameWidth }}
                 key={iframeSrc}
                 src={iframeSrc}
                 title="SiteForge Visual Design Preview"
@@ -748,7 +800,7 @@ export function DesignStudioView({ slug, onNavigate }: DesignStudioViewProps) {
                         <span>在站点中隐藏该区块</span>
                         <Switch
                           disabled={!studio.can_manage}
-                          checked={hiddenBlocks.includes(selectedBlock.block_id)}
+                          checked={hiddenBlocks.includes(selectedBlock.block_id) || hiddenBlocks.includes(selectedBlock.block_type)}
                           onChange={(checked) =>
                             toggleBlockHidden(selectedBlock.block_id, checked)
                           }
@@ -773,7 +825,8 @@ export function DesignStudioView({ slug, onNavigate }: DesignStudioViewProps) {
                           size="small"
                           icon={<SendOutlined />}
                           loading={aiBusy}
-                          disabled={!aiPrompt.trim()}
+                          disabled={dirty || !aiPrompt.trim()}
+                          title={dirty ? "请先保存当前草稿" : undefined}
                           onClick={() => void handleBlockAiOptimize()}
                           style={{ marginTop: 8 }}
                         >

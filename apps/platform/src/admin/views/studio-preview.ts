@@ -14,7 +14,9 @@ export function previewStudioDraft(
     blockType: block.block_type,
     blockId: block.block_id,
     presentation: {
-      ...block.presentation, ...variants[block.block_type], ...variants[block.block_id],
+      ...block.presentation,
+      ...(block.block_type === "HeroMetricsBlock" ? { variant: tokens.heroVariant } : {}),
+      ...variants[block.block_type], ...variants[block.block_id],
     },
   }));
   const theme = resolveStorefrontTheme({ ...tokens, themeOverrides: overrides }, items);

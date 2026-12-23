@@ -920,14 +920,13 @@
 .design-studio-block-item.is-hidden { opacity: 0.55; }
 .design-studio-block-meta { display: flex; flex-direction: column; gap: 4px; min-inline-size: 0; flex: 1; }
 .design-studio-stage {
-  display: flex; justify-content: center; background: #f1f5f9; border-radius: 8px;
-  padding: 12px; min-block-size: calc(100dvh - 300px); overflow: auto;
+  position: relative; background: #f1f5f9; border-radius: 8px;
+  block-size: max(600px, calc(100dvh - 300px)); overflow: hidden;
 }
 .design-studio-iframe {
-  border: 1px solid #cbd5e1; border-radius: 8px; background: #ffffff;
-  inline-size: 100%; block-size: calc(100dvh - 324px); min-block-size: 600px;
+  position: absolute; left: 50%; top: 12px; translate: -50% 0;
+  transform-origin: top center; border: 0; background: #ffffff; max-inline-size: none;
 }
-.design-studio-stage.is-mobile .design-studio-iframe { inline-size: 375px; max-inline-size: 100%; }
 .design-studio-field-label { font-size: 12px; font-weight: 600; color: #334155; margin-bottom: 6px; }
 .design-studio-inline-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
 .design-studio-color-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }

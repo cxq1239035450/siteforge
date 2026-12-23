@@ -35,7 +35,7 @@ export function StudioPreviewBridge() {
     };
 
     const handleMessage = (event: MessageEvent) => {
-      if (event.origin !== origin) return;
+      if (event.origin !== origin || event.source !== window.parent) return;
       const data = event.data as { type?: string; blockId?: string } | null;
       if (data?.type !== "sf-studio-highlight") return;
       const blockId = typeof data.blockId === "string" ? data.blockId : null;
