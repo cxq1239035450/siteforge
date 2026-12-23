@@ -21,6 +21,7 @@
     "build:platform": "pnpm --filter @siteforge/platform build",
     "forge": "tsx apps/cli/src/index.ts",
     "site:build": "node tools/knowframe.mjs build",
+    "site:migrate-design": "tsx apps/cli/src/index.ts migrate-design",
     "site:clone": "tsx apps/cli/src/index.ts clone-blueprint",
     "site:provision": "tsx apps/cli/src/index.ts provision",
     "site:sync": "tsx apps/cli/src/index.ts sync",

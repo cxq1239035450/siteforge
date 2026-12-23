@@ -8,7 +8,7 @@ import {
   updateSkeletonAdminUrls,
 } from "../../platform/src/lib/skeleton-library";
 import { readFileSync, existsSync } from "node:fs";
-import { EnterpriseDossierSchema } from "@siteforge/contracts";
+import { composeBlueprint, EnterpriseDossierSchema, splitBlueprint } from "@siteforge/contracts";
 import {
   FirecrawlAdapter,
   extractWebPage,
@@ -21,6 +21,7 @@ import {
   findSiteForgeRoot,
   listWorkspaceTenantIds,
   readWorkspaceBlueprint,
+  writeWorkspaceBlueprint,
   resolveTenantWorkspacePaths,
 } from "@siteforge/generator";
 import { SeoGeoAuditor } from "@siteforge/seo-geo";
@@ -33,7 +34,7 @@ const flags = new Set(args.slice(1).filter((a) => a.startsWith("--")));
 const arg1 = positional[0] ?? "demo-industrial";
 
 function getWorkspaceRoot() {
-  return findSiteForgeRoot(process.cwd());
+  return findSiteForgeRoot();
 }
 
 function loadDossier(tenantId: string) {
@@ -65,6 +66,45 @@ async function main() {
   const maintainer = new MaintainerEngine();
 
   switch (command) {
+    case "migrate-design": {
+      if (flags.has("--all") === Boolean(positional.length) || positional.length > 1 ||
+          [...flags].some(flag => flag !== "--apply" && flag !== "--all")) {
+        throw new Error("请指定一个站点或 --all，确认写入时追加 --apply");
+      }
+      const apply = flags.has("--apply");
+      const targets = flags.has("--all") ? listWorkspaceTenantIds(workspaceRoot) : [arg1];
+      let checked = 0;
+      let migrated = 0;
+      let pages = 0;
+      for (const slug of targets) {
+        if (!/^[a-z0-9-]+$/.test(slug)) throw new Error("站点标识无效");
+        const paths = resolveTenantWorkspacePaths(workspaceRoot, slug);
+        /** 先比对完整编译结果，写入时在站点锁内重读，避免覆盖刚保存的编辑。 */
+        const migrate = async () => {
+          const current = readWorkspaceBlueprint(paths);
+          if (!current || !existsSync(paths.dossierFile)) throw new Error("缺少建站资料或蓝图");
+          const dossier = loadDossier(slug);
+          if (dossier.tenantId !== slug) throw new Error("资料与站点标识不匹配");
+          const { design, structure } = splitBlueprint(current);
+          const next = composeBlueprint(structure, design);
+          const before = generator.compileSiteManifest(dossier, current);
+          const after = generator.compileSiteManifest(dossier, next);
+          after.generatedAt = before.generatedAt;
+          if (JSON.stringify(before) !== JSON.stringify(after)) throw new Error("迁移前后编译结果不一致，未写入");
+          checked++;
+          pages += before.pages.length;
+          if (!existsSync(paths.designFile)) {
+            if (apply) writeWorkspaceBlueprint(paths, next);
+            migrated++;
+          }
+        };
+        if (apply) await withSiteJobLock(slug, "build", "cli", migrate);
+        else await migrate();
+      }
+      console.log(`已核对 ${checked} 个站点、${pages} 页，${apply ? "已迁移" : "待迁移"} ${migrated} 个站点`);
+      break;
+    }
+
     case "clone-blueprint": {
       console.log(`\n[SiteForge v2] Extracting reference blueprint from: ${arg1}`);
       const scraped = await firecrawl.extractSiteStructure(arg1);
@@ -266,6 +306,7 @@ async function main() {
     default: {
       console.log(`
 SiteForge v2 CLI — 多工作区双态编译与 SEO/GEO 运维编排
+  pnpm site:migrate-design <tenantId|--all> [--apply]  比对蓝图分层前后的编译结果，默认只读
   pnpm site:clone <urlOrHtmlPath>         提取参考站视觉 Token 与区块树
   pnpm site:provision <tenantId>          编译工作区 dossier/ 并物化双态独立站 site/
   pnpm site:sync [tenantId|--all] [--force] 按 SHA-256 指纹增量同步母版代码到独立站
