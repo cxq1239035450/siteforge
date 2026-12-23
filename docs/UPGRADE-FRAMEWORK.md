@@ -2,7 +2,7 @@
 
 本文把现有代码、[视觉自由度演进规划](VISUAL-FREEDOM-ROADMAP.md) 与行业结构设计（AGT-04）放到同一张图里，确定后续升级的分层、分工与顺序。建站流程现状见 [建站任务和版本交付](SITE-BUILD-P0.md)，平台现状见 [工作台与自动化接入设计](ARCHITECTURE.md)。
 
-> 进度见第五节。工程基线、蓝图分层存取与设计台接入已在本地分批提交。其余阶段保留规划状态。
+> 进度见第五节。工程基线、蓝图分层存取、页面编译器注册表与设计台接入已分批提交。其余阶段保留规划状态。
 
 ---
 
@@ -119,10 +119,19 @@ flowchart TB
 | 项目 | 状态 | 说明 |
 | --- | --- | --- |
 | 忽略规则 | 已完成 | `.gitignore` 忽略 `workspaces/*`（保留 `demo-industrial`、`huachen-laser`）、`bench/`、`.factory-shots/`、`.next-verify/` |
-| CI | 已完成，未推送 | `.github/workflows/ci.yml`：类型检查、测试、编译快照、生产构建 |
-| 编译快照 | 已完成 | `tests/snapshots/compile-snapshot.check.ts`，4 个样本；运行 `pnpm exec vitest run --config vitest.snapshot.config.ts`，设置 `UPDATE_COMPILE_SNAPSHOT=1` 重新生成基准。阶段 1 开始前需在稳定代码上重新生成一次 |
-| 分批提交 | 已完成本地提交 | 按契约、渲染、生成器、平台服务、管理端、测试与文档分批提交。客户工作区和本机注册表变更保留在本地 |
-| 交付测试 | 已解除本地资料依赖 | 使用合成服装和零部件样本，在临时目录验证原件、表单及询盘，不跳过缺少私有资料的用例 |
+| CI | 已配置 | `.github/workflows/ci.yml`：类型检查、测试、编译快照、生产构建 |
+| 编译快照 | 已完成 | `tests/snapshots/compile-snapshot.check.ts` 覆盖 4 个样本。运行 `pnpm exec vitest run --config vitest.snapshot.config.ts` 比对基准。仅在确认编译输出有意变更后设置 `UPDATE_COMPILE_SNAPSHOT=1` 更新基准 |
+| 分批提交 | 已完成 | 按契约、渲染、生成器、平台服务、管理端、测试与文档分批提交。客户工作区和本机注册表变更保留在本地 |
+| 交付测试 | 已解除本地资料依赖 | 使用合成服装和零部件样本，在临时目录验证原件、表单及询盘，缺少客户资料时仍执行全部用例 |
+
+### 阶段 1 进度（12-23）
+
+| 项目 | 状态 | 说明 |
+| --- | --- | --- |
+| 拆分 `structure.json` 和 `design.json` | 已完成 | `packages/generator/src/blueprint-files.ts` 负责分层读写。优化模式按 `editedLayers` 只写被编辑的层 |
+| 页面编译器注册表 | 已完成 | `packages/generator/src/compile/registry.ts` 注册 7 个页面模块。版式推断、区块编排和导航分别由 `presentation.ts`、`layout.ts` 和 `navigation.ts` 处理 |
+| 结构硬规则集中管理 | 已完成 | 交付检查与设计台共用 `siteStructureIssues`，覆盖空页、首屏顺序、询盘区、规格表、空专题页、导航同名与断链。设计台保留核心区块保护，并增量检查其余结构问题 |
+| 总控抽包 | 未开始 | 总控依赖 `site-designer-skill` 等平台模块，需与设计台协调改动时机 |
 
 ### 旧站迁移
 
@@ -135,7 +144,7 @@ pnpm site:migrate-design demo-industrial --apply
 
 第一条只读检查全部站点，固定生成时间后比对整份编译清单。第二条在站点写锁内重新检查并迁移指定站点，重复执行不会重写已拆分的文件。批量写入可使用 `--all --apply`，每个站点独立完成。未迁移的旧站继续读取 `blueprint.json` 和可选的 `theme-overrides.json`，冲突时以内嵌值为准。第一次保存会自动拆分并保留原文件。两份新文件一旦启用，缺失其一或契约校验失败时需恢复完整文件。
 
-迁移不修改事实、已发布文件或历史候选。源文件摘要变化会使旧候选失效，审批和导出前要重新建站并验收。设计台仅提交修改字段，过期草稿返回 409。对话优化只改视觉，排序与显隐通过设计台大纲调整。页面编译器注册表、总控抽包和区块锻造仍按后续阶段实施。
+迁移不修改事实、已发布文件或历史候选。源文件摘要变化会使旧候选失效，审批和导出前要重新建站并验收。设计台仅提交修改字段，过期草稿返回 409。对话优化只改视觉，排序与显隐通过设计台大纲调整。总控抽包和区块锻造仍按后续阶段实施。
 
 ## 六、分阶段路线
 

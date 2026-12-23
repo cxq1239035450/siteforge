@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { isDeepStrictEqual as same } from "node:util";
 import type { BuildFinding, CompiledTenantSite, EnterpriseDossier, ProductEntity } from "@siteforge/contracts";
+import { siteStructureIssues } from "./structure-rules";
 import type { TenantWorkspacePaths } from "./workspace-layout";
 
 interface ReviewedProduct extends Pick<ProductEntity, "slug" | "names" | "summaries" | "specs" | "attributes"> {
@@ -156,6 +157,10 @@ export function checkDelivery(dossier: EnterpriseDossier, site: CompiledTenantSi
       report("home-featured", "ia-cro-planner-agent", locale + " 首页未突出服装系列", undefined, "/" + locale, true);
     if (dossier.industry === "components" && !featured.includes("ComparisonMatrixBlock"))
       report("home-featured", "ia-cro-planner-agent", locale + " 首页缺少参数选型入口", undefined, "/" + locale, true);
+  }
+  for (const issue of siteStructureIssues(site)) {
+    const owner = issue.code === "topic-empty" ? "industry-architect-agent" : "ia-cro-planner-agent";
+    report("structure-" + issue.code, owner, issue.message, undefined, issue.page);
   }
   if (!paths || !browserVerified(site, paths)) report("browser-check", "critic-qa-agent", "缺少当前版本完整的移动端、桌面端询盘与可见性实测，或实测未通过");
   return [...blockers];
