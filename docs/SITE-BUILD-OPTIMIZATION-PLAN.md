@@ -2,11 +2,11 @@
 
 > 日期：2026-12-25
 > 目标：提升建站质量，并让"就绪度检查通过后的第一次构建"就是可发布版本。
-> 依据：`apps/platform/src/lib/build-gates.ts`、`site-build-orchestrator.ts`、`storefront-score.ts`、`site-supplement.ts`、`site-optimizer.ts`，以及 `SITE-BUILD-P0.md`、`UPGRADE-FRAMEWORK.md`、`STOREFRONT-REVIEW-2026-12-22.md`。本方案尚未落地，工作量待实施时细化。
+> 依据：`apps/platform/src/lib/build-gates.ts`、`site-build-orchestrator.ts`、`storefront-score.ts`、`site-supplement.ts`、`site-optimizer.ts`，以及 `SITE-BUILD-P0.md`、`UPGRADE-FRAMEWORK.md`、`STOREFRONT-REVIEW-2026-12-22.md`。本文保留最初的需求与验收标准。P0–P3 与 P5 的主要实现已进入主流程。P4 现已提供严格交付、显式发布、授权域名探测和可选回滚，配置与限制见[部署与验收手册](FORGE-OPS.md)。
 
 ## 1. 现状判断
 
-SiteForge 的骨架已经比较完整：编排器、7 个角色（AGT-01..07）、最多 2 轮返工加回滚、隔离候选、原子发布，事实和素材门禁也已存在。现在没法"一次建站就能发布"，原因不是生成能力不够，而是三个结构性问题：
+当前总控调度 6 个角色（AGT-01 至 AGT-06），支持最多两轮定向返工、质量棘轮、隔离候选和原子切换。原计划着重解决以下三个问题。
 
 1. **缺资料的问题发现得太晚。** `factGaps` 和 `mediaGaps`（`apps/platform/src/lib/build-gates.ts:38-92`）要等建站跑起来才执行。一次完整构建跑完，结果常常是 `blocked`，原因却是缺规格、缺实拍图、缺联系方式。2026-12-22 评审中，弈昇和诺希两个站都卡在这里。
 2. **自动评分不可信。** 自动分 100，人工复核后降到 82 和 90。评分没有拿人工结果校准，"模板感"也没有对应规则。
@@ -98,7 +98,9 @@ SiteForge 的骨架已经比较完整：编排器、7 个角色（AGT-01..07）�
 
 **验收标准：** 两个评审站点自动分与人工分差距 ≤ 5 分；`browser-check` 不再需要人工触发。
 
-### P4：一键交付和发布后验证
+### P4 交付和发布后验证
+
+当前用 `pnpm site:build <tenant> --require-deliverable` 检查是否可交付。需要发布时显式追加 `--publish`。默认关闭主动探测和自动回滚。首次发布无可回退版本时报告故障并保留线上指针。
 
 **目标：** 一条命令得到"可发布"或"明确不可发布及原因"。
 

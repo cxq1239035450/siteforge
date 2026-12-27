@@ -1,8 +1,10 @@
 # SiteForge 任务中心与真实联调
 
-建站的七个角色、候选历史、断点续跑、浏览器验收、审批与回退见[建站任务和版本交付](SITE-BUILD-P0.md)。
+建站的六个角色、候选历史、断点续跑、浏览器验收、审批与回退见[建站任务和版本交付](SITE-BUILD-P0.md)。
 
 ## 启动和停止
+
+使用本机 AGY CLI 或 Codex CLI 和持久队列时，可以用 `pnpm dev:stack` 启动本地 Web 与 Worker，无需 KnowFrame。多节点、定时巡检、SMTP、源码站与区块审批配置见[部署与验收手册](FORGE-OPS.md)。下文为 KnowFrame 联动示例。
 
 在项目根目录运行。需要 Node.js 22、pnpm 10 和可用的 Docker Compose。已有 PostgreSQL 与 Redis 时也可以显式提供独立的 `SITEFORGE_DATABASE_URL` 和 `SITEFORGE_REDIS_URL`，跳过本地容器初始化。首次使用本站仍需按 [README](../README.md) 配置登录签名密钥和初始密码。
 
@@ -17,8 +19,8 @@ pnpm start:knowframe --hostname 127.0.0.1 -p 3111
 开发时可用 `pnpm dev:knowframe --hostname 127.0.0.1 -p 3111` 替代最后两条命令。已有实例占用 3111 时请换端口。不要同时在两个 Web 实例中修改站点文件。原 `pnpm dev:platform` 未提供数据库连接时保留文件模式和同步复核。
 
 - [本地控制台](http://127.0.0.1:3111) 的「智能复核」用于提交，「任务中心」用于查看证据、阶段、历史版本、用量、成本和操作人。管理员可以取消、重试、检查连接和修改配额。未关联站点的参考页预览及旧版外网审计单独记入「平台公共采集」。
-- [健康检查](http://127.0.0.1:3111/api/health) 在启用任务中心后检查站点目录、任务数据库和执行器心跳，故障返回 503。轻量存活检查仍在 `/healthz`。管理端「检查连接」只读探测 Crawler Hub 插件、Mastra 工作流（选用本机 Codex CLI 时改为核对 `codex login status`，不调用模型）与 Rakazo 服务。若本站有匹配当前配置的成功 Bot 任务，探测会核对该任务号和完成状态。没有历史任务时只验证入口可达，不能推断 Bot 就绪。
-- [本地容器](../compose.siteforge.yml) 使用独立卷，PostgreSQL 和 Redis 分别绑定回环地址 55436 和 56386 端口。初次启动生成随机密码并写入被忽略的 `.env.siteforge-local`，请妥善保存。不要把此文件提交到版本库。远端爬虫、Mastra 和 Rakazo 凭据通过 [KnowFrame 启动器](../tools/knowframe.mjs) 按白名单加载。服务调用使用已有凭据，专用 Bot 的指令与会话独立，凭据轮换和远端最小权限需在相应服务管理端配置。
+- [健康检查](http://127.0.0.1:3111/api/health) 在启用任务中心后检查站点目录、任务数据库和执行器心跳，故障返回 503。轻量存活检查仍在 `/healthz`。管理端「检查连接」只读探测 Crawler Hub 插件、Mastra 工作流（选用本机 CLI 时按引擎检查 `agy login --status` 或 `codex login status`，不调用模型）与 Rakazo 服务。若本站有匹配当前配置的成功 Bot 任务，探测会核对该任务号和完成状态。没有历史任务时只验证入口可达，不能推断 Bot 就绪。
+- [本地容器](../compose.siteforge.yml) 使用独立卷，PostgreSQL 和 Redis 只绑定 127.0.0.1，首选 55436 和 56386 端口。首次运行可指定 `SF_PG_PORT` 和 `SF_REDIS_PORT`，省略时优先探测可用端口。初次启动生成随机密码并写入被忽略的 `.env.siteforge-local`，请妥善保存。不要把此文件提交到版本库。远端爬虫、Mastra 和 Rakazo 凭据通过 [KnowFrame 启动器](../tools/knowframe.mjs) 按白名单加载。服务调用使用已有凭据，专用 Bot 的指令与会话独立，凭据轮换和远端最小权限需在相应服务管理端配置。
 - Web 默认带一个独立执行器。单独管理进程时先设置 `SITEFORGE_EXTERNAL_WORKER=1`，另行执行 `pnpm worker:knowframe`。Web、执行器使用相同的工作区、数据库、命名空间、引擎和 Bot 设置。停止时先结束应用和执行器，再运行 `pnpm infra:stop`，保留数据卷。
 
 ## 任务模型
@@ -27,7 +29,7 @@ pnpm start:knowframe --hostname 127.0.0.1 -p 3111
 
 | 使用场景 | 行为 |
 | --- | --- |
-| 建站 | `pnpm site:build <slug>` 提交 1 个总控与 7 个角色的建站任务，`--verify <runId>` 实测候选，`--inspect <runId> --require-deliverable` 区分任务完成与可审批。 |
+| 建站 | `pnpm site:build <slug>` 提交 1 个总控与 6 个角色的建站任务，`--verify <runId>` 实测候选，`--inspect <runId> --require-deliverable` 区分任务完成与可审批。 |
 | 创建复核 | 先在 PostgreSQL 写入任务和提交时的检查证据，执行器每 2 秒补投。Redis 只传租户和任务号。服务端重新验证管理员角色、版本和阶段权限。 |
 | 去重 | 站点、内容版本、复核范围、模式及服务配置共同确定请求。相同请求复用执行中或已成功的记录。同站不同复核同时进行会返回 409。 |
 | 执行 | 默认并发 3。每阶段核对口令与检查编号，保留已通过校验的 Mastra 结果。Bot 与模型的结论由人核实，不自动发布。 |

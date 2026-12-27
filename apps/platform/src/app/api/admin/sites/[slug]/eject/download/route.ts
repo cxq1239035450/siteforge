@@ -8,6 +8,8 @@ import {
   requireAdminSession,
 } from "../../../../../../../lib/admin-auth";
 import { exportApprovedSite } from "../../../../../../../lib/build-versions";
+import { FORGE_SITE_FILES } from "../../../../../../../lib/forge-build";
+import { approvedForgeDirectory } from "../../../../../../../lib/forge-revisions";
 import { assertSiteSlug, withSiteJobLock } from "../../../../../../../lib/site-job-lock";
 
 const EXCLUDED_DIRS = new Set(["node_modules", ".next", ".git", "out", ".build-stash"]);
@@ -54,7 +56,7 @@ interface ArchiveEntry {
 }
 
 /** 安全递归收集待打包文件清单，严格禁止符号链接与目录越界。 */
-function collectArchiveEntries(rootDir: string): ArchiveEntry[] {
+function collectArchiveEntries(rootDir: string, allowed?: ReadonlySet<string>): ArchiveEntry[] {
   const realRoot = realpathSync(rootDir);
   const entries: ArchiveEntry[] = [];
 
@@ -63,6 +65,8 @@ function collectArchiveEntries(rootDir: string): ArchiveEntry[] {
       a.name.localeCompare(b.name)
     );
     for (const item of items) {
+      if (allowed && dir === realRoot && !allowed.has(item.name)) continue;
+      if (/^\.env(?:\.|$)/i.test(item.name) || /\.(?:p12|key|pem)$/i.test(item.name)) continue;
       if (item.isSymbolicLink()) {
         throw new AdminHttpError(409, "导出目录包含符号链接，已拒绝打包下载");
       }
@@ -163,12 +167,19 @@ export async function GET(
     const { slug } = await params;
     assertSiteSlug(slug);
 
-    const exported = await withSiteJobLock(slug, "build", admin.username, async () => {
+    const forge = new URL(req.url).searchParams.get("forge_run_id");
+    const entries = await withSiteJobLock(slug, "build", admin.username, async () => {
       requireAdminSession(req);
-      return exportApprovedSite(slug);
+      if (forge !== null) {
+        const dir = approvedForgeDirectory(slug, forge);
+        const files = collectArchiveEntries(dir, new Set(FORGE_SITE_FILES));
+        approvedForgeDirectory(slug, forge);
+        return files;
+      }
+      return collectArchiveEntries(exportApprovedSite(slug).output_dir);
     });
-    const entries = collectArchiveEntries(exported.output_dir);
     const archive = buildZipArchive(entries);
+    requireAdminSession(req);
 
     return new NextResponse(new Uint8Array(archive), {
       status: 200,

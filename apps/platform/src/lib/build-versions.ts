@@ -11,8 +11,10 @@ import {
 } from "@siteforge/contracts";
 import { browserVerified, readWorkspaceBlueprint, resolveTenantWorkspacePaths } from "@siteforge/generator";
 import { AdminHttpError, requireTaskAdmin, resolveWorkspaceRoot } from "./admin-auth";
+import { catalogOutdated } from "./catalog-review";
 import { buildFiles, candidateRevision, sourceRevision, fileSetHash, writeJson } from "./build-files";
 import { deployment, listRecentReleases, liveDirectory, promoteVersion, rollbackVersion } from "./release-store";
+import { assertLiveConfiguration, guardLiveRelease } from "./live-check";
 import {
   CONTENT_RELEASE_META_FILE,
   LEGACY_FAQ_RELEASE_META_FILE,
@@ -526,8 +528,12 @@ export async function decideVersion(slug: string, actor: string, decision: Build
       requireTaskAdmin(actor);
       const run = verifyCandidate(slug, id);
       if (action === "publish") {
+        if (catalogOutdated(slug)) throw new AdminHttpError(409, "商品复核记录已失效，请重新签署并建站");
         if (!run.quality.deliverable) throw new AdminHttpError(409, "候选未通过全部门禁，不能发布");
+        assertLiveConfiguration(slug, files.candidate.siteDir);
+        const previous = deployment(files.source)?.active?.id ?? null;
         promoteVersion(files.source, files.candidate.siteDir, id, actor);
+        await guardLiveRelease(root, slug, id, previous);
       }
     } else throw new AdminHttpError(400, "未知版本操作");
     return buildVersions(slug, true);

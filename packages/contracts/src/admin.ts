@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ForgedLayout } from "./forged-layout";
 import {
   ArticleFaqItemSchema,
   ArticleLayoutEnum,
@@ -34,6 +35,7 @@ import type {
   ChromeOverrides,
   CustomBlockPlacement,
   DesignTokens,
+  EnterpriseDossier,
   MaterialsDraft,
   PageType,
   ProductEntity,
@@ -233,6 +235,8 @@ export interface SiteSkillQualitySummary {
 }
 
 export interface TenantSiteItem {
+  forge_candidate?: string;
+  forge_visual_score?: number;
   slug: string;
   name: string;
   legal_name: string;
@@ -241,7 +245,7 @@ export interface TenantSiteItem {
   locales: string[];
   default_locale: string;
   status: "online" | "draft" | "compiled";
-  delivery_mode: "fleet-hosted" | "ejected-ready" | "exported" | "dual-ready";
+  delivery_mode: "fleet-hosted" | "ejected-ready" | "exported" | "dual-ready" | "forge-candidate";
   workspace_dir?: string;
   customized_files_count?: number;
   pages_count: number;
@@ -320,6 +324,7 @@ const HexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 
 /** 基于已核对的公司资料草稿与模板站点建站；只缺品牌名称与公司全称时拒绝，其余缺失项生成待补充资料。 */
 export const CreateSiteFromMaterialsInputSchema = z.object({
+  build_track: z.enum(["standard", "forge"]).optional(),
   slug: CreateSiteFromDossierInputSchema.shape.slug,
   domain: z.string().url(),
   locales: z.array(z.enum(["en", "zh", "vi"])).min(1),
@@ -747,12 +752,12 @@ export interface MaintenanceTaskSpec {
 export const DEFAULT_MAINTENANCE_PIPELINES: MaintenanceTaskSpec[] = [
   {
     id: "uptime-ssl-form-probe",
-    name: "生命线拨测（HTTP / TLS 证书 / 询盘表单投递）",
-    engine: "Playwright Synthetic Probe",
+    name: "正式站探测与签名测试询盘",
+    engine: "HTTPS / SiteForge Probe",
     cadence: "hourly",
     autoApplyPolicy: "alert-only",
     description:
-      "定时检测各租户域名 HTTP 200、TLS 证书剩余天数、询盘表单与 SMTP 端到端连通性。",
+      "核对 HTTPS 首页、发布版本、canonical、robots 与站点地图。签名询盘和测试邮箱按配置启用。",
   },
   {
     id: "siteone-deadlink-hreflang-healer",
@@ -765,12 +770,12 @@ export const DEFAULT_MAINTENANCE_PIPELINES: MaintenanceTaskSpec[] = [
   },
   {
     id: "unlighthouse-cwv-regression",
-    name: "全站 Core Web Vitals 与性能退化扫描",
-    engine: "Unlighthouse (@unlighthouse/cli)",
+    name: "正式首页 LCP、CLS 与无障碍预算",
+    engine: "Lighthouse CLI",
     cadence: "weekly",
-    autoApplyPolicy: "auto-apply-safe",
+    autoApplyPolicy: "alert-only",
     description:
-      "基于 sitemap.xml 并发扫描整站 LCP / CLS / A11y，拦截后台新上传未压缩大图导致的性能退化。",
+      "在已配置的浏览器中测量正式首页，按站点预算记录超限项目和缺失指标。",
   },
   {
     id: "geo-schema-drift-audit",
@@ -1291,7 +1296,7 @@ export type SiteBuildRunRecord = SiteBuildRun;
 
 /** 建站提交、执行和候选发布共用的最小公开信息，原件与检查点留在站点目录。 */
 export const BuildTaskInfoSchema = z.object({
-  mode: z.enum(["create", "replan", "rebuild"]),
+  mode: z.enum(["create", "replan", "rebuild", "forge", "forge-edit", "block-forge"]),
   parent: z.string().uuid().optional(),
   from: BuildRoleIdEnum.optional(),
   outcome: z.enum(["deliverable", "blocked"]).optional(),
@@ -1719,6 +1724,7 @@ export type ForgeTargetScope = z.infer<typeof ForgeTargetScopeSchema>;
 /** Track B 自由代码站选区局部改码请求契约（P2 启用）。 */
 export const ForgeEditRequestSchema = z
   .object({
+    base_run_id: z.string().uuid().optional(),
     instruction: z.string().trim().min(2, "请描述需要修改的模块视觉或交互需求").max(800),
     target_scope: ForgeTargetScopeSchema,
     allow_page_scope: z.boolean().optional(),
@@ -1726,6 +1732,127 @@ export const ForgeEditRequestSchema = z
   })
   .strict();
 export type ForgeEditRequest = z.infer<typeof ForgeEditRequestSchema>;
+export const ForgeUndoSchema = z.object({ action: z.literal("undo"), base_run_id: z.string().uuid() }).strict();
+export const ForgeDeliverySchema = z.object({
+  action: z.enum(["approve-export", "revoke-export"]), base_run_id: z.string().uuid(),
+}).strict();
+export type ForgeDelivery = z.infer<typeof ForgeDeliverySchema>;
+export const QueueForgeEditSchema = z.object({
+  action: z.literal("queue"), request: ForgeEditRequestSchema.extend({ base_run_id: z.string().uuid() }),
+}).strict();
+export interface ForgeEditResponse {
+  run_id: string;
+  preview_url: string;
+  changed_files: string[];
+  target_scope: ForgeTargetScope;
+  warnings: string[];
+}
+export interface ForgeWorkspace {
+  run_id: string;
+  approved_export?: string;
+  can_undo: boolean;
+  active: TaskItem | null;
+  changed_files: string[];
+}
+
+export interface ForgeRuntimeStatus {
+  agy: boolean;
+  codex: boolean;
+  database: boolean;
+  redis: boolean;
+  workers: number | null;
+}
+
+export const BlockForgeRequestSchema = z.object({
+  action: z.literal("generate"),
+  brief: z.string().trim().min(3).max(600),
+  binding: z.enum(["products", "cases", "testimonials"]),
+  page: z.enum(["home", "about", "contact"]),
+  reference_webp: z.string().max(560000).optional(),
+}).strict();
+export type BlockForgeRequest = z.infer<typeof BlockForgeRequestSchema>;
+export const BlockForgeActionSchema = z.union([BlockForgeRequestSchema, z.object({
+  action: z.enum(["approve", "promote", "detach", "adopt"]),
+  id: z.string().uuid(),
+  page: z.enum(["home", "about", "contact"]).optional(),
+}).strict()]);
+export type BlockForgeAction = z.infer<typeof BlockForgeActionSchema>;
+export interface BlockForgeEntry {
+  id: string;
+  shared?: boolean;
+  state: "needs-human" | "pending" | "approved" | "standard";
+  binding: BlockForgeRequest["binding"];
+  page: BlockForgeRequest["page"];
+  score?: number;
+  rounds: number;
+  issues: string[];
+  layout?: ForgedLayout;
+}
+export interface BlockForgeWorkspace {
+  entries: BlockForgeEntry[];
+  patterns: string[];
+  active: TaskItem | null;
+  enabled: boolean;
+}
+export interface BlockForgeEvidence { screenshots: string[] }
+
+export const OpsScheduleSchema = z.object({
+  interval_hours: z.number().int().min(1).max(720),
+  maintenance: z.boolean(), live: z.boolean(), lighthouse: z.boolean(),
+  field_vitals: z.boolean().default(false),
+  max_lcp_ms: z.number().int().min(500).max(30000),
+  max_inp_ms: z.number().int().min(50).max(5000).default(200),
+  max_cls: z.number().min(0).max(1),
+  min_accessibility: z.number().int().min(0).max(100),
+}).strict();
+export type OpsSchedule = z.infer<typeof OpsScheduleSchema>;
+export const OpsActionSchema = z.union([
+  z.object({ action: z.literal("confirm-mail"), code: z.string().trim().uuid() }).strict(),
+  z.object({ action: z.literal("configure"), schedule: OpsScheduleSchema }).strict(),
+  z.object({ action: z.enum(["live", "lighthouse"]) }).strict(),
+]);
+export type OpsAction = z.infer<typeof OpsActionSchema>;
+export interface LiveReport {
+  checked_at: string; release: string; ok: boolean;
+  failures: string[]; inquiry: "skipped" | "verified" | "failed";
+  mail: "not-configured" | "unconfirmed" | "accepted" | "confirmed" | "failed";
+  probe_id?: string;
+  rollback: "none" | "restored" | "no-previous" | "superseded" | "failed";
+}
+export interface BudgetReport {
+  checked_at: string; release: string; ok: boolean;
+  lcp_ms: number | null; cls: number | null; accessibility: number | null;
+  failures: string[];
+}
+export const VitalNameSchema = z.enum(["LCP", "CLS", "INP"]);
+export type VitalName = z.infer<typeof VitalNameSchema>;
+export const VitalTicketSchema = z.object({
+  slug: z.string().regex(/^[a-z0-9-]{1,100}$/), release: z.string().uuid(),
+  at: z.number().int().nonnegative(), nonce: z.string().uuid(), signature: z.string().regex(/^[a-f0-9]{64}$/),
+}).strict();
+export type VitalTicket = z.infer<typeof VitalTicketSchema>;
+export const VitalSampleSchema = z.object({
+  ticket: VitalTicketSchema, name: VitalNameSchema, value: z.number().finite().nonnegative().max(3_600_000),
+}).strict().refine(v => v.name === "CLS" ? v.value <= 1000 : v.value > 0);
+export type VitalSample = z.infer<typeof VitalSampleSchema>;
+export interface FieldVitalReading {
+  name: VitalName; samples: number; p75: number | null; budget: number;
+  state: "insufficient" | "within" | "over";
+}
+export interface FieldVitalsReport {
+  release: string; days: number; minimum: number; readings: FieldVitalReading[]; checked_at: string;
+}
+export interface SiteOperations {
+  schedule: OpsSchedule;
+  live?: LiveReport;
+  budget?: BudgetReport;
+  field?: FieldVitalsReport;
+  last_run?: string;
+  last_errors: string[];
+  configured: { live: boolean; mail: boolean; lighthouse: boolean; field: boolean; scheduler: boolean; probe: boolean; test_mail: boolean; rollback: boolean };
+  outbox: { pending: number; failed: number };
+  workers: number | null;
+}
 
 /** 站点对话优化与选区局部改版请求契约（兼容旧 target_block_id，推荐传入结构化 target）。 */
 export const SiteOptimizeRequestSchema = z.object({
@@ -1932,9 +2059,60 @@ export interface ProfileProductRow {
 /** 站点建站、对话优化、读图提取或保存事实的占用状态，同一站点同一时间只允许一个任务。 */
 export interface SiteJobLock {
   busy: boolean;
-  kind?: "build" | "optimize" | "undo" | "extract" | "facts";
+  kind?: "build" | "optimize" | "undo" | "extract" | "facts" | "operations" | "catalog";
   actor?: string;
   since?: string;
+}
+
+const catalogDigest = z.string().regex(/^[a-f0-9]{64}$/);
+const catalogSlug = z.string().regex(/^[a-z0-9-]{1,200}$/);
+const catalogLocation = z.string().trim().min(1).max(160).regex(/^[^#\u0000-\u001f\u007f]+$/);
+export const CatalogUploadSchema = z.object({
+  revision: catalogDigest,
+  name: z.string().max(120).regex(/^(?![.\s])(?!.*[\\/:*?"<>|#\u0000-\u001f\u007f]).+\.(?:pdf|txt|csv|md|docx|xlsx|png|jpe?g|webp)$/i),
+  size: z.number().int().positive().max(15 * 1024 * 1024),
+}).strict();
+export type CatalogUpload = z.infer<typeof CatalogUploadSchema>;
+export const CatalogActionSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("verify"), revision: catalogDigest, product: catalogSlug, document: catalogDigest,
+    location: catalogLocation, identity: z.string().trim().min(1).max(256),
+    facts_checked: z.literal(true), images_checked: z.literal(true),
+  }).strict(),
+  z.object({ action: z.literal("withdraw"), revision: catalogDigest, product: catalogSlug }).strict(),
+  z.object({ action: z.literal("reopen"), revision: catalogDigest }).strict(),
+  z.object({ action: z.literal("sign"), revision: catalogDigest,
+    contact_checked: z.literal(true), partners_checked: z.literal(true) }).strict(),
+]);
+export type CatalogAction = z.infer<typeof CatalogActionSchema>;
+export const CatalogConfirmationSchema = z.object({
+  product: catalogSlug, document: catalogDigest, location: catalogLocation,
+  actor: z.string().min(1), checked_at: z.string().datetime(),
+}).strict();
+export type CatalogConfirmation = z.infer<typeof CatalogConfirmationSchema>;
+export interface CatalogEvidenceFile {
+  id: string;
+  name: string;
+  bytes: number;
+  kind: "image" | "text" | "download";
+}
+export interface CatalogProductReview {
+  product: Pick<ProductEntity, "slug" | "sku" | "categorySlug" | "names" | "summaries" | "verifiedSource" | "specs" | "attributes">;
+  images: { path: string; source: string; file?: CatalogEvidenceFile }[];
+  blockers: string[];
+  confirmed?: CatalogConfirmation;
+}
+export interface CatalogReviewWorkspace {
+  slug: string;
+  revision: string;
+  status: "unsigned" | "legacy" | "outdated" | "signed";
+  documents: CatalogEvidenceFile[];
+  rows: CatalogProductReview[];
+  blockers: string[];
+  contact: EnterpriseDossier["contact"];
+  partners: NonNullable<EnterpriseDossier["partnerBrands"]>;
+  signed_by?: string;
+  signed_at?: string;
 }
 
 /** 企业画像页：公司信息、规模、证据覆盖、待补事实、当前版式配色与最近一次建站过程。 */

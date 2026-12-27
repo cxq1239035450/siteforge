@@ -13,6 +13,8 @@ import {
   type ShellSiteData,
 } from "@siteforge/storefront-ui";
 import { loadPublishedSite } from "../lib/tenant-store";
+import { issueVitalTicket } from "../lib/field-vitals";
+import { FieldVitals } from "./FieldVitals";
 import { StudioPreviewBridge } from "./StudioPreviewBridge";
 import { editorialSections } from "./editorial/Editorial";
 import "./editorial/editorial.css";
@@ -81,15 +83,13 @@ export default async function TenantStorefrontPage({
   if (!page) notFound();
 
   const hdrs = await headers();
-  const host = (hdrs.get("host") ?? "localhost:3111").toLowerCase();
-  const isDirectPreview =
-    host === "localhost:3111" ||
-    host === "127.0.0.1:3111" ||
-    /^(?:localhost|127\.0\.0\.1)(?::\d+)?$/.test(host);
+  // Next 内部重写可能将 Host 改为回环地址，以代理实际匹配的租户域名区分正式导航。
+  const isDirectPreview = !hdrs.get("x-siteforge-public-host");
   const mediaPrefix = runId ? `/preview/${tenantId}/${runId}` : `/sites/${tenantId}`;
   const linkPrefix = runId || isDirectPreview ? mediaPrefix : "";
   const resolvedSearch = await searchParams;
   const studioInspectable = Boolean(runId && resolvedSearch.studio === "1");
+  const ticket = !runId && !isDirectPreview ? issueVitalTicket(tenantId, hdrs, site.domain) : undefined;
 
   const shellSite: ShellSiteData = {
     ...(site as unknown as ShellSiteData),
@@ -144,6 +144,7 @@ export default async function TenantStorefrontPage({
         ) : undefined
       }
     >
+      {ticket && <FieldVitals ticket={ticket} />}
       <BlockRenderer
         blocks={blocks}
         sections={

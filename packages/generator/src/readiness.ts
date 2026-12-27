@@ -224,6 +224,7 @@ export interface EvaluateReadinessOptions {
   workspacePaths?: TenantWorkspacePaths;
   /** 是否要求具备已签署的原件逐款核对文件 catalog-review.json（正式上线放行检查用）。 */
   checkCatalogReview?: boolean;
+  catalogOutdated?: boolean;
 }
 
 /**
@@ -472,13 +473,14 @@ export function evaluateBuildReadiness(
 
   if (options.checkCatalogReview && paths?.dossierDir && dossier.products.length > 0) {
     const reviewFile = join(paths.dossierDir, "catalog-review.json");
-    if (!existsSync(reviewFile)) {
+    if (options.catalogOutdated || !existsSync(reviewFile)) {
       pushGap({
         code: "catalog-review-missing",
         severity: "advisory",
         owner: "fact-dossier-agent",
         field: "catalog-review.json",
-        item: "尚未完成原件与商品逐款核对记录（catalog-review.json）",
+        item: options.catalogOutdated ? "原件、图片或档案已变化，请重新逐款核对并签署" :
+          "尚未完成原件与商品逐款核对记录（catalog-review.json）",
         why: "正式上线审批前需核对原件文件哈希与图文对应关系，防止错图、错类上线。",
         accepted_formats: "对照原始画册/表格在后台完成逐款核验并生成 catalog-review.json",
       });

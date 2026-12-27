@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "tenantId": "velaire-studio-lab",
+  "lockedFiles": {
+    "package.json": "cadf7515cf240c2b9df82d4fbee5f572eeac4fec8982cd0717b26bb728df595c",
+    "tsconfig.json": "b54afae367d061a14ef6a97f58efb1dd19753213f8dd427e7476c1f85c057646",
+    "next.config.ts": "ca518e541ea55d8c96799ff3de62adc5df9e34fb8fe2e5b4f59ece5291f7cb55",
+    "scripts/build-target.mjs": "6db954e796b663dc760c06663912f65fd006cc32303526984e3cf1ad69b45f72",
+    "scripts/forge-source-loader.cjs": "96505d22bd0597669cbc84e5b4ebf50c9ea125a1883a62d47194cf53d6dc53d0",
+    ".npmrc": "a28c9d86a8981049d203ad164cff1e753ed61dc0460ee8765316cbb3d0007d00",
+    "src/app/api/healthz/route.ts": "975444b9a591f5ff03ffaac87c0ce91abbb9b93cdfbde898e81ca962550c93d3",
+    "src/app/api/inquiries/route.ts": "5464c1e9421447e6a7c64513a284266dbf0defc266a9dce1e99f502291bb2ff5",
+    "src/data/dossier.json": "6c3179a9a4c7b414b3507658a852b354bafd63c39e80d3bc48b5bfe72a750d6e",
+    "src/lib/dossier.ts": "6f4f41d4b01f66203559c0526638c228134020f595b86dc6be3e46f0deccf3e6",
+    "public/robots.txt": "1c2bf74f18ae37d2b7b065830a83e0a2a9c79d93dded8b1187040dc9e2e37f7e",
+    "public/sitemap.xml": "f86ae5f1966a4a466066c4f1bab4547282ede78074b52f417d7b1d55afc4ce57"
+  }
+}

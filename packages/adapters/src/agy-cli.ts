@@ -68,7 +68,7 @@ const ENV_ALLOWLIST = [
 const EffortSchema = z.enum(["none", "low", "medium", "high", "xhigh", "max"]);
 
 const ConfigSchema = z.object({
-  provider: z.enum(["agy-cli", "codex-cli"]),
+  provider: z.literal("agy-cli"),
   command: z.string().min(1),
   model: z.string().regex(/^[A-Za-z0-9._:-]{1,80}$/).optional(),
   effort: EffortSchema.optional(),
@@ -173,10 +173,10 @@ function readConfig() {
   });
 }
 
-/** 判断当前环境变量是否指向本机 AGY CLI（兼容旧值 codex-cli）。 */
+/** 仅在显式选择 AGY 时启用本机 AGY 进程。 */
 export function isAgyCliProviderSelected(): boolean {
   const raw = process.env.AGENT_PROVIDER?.trim();
-  return raw === "agy-cli" || raw === "codex-cli";
+  return raw === "agy-cli";
 }
 
 /** 只暴露本地 AGY CLI 配置与可执行文件就绪状态，不启动进程，不泄露绝对路径。 */
@@ -527,10 +527,13 @@ export async function runAgyCliTask(
   signal?: AbortSignal,
   jsonSchema?: Record<string, unknown>,
   images: AgyImageInput[] = [],
+  overrides?: Pick<AgyCliConfig, "model" | "effort" | "taskMs" | "noServer">,
 ): Promise<{ text: string; runId: string; engine: string }> {
   const settings = readConfig();
   if (!settings.success) throw new AgyCliError("AGY CLI 未配置或配置无效");
-  const config = settings.data;
+  const validated = ConfigSchema.safeParse({ ...settings.data, ...overrides });
+  if (!validated.success) throw new AgyCliError("AGY CLI 任务配置无效");
+  const config = validated.data;
 
   if (!prompt.trim()) throw new AgyCliError("AGY CLI 任务内容为空");
   if (images.length > MAX_IMAGES) {

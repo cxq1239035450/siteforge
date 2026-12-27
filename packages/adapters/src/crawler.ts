@@ -341,7 +341,7 @@ async function scrapeViaFirecrawlTask(config: CrawlerConfig, url: string, signal
 }
 
 /** 直连模式在建立连接时使用校验过的解析结果，不二次解析域名。 */
-const publicLookup: LookupFunction = (hostname, options, callback) => {
+export const publicLookup: LookupFunction = (hostname, options, callback) => {
   lookup(hostname, { ...options, all: true }, (err, addresses) => {
     if (err) return callback(err, "");
     const safe = addresses.filter(item => publicAddress(item.address));

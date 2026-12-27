@@ -318,6 +318,9 @@ function getSitePublishMeta(site: TenantSiteItem): SitePublishMeta {
       tip: site.degraded_reason || "站点数据或发布记录异常，请前往排查",
     };
   }
+  if (site.forge_candidate) {
+    return { label: "源码候选待验收", color: "warning", dotClass: "is-warning", tip: "源码候选可预览，尚未发布上线" };
+  }
   if (site.candidate_id) {
     return {
       label: "有待发布草稿",
@@ -1267,7 +1270,9 @@ export function SiteForgeAdminApp() {
                         </Tag>
                       ))}
                     </Space>
-                    {!currentSiteObj.degraded ? (
+                    {currentSiteObj.forge_candidate ? (
+                      <Tag color="purple">源码候选{currentSiteObj.forge_visual_score != null ? " · 视觉 " + currentSiteObj.forge_visual_score + " 分" : ""}</Tag>
+                    ) : !currentSiteObj.degraded ? (
                       <Tag color={geoTagColor} style={{ marginInlineEnd: 0 }}>
                         SEO/GEO {currentSiteObj.geo_score} 分
                       </Tag>

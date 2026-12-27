@@ -19,12 +19,16 @@ const allowed = [
   "AGENT_PROVIDER","MASTRA_API_URL","MASTRA_API_KEY","MASTRA_ENGINE","MASTRA_ASSISTANT_ENGINE",
   "MASTRA_AGY_WORKFLOW_ID","MASTRA_CODEX_WORKFLOW_ID","MASTRA_REQUEST_TIMEOUT_MS","MASTRA_POLL_INTERVAL_MS",
   "MASTRA_TASK_TIMEOUT_MS","CODEX_CLI_PATH","CODEX_CLI_MODEL","CODEX_CLI_REASONING","CODEX_CLI_TIMEOUT_MS",
-  "CODEX_CLI_CONCURRENCY","REVIEWER_PROVIDER","RAKAZO_URL","RAKAZO_API_KEY",
+  "AGY_CLI_BIN","AGY_CLI_MODEL","AGY_CLI_EFFORT","AGY_CLI_NO_SERVER","AGY_CLI_TIMEOUT_MS","AGY_CLI_CONCURRENCY",
+  "AGY_FORGE_MODEL","AGY_FORGE_EFFORT","AGY_FORGE_TIMEOUT_MS","AGY_FORGE_MODE","MASTRA_VISION","MASTRA_VISION_MODEL","MASTRA_MODEL",
+  "CODEX_CLI_CONCURRENCY","CODEX_FORGE_MODEL","CODEX_FORGE_REASONING","CODEX_FORGE_TIMEOUT_MS","CODEX_FORGE_MODE",
+  "REVIEWER_PROVIDER","RAKAZO_URL","RAKAZO_API_KEY",
   "RAKAZO_REQUEST_TIMEOUT_MS","RAKAZO_POLL_INTERVAL_MS","RAKAZO_REVIEW_TIMEOUT_MS","RAKAZO_SITEFORGE_BOT",
 ];
 const source = resolve(root, "../KnowFrame/apps/server/.env");
 const stage = process.env.NODE_ENV || (action === "start" ? "production" : "development");
-const paths = process.env.SITEFORGE_KNOWFRAME_ENV ? [process.env.SITEFORGE_KNOWFRAME_ENV]
+const localOnly = action === "stack" || (action === "build" && ["agy-cli", "codex-cli"].includes(process.env.AGENT_PROVIDER) && !process.env.SITEFORGE_KNOWFRAME_ENV);
+const paths = localOnly ? [] : process.env.SITEFORGE_KNOWFRAME_ENV ? [process.env.SITEFORGE_KNOWFRAME_ENV]
   : [source, ...(/^[a-z0-9_-]+$/i.test(stage) ? [source + "." + stage] : [])];
 const layers = [];
 for (const file of paths) {
@@ -34,7 +38,8 @@ for (const file of paths) {
     if (error.code !== "ENOENT") throw new Error("无法读取 KnowFrame 服务端配置");
   }
 }
-if (!layers.length) throw new Error("找不到 KnowFrame 服务端配置，请设置 SITEFORGE_KNOWFRAME_ENV。");
+if (!layers.length && !localOnly && (action !== "build" || process.env.SITEFORGE_KNOWFRAME_ENV))
+  throw new Error("找不到 KnowFrame 服务端配置，请设置 SITEFORGE_KNOWFRAME_ENV。");
 const pairs = [
   ["CRAWLER_HUB_URL", "CRAWLER_HUB_API_KEY"], ["FIRECRAWL_API_URL", "FIRECRAWL_API_KEY"],
   ["MASTRA_API_URL", "MASTRA_API_KEY"], ["RAKAZO_URL", "RAKAZO_API_KEY"],
@@ -63,9 +68,9 @@ const scripts = {
   build: "tools/site-build.ts", forge: "apps/cli/src/index.ts", check: "tools/check-knowframe.ts",
   smoke: "tools/smoke-knowframe.ts", worker: "tools/review-worker.ts",
 };
-const web = action === "dev" || action === "start";
+const web = action === "dev" || action === "start" || action === "stack";
 if (!web && !Object.hasOwn(scripts, action)) throw new Error("不支持的启动模式");
-const needsQueue = web || action === "build" || action === "smoke" || action === "worker";
+const needsQueue = web || (action === "build" && !args.some(arg => ["--check-readiness", "--verify", "--inspect", "--rescore"].includes(arg))) || action === "smoke" || action === "worker";
 if (needsQueue && !(env.SITEFORGE_DATABASE_URL && env.SITEFORGE_REDIS_URL)) {
   throw new Error("请先 pnpm infra:up 或配置 SITEFORGE_DATABASE_URL 和 SITEFORGE_REDIS_URL");
 }
@@ -90,7 +95,8 @@ process.on("SIGTERM", () => stop(143));
 if (web) {
   env.PORT ??= "3111";
   if (env.SITEFORGE_EXTERNAL_WORKER !== "1") launch(["--import","tsx",scripts.worker],root);
-  launch([load.resolve("next/dist/bin/next"), action,...(action === "dev" ? ["--webpack"] : []),...args], platform);
+  launch([load.resolve("next/dist/bin/next"), action === "stack" ? "dev" : action,
+    ...(action !== "start" ? ["--webpack"] : []), ...(action === "stack" && !args.includes("--hostname") && !args.includes("-H") ? ["--hostname", "127.0.0.1"] : []), ...args], platform);
 } else {
   launch(["--import","tsx",scripts[action], ...args], root);
 }

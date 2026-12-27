@@ -88,9 +88,14 @@ const VIEW_LABELS: Record<NonNullable<AgentRoleSpec["related_view"]>, string> = 
   tasks: "任务中心",
 };
 
-/** 提取 AGY CLI 引擎标签中的模型说明，避免页面徽章重复展示 agy-cli 前缀。 */
-function extractAgyModelLabel(engine: string): string {
-  return engine.replace(/^agy-cli(?:\s*\((.+)\))?$/i, "$1").trim();
+/** 将所选本机引擎显示为管理员可识别的名称。 */
+function localCliName(provider: string) {
+  return provider === "codex-cli" ? "Codex CLI" : provider === "agy-cli" ? "AGY CLI" : "";
+}
+
+/** 从 CLI 的状态标签提取模型名。 */
+function extractCliModelLabel(engine: string): string {
+  return engine.replace(/^(?:agy|codex)-cli(?:\s*\((.+)\))?$/i, "$1").trim();
 }
 
 /** 展示 SiteForge 多 Agent 建站与复核协作拓扑、实时接入状态与各 Agent 职责边界。 */
@@ -272,9 +277,7 @@ export function AgentArchitectureView({
           <div className="dashboard-kpi-value">
             {runtime
               ? runtime.agent_configured
-                ? runtime.agent_provider === "agy-cli"
-                  ? "AGY CLI"
-                  : runtime.agent_engine
+                ? localCliName(runtime.agent_provider) || runtime.agent_engine
                 : "待配置"
               : "--"}
           </div>
@@ -284,8 +287,8 @@ export function AgentArchitectureView({
                   runtime.agent_configured && runtime.agent_engine
                     ? (() => {
                         const detail =
-                          runtime.agent_provider === "agy-cli"
-                            ? extractAgyModelLabel(runtime.agent_engine)
+                          localCliName(runtime.agent_provider)
+                            ? extractCliModelLabel(runtime.agent_engine)
                             : runtime.agent_engine;
                         return detail && detail !== runtime.agent_provider ? ` · ${detail}` : "";
                       })()
@@ -354,10 +357,11 @@ export function AgentArchitectureView({
               <Tag color={diagnostics.llm.configured ? "success" : "default"} style={{ marginInlineEnd: 0 }}>
                 LLM:{" "}
                 {diagnostics.llm.configured
-                  ? diagnostics.llm.provider === "agy-cli"
+                  ? localCliName(diagnostics.llm.provider)
                     ? (() => {
-                        const detail = extractAgyModelLabel(diagnostics.llm.engine);
-                        return detail ? `AGY CLI (${detail})` : "AGY CLI";
+                        const detail = extractCliModelLabel(diagnostics.llm.engine);
+                        const name = localCliName(diagnostics.llm.provider);
+                        return detail ? `${name} (${detail})` : name;
                       })()
                     : `${diagnostics.llm.provider}/${diagnostics.llm.engine}`
                   : "确定性离线模式"}
@@ -365,8 +369,8 @@ export function AgentArchitectureView({
               <Tag color={diagnostics.llm.vision_supported ? "purple" : "warning"} style={{ marginInlineEnd: 0 }}>
                 视觉审稿:{" "}
                 {diagnostics.llm.vision_supported
-                  ? diagnostics.llm.provider === "agy-cli"
-                    ? "AGY CLI 多模态读图就绪"
+                  ? localCliName(diagnostics.llm.provider)
+                    ? localCliName(diagnostics.llm.provider) + " 多模态读图就绪"
                     : "多模态读图就绪"
                   : "仅 DOM 实测"}
               </Tag>
@@ -406,12 +410,9 @@ export function AgentArchitectureView({
 
           {isAdmin ? (
             <div className="muted-text" style={{ fontSize: 12.5, marginBlockEnd: 14, lineHeight: 1.7 }}>
-              本机 AGY CLI 多模态环境变量：
-              <code className="mono-chip">AGENT_PROVIDER=agy-cli</code>{" "}
-              <code className="mono-chip">AGY_CLI_BIN</code>{" "}
-              <code className="mono-chip">AGY_CLI_MODEL</code>{" "}
-              <code className="mono-chip">AGY_CLI_EFFORT</code>
-              （只读沙箱运行，自动解锁 AGT-01/02/04 深度解析与 AGT-06 多模态截图视觉审稿）
+              在项目目录运行 <code className="mono-chip">pnpm local:configure codex-cli</code> 或{" "}
+              <code className="mono-chip">pnpm local:configure agy-cli</code> 切换本机引擎。
+              使用 <code className="mono-chip">pnpm worker:local</code> 启动的执行器会等在途任务完成后重载配置。
             </div>
           ) : null}
 

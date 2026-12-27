@@ -37,7 +37,7 @@ export function PreviewButton({ slug, id, href, small }: {
 
 /** 新站和待审批重建优先展示候选，旧站保留正式站入口。 */
 export function SitePreview({ site, small }: { site: TenantSiteItem; small?: boolean }) {
-  return <PreviewButton slug={site.slug} id={site.candidate_id} small={small}
+  return <PreviewButton slug={site.slug} id={site.candidate_id ?? site.forge_candidate} small={small}
     href={site.published === false ? undefined : site.preview_url} />;
 }
 

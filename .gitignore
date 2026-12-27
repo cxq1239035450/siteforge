@@ -3,6 +3,7 @@ dist/
 .next/
 .next-build/
 .next-verify/
+/apps/platform/next-env.d.ts
 .turbo/
 .env
 .env.*
@@ -29,7 +30,7 @@ output-sites/
 .DS_Store
 bench/
 .factory-shots/
-# 客户站点资料不进仓库，仅保留仓库内置的两个演示站点。
+# 客户站点资料默认不进仓库。Velaire 对照样例只跟踪已选定的文件，新增资料仍忽略。
 workspaces/*
 !workspaces/demo-industrial/
 !workspaces/huachen-laser/

@@ -100,7 +100,7 @@ function safeAgentDiagnostics(): AgentCapabilityDiagnostics {
     vision_reason: visionSupported
       ? "当前已启用多模态看图能力"
       : status.configured
-        ? "当前为纯文本 LLM 模式（设置 AGENT_PROVIDER=agy-cli 或 MASTRA_VISION=1 即可开启读图）"
+        ? "当前为纯文本 LLM 模式（设置 AGENT_PROVIDER=agy-cli、codex-cli 或 MASTRA_VISION=1 即可开启读图）"
         : "未配置外部 LLM Provider，当前以确定性引擎离线运行",
     checklist: [
       {
@@ -109,7 +109,7 @@ function safeAgentDiagnostics(): AgentCapabilityDiagnostics {
         ready: status.configured,
         hint: status.configured
           ? `已配置 ${status.provider} (${status.engine})`
-          : "未配置（可设置 AGENT_PROVIDER=agy-cli 或 mastra），当前自动使用确定性规则引擎",
+          : "未配置（可设置 AGENT_PROVIDER=agy-cli、codex-cli 或 mastra），当前自动使用确定性规则引擎",
       },
       {
         key: "vision",
@@ -117,7 +117,7 @@ function safeAgentDiagnostics(): AgentCapabilityDiagnostics {
         ready: visionSupported,
         hint: visionSupported
           ? "AGT-06 多模态截图审稿就绪"
-          : "待开启多模态视觉配置（AGENT_PROVIDER=agy-cli 或 MASTRA_VISION=1）",
+          : "待开启多模态视觉配置（AGENT_PROVIDER=agy-cli、codex-cli 或 MASTRA_VISION=1）",
       },
     ],
   };
@@ -130,11 +130,11 @@ function formatAgentEngineLabel(
   configured: boolean,
   visionReady: boolean
 ): string {
-  const providerLabel = provider === "agy-cli" ? "AGY CLI" : provider;
+  const providerLabel = provider === "agy-cli" ? "AGY CLI" : provider === "codex-cli" ? "Codex CLI" : provider;
   if (!configured) return `未配置 (${providerLabel})`;
   const normalizedEngine =
-    provider === "agy-cli"
-      ? engine.replace(/^agy-cli(?:\s*\((.+)\))?$/i, "$1").trim()
+    provider === "agy-cli" || provider === "codex-cli"
+      ? engine.replace(/^(?:agy|codex)-cli(?:\s*\((.+)\))?$/i, "$1").trim()
       : engine;
   const parts = [normalizedEngine, visionReady ? "支持读图" : ""].filter(Boolean);
   return parts.length ? `${providerLabel} (${parts.join(" · ")})` : providerLabel;
@@ -186,7 +186,7 @@ export function getAgentArchitectureSnapshot(visibleSlugs: string[] = []): Agent
         "以确定性代码编排精简 6-Agent 单写入者并行 DAG，保障权限边界、无冲突合并、100% 诚实遥测与最多 2 轮定向返工熔断。",
       responsibilities: [
         "按请求实时校验管理员与租户站点授权边界，防止越权触发建站或外站采集",
-        "使用 Promise.all 真并行调度 Stage 2 三路创作与 Stage 4 静态+视觉双轨验收，彻底消除串行空转与短路假象",
+        "Stage 2 并行调度文案与架构，Stage 4 并行处理静态检查和已启用的视觉验收",
         "强制单写入者所有权边界：各 Agent 仅写自有切片，确定性无冲突合并后再做检查点落盘",
         "100% 诚实上报 execution_mode_used、llm_calls、parallel_groups、active_agent_count 与全链路 engines",
       ],
@@ -198,10 +198,11 @@ export function getAgentArchitectureSnapshot(visibleSlugs: string[] = []): Agent
       ],
       current_capabilities: [
         "已上线精简 6-Agent 单写入者并行 DAG，支持从任意角色检查点安全续跑",
-        "已上线 4 大创作/锻造 Agent 全覆盖定向返工派单与质量棘轮",
+        "4 个创作与锻造角色可接收定向返工，按质量棘轮复核",
+        "BullMQ 支持多个共享工作区的 Worker，按租户互斥执行定时巡检",
+        "源码建站、选区改版和区块锻造接入同一任务中心",
       ],
       next_upgrades: [
-        "接入分布式 Worker 集群并行跑多站批量建站与定时巡检",
         "增加按页面粒度的增量编译与视觉 Diff 历史回放",
       ],
       code_refs: [
@@ -251,7 +252,7 @@ export function getAgentArchitectureSnapshot(visibleSlugs: string[] = []): Agent
         "apps/platform/src/lib/build-gates.ts",
         "apps/platform/src/lib/material-uploads.ts",
         "packages/adapters/src/agent.ts",
-        "packages/adapters/src/agy-cli.ts",
+        agent.provider === "codex-cli" ? "packages/adapters/src/codex-cli.ts" : "packages/adapters/src/agy-cli.ts",
       ],
       related_view: "products",
     },
@@ -438,7 +439,7 @@ export function getAgentArchitectureSnapshot(visibleSlugs: string[] = []): Agent
         "并行执行 6 层 SEO/GEO、Content Guard、PageManifest 对账与 7 项建站技能检查（正确识别 Hero collectionLinks / BentoGrid / 页头分类入口）",
         "运行全行业 Playwright 双视口 DOM 与图片裁切验收（不再仅限 apparel），并将异常或视觉模型发现精准派回对应责任 Agent",
         "在候选通过浏览器复验晋升 deliverable 时，同步刷新 build-run.json 末尾步骤、skill-quality.json 与 quality-ratchet.json 底线",
-        "接入多模态视觉能力（本机 AGY CLI 或 MASTRA_VISION=1），在建站闭环内直接审阅 1440px/375px 截图",
+        "接入多模态视觉能力（本机 AGY CLI、Codex CLI 或 MASTRA_VISION=1），在建站闭环内直接审阅 1440px/375px 截图",
       ],
       inputs: ["compiled site.json", "Playwright DOM 报告与 1440px/375px 截图", "WorkspaceSnapshot"],
       outputs: ["五维质量评估与结构化返工单", "build-run.json / skill-quality.json / quality-ratchet.json"],
@@ -448,16 +449,17 @@ export function getAgentArchitectureSnapshot(visibleSlugs: string[] = []): Agent
       ],
       current_capabilities: [
         "已上线 visual-critic.ts 并行视觉审稿引擎、全行业裁切检测与 verifyCandidate 遥测同步",
-        "已修复首页→分类 -4 误杀、跨槽位媒体口径统一与返工死锁问题",
+        "源码候选支持双视口检查和两轮视觉返工，区块审核绑定截图与布局摘要",
+        "可按授权域名检查发布版本，并在运维面板分别查看 Lighthouse 与真实访客 LCP、CLS、INP 预算",
       ],
       next_upgrades: [
-        "基于 AGY CLI 多模态视觉审稿持续扩展多版本截图像素级回归比对与自动 Lighthouse CWV 实测集成",
+        "增加多版本截图回归比对与按设备分组的体验趋势",
       ],
       code_refs: [
         "apps/platform/src/lib/visual-critic.ts",
         "apps/platform/src/lib/storefront-skills.ts",
         "apps/platform/src/lib/build-versions.ts",
-        "packages/adapters/src/agy-cli.ts",
+        agent.provider === "codex-cli" ? "packages/adapters/src/codex-cli.ts" : "packages/adapters/src/agy-cli.ts",
         "tools/verify-storefront.mjs",
       ],
       related_view: "review",
@@ -495,7 +497,7 @@ export function getAgentReadinessDiagnostics(
       role: "fact-dossier-agent",
       name: "事实与证据解析",
       deterministic_capability: "本地 MD/CSV/JSON/ZIP 解析、参数表格提取、三档就绪度预检与原文锚点校验",
-      llm_upgrade: "接入 AGY CLI / Mastra 执行 PDF/DOCX 长文档非结构化抽取（含案例、型录、实名证言与品牌故事，严格落地校验）",
+      llm_upgrade: "接入 AGY CLI / Codex CLI / Mastra 执行 PDF/DOCX 长文档非结构化抽取（含案例、型录、实名证言与品牌故事，严格落地校验）",
       current_mode: llm.configured ? "llm+deterministic" : "deterministic-only",
       recent_llm_calls: callsFor("fact-dossier-agent"),
     },
@@ -540,7 +542,7 @@ export function getAgentReadinessDiagnostics(
       role: "critic-qa-agent",
       name: "多模态视觉与质量审稿官",
       deterministic_capability: "6 层 SEO/GEO、Content Guard、全语种串语审计、闭环内 Playwright 计算对比度/页头重叠/裁切检测",
-      llm_upgrade: "通过 AGY CLI 多模态读图（或 MASTRA_VISION=1）提交 1440px/375px 实测截图执行审美评审，并向 4 位责任 Agent 定向派单返工",
+      llm_upgrade: "通过 AGY CLI 或 Codex CLI 多模态读图（或 MASTRA_VISION=1）提交 1440px/375px 实测截图执行审美评审，并向 4 位责任 Agent 定向派单返工",
       current_mode: llm.vision_supported ? "vision+deterministic" : "deterministic-only",
       recent_llm_calls: callsFor("critic-qa-agent"),
     },

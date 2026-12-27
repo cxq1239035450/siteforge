@@ -3,6 +3,7 @@
  * @description PostgreSQL 保存任务历史、尝试次数和按 UTC 日结算的用量。队列只传任务标识。
  */
 import { createHash, randomUUID } from "node:crypto";
+import type { VitalName } from "@siteforge/contracts";
 import { Pool, type PoolClient } from "pg";
 import { BuildTaskInfoSchema, type BuildTaskInfo, ReviewRunSchema, type ReviewRun, type ServiceProbe, type TaskEvent, type TaskItem, type TaskUsage } from "@siteforge/contracts";
 import { AdminHttpError } from "./admin-auth";
@@ -76,6 +77,15 @@ const MIGRATIONS = [
       ADD CONSTRAINT sf_tasks_attempts_check CHECK (attempts >= 0 AND (kind='build' OR attempts <= 3)),
       ADD CONSTRAINT sf_build_input CHECK ((kind='build') = (build IS NOT NULL));
     CREATE UNIQUE INDEX sf_active_build ON sf_tasks(tenant) WHERE kind='build' AND state IN ('queued','running','paused');`,
+  `CREATE TABLE sf_vital_histogram (
+    tenant text NOT NULL, release uuid NOT NULL, day date NOT NULL,
+    metric text NOT NULL CHECK (metric IN ('LCP','CLS','INP')),
+    bucket int NOT NULL CHECK(bucket >= 0), samples bigint NOT NULL CHECK(samples > 0),
+    PRIMARY KEY (tenant, release, day, metric, bucket)
+  );
+  CREATE INDEX sf_vital_days ON sf_vital_histogram(day);
+  CREATE TABLE sf_vital_once (receipt char(64) PRIMARY KEY, expires_at timestamptz NOT NULL);
+  CREATE INDEX sf_vital_expiry ON sf_vital_once(expires_at);`,
 ];
 
 let pool: Pool | undefined;
@@ -144,6 +154,65 @@ export async function dbReady(): Promise<void> {
     throw error;
   });
   return ready;
+}
+
+/** 每浏览文档每项指标只记一次。去重摘要与每日指标分表，不存 IP、完整网址或任何用户标识。 */
+export async function recordVital(tenant: string, release: string, metric: VitalName, bucket: number, receipt: string) {
+  await dbReady();
+  const result = await getPool().query(`WITH fresh AS (
+    INSERT INTO sf_vital_once (receipt,expires_at) VALUES ($1, now()+interval '65 minutes')
+      ON CONFLICT DO NOTHING RETURNING receipt
+  ) INSERT INTO sf_vital_histogram (tenant,release,day,metric,bucket,samples)
+    SELECT $2, $3::uuid, (now() AT TIME ZONE 'UTC')::date, $4, $5::int, 1 FROM fresh
+    ON CONFLICT (tenant,release,day,metric,bucket) DO UPDATE SET samples=sf_vital_histogram.samples+1`,
+  [receipt, tenant, release, metric, bucket]);
+  return result.rowCount === 1;
+}
+
+/** 按发布版本汇总最近 28 个 UTC 日的直方图，按累计样本数取第 75 百分位。 */
+export async function vitalPercentiles(tenant: string, release: string) {
+  await dbReady();
+  const result = await getPool().query<{ metric: VitalName; p75: number; samples: string }>(`
+    WITH daily AS (
+      SELECT metric, bucket, sum(samples) AS n FROM sf_vital_histogram
+      WHERE tenant=$1 AND release=$2 AND day BETWEEN (now() AT TIME ZONE 'UTC')::date - 27 AND (now() AT TIME ZONE 'UTC')::date
+      GROUP BY metric, bucket
+    ), ordered AS (
+      SELECT metric, bucket, sum(n) OVER (PARTITION BY metric ORDER BY bucket) AS cumulative,
+        sum(n) OVER (PARTITION BY metric) AS total FROM daily
+    ) SELECT metric, min(bucket) AS p75, max(total)::text AS samples
+      FROM ordered WHERE cumulative*4 >= total*3 GROUP BY metric`, [tenant, release]);
+  return result.rows.map(row => ({ name: row.metric, p75: row.p75, samples: Number(row.samples) }));
+}
+
+/** 清理过期去重票据和不再参与滚动统计的日期。 */
+export async function expireVitalSamples() {
+  await dbReady();
+  await getPool().query("DELETE FROM sf_vital_once WHERE expires_at < now()");
+  await getPool().query("DELETE FROM sf_vital_histogram WHERE day < (now() AT TIME ZONE 'UTC')::date - 27");
+}
+
+/** 同一数据库的多个执行器按租户竞争调度权。会话结束时数据库自动释放锁。 */
+export async function tryOperationsLock(slug: string, run: () => Promise<void>): Promise<boolean> {
+  await dbReady();
+  const client = await getPool().connect();
+  let discard = false;
+  let locked = false;
+  const key = ["siteforge.operations." + slug];
+  try {
+    const result = await client.query<{ locked: boolean }>(
+      "SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS locked", key,
+    );
+    locked = result.rows[0]?.locked === true;
+    if (locked) await run();
+    return locked;
+  } finally {
+    if (locked) {
+      try { await client.query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", key); }
+      catch { discard = true; }
+    }
+    client.release(discard);
+  }
 }
 
 /** 停止 worker 或测试时回收连接。 */
@@ -500,7 +569,9 @@ export async function commitBuildTask(tenant: string, id: string, attempt: numbe
       throw new AdminHttpError(409, "建站尝试已失效");
     save();
     return transition(client, current, {
-      state: "complete", stage: outcome === "blocked" ? "候选已生成，交付受阻" : "候选通过检查，等待审批",
+        state: "complete", stage: current.build.mode === "block-forge"
+          ? outcome === "blocked" ? "三轮验收未通过，需要人工处理" : "双视口验收通过，等待批准区块"
+          : outcome === "blocked" ? "候选已生成，交付受阻" : "候选通过检查，等待审批",
       build: { ...current.build, progress: 6, outcome },
     });
   });

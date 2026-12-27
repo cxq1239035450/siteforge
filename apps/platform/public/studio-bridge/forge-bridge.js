@@ -17,7 +17,8 @@
   var PAUSE_STYLE_ATTR = "data-sf-studio-runtime";
   var PREVIEW_PREFIX_RE = /^\/forge-preview\/[a-z0-9-]+\/(?:live|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?=\/|$)/i;
   var LOCALE_RE = /^[a-z]{2}(?:-[A-Z]{2})?$/;
-  var SOURCE_RE = /^(.+):(\d+)(?::(\d+))?$/;
+  // 相对源码路径不含冒号。行号和可选列号必须分别读取。
+  var SOURCE_RE = /^([^:]+):(\d+)(?::(\d+))?$/;
 
   var state = {
     mode: "inspect",

@@ -533,7 +533,8 @@ describe("P2：Track B 预览态 AST 打标、动态文件白名单锁、原子�
       expect(plainRes.headers.get("x-robots-tag")).toBe("noindex, nofollow");
       expect(plainRes.headers.get("cache-control")).toBe("private, no-store");
       const plainHtml = await plainRes.text();
-      expect(plainHtml).not.toContain('<script src="/studio-bridge/forge-bridge.js" defer></script>');
+      expect(plainHtml).not.toContain('/studio-bridge/forge-bridge.js');
+      expect(plainRes.headers.get("Content-Security-Policy")).toContain("script-src 'none'");
       expect(plainHtml).toContain(`href="${prefix}/_next/static/app.css"`);
       expect(plainHtml).toContain(`src="${prefix}/media/hero.webp"`);
       expect(plainHtml).toContain(`src="${prefix}/_next/static/chunk.js"`);
@@ -545,8 +546,16 @@ describe("P2：Track B 预览态 AST 打标、动态文件白名单锁、原子�
         { params: Promise.resolve({ tenantId: slug, runId, path: ["en"] }) }
       );
       expect(studioRes.status).toBe(200);
+      expect(studioRes.headers.get("Content-Security-Policy")).toContain("form-action 'none'");
+      const nonce = studioRes.headers.get("Content-Security-Policy")?.match(/script-src 'nonce-([^']+)'/)?.[1];
+      expect(nonce).toHaveLength(32);
       const studioHtml = await studioRes.text();
-      expect(studioHtml).toContain('<script src="/studio-bridge/forge-bridge.js" defer></script></body>');
+      expect(studioHtml).toContain('<script src="/studio-bridge/forge-bridge.js" defer nonce="' + nonce + '"></script></body>');
+      const refreshed = await getForgePreview(
+        makeForgePreviewReq(`http://localhost:3111${prefix}/en?studio=1`, validCookie),
+        { params: Promise.resolve({ tenantId: slug, runId, path: ["en"] }) }
+      );
+      expect(refreshed.headers.get("Content-Security-Policy")).not.toContain(nonce);
       expect(studioHtml).toContain(`href="${prefix}/en/about?studio=1"`);
       expect(readFileSync(htmlDiskPath, "utf8")).toBe(originalHtml);
 

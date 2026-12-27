@@ -1,0 +1,5 @@
+# 源码站按文件内容校验脚手架，跨平台检出时保留生成时的换行。
+workspaces/velaire-studio-lab/** text=auto eol=lf
+workspaces/velaire-studio-agy/** text=auto eol=lf
+workspaces/velaire-studio-lab/**/*.webp binary
+workspaces/velaire-studio-agy/**/*.webp binary

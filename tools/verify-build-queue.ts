@@ -1,6 +1,6 @@
 /** 建站使用真实 PostgreSQL、Redis、后台鉴权和执行器，只有模型请求使用内存替身。 */
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
@@ -23,13 +23,14 @@ type Input = {
   until: (check: () => Promise<boolean>, label: string) => Promise<void>;
 };
 
-/** 暂停发生在第七阶段（复核），重启 worker 后验证前六个检查点与计量严格一致。 */
+/** 暂停发生在第六阶段（复核），重启 worker 后验证前五个检查点与计量严格一致。 */
 export async function verifyBuildQueue({ root, seed, admin, member, until }: Input) {
   const { slug } = seed;
   let hold = true;
   let interrupted = false;
   const calls = { plan: 0, review: 0 };
-  const outputs = new Map<string, Record<string, string>>();
+  const outputs = new Map<string, Record<string, unknown>>();
+  const additionalCalls: string[] = [];
   const previous = globalThis.fetch;
   let stop: Awaited<ReturnType<typeof startReviewWorker>> | undefined;
   globalThis.fetch = async (input, init) => {
@@ -41,14 +42,26 @@ export async function verifyBuildQueue({ root, seed, admin, member, until }: Inp
     if (url.pathname.endsWith("/start")) {
       const { inputData } = JSON.parse(String(init?.body));
       const choices = inputData.jsonSchema.properties;
-      if (choices.journey) {
+      if (choices.headline) {
+        additionalCalls.push("copy");
+        outputs.set(id, { headline: {}, subheadline: {}, company_summary: {}, products: [], categories: [] });
+      } else if (choices.archetype_id) {
+        additionalCalls.push("architecture");
+        outputs.set(id, { archetype_id: choices.archetype_id.enum[0], concept_name: "工业设计", concept_tagline: "设备选型",
+          design_thesis: "优先展示结构化工程参数和可核验的制造能力，简化选型和询盘路径。" });
+      } else if (choices.pages) {
+        additionalCalls.push("industry");
+        outputs.set(id, { pages: choices.pages.items.enum.slice(0, 1) });
+      } else if (choices.journey) {
         calls.plan++;
         outputs.set(id, { journey: "collections", cards: "flat", hero: "banner", detail: "sampling",
           question: "features", proof: "facilities", ...(choices.skeleton ? { skeleton: choices.skeleton.enum[0] } : { layout: "standard" }) });
-      } else {
-        assert.ok(choices.navigation);
+      } else if (choices.navigation) {
         calls.review++;
         outputs.set(id, { navigation: "keep", productFaq: "keep", duplicateSummaries: "keep", missingDescriptions: "keep" });
+      } else {
+        console.error("未覆盖的模型契约", Object.keys(choices));
+        assert.fail("建站回执缺少测试替身");
       }
       return Response.json({});
     }
@@ -89,6 +102,20 @@ export async function verifyBuildQueue({ root, seed, admin, member, until }: Inp
   }
 
   try {
+    // 临时样本站先沿用已确认的设计方案，再模拟尚未保存设计方案的旧站。
+    const brief = join(buildFiles(root, slug, randomUUID()).source.artifactsDir, "web-designer-brief.json");
+    if (existsSync(brief)) {
+      const saved = (await api<BuildJobReceipt>("submit", { request_id: randomUUID() }, 202)).task;
+      stop = await startReviewWorker();
+      const complete = await expected(saved.id, "complete");
+      await stop(); stop = undefined;
+      assert.deepEqual(calls, { plan: 0, review: 0 });
+      assert.deepEqual(additionalCalls, ["copy"]);
+      assert.equal(complete.units, 1);
+      additionalCalls.length = 0;
+      renameSync(brief, brief + ".fixture");
+      console.log("通过 已确认设计方案复用与模型计量");
+    }
     await api("submit", {}, 403, member);
     await api("submit", { parent: randomUUID(), from: "critic-qa-agent" }, 409);
     await api("submit", { parent: randomUUID() }, 400);
@@ -109,22 +136,26 @@ export async function verifyBuildQueue({ root, seed, admin, member, until }: Inp
     stop = await startReviewWorker();
     await until(async () => {
       const item = await getTask(slug, id);
-      if (item?.state === "failed") throw new Error("等待第七阶段失败 " + item.error);
+      if (item && !["running", "queued"].includes(item.state)) {
+        assert.fail("复核前意外终止 " + [item.state, item.stage, item.error, item.units, JSON.stringify(calls)].join(" "));
+      }
       return calls.review === 1;
-    }, "第七阶段");
-    assert.equal((await getTask(slug, id))?.build?.progress, 6);
+    }, "第六阶段");
+    assert.equal((await getTask(slug, id))?.build?.progress, 5);
+    const firstExtra = additionalCalls.length;
     await api("action", { action: "pause", id });
     await until(async () => interrupted && !readSiteJobLock(slug).busy, "中止复核并释放锁");
     assert.equal((await getTask(slug, id))?.state, "paused");
     assert.equal(existsSync(files.result), false);
-    assert.ok(existsSync(files.checkpoint(6)) && !existsSync(files.checkpoint(7)));
+    assert.ok(existsSync(files.checkpoint(5)) && !existsSync(files.checkpoint(6)));
     await stop(); stop = undefined;
     hold = false;
     await api("action", { action: "resume", id });
     stop = await startReviewWorker();
     const finished = await expected(id, "complete");
     assert.deepEqual(calls, { plan: 1, review: 2 });
-    assert.equal(finished.units, 3);
+    assert.equal(additionalCalls.length, firstExtra, "恢复复核时不应重跑上游模型");
+    assert.equal(finished.units, 3 + firstExtra);
     assert.equal(finished.attempts, 2);
     assert.equal(finished.build?.outcome, "blocked");
     assert.equal(await updateTask(slug, id, 1, { state: "failed" }), false);
@@ -159,6 +190,7 @@ export async function verifyBuildQueue({ root, seed, admin, member, until }: Inp
     assert.notEqual(attempt.id, creating.id);
     stop = await startReviewWorker();
     const done = await expected(attempt.id, "complete", fresh);
+    assert.deepEqual(additionalCalls.slice(firstExtra).sort(), ["architecture", "copy"]);
     assert.equal(done.units, 2);
     assert.equal(loadPublishedSite(fresh), null);
     assert.ok(existsSync(buildFiles(root, fresh, done.id).result));

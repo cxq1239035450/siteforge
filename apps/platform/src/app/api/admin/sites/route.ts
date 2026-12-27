@@ -37,7 +37,7 @@ export async function POST(req: NextRequest) {
     if (body && typeof body === "object" && "materials" in body) {
       const input = CreateSiteFromMaterialsInputSchema.safeParse(body);
       if (!input.success) throw new AdminHttpError(400, "请检查公司资料草稿与建站参数格式");
-      if (process.env.SITEFORGE_DATABASE_URL) return okJson({ task: await enqueueBuild(input.data.slug, admin.username, {}, input.data) }, 202);
+      if (input.data.build_track === "forge" || process.env.SITEFORGE_DATABASE_URL) return okJson({ task: await enqueueBuild(input.data.slug, admin.username, {}, input.data) }, 202);
       const created = await createSiteFromMaterials(input.data, access);
       return okJson(created, 201);
     }

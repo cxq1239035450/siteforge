@@ -307,13 +307,11 @@ try {
     renameSync(apiDir, stashDir);
     stashed = true;
   }
-  const nextBin = resolve(root, "node_modules", ".bin", process.platform === "win32" ? "next.cmd" : "next");
-  const cmd = existsSync(nextBin) ? nextBin : "npx";
-  const args = existsSync(nextBin) ? ["build", "--webpack"] : ["next", "build", "--webpack"];
-  const res = spawnSync(cmd, args, {
+  const nextBin = resolve(root, "node_modules", "next", "dist", "bin", "next");
+  const res = spawnSync(process.execPath, [nextBin, "build", "--webpack"], {
     cwd: root,
     stdio: "inherit",
-    shell: process.platform === "win32",
+    windowsHide: true,
     env: { ...process.env, BUILD_TARGET: mode },
   });
   if (res.status !== 0) {
@@ -691,7 +689,7 @@ export function materializeForgeScaffold(params: {
             jsx: "react-jsx",
             plugins: [{ name: "next" }],
           },
-          include: ["next-env.d.ts", "src/**/*.ts", "src/**/*.tsx", ".next/types/**/*.ts"],
+          include: ["next-env.d.ts", "src/**/*.ts", "src/**/*.tsx", ".next/types/**/*.ts", ".next/dev/types/**/*.ts"],
           exclude: ["node_modules", ".build-stash", "out"],
         },
         null,
@@ -738,14 +736,15 @@ export function materializeForgeScaffold(params: {
         "",
         "export default function RootEntryPage() {",
         "  const def = getDefaultLocale();",
+        '  const base = process.env.SITEFORGE_PREVIEW_BASE_PATH || "";',
         "  const brand = getBrand(def);",
         "  return (",
         '    <main style={{ maxWidth: 960, margin: "0 auto", padding: "4rem 1.5rem", fontFamily: "system-ui, sans-serif" }}>',
-        '      <meta httpEquiv="refresh" content={`0; url=/${def}/`} />',
+        '      <meta httpEquiv="refresh" content={`0; url=${base}/${def}/`} />',
         "      <h1>{brand}</h1>",
         '      <nav aria-label="Languages" style={{ display: "flex", gap: "0.75rem", marginTop: "1rem" }}>',
         "        {getLocales().map((loc) => (",
-        '          <a key={loc} href={`/${loc}/`} hrefLang={loc}>{loc.toUpperCase()}</a>',
+        '          <a key={loc} href={`${base}/${loc}/`} hrefLang={loc}>{loc.toUpperCase()}</a>',
         "        ))}",
         "      </nav>",
         "      <p style={{ marginTop: \"1rem\", color: \"#64748b\" }}>{dossier.legalName}</p>",

@@ -16,6 +16,7 @@ import {
   Input,
   Modal,
   Popconfirm,
+  Radio,
   Result,
   Row,
   Select,
@@ -50,6 +51,7 @@ import {
 } from "@ant-design/icons";
 import type {
   CreateSiteFromMaterialsInput,
+  ForgeRuntimeStatus,
   MaterialsDraft,
   MaterialsParseResult,
   SessionProfile,
@@ -70,6 +72,7 @@ import {
   ejectSiteRepo,
   fetchSiteSupplement,
   fetchSites,
+  requestAdmin,
   setSelectedSiteSlug,
 } from "../api";
 import { MaterialsReview } from "./MaterialsReview";
@@ -200,6 +203,22 @@ export function SitesAndBuilderView({
   const [saving, setSaving] = useState(false);
   const [ejectingSlug, setEjectingSlug] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
+  const [track, setTrack] = useState<"standard" | "forge">("standard");
+  const [runtime, setRuntime] = useState<ForgeRuntimeStatus>();
+  const [runtimeFailed, setRuntimeFailed] = useState(false);
+  const activeCli = runtime?.codex ? "Codex CLI" : runtime?.agy ? "AGY CLI" : "AGY CLI 或 Codex CLI";
+  const prerequisites = runtime ? [!runtime.agy && !runtime.codex && activeCli, !runtime.database && "PostgreSQL", !runtime.redis && "Redis"]
+    .filter(Boolean).join("、") : "";
+  useEffect(() => {
+    if (!isAdmin || !createOpen || track !== "forge") return;
+    const controller = new AbortController();
+    setRuntime(undefined);
+    setRuntimeFailed(false);
+    void requestAdmin<ForgeRuntimeStatus>("/api/admin/sites/readiness", { cache: "no-store", signal: controller.signal })
+      .then(result => { if (!controller.signal.aborted) setRuntime(result); })
+      .catch(() => { if (!controller.signal.aborted) setRuntimeFailed(true); });
+    return () => controller.abort();
+  }, [isAdmin, createOpen, track]);
   const [step, setStep] = useState(0);
   const [created, setCreated] = useState<TenantSiteItem | null>(null);
   const trackKey = "siteforge:builds:" + session.username;
@@ -581,6 +600,7 @@ export function SitesAndBuilderView({
       Object.entries(overrides).filter(([, value]) => typeof value === "string" && HEX_COLOR.test(value))
     ) as DesignOverrides;
     const input: CreateSiteFromMaterialsInput = {
+      build_track: track,
       slug: formValues.slug,
       domain: formValues.domain,
       locales: formValues.locales,
@@ -598,6 +618,7 @@ export function SitesAndBuilderView({
       const result = await createSiteFromMaterials(input);
       if ("task" in result) {
         trackBuild(result.task.tenant, result.task.id);
+        setTrack("standard");
         setCreateOpen(false);
         setStep(0);
         form.resetFields();
@@ -710,7 +731,9 @@ export function SitesAndBuilderView({
       title: "独立站双态内核",
       width: 170,
       render: (_, item) =>
-        item.delivery_mode !== "fleet-hosted" ? (
+        item.forge_candidate ? (
+          <Tag color="purple">源码候选 · 待部署</Tag>
+        ) : item.delivery_mode !== "fleet-hosted" ? (
           <Space size={4} wrap>
             <Tag color="success" style={{ marginInlineEnd: 0 }}>
               双态预览已生成
@@ -772,7 +795,7 @@ export function SitesAndBuilderView({
           >
             SEO / GEO
           </Button>
-          {isAdmin && (
+          {isAdmin && !item.forge_candidate && (
             <Popconfirm
               title="按哈希清单增量同步独立站"
               description={
@@ -794,7 +817,7 @@ export function SitesAndBuilderView({
               </Button>
             </Popconfirm>
           )}
-          {isAdmin && <Button size="small" disabled={!!ejectingSlug || !item.published}
+          {isAdmin && !item.forge_candidate && <Button size="small" disabled={!!ejectingSlug || !item.published}
             onClick={() => void handleEject(item.slug, "export")}>导出正式版</Button>}
         </Space>
       ),
@@ -923,10 +946,10 @@ export function SitesAndBuilderView({
                 <Button
                   type="primary"
                   loading={saving}
-                  disabled={busy || (step === 1 && !parsed)}
+                  disabled={busy || (step === 1 && !parsed) || (step === 3 && track === "forge" && !!prerequisites)}
                   onClick={advance}
                 >
-                  {nextLabels[step]}
+                  {step === 3 && track === "forge" ? "提交源码定制任务" : nextLabels[step]}
                 </Button>
               </Space>
             )
@@ -951,6 +974,20 @@ export function SitesAndBuilderView({
             }}
           >
             <div hidden={step !== 0}>
+              <Form.Item label="建站模式" extra={track === "forge"
+                ? "独立 Worker 使用本机 " + activeCli + " 生成源码，执行双视口验收。需要 PostgreSQL、Redis 和可用的模型配额。仅生成预览候选。"
+                : "按企业档案组合标准区块，可在设计台调整布局。"}>
+                <Radio.Group value={track} onChange={event => setTrack(event.target.value === "forge" ? "forge" : "standard")}>
+                  <Radio.Button value="standard">极速标准模式</Radio.Button>
+                  <Radio.Button value="forge">AI 源码定制模式</Radio.Button>
+                </Radio.Group>
+              </Form.Item>
+              {track === "forge" && <Alert showIcon style={{ marginBottom: 12 }}
+                type={runtimeFailed || prerequisites || (runtime && !runtime.workers) ? "warning" : "info"}
+                message={runtimeFailed ? "暂时无法读取执行环境，提交时将重新校验" : !runtime ? "正在检查源码建站配置" :
+                  prerequisites ? "缺少配置或可执行文件：" + prerequisites + "。配置完成后重新选择此模式。" :
+                  !runtime.workers ? "暂未收到独立 Worker 心跳，提交后任务可能等待执行" :
+                  "已检测到 " + runtime.workers + " 个 Worker。请确保各节点的 " + activeCli + " 已登录并可读取图片。"} />}
               <div className="sf-intake-section-title">站点地址与语言</div>
               <Row gutter={16}>
                 <Col xs={24} sm={10}>
@@ -1053,7 +1090,7 @@ export function SitesAndBuilderView({
                   CSV 每行一条参数，表头：
                   <code className="mono-chip">{MATERIALS_CSV_HEADER}</code>
                 </span>
-                <span>PDF 和 Word 需要已配置 AI 抽取（本机 AGY CLI 或 Mastra）才能读取。</span>
+                <span>PDF 和 Word 需要已配置 AI 抽取（本机 AGY CLI、Codex CLI 或 Mastra）才能读取。</span>
               </div>
 
               <Collapse
@@ -1553,7 +1590,7 @@ export function SitesAndBuilderView({
                     ]
                   : []),
                 <Button key="build-run" onClick={() => setBuildRunSlug(created.slug)}>
-                  查看七类职责建站过程
+                  查看六个角色的建站过程
                 </Button>,
                 <Button
                   key="check"

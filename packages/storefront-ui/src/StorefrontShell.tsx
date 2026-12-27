@@ -1,4 +1,6 @@
 import React from "react";
+import { ForgedSection, type SectionContent } from "./ForgedSection";
+import type { BlockPresentation } from "./BlockRenderer";
 import {
   brandMonogram,
   buildGoogleFontsHref,
@@ -19,10 +21,11 @@ export interface ShellBlockData {
   blockId: string;
   blockType: string;
   props: Record<string, unknown>;
-  presentation?: { variant?: string };
+  presentation?: BlockPresentation;
 }
 
 export interface ShellPageData {
+  forgedSections?: SectionContent[];
   route: string;
   locale: string;
   pageType: string;
@@ -1205,7 +1208,11 @@ export function StorefrontShell({
         </nav>
       ) : null}
 
-      <main id="sf-main-content">{children}</main>
+      <main id="sf-main-content">
+        {children}
+        {page.forgedSections?.map(section => <ForgedSection key={section.id} section={section}
+          locale={locale} linkPrefix={linkPrefix} mediaPrefix={mediaPrefix} />)}
+      </main>
 
       <QuoteBasketClient
         tenantId={site.tenantId}

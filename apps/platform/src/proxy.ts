@@ -1,8 +1,9 @@
-import { liveDirectory } from "./lib/release-store";
+import { deployment, liveDirectory } from "./lib/release-store";
+import { resolveTenantWorkspacePaths } from "@siteforge/generator";
 import { resolveWorkspaceRoot } from "./lib/admin-auth";
 import { NextResponse, type NextRequest } from "next/server";
 import { existsSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import {
   resolveMultiTenantRequest,
   type TenantRegistryEntry,
@@ -28,14 +29,12 @@ const FALLBACK_HOST_MAP: Record<string, string> = {
   "demo-industrial.siteforge.local": "demo-industrial",
 };
 
+/** 与正式发布指针共享同一个工作区根路径，允许把数据挂载在独立卷。 */
 function loadFleetRegistry(): {
   tenants: Record<string, TenantRegistryEntry>;
   hostnameMap: Record<string, string>;
 } {
-  const candidates = [
-    join(process.cwd(), "data", "registry.json"),
-    join(resolve(process.cwd(), "apps", "platform"), "data", "registry.json"),
-  ];
+  const candidates = [join(resolveWorkspaceRoot(), "apps", "platform", "data", "registry.json")];
   for (const regPath of candidates) {
     if (existsSync(regPath)) {
       try {
@@ -56,6 +55,8 @@ function loadFleetRegistry(): {
 export function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
   const requestHeaders = new Headers(req.headers);
+  // 只有命中租户路由时才写入正式域名，直达内部路径的访客不能自行指定。
+  requestHeaders.delete("x-siteforge-public-host");
   requestHeaders.set("x-siteforge-locale", "zh-CN");
   if (pathname.startsWith("/preview/")) {
     requestHeaders.set("x-siteforge-locale", pathname.split("/")[4] || "zh-CN");
@@ -105,9 +106,16 @@ export function proxy(req: NextRequest) {
     return new NextResponse(null, { status: 404 });
   }
   requestHeaders.set("x-siteforge-locale", match.locale);
-  const url = req.nextUrl.clone();
+  requestHeaders.set("x-siteforge-public-host", match.hostname);
+  const url = new URL(req.url);
   url.pathname = match.internalRewritePath;
-  return NextResponse.rewrite(url, { request: { headers: requestHeaders } });
+  const response = NextResponse.rewrite(url, { request: { headers: requestHeaders } });
+  if (req.headers.get("x-siteforge-live-check") === "1") {
+    const active = deployment(resolveTenantWorkspacePaths(resolveWorkspaceRoot(), match.tenantId))?.active;
+    if (active) response.headers.set("x-siteforge-release", active.id);
+    response.headers.set("Cache-Control", "private, no-store");
+  }
+  return response;
 }
 
 export const config = {

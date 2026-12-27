@@ -1328,8 +1328,8 @@ export async function runBrandCopywriter(
 
   if (allowLlm) {
     const guard = buildFactGuard(dossier);
+    await options.beforeModel?.();
     try {
-      await options.beforeModel?.();
       const res = await runAgentTask(
         buildCopywriterPrompt(dossier, subVertical, options.mediaProfile),
         options.signal,

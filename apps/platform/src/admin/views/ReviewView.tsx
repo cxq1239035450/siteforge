@@ -74,7 +74,7 @@ const CRAWLER_PROVIDER_LABELS: Record<string, string> = {
 
 const ENGINE_LABELS: Record<string, string> = {
   "agy-cli": "本地 AGY CLI 引擎",
-  "codex-cli": "本地 AGY CLI 引擎（兼容）",
+  "codex-cli": "本地 Codex CLI 引擎",
   mastra: "AI 分析工作流",
   codex: "Codex 工作流",
   agy: "AGY 工作流",

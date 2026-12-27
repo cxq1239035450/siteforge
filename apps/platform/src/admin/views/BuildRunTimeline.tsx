@@ -46,7 +46,7 @@ export const BUILD_MODE_LABELS: Record<SiteBuildRun["mode"], string> = {
 
 type LoadState = "loading" | "ready" | "missing" | "error";
 
-/** 展示站点最近一次建站中总控对七类职责的调度过程、返工轮次与遗留问题。 */
+/** 展示站点最近一次建站中总控对各角色的调度过程、返工轮次与遗留问题。 */
 function LegacyRun({ slug }: { slug: string }) {
   const [run, setRun] = useState<SiteBuildRun | null>(null);
   const [state, setState] = useState<LoadState>("loading");
@@ -198,7 +198,7 @@ export function BuildRunTimeline({ slug, revision, submittedJob, onChange }: {
   </Space>;
 }
 
-/** 渲染一次建站记录的结论、七类职责时间线、返工轮次与遗留问题。 */
+/** 渲染一次建站记录的结论、角色时间线、返工轮次与遗留问题。 */
 export function BuildRunDetails({ run }: { run: SiteBuildRun }) {
   const autoFixable = run.open_findings.filter((f) => f.auto_fix).length;
   const verdict = run.outcome === "deliverable" ? "可交付" : "未放行";

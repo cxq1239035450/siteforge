@@ -419,6 +419,10 @@ export function TaskCenterView({
                         </div>
                         <div>
                           {localizeTaskEventMessage(task.stage)}
+                            {task.build && " · 已用 " + Math.max(0, Math.round(
+                              ((task.state === "queued" || task.state === "running" ? Date.now() : Date.parse(task.updated_at))
+                                - Date.parse(task.created_at)) / 1000
+                            )) + " 秒"}
                           {task.attempts > 0 && ` · 尝试 ${task.attempts} 次`}
                         </div>
                         {task.error && (

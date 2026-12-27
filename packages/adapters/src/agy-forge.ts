@@ -18,8 +18,10 @@ import {
   killAgyProcessTree,
   parseAgyJsonOutput,
   resolveAgyBinary,
+  runAgyCliTask,
   type AgyImageInput,
 } from "./agy-cli";
+import { generateForgeSourceFiles, type ForgeSourceScope } from "./forge-source";
 
 const ENGINE = "agy-cli-forge";
 const MAX_PROMPT_CHARS = 240_000;
@@ -35,6 +37,7 @@ export type AgyEffortLevel = "none" | "low" | "medium" | "high" | "xhigh" | "max
 export interface AgyForgeOptions {
   /** 仅允许写入的独立站隔离目录绝对路径。 */
   workDir: string;
+  sourceScope?: ForgeSourceScope;
   /** 本轮编码或修复提示词。 */
   prompt: string;
   /** 可选参考截图或实拍图样本。 */
@@ -171,6 +174,15 @@ export async function runAgyWorkspaceForge(
   }
 
   const startedAt = Date.now();
+  const mode = process.env.AGY_FORGE_MODE?.trim() || "workspace-write";
+  if (mode === "structured") {
+    if (!options.sourceScope || options.outputSchema) throw new AgentError("结构化源码任务需要独立的可写文件清单");
+    const result = await generateForgeSourceFiles(absWorkDir, options.sourceScope, options.prompt, options.signal,
+      (task, schema) => runAgyCliTask(task, options.signal, schema, images,
+        { model, effort, taskMs: timeoutMs, noServer }));
+    return { ...result, engine: model ? `${ENGINE} (${model})` : ENGINE, durationMs: Date.now() - startedAt };
+  }
+  if (mode !== "workspace-write") throw new AgentError("AGY_FORGE_MODE 只能为 structured 或 workspace-write");
   const scratchDir = await mkdtemp(join(tmpdir(), "siteforge-agy-forge-"));
   const schemaFile = options.outputSchema ? join(scratchDir, "schema.json") : undefined;
   const addDirs: string[] = [];

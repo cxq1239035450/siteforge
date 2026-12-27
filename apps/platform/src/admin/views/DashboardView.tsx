@@ -99,6 +99,9 @@ function getSitePublishStatus(site: TenantSiteItem): SitePublishStatusMeta {
       tip: site.degraded_reason || "站点数据或发布记录异常，请前往排查",
     };
   }
+  if (site.forge_candidate) {
+    return { label: "源码候选", color: "warning", tip: "从设计台审批导出后在独立域名部署" };
+  }
   if (site.candidate_id) {
     return {
       label: "有待发布草稿",
@@ -220,7 +223,7 @@ export function DashboardView({
           (b.pending_faq_drafts_count ?? 0) - (a.pending_faq_drafts_count ?? 0)
       );
     const sitesWithCandidates = healthySites.filter((s) =>
-      Boolean(s.candidate_id)
+      Boolean(s.candidate_id || s.forge_candidate)
     );
     const sitesWithArticles = sites
       .filter((s) => (s.published_articles_count ?? 0) > 0)
@@ -249,7 +252,7 @@ export function DashboardView({
       summary?.degraded_sites ??
       sites.filter((s) => s.degraded).map((s) => s.slug);
 
-    const lowestGeoSite = [...healthySites].sort(
+    const lowestGeoSite = healthySites.filter(s => !s.forge_candidate).sort(
       (a, b) => a.geo_score - b.geo_score
     )[0];
 
@@ -554,6 +557,7 @@ export function DashboardView({
       dataIndex: "geo_score",
       width: 180,
       render: (score: number, record) => {
+        if (record.forge_candidate) return <Tag>源码候选 · 待部署</Tag>;
         if (record.degraded) {
           return (
             <Tooltip

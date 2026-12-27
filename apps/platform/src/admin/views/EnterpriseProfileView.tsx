@@ -65,6 +65,7 @@ import {
 import { BuildRunTimeline } from "./BuildRunTimeline";
 import { PreviewButton } from "./BuildControls";
 import { ProfileFactsPanel } from "./ProfileFactsPanel";
+import { CatalogReviewPanel } from "./CatalogReviewPanel";
 
 /** 跨视图跳转上下文参数（与控制台壳层导航契约一致）。 */
 export type AdminNavigateOptions = {
@@ -205,11 +206,13 @@ const TURN_STATUS: Record<
 };
 
 const LOCK_LABELS = {
+  catalog: "原件逐款复核",
   build: "自动建站",
   optimize: "对话优化",
   undo: "撤销",
   extract: "读图提取",
   facts: "保存补充事实",
+  operations: "线上运维检查",
 } as const;
 
 const UUID_RE =
@@ -1071,9 +1074,9 @@ export function EnterpriseProfileView({
                   }
                 >
                   {readiness.status === "ready"
-                    ? "可正式发布"
+                    ? "资料就绪，待建站验收"
                     : readiness.status === "ready-with-downgrade"
-                      ? "降级可发布"
+                      ? "可降级建站，待验收"
                       : canPreviewBuild
                         ? "暂不可正式发布（可生成预览）"
                         : "暂不可建站"}
@@ -1086,6 +1089,10 @@ export function EnterpriseProfileView({
           }
           extra={
             <Space wrap size={6}>
+              {profile.can_manage ? (
+                <CatalogReviewPanel key={slug} slug={slug} disabled={locked}
+                  onSigned={() => { setVersionRefreshKey(n => n + 1); void refresh(); }} />
+              ) : null}
               {profile.can_manage ? (
                 <Button
                   size="small"

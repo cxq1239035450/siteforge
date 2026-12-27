@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Button, Checkbox, Form, Input, message } from "antd";
+import { Button, Checkbox, Form, Input, message, type InputRef } from "antd";
 import { LockOutlined, UserOutlined } from "@ant-design/icons";
 import type { LoginParams, LoginResult } from "@siteforge/contracts";
 import { loginAdmin } from "../api";
@@ -14,11 +14,12 @@ interface LoginViewProps {
   onSuccess: (result: LoginResult) => void;
 }
 
-const SHOW_DEMO_CREDENTIALS = process.env.NODE_ENV !== "production";
+const SHOW_DEMO_ACCOUNTS = process.env.NODE_ENV !== "production";
 
 /** 渲染通透浅色企业 SaaS 风格的分屏管理控制台登录页。 */
 export function LoginView({ onSuccess }: LoginViewProps) {
   const [form] = Form.useForm<LoginFormValues>();
+  const passwordField = React.useRef<InputRef>(null);
   const [messageApi, contextHolder] = message.useMessage();
   const [submitting, setSubmitting] = React.useState(false);
 
@@ -44,9 +45,10 @@ export function LoginView({ onSuccess }: LoginViewProps) {
     }
   };
 
-  /** 仅在本地开发环境填入初始化验证账号，方便快速体验双角色权限隔离。 */
-  const fillDemoAccount = (username: string, password: string) => {
-    form.setFieldsValue({ username, password });
+  /** 切换账号时清空上一个密码，实际凭据由用户或密码管理器填写。 */
+  const fillDemoAccount = (username: string) => {
+    form.setFieldsValue({ username, password: "" });
+    passwordField.current?.focus();
   };
 
   return (
@@ -129,6 +131,7 @@ export function LoginView({ onSuccess }: LoginViewProps) {
               ]}
             >
               <Input.Password
+                ref={passwordField}
                 prefix={<LockOutlined style={{ color: "#94a3b8" }} />}
                 placeholder="请输入账号密码"
                 autoComplete="current-password"
@@ -153,17 +156,17 @@ export function LoginView({ onSuccess }: LoginViewProps) {
             </Button>
           </Form>
 
-          {SHOW_DEMO_CREDENTIALS ? (
+          {SHOW_DEMO_ACCOUNTS ? (
             <div className="login-demo-box">
               <div className="login-demo-title">
-                开发环境快捷演示账号（仅非生产环境显示）
+                开发环境快捷选账号 · 选中后请输入当前密码
               </div>
               <div className="login-demo-grid">
                 <button
                   type="button"
                   className="login-demo-btn"
                   style={{ gridColumn: "1 / -1" }}
-                  onClick={() => fillDemoAccount("admin", "SiteForge@2026")}
+                  onClick={() => fillDemoAccount("admin")}
                 >
                   <strong>超级管理员</strong>
                   <span>admin · 全局管理全部企业站点</span>
@@ -171,18 +174,18 @@ export function LoginView({ onSuccess }: LoginViewProps) {
                 <button
                   type="button"
                   className="login-demo-btn"
-                  onClick={() => fillDemoAccount("demo_operator", "Tenant@2026")}
+                  onClick={() => fillDemoAccount("demo_operator")}
                 >
                   <strong>艾派克子账号</strong>
-                  <span>demo_operator · 仅艾派克</span>
+                  <span>demo_operator · 仅限已授权站点</span>
                 </button>
                 <button
                   type="button"
                   className="login-demo-btn"
-                  onClick={() => fillDemoAccount("huachen_ops", "Huachen@2026")}
+                  onClick={() => fillDemoAccount("huachen_ops")}
                 >
                   <strong>华辰激光子账号</strong>
-                  <span>huachen_ops · 仅华辰激光</span>
+                  <span>huachen_ops · 仅限已授权站点</span>
                 </button>
               </div>
             </div>

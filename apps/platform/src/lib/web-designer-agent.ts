@@ -2035,8 +2035,8 @@ export async function architectWebDesignWithTelemetry(
   const priorCount = variationIndex % effectivePool.length;
   const forbiddenIds = priorCount > 0 ? effectivePool.slice(0, priorCount).map((a) => a.id) : [];
 
+  await input.beforeModel?.();
   try {
-    await input.beforeModel?.();
     const prompt = [
       "你是 SiteForge 全站视觉与信息架构师（AGT-04 Full-Site Visual & IA Architect）。",
       "请根据以下脱敏的企业结构信号、Stage 1.5 媒体实测画像（MediaProfile）与创意简报，自由组合正交设计语法（基础骨架 + 色板族/自定义色 + 字体配对 + 页头/页脚/首屏变体 + 区块组合）。",

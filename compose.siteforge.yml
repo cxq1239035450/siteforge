@@ -6,7 +6,7 @@ services:
       POSTGRES_USER: siteforge
       POSTGRES_DB: siteforge
       POSTGRES_PASSWORD: ${SF_PG_SECRET:?Run pnpm infra:up}
-    ports: ["127.0.0.1:55436:5432"]
+    ports: ["127.0.0.1:${SF_PG_PORT:-55436}:5432"]
     volumes: ["sfdata:/var/lib/postgresql/data"]
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "siteforge", "-d", "siteforge"]
@@ -18,7 +18,7 @@ services:
     command: ["redis-server","--appendonly","yes","--maxmemory-policy","noeviction","--requirepass","${SF_REDIS_SECRET:?Run pnpm infra:up}"]
     environment:
       REDISCLI_AUTH: ${SF_REDIS_SECRET:?Run pnpm infra:up}
-    ports: ["127.0.0.1:56386:6379"]
+    ports: ["127.0.0.1:${SF_REDIS_PORT:-56386}:6379"]
     volumes: ["sfqueue:/data"]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]

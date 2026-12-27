@@ -1,4 +1,5 @@
 import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { randomBytes } from "node:crypto";
 import { extname, join, resolve, sep } from "node:path";
 import { NextResponse, type NextRequest } from "next/server";
 import { resolveTenantWorkspacePaths } from "@siteforge/generator";
@@ -18,14 +19,17 @@ const MIME_WHITELIST: Record<string, string> = {
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
   ".webp": "image/webp",
+  ".avif": "image/avif",
+  ".gif": "image/gif",
+  ".woff": "font/woff",
+  ".mp4": "video/mp4",
+  ".webm": "video/webm",
   ".svg": "image/svg+xml",
   ".woff2": "font/woff2",
   ".ico": "image/x-icon",
   ".txt": "text/plain; charset=utf-8",
   ".xml": "application/xml; charset=utf-8",
 };
-
-const STUDIO_BRIDGE_TAG = '<script src="/studio-bridge/forge-bridge.js" defer></script>';
 
 type RouteContext = {
   params: Promise<{ tenantId: string; runId: string; path?: string[] }>;
@@ -131,8 +135,9 @@ function resolveSafeStaticFile(outDir: string, segments: string[]): string | nul
 function transformPreviewHtml(
   html: string,
   previewPrefix: string,
-  studioMode: boolean
+  nonce: string | undefined
 ): string {
+  const studioMode = Boolean(nonce);
   // 1. 兜底重写根相对 /_next/、/media/、/favicon.ico（已带 /forge-preview/ 前缀的保持不变）
   let out = html.replace(
     /((?:src|href|poster)=["'])\/(?!forge-preview\/|studio-bridge\/|\/)(_next\/|media\/|favicon\.ico)/gi,
@@ -177,11 +182,19 @@ function transformPreviewHtml(
 
   // 6. 仅当 ?studio=1 时在内存中将零依赖选区桥接脚本注入 </body> 前，绝不修改磁盘文件
   if (studioMode) {
+    out = out.replace(/(<a\b[^>]*?\bhref=["'])(\/forge-preview\/[^"']+)(["'])/gi,
+      (all, start: string, href: string, end: string) => {
+        if (!href.startsWith(previewPrefix + "/") || /[?&]studio=1(?:&|#|$)/.test(href)) return all;
+        const [page, ...fragment] = href.split("#");
+        return start + page + (page.includes("?") ? "&" : "?") + "studio=1" +
+          (fragment.length ? "#" + fragment.join("#") : "") + end;
+      });
+    const bridge = '<script src="/studio-bridge/forge-bridge.js" defer nonce="' + nonce + '"></script>';
     const closeBodyIdx = out.toLowerCase().lastIndexOf("</body>");
     if (closeBodyIdx >= 0) {
-      out = `${out.slice(0, closeBodyIdx)}${STUDIO_BRIDGE_TAG}${out.slice(closeBodyIdx)}`;
+      out = `${out.slice(0, closeBodyIdx)}${bridge}${out.slice(closeBodyIdx)}`;
     } else {
-      out = `${out}\n${STUDIO_BRIDGE_TAG}`;
+      out = `${out}\n${bridge}`;
     }
   }
 
@@ -243,8 +256,17 @@ export async function GET(req: NextRequest, context: RouteContext) {
   }
 
   if (ext === ".html") {
+    // 候选与管理台共用域名。预览只加载可信选区桥接脚本，避免生成脚本访问管理会话或提交正式表单。
+    // 反向代理和 Next 的内部地址可能不同。只允许运行本次由服务端注入的桥接脚本。
+    const nonce = studioMode ? randomBytes(24).toString("base64") : undefined;
+    const script = nonce ? "'nonce-" + nonce + "'" : "'none'";
+    headers["Content-Security-Policy"] = [
+      "default-src 'none'", "script-src " + script, "style-src 'self' 'unsafe-inline'",
+      "font-src 'self' data:", "img-src 'self' data: blob:", "media-src 'self' blob:",
+      "form-action 'none'", "connect-src 'none'", "base-uri 'none'", "frame-ancestors 'self'",
+    ].join("; ");
     const rawHtml = readFileSync(targetFile, "utf8");
-    const transformed = transformPreviewHtml(rawHtml, previewPrefix, studioMode);
+    const transformed = transformPreviewHtml(rawHtml, previewPrefix, nonce);
     return new NextResponse(transformed, { status: 200, headers });
   }
 

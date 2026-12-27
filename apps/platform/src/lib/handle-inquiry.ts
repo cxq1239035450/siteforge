@@ -8,6 +8,9 @@ import { join } from "node:path";
 import { resolveTenantWorkspacePaths } from "@siteforge/generator";
 import { resolveWorkspaceRoot } from "./admin-auth";
 import { deployment } from "./release-store";
+import { acceptInquiryProbe, probeHeader } from "./inquiry-probe";
+import { enqueueInquiryNotice } from "./inquiry-mail";
+import { canReceiveForgeInquiry, inquiryOrigin } from "./inquiry-access";
 
 interface ValidatedLineItem {
   slug?: string;
@@ -79,6 +82,17 @@ function parseAndValidateLineItems(
 /** 接收公开工程询盘、多型号 BOM 询价单或外部独立站回流 Webhook，经防蜜罐校验后归档至对应工作区 dossier/inquiries/。 */
 export async function handleInquiry(req: NextRequest, preview?: CompiledTenantSite) {
   const input: unknown = await req.json().catch(() => null);
+  const origin = inquiryOrigin(req, (input as Record<string, unknown> | null)?.tenantId);
+  if (origin === false || (origin && (preview || req.headers.has(probeHeader))))
+    return NextResponse.json({ ok: false }, { status: 403, headers: { Vary: "Origin" } });
+  const response = await receiveInquiry(req, input, preview);
+  response.headers.append("Vary", "Origin");
+  if (origin) response.headers.set("Access-Control-Allow-Origin", origin);
+  return response;
+}
+
+/** 所有来源共用字段、租户、产品上下文和防垃圾核验，预览与探针不写客户记录。 */
+async function receiveInquiry(req: NextRequest, input: unknown, preview?: CompiledTenantSite) {
   const invalid = () => NextResponse.json({ ok: false, error: "Invalid inquiry fields." }, { status: 400 });
   if (!input || typeof input !== "object" || Array.isArray(input)) return invalid();
 
@@ -102,9 +116,12 @@ export async function handleInquiry(req: NextRequest, preview?: CompiledTenantSi
   const hasProduct = !!(body.sourcePage || body.productName || body.sku || body.specifications);
   const root = resolveWorkspaceRoot();
   const paths = resolveTenantWorkspacePaths(root, tenantId);
-  // 仅未迁移的独立站兼容旧的通用回流。未批准的新建站点不能写正式询盘。
-  const site = preview ?? loadPublishedSite(tenantId) ??
-    (!hasProduct && !deployment(paths) ? await loadCompiledTenantSite(tenantId) : null);
+  // 已批准的独立源码工程可通过绑定域名回流通用询盘，防止使用模板清单冒充该站的产品上下文。
+  const published = preview ?? loadPublishedSite(tenantId);
+  const standalone = !published && !hasProduct && (!deployment(paths) || (
+    !(input as Record<string, unknown>).lineItems && canReceiveForgeInquiry(req, paths, tenantId)
+  ));
+  const site = published ?? (standalone ? await loadCompiledTenantSite(tenantId) : null);
   if (!site || site.tenantId !== tenantId) return invalid();
   const locale = body.locale || site.defaultLocale;
   if (!site.locales.includes(locale)) return invalid();
@@ -128,6 +145,11 @@ export async function handleInquiry(req: NextRequest, preview?: CompiledTenantSi
   );
   if (lineItems === null) return invalid();
 
+  if (req.headers.has(probeHeader) || rawEntries.some(([key]) => key.startsWith("probe_"))) {
+    if (preview || hasProduct || lineItems.length) return invalid();
+    const probe = await acceptInquiryProbe(paths, body, req.headers.get(probeHeader));
+    return probe ? NextResponse.json(probe, { headers: { "Cache-Control": "no-store" } }) : invalid();
+  }
   if (preview) return NextResponse.json({ ok: true, preview: true }, { headers: { "Cache-Control": "no-store" } });
   const targetFile = existsSync(paths.dossierDir)
     ? paths.inquiriesFile
@@ -156,6 +178,10 @@ export async function handleInquiry(req: NextRequest, preview?: CompiledTenantSi
     requirements,
   };
   appendFileSync(targetFile, JSON.stringify(record) + "\n", "utf-8");
+  if (existsSync(paths.dossierDir)) {
+    try { enqueueInquiryNotice(paths, tenantId, id); }
+    catch { console.error("询盘已归档，通知入队失败", tenantId, id); }
+  }
 
   return NextResponse.json({ ok: true, id });
 }

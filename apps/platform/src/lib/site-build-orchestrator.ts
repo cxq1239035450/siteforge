@@ -180,6 +180,7 @@ export interface ReferenceStepResult {
   outputs?: StepOutputs;
   skipped?: boolean;
   record?: {
+    unmatched_sections?: Array<{ suggestedBlockName: string }>;
     url: string;
     mode: string;
     collected_at: string;

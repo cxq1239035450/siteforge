@@ -647,7 +647,8 @@ export function resolveShellLayouts(tokens: Record<string, unknown> | undefined)
 /** 将设计令牌转换为前台根节点的语义 CSS 变量与多维变体数据属性，兼容缺少新字段的旧 site.json。 */
 export function resolveStorefrontTheme(
   tokens: Record<string, unknown> | undefined,
-  blocks?: readonly { blockType: string; presentation?: { variant?: string } }[],
+  // 独立工程直接导入 JSON，部分区块只有色调、列数或媒体比例。
+  blocks?: readonly { blockType: string; presentation?: { variant?: string; tone?: string; columns?: string; mediaRatio?: string } }[],
 ): StorefrontTheme {
   const t = tokens ?? {};
   const headerLayout = pickOptionalVariant(t.headerLayout, HEADER_LAYOUT_VARIANTS);

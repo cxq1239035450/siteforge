@@ -1,7 +1,7 @@
 /**
  * @file 本机 AGY CLI 适配器与 Agent 统一路由测试
  * @description 覆盖状态读取、argv 安全护栏构造、环境变量白名单、图片与长提示词 --add-dir 暂存、
- * JSON 信封提取、超时/取消与进程树清理、并发排队、登录自检以及 `agent.ts` 路由（含 codex-cli 兼容别名）。
+ * JSON 信封提取、超时/取消与进程树清理、并发排队、登录自检以及双 CLI 路由。
  */
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname } from "node:path";
@@ -74,7 +74,7 @@ afterEach(() => {
 });
 
 describe("本机 AGY CLI 适配器与统一路由", () => {
-  it("状态只读本地配置不启动进程，支持 AGENT_PROVIDER=agy-cli 与旧别名 codex-cli 路由及多模态诊断", () => {
+  it("状态只读本地配置不启动进程，两个 CLI 分开路由并支持多模态诊断", () => {
     expect(getAgyCliStatus()).toEqual({
       provider: "agy-cli",
       configured: true,
@@ -96,20 +96,16 @@ describe("本机 AGY CLI 适配器与统一路由", () => {
     vi.stubEnv("AGY_CLI_MODEL", "gemini-4-hydrogen-medium");
     expect(getAgyCliStatus().engine).toBe("agy-cli (gemini-4-hydrogen-medium)");
 
-    // 兼容历史值 codex-cli，统一路由至 agy-cli 且开启多模态视觉支持
     vi.stubEnv("AGENT_PROVIDER", "codex-cli");
-    expect(getAgyCliStatus()).toEqual({
-      provider: "agy-cli",
-      configured: true,
-      engine: "agy-cli (gemini-4-hydrogen-medium)",
-    });
+    vi.stubEnv("CODEX_CLI_PATH", process.execPath);
+    expect(getAgyCliStatus().configured).toBe(false);
     expect(getAgentStatus()).toEqual({
-      provider: "agy-cli",
+      provider: "codex-cli",
       configured: true,
-      engine: "agy-cli (gemini-4-hydrogen-medium)",
+      engine: "codex-cli",
     });
     expect(agentSupportsImages()).toBe(true);
-    expect(getAgentCapabilityDiagnostics().checklist[0].hint).toContain("兼容别名");
+    expect(getAgentCapabilityDiagnostics().checklist[0].hint).toContain("Codex CLI");
 
     // 切至 mastra 后 agy-cli 报告未启用，未开 MASTRA_VISION 时不支持读图
     vi.stubEnv("AGENT_PROVIDER", "mastra");

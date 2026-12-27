@@ -134,21 +134,12 @@ try {
     }
   }
 
-  const nextBin = resolve(
-    root,
-    "node_modules",
-    ".bin",
-    process.platform === "win32" ? "next.cmd" : "next"
-  );
-  const cmd = existsSync(nextBin) ? nextBin : "npx";
-  const args = existsSync(nextBin)
-    ? ["build", "--webpack"]
-    : ["next", "build", "--webpack"];
-
-  const res = spawnSync(cmd, args, {
+  const nextBin = resolve(root, "node_modules", "next", "dist", "bin", "next");
+  if (!existsSync(nextBin)) throw new Error("请先安装独立工程的依赖");
+  const res = spawnSync(process.execPath, [nextBin, "build", "--webpack"], {
     cwd: root,
     stdio: "inherit",
-    shell: process.platform === "win32",
+    windowsHide: true,
     env: {
       ...process.env,
       BUILD_TARGET: mode,
@@ -425,6 +416,11 @@ export function buildStandaloneSiteFiles(params: {
       relativePath: "src/components/BlockRenderer.tsx",
       policy: "template",
       content: sharedBlockRenderer,
+    },
+    {
+      relativePath: "src/components/ForgedSection.tsx",
+      content: readSharedStorefrontFile("ForgedSection.tsx"),
+      policy: "template",
     },
     {
       relativePath: "src/components/StorefrontShell.tsx",

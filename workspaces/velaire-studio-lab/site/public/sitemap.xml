@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://velaire.example.com/en</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://velaire.example.com/en" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://velaire.example.com/en" />
+  </url>
+  <url>
+    <loc>https://velaire.example.com/en/about</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://velaire.example.com/en/about" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://velaire.example.com/en/about" />
+  </url>
+  <url>
+    <loc>https://velaire.example.com/en/contact</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://velaire.example.com/en/contact" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://velaire.example.com/en/contact" />
+  </url>
+  <url>
+    <loc>https://velaire.example.com/en/fit-development</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://velaire.example.com/en/fit-development" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://velaire.example.com/en/fit-development" />
+  </url>
+  <url>
+    <loc>https://velaire.example.com/en/private-label</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://velaire.example.com/en/private-label" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://velaire.example.com/en/private-label" />
+  </url>
+  <url>
+    <loc>https://velaire.example.com/en/categories/dresses</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://velaire.example.com/en/categories/dresses" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://velaire.example.com/en/categories/dresses" />
+  </url>
+  <url>
+    <loc>https://velaire.example.com/en/categories/separates</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://velaire.example.com/en/categories/separates" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://velaire.example.com/en/categories/separates" />
+  </url>
+  <url>
+    <loc>https://velaire.example.com/en/categories/tailoring</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://velaire.example.com/en/categories/tailoring" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://velaire.example.com/en/categories/tailoring" />
+  </url>
+  <url>
+    <loc>https://velaire.example.com/en/products/mara-wrap-dress</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://velaire.example.com/en/products/mara-wrap-dress" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://velaire.example.com/en/products/mara-wrap-dress" />
+  </url>
+  <url>
+    <loc>https://velaire.example.com/en/products/rue-gathered-blouse</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://velaire.example.com/en/products/rue-gathered-blouse" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://velaire.example.com/en/products/rue-gathered-blouse" />
+  </url>
+  <url>
+    <loc>https://velaire.example.com/en/products/alba-long-coat</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://velaire.example.com/en/products/alba-long-coat" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://velaire.example.com/en/products/alba-long-coat" />
+  </url>
+  <url>
+    <loc>https://velaire.example.com/en/products/sol-one-shoulder-gown</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://velaire.example.com/en/products/sol-one-shoulder-gown" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://velaire.example.com/en/products/sol-one-shoulder-gown" />
+  </url>
+  <url>
+    <loc>https://velaire.example.com/en/products/iris-pleated-gown</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://velaire.example.com/en/products/iris-pleated-gown" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://velaire.example.com/en/products/iris-pleated-gown" />
+  </url>
+  <url>
+    <loc>https://velaire.example.com/en/products/noa-fitted-blazer</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://velaire.example.com/en/products/noa-fitted-blazer" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://velaire.example.com/en/products/noa-fitted-blazer" />
+  </url>
+</urlset>

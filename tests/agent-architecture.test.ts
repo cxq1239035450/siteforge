@@ -75,6 +75,13 @@ describe("Agent Architecture Snapshot & API Route", () => {
     expect(agySnapshot.runtime.agent_provider).toBe("agy-cli");
     expect(agySnapshot.runtime.agent_configured).toBe(true);
     expect(agySnapshot.runtime.agent_engine).toContain("agy-cli");
+    vi.stubEnv("AGENT_PROVIDER", "codex-cli");
+    vi.stubEnv("CODEX_CLI_PATH", process.execPath);
+    const codexSnapshot = getAgentArchitectureSnapshot();
+    expect(codexSnapshot.runtime.agent_provider).toBe("codex-cli");
+    expect(codexSnapshot.runtime.agent_configured).toBe(true);
+    expect(JSON.stringify(codexSnapshot)).toContain("packages/adapters/src/codex-cli.ts");
+    expect(JSON.stringify(codexSnapshot)).not.toContain(process.execPath);
     vi.stubEnv("AGENT_PROVIDER", "");
   });
 

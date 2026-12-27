@@ -6,7 +6,7 @@ import {
   CreateSiteFromDossierInputSchema, CreateSiteFromMaterialsInputSchema, SiteBuildRunSchema,
   type BuildSubmit, type CreateSiteFromDossierInput, type CreateSiteFromMaterialsInput, type TaskItem,
 } from "@siteforge/contracts";
-import { getAgentStatus } from "@siteforge/adapters/src/agent";
+import { agentRevisionSettings, getAgentStatus } from "@siteforge/adapters/src/agent";
 import { AdminHttpError, requireTaskAdmin, resolveWorkspaceRoot } from "./admin-auth";
 import { activeBuild, chargeTask, commitBuildTask, createTask, getTask, updateTask } from "./task-store";
 import { buildFiles, digest, fileSetHash, sourceRevision, writeJson } from "./build-files";
@@ -15,19 +15,23 @@ import { createAndProvisionSite, createSiteFromMaterials } from "./admin-service
 import { rebuildSiteFromProfile } from "./site-profile";
 import { assertSiteSlug, readSiteJobLock } from "./site-job-lock";
 import { inspectMaterialUpload, inspectQueuedUpload } from "./material-uploads";
+import { createForgeCandidate, forgeCandidate, requireForgeRuntime } from "./forge-build";
+import { loadForgeSource } from "./forge-checkpoint";
 
 type Creation = CreateSiteFromDossierInput | CreateSiteFromMaterialsInput;
 
 /** 版本包含来源与规划引擎；中途换模型不得续用旧检查点。 */
 function revision(source: string, creation?: Creation, upload?: string) {
-  const { provider, engine } = getAgentStatus();
   const media = upload ? fileSetHash(["files", "media", "meta.json"].map(name => join(upload, name))) : null;
-  return digest(["build-v3", source, creation, media, provider, engine, process.env.AGY_CLI_MODEL, process.env.AGY_CLI_EFFORT]);
+  const forge = creation && "materials" in creation && creation.build_track === "forge";
+  return digest(["build-v3", source, creation, media, ...agentRevisionSettings(forge)]);
 }
 
 /** 同一站点只有一个未结束的建站任务。重复投递使用客户端请求号复用，不阻止人工新建版本。 */
 export async function enqueueBuild(slug: string, actor: string, input: BuildSubmit = {}, creation?: Creation, retry?: TaskItem) {
   requireTaskAdmin(actor);
+  const isForge = creation && "materials" in creation && creation.build_track === "forge";
+  if (isForge) requireForgeRuntime();
   if (!process.env.SITEFORGE_REDIS_URL) throw new AdminHttpError(503, "未配置建站队列");
   const root = resolveWorkspaceRoot();
   const id = randomUUID();
@@ -40,7 +44,10 @@ export async function enqueueBuild(slug: string, actor: string, input: BuildSubm
       upload = retry ? inspectQueuedUpload(buildFiles(root, slug, retry.id).upload, actor).dir
         : inspectMaterialUpload(creation.upload_id, actor).dir;
     }
-  } else assertSiteSlug(slug);
+  } else {
+    assertSiteSlug(slug);
+    if (forgeCandidate(slug)) throw new AdminHttpError(409, "源码站请从源码设计台提交改版，不能以模板重建");
+  }
   const source = sourceRevision(files.source);
   const rev = revision(source, creation, upload);
   const current = await activeBuild(slug);
@@ -56,6 +63,9 @@ export async function enqueueBuild(slug: string, actor: string, input: BuildSubm
     if (!existsSync(file) || JSON.parse(readFileSync(file, "utf8")).input_hash !== source)
       throw new AdminHttpError(409, "检查点不存在或企业资料已变更，请完整重建");
   }
+  // 重试时仅承接同一创建者和同一输入版本的已签名源码，外部请求不能指定源码路径。
+  const resume = isForge && retry?.state === "failed" && retry.build?.mode === "forge" &&
+    retry.actor === actor && retry.tenant === slug && retry.revision === rev && loadForgeSource(retry) ? retry.id : undefined;
   const request = join(files.dir, "request.json");
   const discard = () => {
     rmSync(request, { force: true });
@@ -72,7 +82,7 @@ export async function enqueueBuild(slug: string, actor: string, input: BuildSubm
       id, tenant: slug, actor, kind: "build", revision: rev,
       needsQuota: Boolean(creation?.reference_url || getAgentStatus().configured),
       key: digest([actor, input.request_id ?? id, input.from, input.parent]),
-      build: { mode: creation ? "create" : "replan", parent: input.parent, from: input.from, progress: 0 },
+      build: { mode: isForge ? "forge" : creation ? "create" : "replan", parent: resume ?? input.parent, from: input.from, progress: 0 },
     });
     if (creation && submitted.id !== id) discard();
     return submitted;
@@ -86,7 +96,7 @@ export async function enqueueBuild(slug: string, actor: string, input: BuildSubm
 
 /** 只从本站的服务端目录恢复经契约校验的建站请求。 */
 function creationFor(task: TaskItem) {
-  if (task.build?.mode !== "create") return;
+  if (task.build?.mode !== "create" && task.build?.mode !== "forge") return;
   const dir = buildFiles(resolveWorkspaceRoot(), task.tenant, task.id).dir;
   const body = JSON.parse(readFileSync(join(dir, "request.json"), "utf8"));
   const input = body.materials ? CreateSiteFromMaterialsInputSchema.parse(body) : CreateSiteFromDossierInputSchema.parse(body);
@@ -96,6 +106,8 @@ function creationFor(task: TaskItem) {
 
 /** 人工重试新建独立任务，前一次失败记录和计量保持原样。 */
 export async function retryBuild(task: TaskItem, actor: string) {
+  if (task.build?.mode === "forge-edit") return (await import("./forge-revisions")).retryForgeEdit(task, actor);
+  if (task.build?.mode === "block-forge") return (await import("./block-forge")).retryBlockTask(task, actor);
   if (!task.build || !["failed", "cancelled"].includes(task.state)) throw new AdminHttpError(409, "当前任务不可重试");
   const files = buildFiles(resolveWorkspaceRoot(), task.tenant, task.id);
   const creation = creationFor(task);
@@ -107,11 +119,20 @@ export async function retryBuild(task: TaskItem, actor: string) {
 
 /** 每一步在授权与有效租约内执行；成功落盘后进程异常时只补登记，不重发模型请求。 */
 export async function executeBuildTask(task: TaskItem, signal: AbortSignal) {
+  if (task.build?.mode === "block-forge") return (await import("./block-forge")).executeBlockTask(task, signal);
   const { tenant, actor, id, attempts, build } = task;
   if (!build) throw new AdminHttpError(400, "缺少建站任务");
   const files = buildFiles(resolveWorkspaceRoot(), tenant, id);
   const authorize = () => { signal.throwIfAborted(); requireTaskAdmin(actor); };
   authorize();
+  if (build.mode === "forge" || build.mode === "forge-edit") {
+    const saved = forgeCandidate(tenant, id);
+    if (saved && saved.source_hash && fileSetHash([join(files.source.siteDir, "src")]) === saved.source_hash) {
+      await commitBuildTask(tenant, id, attempts, "deliverable", authorize);
+      return;
+    }
+    if (build.mode === "forge-edit") return (await import("./forge-revisions")).executeForgeEdit(task, signal);
+  }
   if (existsSync(files.result)) {
     const run = SiteBuildRunSchema.parse(JSON.parse(readFileSync(files.result, "utf8")));
     if (run.slug !== tenant || run.run_id !== id) throw new AdminHttpError(409, "任务结果不匹配");
@@ -143,6 +164,20 @@ export async function executeBuildTask(task: TaskItem, signal: AbortSignal) {
     },
   };
   if (creation) {
+    if (build.mode === "forge") {
+      if (!("materials" in creation) || creation.build_track !== "forge") throw new AdminHttpError(409, "源码任务资料不匹配");
+      const previous = build.parent ? await getTask(tenant, build.parent) : undefined;
+      if (build.parent && (!previous || previous.build?.mode !== "forge" || previous.state !== "failed" ||
+          previous.actor !== actor || previous.revision !== task.revision)) {
+        throw new AdminHttpError(409, "源码检查点与当前任务不匹配");
+      }
+      // 暂停恢复或租约重新领取时，优先使用本任务已签名的新进度，避免重复执行已计量的模型调用。
+      const saved = attempts > 1 ? loadForgeSource(task) : undefined;
+      const source = saved ?? (previous ? loadForgeSource(previous) : undefined);
+      if (previous && !source) throw new AdminHttpError(409, "源码检查点不可用，请重新发起完整建站");
+      await createForgeCandidate(creation, task, control, source);
+      return;
+    }
     const access = { actor, signal, authorize };
     if ("materials" in creation) await createSiteFromMaterials(creation, access, actor, control);
     else await createAndProvisionSite(creation, access, control);

@@ -44,6 +44,7 @@ import {
   runSiteMaintenance,
 } from "../api";
 import type { AdminNavigateOptions } from "./SeoGeoAuditView";
+import { OperationsPanel } from "./OperationsPanel";
 import "./maintenance.css";
 
 interface MaintenanceFlywheelViewProps {
@@ -641,6 +642,7 @@ function SiteMaintenance({
           </p>
         </div>
         <Space wrap>
+          {isAdmin && <OperationsPanel key={slug} slug={slug} />}
           <Button icon={<ReloadOutlined />} disabled={busy} onClick={reload}>
             刷新快照
           </Button>
@@ -1194,10 +1196,10 @@ function SiteMaintenance({
       <Card className="panel-card">
         <div className="sf-maintain-head">
           <strong>长期巡检能力与周期规划</strong>
-          <Tag icon={<ClockCircleOutlined />}>平台内巡检 + 外部定时任务</Tag>
+          <Tag icon={<ClockCircleOutlined />}>手动检查与按站调度</Tag>
         </div>
         <p className="muted-text sf-check-note">
-          下方标有「平台内可手动执行」的巡检与问答生成功能已内置于本工作台，可随时点击顶部「执行整站巡检」运行；拨测与性能回归扫描适合由运维团队配置外部定时任务周期执行。
+          「执行整站巡检」可检查站内链接、SEO/GEO 和问答草案。管理员可在「线上检查与定时任务」中配置正式站探测、首页性能预算和执行周期。下方为建议频率。
         </p>
         <div className="sf-plan-grid">
           {DEFAULT_MAINTENANCE_PIPELINES.map((job) => {
@@ -1212,7 +1214,7 @@ function SiteMaintenance({
                     color={inPlatform ? "success" : "default"}
                     style={{ marginInlineEnd: 0 }}
                   >
-                    {inPlatform ? "平台内可手动执行" : "需外部定时任务触发"}
+                    {inPlatform ? "整站巡检" : "需配置线上检查"}
                   </Tag>
                 </div>
                 <span className="sf-plan-card-name">{job.name}</span>
@@ -1223,10 +1225,10 @@ function SiteMaintenance({
 
         {isAdmin && (
           <details className="sf-maintain-dev-note">
-            <summary>管理员技术接入参考（外部定时调度命令）</summary>
+            <summary>管理员命令行参考</summary>
             <p className="muted-text">
-              如需通过服务器 Cron 或 CI 定时自动执行巡检，可调用命令行入口：
-              <code>pnpm site:maintain {slug}</code>
+              站内巡检可运行
+              <code>pnpm site:maintain {slug}</code>。复查已授权的正式站和性能预算可运行 <code>pnpm check:live {slug} --lighthouse</code>。
             </p>
           </details>
         )}

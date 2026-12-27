@@ -7,7 +7,7 @@ import { reviewerVersion, requestAdvice } from "./automation-review";
 import { inspectWorkspace } from "./workspace";
 import { AgentError } from "@siteforge/adapters/src/agent";
 import { ReviewError } from "@siteforge/adapters/src/rakazo";
-import { chargeTask, claimTask, createTask, dbReady, pendingTasks, updateTask } from "./task-store";
+import { chargeTask, claimTask, createTask, dbReady, expireVitalSamples, pendingTasks, updateTask } from "./task-store";
 
 const day = 86_400;
 const options = {
@@ -315,7 +315,8 @@ async function executeJob(data: JobData) {
   const run = task.run;
   const attempt = task.attempts;
   const controller = new AbortController();
-  const stop = AbortSignal.any([controller.signal, AbortSignal.timeout(20 * 60_000)]);
+  const timeoutMinutes = task.build?.mode === "forge" || task.build?.mode === "forge-edit" ? 90 : task.build?.mode === "block-forge" ? 45 : 20;
+  const stop = AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutMinutes * 60_000)]);
   const heartbeat = setInterval(() => {
     void updateTask(tenant, id, attempt, {}).then(valid => { if (!valid) controller.abort(); })
       .catch(() => controller.abort());
@@ -377,21 +378,45 @@ async function deliver(queue: Queue<JobData>, task: TaskItem) {
   await queue.add(task.kind, { tenant: task.tenant, id: task.id }, { jobId: task.id });
 }
 
+/** 按执行器实例心跳统计存活节点，后台只得到数量与调度能力。 */
+export async function workerPresence(): Promise<{ workers: number | null; scheduler: boolean }> {
+  const missing = { workers: null, scheduler: false };
+  if (!isExternalQueueConfigured()) return missing;
+  const name = queueName();
+  const queue = new Queue(name, { connection: connection(), skipWaitingForReady: true });
+  queue.on("error", () => undefined);
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    const records = await Promise.race([
+      queue.client.then(client => client.hgetall(name + ":workers")),
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error()), 4000); }),
+    ]);
+    const online = Object.keys(records).filter(key => Number(records[key]) >= Date.now() - 15_000);
+    return { workers: online.length, scheduler: online.some(key => key.startsWith("scheduler.")) };
+  } catch { return missing; }
+  finally { clearTimeout(timer); await queue.disconnect().catch(() => undefined); }
+}
+
 /** 启动独立 Worker，周期扫描数据库中未投递的任务，进程关闭时等待在途任务。 */
 export async function startReviewWorker() {
   await dbReady();
   const name = queueName();
   const queue = new Queue<JobData>(name, { connection: connection(), defaultJobOptions: options });
-  const worker = new Worker<JobData>(name, job => executeJob(job.data), { connection: connection(true), concurrency: 3 });
+  const concurrency = Math.min(12, Math.max(1, Math.floor(Number(process.env.SITEFORGE_WORKER_CONCURRENCY) || 3)));
+  const scheduler = process.env.SITEFORGE_SCHEDULER === "1";
+  const workerId = (scheduler ? "scheduler." : "worker.") + randomUUID();
+  const worker = new Worker<JobData>(name, job => executeJob(job.data), { connection: connection(true), concurrency });
   const warn = () => console.error("任务队列暂不可用，等待重新连接");
   queue.on("error", warn);
   worker.on("error", warn);
   let inFlight: Promise<void> | undefined;
   /** 无重叠地补投未执行的持久任务。 */
   const scan = async () => {
+    const client = await queue.client;
+    await client.hset(name + ":workers", { [workerId]: Date.now() });
+    await client.set(name + ":worker-ready", "1", { EX: 15 });
     const pending = await pendingTasks();
     for (const task of pending) await deliver(queue, task);
-    await (await queue.client).set(name + ":worker-ready", "1", { EX: 15 });
   };
   const tick = () => {
     inFlight ??= scan().catch(warn).finally(() => { inFlight = undefined; });
@@ -399,10 +424,31 @@ export async function startReviewWorker() {
   };
   await tick();
   const timer = setInterval(tick, 2000);
+  let operations: Promise<void> | undefined;
+  /** 将巡检、邮件与耗时的浏览器测量放在独立周期中，避免占用任务补投循环。 */
+  const maintain = async () => {
+    await expireVitalSamples();
+    const client = await queue.client;
+    const entries = await client.hgetall(name + ":workers");
+    const expired = Object.keys(entries).filter(key => Number(entries[key]) < Date.now() - 86_400_000);
+    if (expired.length) await client.hdel(name + ":workers", ...expired);
+    if (scheduler || process.env.SITEFORGE_SMTP_HOST) {
+      const { scanOperations } = await import("./site-ops");
+      await scanOperations(scheduler);
+    }
+  };
+  const dispatch = () => {
+    operations ??= maintain().catch(() => console.error("运维调度暂不可用，将在下一周期重试"))
+      .finally(() => { operations = undefined; });
+  };
+  const opsTimer = setInterval(dispatch, 60_000);
+  dispatch();
   return async () => {
     clearInterval(timer);
-    await inFlight;
+    clearInterval(opsTimer);
+    await Promise.all([inFlight, operations]);
     await worker.close();
+    await (await queue.client).hdel(name + ":workers", workerId).catch(warn);
     await queue.close();
   };
 }

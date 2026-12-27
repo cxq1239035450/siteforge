@@ -18,7 +18,7 @@ import type {
   EnterpriseProfile,
   FaqDraftProposalItem,
   ForgeEditRequest,
-  ForgeTargetScope,
+  ForgeEditResponse,
   InquiryStatus,
   InquiryToFaqRequest,
   InquiryUpdateRequest,
@@ -297,7 +297,7 @@ async function downloadAuthenticatedFile(
 }
 
 /** 统一携带 Bearer 令牌请求后台 `/api/admin/*` 接口并解包强类型响应。 */
-async function requestAdmin<T>(
+export async function requestAdmin<T>(
   path: string,
   init: RequestInit = {}
 ): Promise<T> {
@@ -499,9 +499,9 @@ export function ejectSiteRepo(
 }
 
 /** 下载当前已审核发布正式版本的独立部署工程 ZIP 压缩包。 */
-export function downloadEjectZip(slug: string): Promise<void> {
+export function downloadEjectZip(slug: string, forgeRunId?: string): Promise<void> {
   return downloadAuthenticatedFile(
-    `/api/admin/sites/${encodeURIComponent(slug)}/eject/download`,
+    `/api/admin/sites/${encodeURIComponent(slug)}/eject/download` + (forgeRunId ? "?forge_run_id=" + encodeURIComponent(forgeRunId) : ""),
     `${slug}-standalone.zip`
   );
 }
@@ -553,7 +553,7 @@ export function fetchSiteSupplement(slug: string): Promise<SiteSupplementPayload
   );
 }
 
-/** 获取站点最近一次建站总控记录（七类职责执行、返工与遗留问题）。 */
+/** 获取站点最近一次建站总控记录（各角色执行、返工与遗留问题）。 */
 export function fetchSiteBuildRun(slug: string): Promise<SiteBuildRun> {
   return requestAdmin<SiteBuildRun>(
     `/api/admin/sites/${encodeURIComponent(slug)}/build-run`,
@@ -569,7 +569,7 @@ export function fetchEnterpriseProfile(slug: string): Promise<EnterpriseProfile>
   );
 }
 
-/** 管理员按企业画像重新跑完整七类职责建站。 */
+/** 管理员按企业画像重新跑完整六角色建站。 */
 export function rebuildSiteFromProfile(slug: string, input: BuildSubmit = {}) {
   return requestAdmin<SiteBuildRun | BuildJobReceipt>(
     "/api/admin/sites/" + encodeURIComponent(slug) + "/build-run",
@@ -704,16 +704,7 @@ export function undoDesignStudio(
   );
 }
 
-/** Track B 自由代码站选区局部改码返回结果（P2 预留）。 */
-export interface ForgeEditResponse {
-  run_id: string;
-  preview_url: string;
-  changed_files: string[];
-  target_scope: ForgeTargetScope;
-  warnings: string[];
-}
-
-/** 触发 Track B 自由代码站按选区源码作用域执行受控改码（P2 预留）。 */
+/** 兼容原有同步选区改版请求。排队改版由源码设计台提交。 */
 export function triggerForgeEdit(
   slug: string,
   payload: ForgeEditRequest

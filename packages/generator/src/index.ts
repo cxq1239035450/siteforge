@@ -47,6 +47,9 @@ import {
   type TemplateBlueprint,
 } from "@siteforge/contracts";
 import { validateBlockInstance } from "@siteforge/blocks";
+import { verifiedBlockData } from "./forged-data";
+export { verifiedBlockData } from "./forged-data";
+export { inspectForgeExport, judgeForgeImages } from "./forge-critic";
 import {
   buildStandaloneSiteFiles,
   sanitizeFontName,
@@ -119,6 +122,8 @@ export {
 export { resolveDefaultBlockPresentation } from "./compile/presentation";
 export {
   forgeCustomSite,
+  captureForgeSource,
+  type ForgeSourceCheckpoint,
   resolveForgeAllowedFiles,
   snapshotForgeSource,
   verifyAndEnforceForgeScope,
@@ -270,8 +275,16 @@ export function withFleetRegistryLock<T>(
       acquired = true;
     } catch (error) {
       const code = (error as NodeJS.ErrnoException | undefined)?.code;
+      // Windows 正在释放同名文件时，排他创建可能短暂返回 EPERM。只等待，不删除其他进程的锁。
+      if (process.platform === "win32" && (code === "EPERM" || code === "EBUSY" || code === "EACCES")) {
+        if (Date.now() >= deadline) throw error;
+        sleepSyncMs(retryDelayMs + Math.floor(Math.random() * 10));
+        continue;
+      }
       if (code !== "EEXIST") throw error;
-
+      if (Date.now() >= deadline) {
+        throw new Error(`获取集群注册表并发文件锁超时（${timeoutMs}ms）：${lockPath}`);
+      }
       try {
         const stat = statSync(lockPath);
         if (Date.now() - stat.mtimeMs > staleLockMs) {
@@ -287,9 +300,6 @@ export function withFleetRegistryLock<T>(
         continue;
       }
 
-      if (Date.now() >= deadline) {
-        throw new Error(`获取集群注册表并发文件锁超时（${timeoutMs}ms）：${lockPath}`);
-      }
       sleepSyncMs(retryDelayMs + Math.floor(Math.random() * 10));
     }
   }
@@ -359,6 +369,13 @@ export class SiteGeneratorEngine {
       const ctx = createLocaleContext(site, locale);
       const localePages = PAGE_COMPILERS.flatMap((compiler) => compiler.compile(ctx));
       orderAndFilterPageBlocks(localePages, blueprint, industry);
+      for (const placement of blueprint.forgedSections ?? []) {
+        const data = verifiedBlockData(dossier, placement.layout.binding, locale);
+        if (!data) continue;
+        for (const page of localePages) {
+          if (page.pageType === placement.page) (page.forgedSections ??= []).push({ ...placement, data });
+        }
+      }
       if (blueprint.customBlocks?.length) {
         for (const page of localePages) {
           ctx.materializeCustomBlocks(page, blueprint.customBlocks);
@@ -503,6 +520,7 @@ export class SiteGeneratorEngine {
     force?: boolean;
   }): MaterializeSiteResult {
     const { dossier, blueprint, siteDir, rawMediaDir, force = false } = params;
+    if (existsSync(join(siteDir, "forge-locks.json"))) throw new Error("不能将标准母版写入源码定制工程");
     const site =
       params.compiledSite ?? this.compileSiteManifest(dossier, blueprint);
     const robotsTxt = this.generateRobotsTxt(site);
@@ -621,6 +639,9 @@ export class SiteGeneratorEngine {
       blueprint,
       forceTemplateSync = false,
     } = params;
+    const paths = resolveTenantWorkspacePaths(workspaceRoot, dossier.tenantId);
+    if (existsSync(join(paths.siteDir, "forge-locks.json")) || existsSync(join(paths.artifactsDir, "forge-candidate.json")))
+      throw new Error("源码定制工程不得覆盖为标准站");
     const articles =
       params.articles ?? readWorkspaceArticles(workspaceRoot, dossier.tenantId);
     const site = this.compileSiteManifest(dossier, blueprint, articles);
@@ -630,7 +651,6 @@ export class SiteGeneratorEngine {
       platformDataRoot
     );
 
-    const paths = resolveTenantWorkspacePaths(workspaceRoot, site.tenantId);
     mkdirSync(paths.rawMediaDir, { recursive: true });
     mkdirSync(paths.draftsDir, { recursive: true });
     mkdirSync(paths.inquiriesDir, { recursive: true });

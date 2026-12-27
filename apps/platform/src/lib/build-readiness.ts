@@ -1,7 +1,7 @@
 /**
  * @file 平台层建站前就绪度评估服务
  * @description 既支持评估已存在的企业工作区（含原始媒体目录与 catalog-review.json 检查），
- * 也支持在调用新建站接口前直接对上传解析后的草稿做预检，避免白跑 7 角色完整构建。
+ * 也支持在调用新建站接口前直接对上传解析后的草稿做预检，避免资料缺失时启动构建。
  */
 import {
   BuildReadinessSchema,
@@ -14,6 +14,7 @@ import { evaluateBuildReadiness, resolveTenantWorkspacePaths } from "@siteforge/
 import { buildDossierFromMaterials } from "@siteforge/ingestor";
 import { resolveWorkspaceRoot } from "./admin-auth";
 import { loadTenantDossier } from "./admin-service";
+import { catalogOutdated } from "./catalog-review";
 
 /** 评估已存在站点的建站前就绪度，复用工作区真实媒体目录与原件复核状态。 */
 export function assessWorkspaceReadiness(slug: string): BuildReadiness {
@@ -24,6 +25,7 @@ export function assessWorkspaceReadiness(slug: string): BuildReadiness {
     evaluateBuildReadiness(dossier, {
       workspacePaths: paths,
       checkCatalogReview: true,
+      catalogOutdated: catalogOutdated(slug),
     })
   );
 }

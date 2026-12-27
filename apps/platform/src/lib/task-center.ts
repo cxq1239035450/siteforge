@@ -25,7 +25,7 @@ export async function checkTaskScope(slug: string, admin: boolean) {
   const site = await loadCompiledTenantSite(slug);
   if (admin && !site && process.env.SITEFORGE_DATABASE_URL?.trim()) {
     const recent = await listTasks(slug, 20).catch(() => [] as TaskItem[]);
-    if (recent.some(task => task.build?.mode === "create")) return;
+    if (recent.some(task => task.build?.mode === "create" || task.build?.mode === "forge")) return;
   }
   if (!site || site.tenantId !== slug) throw new AdminHttpError(404, "未找到对应站点");
 }

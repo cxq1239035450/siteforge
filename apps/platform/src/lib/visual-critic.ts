@@ -1,7 +1,7 @@
 /**
  * @file AGT-06 多模态视觉与浏览器实测审稿引擎（Visual Critic）
  * @description 将 Playwright 1440px/375px 实测报告与截图接入建站闭环：
- * - 当配置了支持多模态读图的模型（本机 AGY CLI 或启用 MASTRA_VISION=1 的 Mastra）且存在截图时，提交截图执行结构化视觉审美评审，输出带目标责任 Agent 的定向返工单；
+ * - 当配置了支持多模态读图的模型（本机 AGY CLI、Codex CLI 或启用 MASTRA_VISION=1 的 Mastra）且存在截图时，提交截图执行结构化视觉审美评审，输出带目标责任 Agent 的定向返工单；
  * - 未配置多模态模型时，确定性地将 Playwright DOM/裁切/溢出/占位符异常转化为带责任归属的结构化返工发现（100% 诚实上报 executionModeUsed 与 llmCalls）。
  */
 import { existsSync, readFileSync, readdirSync } from "node:fs";

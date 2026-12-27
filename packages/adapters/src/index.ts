@@ -5,7 +5,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { fetchCrawlerPage, fetchPageStylesheets, type CrawlAttempt, type CrawlerPage } from "./crawler";
-export { CrawlerBlockedError, detectChallengePage, getCrawlerStatus, publicPage as validateCrawlTarget } from "./crawler";
+export { CrawlerBlockedError, detectChallengePage, getCrawlerStatus, publicLookup, publicPage as validateCrawlTarget } from "./crawler";
 export type { CrawlAttempt, HubEngine } from "./crawler";
 export { AgentError } from "./agent-error";
 export {
@@ -13,6 +13,7 @@ export {
   getAgentCapabilityDiagnostics,
   getAgentStatus,
   probeAgentReadiness,
+  isCodexCliProviderSelected,
   runAgentTask,
   type AgentCapabilityCheckItem,
   type AgentCapabilityDiagnostics,
@@ -44,6 +45,12 @@ export {
   type AgyForgeOptions,
   type AgyForgeResult,
 } from "./agy-forge";
+export {
+  CodexCliError, buildCodexArgs, getCodexCliStatus, probeCodexCli, runCodexCliTask, type CodexImageInput,
+} from "./codex-cli";
+export {
+  buildCodexForgeArgs, runCodexWorkspaceForge, type CodexForgeOptions, type CodexForgeResult,
+} from "./codex-forge";
 
 export interface FirecrawlScrapeResult {
   url: string;

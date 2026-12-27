@@ -53,6 +53,7 @@ import { SeoGeoAuditor } from "@siteforge/seo-geo";
 import { MaintainerEngine } from "@siteforge/maintainer";
 import { AdminHttpError, resolveWorkspaceRoot } from "./admin-auth";
 import { listAllTenantIds, loadCompiledTenantSite } from "./tenant-store";
+import { forgeCandidate } from "./forge-build";
 import { claimMaterialUpload, inspectMaterialUpload, inspectQueuedUpload } from "./material-uploads";
 import { archiveMaterialIntakeToWorkspace } from "./material-intake-workspace";
 import { enrichDossierWithMaterialMedia } from "./material-media";
@@ -609,6 +610,7 @@ export async function listAuthorizedSites(
       const skillQuality = readStoredSkillQuality(paths.artifactsDir);
       const buildRun = readSiteBuildRun(root, slug);
       const published = deployment(paths);
+      const forge = published?.active ? undefined : forgeCandidate(slug);
 
       items.push({
         slug,
@@ -619,22 +621,23 @@ export async function listAuthorizedSites(
         legal_name: dossier.legalName,
         domain: site.domain,
         preview_url: `/sites/${slug}/${site.defaultLocale}`,
+        ...(forge ? { forge_candidate: forge.id, forge_visual_score: forge.visual_score } : {}),
         locales: site.locales,
         default_locale: site.defaultLocale,
         status: existsSync(paths.siteCompiledJsonFile) ? "compiled" : "draft",
-        delivery_mode: standaloneReady ? "dual-ready" : "fleet-hosted",
+        delivery_mode: forge ? "forge-candidate" : standaloneReady ? "dual-ready" : "fleet-hosted",
         workspace_dir: `workspaces/${slug}`,
         customized_files_count: customizedCount,
-        pages_count: site.pages.length,
+        pages_count: forge ? (forge.pages ?? 0) : site.pages.length,
         products_count: dossier.products.length,
         inquiries_count: inquiries.length,
-        geo_score: audit.overallScore,
+        geo_score: forge ? 0 : audit.overallScore,
         updated_at: site.generatedAt,
         new_inquiries_count: newInquiriesCount,
         pending_faq_drafts_count: pendingFaqDraftsCount,
-        seo_blockers_count: seoBlockersCount,
+        seo_blockers_count: forge ? 0 : seoBlockersCount,
         published_articles_count: publishedArticlesCount,
-        seo_fixable_count: seoFixableCount,
+        seo_fixable_count: forge ? 0 : seoFixableCount,
         ...(supplement
           ? { pending_facts: supplement.gaps.map((gap) => gap.label) }
           : {}),
@@ -717,14 +720,15 @@ export async function buildAdminDashboard(
     0
   );
   const unpublishedCandidatesTotal = healthySites.filter((s) =>
-    Boolean(s.candidate_id)
+    Boolean(s.candidate_id || s.forge_candidate)
   ).length;
   const degradedSites = sites.filter((s) => s.degraded).map((s) => s.slug);
+  const auditedSites = healthySites.filter(s => !s.forge_candidate);
   const avgGeo =
-    healthySites.length > 0
+    auditedSites.length > 0
       ? Math.round(
-          healthySites.reduce((sum, s) => sum + s.geo_score, 0) /
-            healthySites.length
+          auditedSites.reduce((sum, s) => sum + s.geo_score, 0) /
+            auditedSites.length
         )
       : 0;
 
@@ -968,6 +972,8 @@ async function provisionTenantSite(options: {
           };
         }
         const archResult = await architectWebDesignWithTelemetry({
+          beforeModel: options.control?.beforeModel,
+          signal: options.control?.signal,
           dossier: ctx?.dossier ?? dossier,
           mediaProfile: ctx?.mediaProfile,
           slug,
@@ -997,7 +1003,12 @@ async function provisionTenantSite(options: {
       if (overrides?.accentColor) blueprint.designTokens.accentColor = overrides.accentColor;
       return {
         blueprint,
-        record: origin, skipped: false,
+        record: {
+          ...origin,
+          unmatched_sections: ingestor.analyzeHtmlToBlueprint(referenceHtml || "", {
+            sourceUrl: origin.url, cssTexts: referenceCss,
+          }).unmatchedSectionsForForge.map(({ suggestedBlockName }) => ({ suggestedBlockName })),
+        }, skipped: false,
         summary: `采集参考页 ${origin.url}（${origin.engine ?? origin.mode}），外链样式 ${referenceCss.length} 份`,
         outputs: { reference_mode: origin.mode, stylesheets: referenceCss.length },
       };
@@ -1146,6 +1157,7 @@ export async function ejectTenantStandalone(slug: string, _options: { force?: bo
 
 /** 仅刷新本地预览和双态模板，不将同步结果视为交付验收。 */
 export async function syncTenantWorkspace(slug: string, options: { force?: boolean } = {}): Promise<WorkspaceSyncResult> {
+  if (forgeCandidate(slug)) throw new AdminHttpError(409, "源码候选不能同步标准母版，请在源码设计台改版");
   const root = resolveWorkspaceRoot();
   const dossier = loadTenantDossier(slug);
   const blueprint = await readBlueprint(slug);

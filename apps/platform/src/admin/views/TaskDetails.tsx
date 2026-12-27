@@ -57,7 +57,9 @@ export function taskTime(value: string) {
 /** 在列表、详情与二次确认中标明原始复核范围与现役 6-Agent 建站步骤总数。 */
 export function taskTitle({ kind, run, build }: TaskItem) {
   if (build) {
-    return `站点生成 · ${build.progress}/${ACTIVE_BUILD_STEPS}${
+    const name = build.mode === "forge" ? "源码建站" : build.mode === "forge-edit" ? "源码改版"
+      : build.mode === "block-forge" ? "区块锻造" : "站点生成";
+    return `${name} · ${build.progress}/${ACTIVE_BUILD_STEPS}${
       build.outcome === "blocked" ? " · 未放行" : ""
     }`;
   }

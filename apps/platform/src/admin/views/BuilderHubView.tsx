@@ -12,6 +12,8 @@ import type { SessionProfile, TenantSiteItem } from "@siteforge/contracts";
 import type { AdminNavigateOptions } from "../SiteForgeAdminApp";
 import { DesignStudioView } from "./DesignStudioView";
 import { SitesAndBuilderView } from "./SitesAndBuilderView";
+import { BlockForgePanel } from "./BlockForgePanel";
+import { ForgeStudioView } from "./ForgeStudioView";
 
 type BuilderSubTab = "studio" | "sites";
 
@@ -34,7 +36,7 @@ function resolveBuilderSubTab(
   site: TenantSiteItem | undefined
 ): BuilderSubTab {
   if (raw === "studio" || raw === "sites") return raw;
-  if (site && site.published !== false && site.status !== "draft") {
+  if (site?.forge_candidate || (site && site.published !== false && site.status !== "draft")) {
     return "studio";
   }
   return "sites";
@@ -55,7 +57,7 @@ export function BuilderHubView({
 }: BuilderHubViewProps) {
   const isAdmin = session.role === "admin";
   const resolvedTab = resolveBuilderSubTab(activeSubTab, site);
-  const hasPendingCandidate = Boolean(site?.candidate_id);
+  const hasPendingCandidate = Boolean(site?.candidate_id || site?.forge_candidate);
 
   /** 响应建站与更新子页签切换并回传外层壳层同步地址栏。 */
   const handleTabChange = useCallback(
@@ -95,7 +97,9 @@ export function BuilderHubView({
         children:
           resolvedTab === "studio" ? (
             site && selectedSiteSlug ? (
-              <DesignStudioView
+              site.forge_candidate ? (isAdmin
+                ? <ForgeStudioView key={selectedSiteSlug} slug={selectedSiteSlug} onChanged={onSitesChanged} />
+                : <Card className="panel-card"><Empty description="源码候选由管理员进行改版与验收" /></Card>) : <DesignStudioView
                 key={selectedSiteSlug}
                 slug={selectedSiteSlug}
                 initialRoute={initialRoute}
@@ -193,6 +197,7 @@ export function BuilderHubView({
 
         <Space size={8} wrap className="pillar-hub-meta">
           <Tag style={{ marginInlineEnd: 0 }}>共 {sites.length} 个站点</Tag>
+          {isAdmin && site && !site.forge_candidate && <BlockForgePanel key={site.slug} slug={site.slug} />}
           {site ? (
             <Tag color="geekblue" style={{ marginInlineEnd: 0 }}>
               当前：{site.name}

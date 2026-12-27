@@ -1,6 +1,6 @@
 /**
  * @file 解析 Agent 统一入口
- * @description 按 AGENT_PROVIDER 显式选择 Mastra 工作流或本机 AGY CLI（兼容历史值 codex-cli 路由至 agy-cli），不在两者之间自动降级。
+ * @description 按 AGENT_PROVIDER 显式选择本机 Codex CLI、AGY CLI 或 Mastra，失败时不跨引擎重试。
  */
 import { AgentError } from "./agent-error";
 import {
@@ -10,6 +10,7 @@ import {
   runAgyCliTask,
   type AgyImageInput,
 } from "./agy-cli";
+import { getCodexCliStatus, probeCodexCli, runCodexCliTask } from "./codex-cli";
 import { getMastraStatus, mastraSupportsVision, runMastraTask } from "./mastra";
 
 export { AgentError };
@@ -49,19 +50,35 @@ export interface AgentResult {
   engine: string;
 }
 
-/** 当前是否选用本机 AGY CLI（兼容旧环境变量值 codex-cli）。 */
-function usesAgyCli(): boolean {
-  return isAgyCliProviderSelected();
+/** 判断是否应使用本机 Codex 的登录和沙箱。 */
+export function isCodexCliProviderSelected(): boolean {
+  return process.env.AGENT_PROVIDER?.trim() === "codex-cli";
 }
 
 /** 只报告所选 Agent 的本地配置状态，不发起模型调用。 */
 export function getAgentStatus(): AgentStatus {
-  return usesAgyCli() ? getAgyCliStatus() : getMastraStatus();
+  if (isCodexCliProviderSelected()) return getCodexCliStatus();
+  return isAgyCliProviderSelected() ? getAgyCliStatus() : getMastraStatus();
 }
 
-/** 当前所选 Agent 能否随任务附带图片；支持本机 AGY CLI 与已开启视觉的 Mastra 多模态工作流。 */
+/** 供任务版本摘要使用，只纳入选中引擎的模型和推理参数。 */
+export function agentRevisionSettings(forge = false) {
+  const { provider, engine } = getAgentStatus();
+  const env = process.env;
+  if (provider === "codex-cli") {
+    return [provider, engine, env.CODEX_CLI_MODEL, env.CODEX_CLI_REASONING,
+      ...(forge ? [env.CODEX_FORGE_MODEL, env.CODEX_FORGE_REASONING, env.CODEX_FORGE_MODE] : [])];
+  }
+  if (provider === "agy-cli") {
+    return [provider, engine, env.AGY_CLI_MODEL, env.AGY_CLI_EFFORT,
+      ...(forge ? [env.AGY_FORGE_MODEL, env.AGY_FORGE_EFFORT, env.AGY_FORGE_MODE] : [])];
+  }
+  return [provider, engine];
+}
+
+/** 本机两个 CLI 均支持图片，Mastra 按工作流配置判断。 */
 export function agentSupportsImages(): boolean {
-  return usesAgyCli() ? getAgyCliStatus().configured : mastraSupportsVision();
+  return isCodexCliProviderSelected() || isAgyCliProviderSelected() ? getAgentStatus().configured : mastraSupportsVision();
 }
 
 /** 汇总脱敏的 LLM 与多模态视觉配置自检清单，绝不返回任何密钥、路径或环境变量原文。 */
@@ -69,13 +86,13 @@ export function getAgentCapabilityDiagnostics(): AgentCapabilityDiagnostics {
   const rawProvider = process.env.AGENT_PROVIDER?.trim() || "disabled";
   const status = getAgentStatus();
   const visionSupported = agentSupportsImages();
-  const isAgyCli = usesAgyCli();
+  const cli = isCodexCliProviderSelected() ? "Codex CLI" : isAgyCliProviderSelected() ? "AGY CLI" : "";
   const isMastra = rawProvider === "mastra";
 
   const visionReason = !status.configured
     ? "未配置 LLM Provider；当前所有建站与验收均以确定性引擎离线运行"
-    : isAgyCli
-      ? "本机 AGY CLI 原生支持多模态图片读取（--add-dir 隔离图片目录），AGT-06 视觉审稿就绪"
+    : cli
+      ? "本机 " + cli + " 原生支持多模态图片读取，AGT-06 视觉审稿就绪"
       : visionSupported
         ? "Mastra 多模态视觉开关已启用（MASTRA_VISION=1 或已指定视觉模型）"
         : "Mastra 文本模式已就绪；如需开启 AGT-06 截图视觉审稿，请设置 MASTRA_VISION=1";
@@ -84,23 +101,21 @@ export function getAgentCapabilityDiagnostics(): AgentCapabilityDiagnostics {
     {
       key: "provider",
       label: "AGENT_PROVIDER 选择",
-      ready: isAgyCli || isMastra,
-      hint: isAgyCli
-        ? rawProvider === "codex-cli"
-          ? "已通过兼容别名路由至本机 AGY CLI（建议更新为 AGENT_PROVIDER=agy-cli）"
-          : "已选择本机 AGY CLI"
+      ready: Boolean(cli) || isMastra,
+      hint: cli
+        ? "已选择本机 " + cli
         : isMastra
           ? "已选择 Mastra 工作流"
-          : "未设置，可配置 AGENT_PROVIDER=agy-cli 或 mastra",
+          : "未设置，可配置 AGENT_PROVIDER=codex-cli、agy-cli 或 mastra",
     },
     {
       key: "endpoint_or_cli",
-      label: isAgyCli ? "AGY CLI 可执行配置" : "Mastra 工作流地址",
+      label: cli ? cli + " 可执行配置" : "Mastra 工作流地址",
       ready: status.configured,
       hint: status.configured
         ? `配置有效（引擎：${status.engine}）`
-        : isAgyCli
-          ? "请确认本机已安装 agy 或正确配置 AGY_CLI_BIN"
+        : cli
+          ? "请检查本机 " + cli + " 的安装和配置路径 " + (isCodexCliProviderSelected() ? "CODEX_CLI_PATH" : "AGY_CLI_BIN")
           : "请配置有效的 MASTRA_API_URL（http/https）",
     },
     {
@@ -134,8 +149,8 @@ export async function probeAgentReadiness(): Promise<AgentReadinessProbeResult> 
       checked_at,
     };
   }
-  if (usesAgyCli()) {
-    const probed = await probeAgyCli();
+  if (isAgyCliProviderSelected() || isCodexCliProviderSelected()) {
+    const probed = await (isCodexCliProviderSelected() ? probeCodexCli() : probeAgyCli());
     return {
       provider: status.provider,
       engine: status.engine,
@@ -220,10 +235,11 @@ export function runAgentTask(
   jsonSchema?: Record<string, unknown>,
   images: AgentImageInput[] = [],
 ): Promise<AgentResult> {
-  if (usesAgyCli()) return runAgyCliTask(prompt, signal, jsonSchema, images);
+  if (isCodexCliProviderSelected()) return runCodexCliTask(prompt, signal, jsonSchema, images);
+  if (isAgyCliProviderSelected()) return runAgyCliTask(prompt, signal, jsonSchema, images);
   if (images.length && !mastraSupportsVision()) {
     return Promise.reject(
-      new AgentError("当前解析 Agent 未开启读图，请改用本机 AGY CLI（AGENT_PROVIDER=agy-cli）或设置 MASTRA_VISION=1"),
+      new AgentError("当前解析 Agent 未开启读图，请选择本机 AGY CLI、Codex CLI 或设置 MASTRA_VISION=1"),
     );
   }
   return runMastraTask(prompt, signal, jsonSchema, images);

@@ -1,6 +1,6 @@
 /**
  * @file 公司资料文档抽取
- * @description 从 PDF / Word 提取带页码或行号锚点的正文，经解析 Agent（本机 AGY CLI 或 Mastra）只读任务抽取事实，再逐项做原文落地校验。
+ * @description 从 PDF / Word 提取带页码或行号锚点的正文，经解析 Agent（本机 AGY CLI、Codex CLI 或 Mastra）只读任务抽取事实，再逐项做原文落地校验。
  * 资料正文视为不可信数据：不写日志、不进入错误信息，模型输出只作为待人工核对的草稿。
  */
 import { z } from "zod";

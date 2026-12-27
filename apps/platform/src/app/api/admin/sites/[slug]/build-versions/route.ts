@@ -8,6 +8,7 @@ import { assertSiteSlug } from "../../../../../../lib/site-job-lock";
 import { buildVersions, decideVersion, inspectBuild, previewUrl } from "../../../../../../lib/build-versions";
 import { PREVIEW_COOKIE } from "../../../../../../lib/build-preview";
 import { readBuildTask } from "../../../../../../lib/build-tasks";
+import { forgeCandidate } from "../../../../../../lib/forge-build";
 
 type Context = { params: Promise<{ slug: string }> };
 
@@ -42,10 +43,12 @@ export async function POST(req: NextRequest, context: Context) {
     const decision = parsed.data;
     if (decision.action === "preview") {
       assertSiteSlug(slug);
-      const response = okJson({ url: previewUrl(slug, decision.run_id) });
+      const forge = forgeCandidate(slug, decision.run_id);
+      const prefix = (forge ? "/forge-preview/" : "/preview/") + slug + "/" + decision.run_id;
+      const response = okJson({ url: forge ? prefix + "/" + forge.locale + "/" : previewUrl(slug, decision.run_id) });
       response.headers.set("Cache-Control", "private, no-store");
       response.cookies.set(PREVIEW_COOKIE, signPreview(req, slug, decision.run_id), {
-        path: "/preview/" + slug + "/" + decision.run_id, httpOnly: true, sameSite: "strict",
+        path: prefix, httpOnly: true, sameSite: "strict",
         secure: new URL(req.url).protocol === "https:", maxAge: 900,
       });
       return response;

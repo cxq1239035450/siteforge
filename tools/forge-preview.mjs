@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * @file 路线 B 独立站静态产物零依赖预览服务器
- * @description 将 workspaces/<slug>/site/out 直接托管到本地 HTTP 端口，并内置 /api/inquiries 落盘测试接口。
+ * @file 路线 B 独立站静态预览服务器
+ * @description 仅绑定本机。可选通过验收且摘要一致的队列候选，表单只校验不入库。
  */
 import { createServer } from "node:http";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
-import { extname, join, normalize, resolve } from "node:path";
+import { existsSync, readFileSync, statSync, realpathSync } from "node:fs";
+import { extname, join, normalize, resolve, sep } from "node:path";
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -28,25 +28,54 @@ const slug = args.find((a) => !a.startsWith("-"));
 const portIdx = args.indexOf("--port");
 const port = portIdx >= 0 && args[portIdx + 1] ? Number(args[portIdx + 1]) : 3020;
 
-if (!slug || !/^[a-z0-9-]+$/.test(slug)) {
-  console.error("用法: pnpm site:forge-preview <slug> [--port 3020]");
+if (!slug || !/^[a-z0-9-]+$/.test(slug) || !Number.isInteger(port) || port < 1 || port > 65535) {
+  console.error("用法: pnpm site:forge-preview <slug> [--candidate] [--port 3020]");
   process.exit(1);
 }
 
-const root = process.cwd();
-const outDir = resolve(root, "workspaces", slug, "site", "out");
-const inquiriesDir = resolve(root, "workspaces", slug, "dossier", "inquiries");
+const root = process.env.SITEFORGE_ROOT || process.cwd();
+let outDir = resolve(root, "workspaces", slug, "site", "out");
+let prefix = "";
+let entry = "/";
+if (args.includes("--candidate")) {
+  try {
+    const { forgeCandidate } = await import("../apps/platform/src/lib/forge-build.ts");
+    const { buildFiles } = await import("../apps/platform/src/lib/build-files.ts");
+    const snapshot = forgeCandidate(slug);
+    if (!snapshot || !forgeCandidate(slug, snapshot.id)) throw new Error();
+    outDir = join(buildFiles(root, slug, snapshot.id).dir, "candidate", "site", "out");
+    prefix = "/forge-preview/" + slug + "/" + snapshot.id;
+    entry = "/" + snapshot.locale + "/";
+  } catch {
+    console.error("本站暂无已验收的源码候选，或候选文件已变更。请先在任务中心检查建站结果。");
+    process.exit(1);
+  }
+}
 if (!existsSync(outDir)) {
   console.error(`未找到静态导出产物目录：${outDir}\n请先运行：pnpm site:forge ${slug}`);
   process.exit(1);
 }
 
 const server = createServer((req, res) => {
+  if (!["127.0.0.1:" + port, "localhost:" + port].includes(req.headers.host)) {
+    res.writeHead(403).end();
+    return;
+  }
+  if (!req.url?.startsWith("/") || req.url.startsWith("//") || req.url.includes("\\")) {
+    res.writeHead(400).end();
+    return;
+  }
   const url = new URL(req.url || "/", `http://127.0.0.1:${port}`);
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("X-Robots-Tag", "noindex, nofollow");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
 
   if (req.method === "POST" && url.pathname === "/api/inquiries") {
     let raw = "";
-    req.on("data", (chunk) => { raw += chunk; });
+    req.setEncoding("utf8");
+    req.on("data", (chunk) => { if (raw.length <= 65536) raw += chunk; });
     req.on("end", () => {
       try {
         const body = JSON.parse(raw || "{}");
@@ -55,26 +84,31 @@ const server = createServer((req, res) => {
           res.end(JSON.stringify({ ok: true, filtered: true }));
           return;
         }
-        mkdirSync(inquiriesDir, { recursive: true });
-        appendFileSync(
-          join(inquiriesDir, "inquiries.jsonl"),
-          JSON.stringify({ receivedAt: new Date().toISOString(), tenantId: slug, ...body }) + "\n",
-          "utf8"
-        );
+        if (raw.length > 65536 || body.tenantId !== slug || typeof body.fullName !== "string" ||
+          !body.fullName.trim() || body.fullName.length > 120 || typeof body.email !== "string" || body.email.length > 254 ||
+          !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email) || typeof body.requirements !== "string" ||
+          body.requirements.trim().length < 10 || body.requirements.length > 2000) throw new Error();
         res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ ok: true }));
+        res.end(JSON.stringify({ ok: true, preview: true }));
       } catch {
         res.writeHead(400, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ ok: false, error: "Invalid JSON" }));
+        res.end(JSON.stringify({ ok: false, error: "Invalid inquiry fields." }));
       }
     });
     return;
   }
 
-  const decoded = decodeURIComponent(url.pathname);
+  if (!["GET", "HEAD"].includes(req.method)) { res.writeHead(405).end(); return; }
+  let decoded;
+  try { decoded = decodeURIComponent(url.pathname); } catch { res.writeHead(400).end(); return; }
+  if (/[\0:\\]/.test(decoded)) { res.writeHead(400).end(); return; }
+  if (prefix && (decoded === prefix || decoded.startsWith(prefix + "/"))) {
+    decoded = decoded.slice(prefix.length) || "/";
+  }
+  if (decoded.split("/").some(part => part === ".." || part.startsWith("."))) { res.writeHead(403).end(); return; }
   const safePath = normalize(decoded).replace(/^(\.\.[/\\])+/, "").replace(/^[/\\]+/, "");
   let target = resolve(outDir, safePath);
-  if (!target.startsWith(outDir)) {
+  if (target !== outDir && !target.startsWith(outDir + sep)) {
     res.writeHead(403);
     res.end("Forbidden");
     return;
@@ -91,10 +125,11 @@ const server = createServer((req, res) => {
   if (!existsSync(target) || !statSync(target).isFile()) {
     const notFound = join(outDir, "404.html");
     res.writeHead(404, { "Content-Type": "text/html; charset=utf-8" });
-    res.end(existsSync(notFound) ? readFileSync(notFound) : "404 Not Found");
+    res.end(existsSync(notFound) && realpathSync(notFound).startsWith(realpathSync(outDir) + sep) ? readFileSync(notFound) : "404 Not Found");
     return;
   }
 
+  if (!realpathSync(target).startsWith(realpathSync(outDir) + sep)) { res.writeHead(403).end(); return; }
   const mime = MIME[extname(target).toLowerCase()] || "application/octet-stream";
   res.writeHead(200, { "Content-Type": mime, "Cache-Control": "no-store" });
   res.end(readFileSync(target));
@@ -102,7 +137,7 @@ const server = createServer((req, res) => {
 
 server.listen(port, "127.0.0.1", () => {
   console.log(`\n[SiteForge · 路线 B 预览] ${slug} 已启动`);
-  console.log(`  预览地址：http://127.0.0.1:${port}/`);
+  console.log(`  预览地址：http://127.0.0.1:${port}${entry}`);
   console.log(`  静态目录：${outDir}`);
   console.log("  按 Ctrl+C 停止预览\n");
 });

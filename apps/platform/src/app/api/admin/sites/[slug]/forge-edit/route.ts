@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { NextRequest } from "next/server";
 import { agentSupportsImages, type AgentImageInput } from "@siteforge/adapters/src/agent";
-import { ForgeEditRequestSchema, type ForgeTargetScope } from "@siteforge/contracts";
+import { ForgeDeliverySchema, ForgeEditRequestSchema, ForgeUndoSchema, QueueForgeEditSchema, type ForgeEditResponse } from "@siteforge/contracts";
 import {
   forgeCustomSite,
   resolveForgeAllowedFiles,
@@ -20,15 +20,20 @@ import {
 import { PREVIEW_COOKIE } from "../../../../../../lib/build-preview";
 import { assertSiteSlug, withSiteJobLock } from "../../../../../../lib/site-job-lock";
 import { verifyWebpBuffer } from "../../../../../../lib/site-media-pool";
+import { decideForgeDelivery, forgeWorkspace, queueForgeEdit, undoForgeEdit } from "../../../../../../lib/forge-revisions";
+import { forgeCandidate } from "../../../../../../lib/forge-build";
 
 type Context = { params: Promise<{ slug: string }> };
 
-interface ForgeEditResponsePayload {
-  run_id: string;
-  preview_url: string;
-  changed_files: string[];
-  target_scope: ForgeTargetScope;
-  warnings: string[];
+/** 查询当前可预览版本与正在进行的源码改版。 */
+export async function GET(req: NextRequest, context: Context) {
+  try {
+    requireAdminSession(req);
+    const { slug } = await context.params;
+    const response = okJson(await forgeWorkspace(slug));
+    response.headers.set("Cache-Control", "private, no-store");
+    return response;
+  } catch (error) { return handleAdminApiError(error); }
 }
 
 /** 读取站点默认语种用于拼接隔离候选预览入口地址。 */
@@ -51,7 +56,20 @@ export async function POST(req: NextRequest, context: Context) {
     const admin = requireAdminSession(req);
     assertSiteSlug(slug);
 
-    const parsed = ForgeEditRequestSchema.safeParse(await req.json().catch(() => null));
+    const body: unknown = await req.json().catch(() => null);
+    const delivery = ForgeDeliverySchema.safeParse(body);
+    if (delivery.success) {
+      await decideForgeDelivery(slug, admin.username, delivery.data);
+      return okJson(await forgeWorkspace(slug));
+    }
+    const undo = ForgeUndoSchema.safeParse(body);
+    if (undo.success) {
+      await undoForgeEdit(slug, admin.username, undo.data.base_run_id);
+      return okJson(await forgeWorkspace(slug));
+    }
+    const queued = QueueForgeEditSchema.safeParse(body);
+    if (queued.success) return okJson({ task: await queueForgeEdit(slug, admin.username, queued.data.request) }, 202);
+    const parsed = ForgeEditRequestSchema.safeParse(body);
     if (!parsed.success) {
       throw new AdminHttpError(400, parsed.error.issues[0]?.message ?? "源码局部改版请求参数无效");
     }
@@ -72,6 +90,8 @@ export async function POST(req: NextRequest, context: Context) {
       );
     }
 
+    if (forgeCandidate(slug)) throw new AdminHttpError(409, "版本化工程请在源码设计台按当前版本提交排队改版");
+    if (!existsSync(join(paths.siteDir, "forge-locks.json"))) throw new AdminHttpError(400, "该站点不是源码锻造工程");
     const warnings: string[] = [];
     const visualReferenceImages: AgentImageInput[] = [];
     const rawScreenshot =
@@ -115,7 +135,7 @@ export async function POST(req: NextRequest, context: Context) {
     const allWarnings = [...warnings, ...report.gate.warnings];
     const previewUrl = report.previewUrl ?? `${previewBasePath}/${defaultLocale}/?studio=1`;
 
-    const payload: ForgeEditResponsePayload = {
+    const payload: ForgeEditResponse = {
       run_id: runId,
       preview_url: previewUrl,
       changed_files: report.changedFiles ?? [],

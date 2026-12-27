@@ -2,6 +2,8 @@
  * @file 站点任务占用锁：自动建站、对话优化、撤销、读图提取与保存补充事实共用一把落盘锁，跨请求与开发热重载都能生效。
  */
 import { randomUUID } from "node:crypto";
+import { hostname } from "node:os";
+import { futimesSync } from "node:fs";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import type { SiteJobLock } from "@siteforge/contracts";
@@ -15,6 +17,8 @@ export const SITE_JOB_LOCK_STALE_MS = 20 * 60 * 1000;
 type LockKind = NonNullable<SiteJobLock["kind"]>;
 
 const SITE_JOB_LABELS: Record<LockKind, string> = {
+  catalog: "原件逐款复核",
+  operations: "线上运维检查",
   build: "自动建站", optimize: "对话优化", undo: "撤销", extract: "读图提取", facts: "保存补充事实",
 };
 
@@ -37,8 +41,10 @@ export function readSiteJobLock(slug: string): SiteJobLock {
   const file = lockPath(slug);
   if (!existsSync(file)) return { busy: false };
   try {
-    const held = JSON.parse(readFileSync(file, "utf8")) as { kind: LockKind; actor: string; since: string; pid?: number };
-    if (held.pid) {
+    const held = JSON.parse(readFileSync(file, "utf8")) as { kind: LockKind; actor: string; since: string; pid?: number; host?: string };
+    if (held.host && held.host !== hostname()) {
+      if (Date.now() - statSync(file).mtimeMs > SITE_JOB_LOCK_STALE_MS) return { busy: false };
+    } else if (held.pid) {
       try { process.kill(held.pid, 0); }
       catch (error) { if ((error as NodeJS.ErrnoException).code === "ESRCH") return { busy: false }; }
     } else if (Date.now() - Date.parse(held.since) > SITE_JOB_LOCK_STALE_MS) return { busy: false };
@@ -76,13 +82,19 @@ export async function withSiteJobLock<T>(slug: string, kind: LockKind, actor: st
   const token = randomUUID();
   const fd = acquire(true);
   try {
-    writeSync(fd, JSON.stringify({ kind, actor, token, pid: process.pid, since: new Date().toISOString() }));
+    writeSync(fd, JSON.stringify({ kind, actor, token, host: hostname(), pid: process.pid, since: new Date().toISOString() }));
+    // 续租文件描述符而非路径，旧进程不能替换或续租已被其他节点接管的新锁。
+    const timer = setInterval(() => {
+      const now = new Date();
+      try { futimesSync(fd, now, now); } catch { console.error("站点任务锁续期失败", slug); }
+    }, 60_000);
+    timer.unref();
+    try { return await run(); }
+    finally { clearInterval(timer); }
   } finally {
     closeSync(fd);
-  }
-  try {
-    return await run();
-  } finally {
-    if (existsSync(file) && JSON.parse(readFileSync(file, "utf8")).token === token) rmSync(file, { force: true });
+    try {
+      if (existsSync(file) && JSON.parse(readFileSync(file, "utf8")).token === token) rmSync(file, { force: true });
+    } catch { /* 新锁正在写入或旧锁已移除，不触碰其他进程的锁。 */ }
   }
 }

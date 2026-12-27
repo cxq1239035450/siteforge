@@ -1,0 +1,728 @@
+{
+  "tenantId": "velaire-studio-lab",
+  "industry": "apparel",
+  "brandName": {
+    "en": "Velaire Studio"
+  },
+  "legalName": "Velaire Studio Apparel LLC",
+  "foundedYear": 2016,
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "domain": "https://velaire.example.com",
+  "customHostnames": [],
+  "processSteps": [
+    {
+      "title": {
+        "en": "Share your brief"
+      },
+      "description": {
+        "en": "Send a sketch, fabric direction, size range and target quantities."
+      },
+      "verifiedSource": "collection.json"
+    },
+    {
+      "title": {
+        "en": "Review the sample"
+      },
+      "description": {
+        "en": "Check the first sample for fit and movement. Mark adjustments on a shared measurement sheet."
+      },
+      "verifiedSource": "collection.json"
+    },
+    {
+      "title": {
+        "en": "Approve production"
+      },
+      "description": {
+        "en": "Sign off on the revised fit, fabric, colour, labels and packing."
+      },
+      "verifiedSource": "collection.json"
+    },
+    {
+      "title": {
+        "en": "Inspect and dispatch"
+      },
+      "description": {
+        "en": "Each batch is checked against the approved sample before packing."
+      },
+      "verifiedSource": "collection.json"
+    }
+  ],
+  "valueProposition": {
+    "headline": {
+      "en": "A study in movement"
+    },
+    "subheadline": {
+      "en": "Private-label womenswear, developed from first sketch to a finished collection."
+    }
+  },
+  "contact": {
+    "email": "studio@velaire.example.com",
+    "phone": "+1 212 555 0146",
+    "addresses": [
+      {
+        "label": "Studio",
+        "countryCode": "US",
+        "fullAddress": {
+          "en": "Studio 4, 18 Sample Lane, New York, NY 10018, USA"
+        }
+      }
+    ]
+  },
+  "trustSignals": {
+    "certifications": [],
+    "manufacturingMethodology": {
+      "en": "Prototype, fit, revised sample, approved production and final inspection."
+    },
+    "factoryMetrics": [
+      {
+        "key": "sample",
+        "label": {
+          "en": "First sample"
+        },
+        "value": "10",
+        "unit": "working days",
+        "verifiedSource": "collection.json"
+      },
+      {
+        "key": "minimum",
+        "label": {
+          "en": "Minimum order"
+        },
+        "value": "60",
+        "unit": "pieces per style",
+        "verifiedSource": "collection.json"
+      },
+      {
+        "key": "batch",
+        "label": {
+          "en": "Small-batch capacity"
+        },
+        "value": "1800",
+        "unit": "pieces per month",
+        "verifiedSource": "collection.json"
+      }
+    ],
+    "clientRegions": [
+      "North America",
+      "Western Europe"
+    ]
+  },
+  "companyProfile": {
+    "summary": {
+      "en": "Velaire Studio is a womenswear development studio for independent labels. Our pattern cutters and sample makers work side by side to refine drape, proportion and fit before small-batch production."
+    },
+    "verifiedSource": "collection.json"
+  },
+  "highlights": [
+    {
+      "title": {
+        "en": "Fit before volume"
+      },
+      "description": {
+        "en": "Our pattern team works from a reference garment or a technical pack and documents revisions on the fit sample."
+      },
+      "verifiedSource": "collection.json"
+    },
+    {
+      "title": {
+        "en": "Material selection"
+      },
+      "description": {
+        "en": "Compare drape, movement and hand feel with swatches selected for each silhouette."
+      },
+      "verifiedSource": "collection.json"
+    },
+    {
+      "title": {
+        "en": "Private labelling"
+      },
+      "description": {
+        "en": "Submit your artwork and placement notes for a custom woven label and care label."
+      },
+      "verifiedSource": "collection.json"
+    }
+  ],
+  "categories": [
+    {
+      "slug": "dresses",
+      "names": {
+        "en": "Dresses"
+      },
+      "descriptions": {
+        "en": "Wrap dresses, occasion pieces and pleated evening silhouettes."
+      }
+    },
+    {
+      "slug": "separates",
+      "names": {
+        "en": "Separates"
+      },
+      "descriptions": {
+        "en": "Lightweight blouses with soft construction and precise finishing."
+      }
+    },
+    {
+      "slug": "tailoring",
+      "names": {
+        "en": "Tailoring"
+      },
+      "descriptions": {
+        "en": "Long coats and fitted blazers with a defined shoulder."
+      }
+    }
+  ],
+  "products": [
+    {
+      "verifiedSource": "collection.json",
+      "slug": "mara-wrap-dress",
+      "sku": "VS-01",
+      "categorySlug": "dresses",
+      "names": {
+        "en": "Mara Wrap Dress"
+      },
+      "summaries": {
+        "en": "A softly tailored lapel folds into a self-tie waist and a fluid midi hem."
+      },
+      "specs": [
+        {
+          "key": "length",
+          "label": {
+            "en": "Sample length"
+          },
+          "value": "124",
+          "unit": "cm",
+          "verifiedSource": "collection.json"
+        },
+        {
+          "key": "minimum",
+          "label": {
+            "en": "Minimum order"
+          },
+          "value": "60",
+          "unit": "pieces per style",
+          "verifiedSource": "collection.json"
+        }
+      ],
+      "attributes": [
+        {
+          "key": "fabric",
+          "label": {
+            "en": "Fabric"
+          },
+          "value": {
+            "en": "Satin"
+          },
+          "verifiedSource": "collection.json"
+        },
+        {
+          "key": "color",
+          "label": {
+            "en": "Colour"
+          },
+          "value": {
+            "en": "Champagne"
+          },
+          "verifiedSource": "collection.json"
+        }
+      ],
+      "applications": [
+        "Private label",
+        "Boutique collections"
+      ],
+      "mediaAssets": [
+        {
+          "path": "/media/asset-01-844685b7.webp",
+          "alt": {
+            "en": "Mara Wrap Dress"
+          },
+          "width": 448,
+          "height": 1344,
+          "isHero": true,
+          "verifiedSource": "VS-01.webp"
+        }
+      ],
+      "faqs": [
+        {
+          "question": {
+            "en": "Can I request a sample of the Mara Wrap Dress?"
+          },
+          "answer": {
+            "en": "Yes. Include VS-01 with your size and fabric direction. The first sample takes 10 working days after the brief is confirmed."
+          },
+          "verifiedSource": "collection.json"
+        },
+        {
+          "question": {
+            "en": "Can the Mara Wrap Dress be developed in another colour?"
+          },
+          "answer": {
+            "en": "Yes. The sample is shown in champagne. Send a colour reference with your request to review swatches before production."
+          },
+          "verifiedSource": "collection.json"
+        }
+      ]
+    },
+    {
+      "verifiedSource": "collection.json",
+      "slug": "rue-gathered-blouse",
+      "sku": "VS-02",
+      "categorySlug": "separates",
+      "names": {
+        "en": "Rue Gathered Blouse"
+      },
+      "summaries": {
+        "en": "A gathered high neck, a light drape and generous sleeves, finished with a narrow cuff."
+      },
+      "specs": [
+        {
+          "key": "length",
+          "label": {
+            "en": "Sample length"
+          },
+          "value": "64",
+          "unit": "cm",
+          "verifiedSource": "collection.json"
+        },
+        {
+          "key": "minimum",
+          "label": {
+            "en": "Minimum order"
+          },
+          "value": "60",
+          "unit": "pieces per style",
+          "verifiedSource": "collection.json"
+        }
+      ],
+      "attributes": [
+        {
+          "key": "fabric",
+          "label": {
+            "en": "Fabric"
+          },
+          "value": {
+            "en": "Georgette"
+          },
+          "verifiedSource": "collection.json"
+        },
+        {
+          "key": "color",
+          "label": {
+            "en": "Colour"
+          },
+          "value": {
+            "en": "Blush"
+          },
+          "verifiedSource": "collection.json"
+        }
+      ],
+      "applications": [
+        "Private label",
+        "Boutique collections"
+      ],
+      "mediaAssets": [
+        {
+          "path": "/media/asset-02-beecf78e.webp",
+          "alt": {
+            "en": "Rue Gathered Blouse"
+          },
+          "width": 448,
+          "height": 1344,
+          "isHero": true,
+          "verifiedSource": "VS-02.webp"
+        }
+      ],
+      "faqs": [
+        {
+          "question": {
+            "en": "Can I request a sample of the Rue Gathered Blouse?"
+          },
+          "answer": {
+            "en": "Yes. Include VS-02 with your size and fabric direction. The first sample takes 10 working days after the brief is confirmed."
+          },
+          "verifiedSource": "collection.json"
+        },
+        {
+          "question": {
+            "en": "Can the Rue Gathered Blouse be developed in another colour?"
+          },
+          "answer": {
+            "en": "Yes. The sample is shown in blush. Send a colour reference with your request to review swatches before production."
+          },
+          "verifiedSource": "collection.json"
+        }
+      ]
+    },
+    {
+      "verifiedSource": "collection.json",
+      "slug": "alba-long-coat",
+      "sku": "VS-03",
+      "categorySlug": "tailoring",
+      "names": {
+        "en": "Alba Long Coat"
+      },
+      "summaries": {
+        "en": "A long, clean line with a softly structured shoulder and generous notch lapels."
+      },
+      "specs": [
+        {
+          "key": "length",
+          "label": {
+            "en": "Sample length"
+          },
+          "value": "118",
+          "unit": "cm",
+          "verifiedSource": "collection.json"
+        },
+        {
+          "key": "minimum",
+          "label": {
+            "en": "Minimum order"
+          },
+          "value": "60",
+          "unit": "pieces per style",
+          "verifiedSource": "collection.json"
+        }
+      ],
+      "attributes": [
+        {
+          "key": "fabric",
+          "label": {
+            "en": "Fabric"
+          },
+          "value": {
+            "en": "Wool blend"
+          },
+          "verifiedSource": "collection.json"
+        },
+        {
+          "key": "color",
+          "label": {
+            "en": "Colour"
+          },
+          "value": {
+            "en": "Powder blue"
+          },
+          "verifiedSource": "collection.json"
+        }
+      ],
+      "applications": [
+        "Private label",
+        "Boutique collections"
+      ],
+      "mediaAssets": [
+        {
+          "path": "/media/asset-03-3f9611bb.webp",
+          "alt": {
+            "en": "Alba Long Coat"
+          },
+          "width": 448,
+          "height": 1344,
+          "isHero": true,
+          "verifiedSource": "VS-03.webp"
+        }
+      ],
+      "faqs": [
+        {
+          "question": {
+            "en": "Can I request a sample of the Alba Long Coat?"
+          },
+          "answer": {
+            "en": "Yes. Include VS-03 with your size and fabric direction. The first sample takes 10 working days after the brief is confirmed."
+          },
+          "verifiedSource": "collection.json"
+        },
+        {
+          "question": {
+            "en": "Can the Alba Long Coat be developed in another colour?"
+          },
+          "answer": {
+            "en": "Yes. The sample is shown in powder blue. Send a colour reference with your request to review swatches before production."
+          },
+          "verifiedSource": "collection.json"
+        }
+      ]
+    },
+    {
+      "verifiedSource": "collection.json",
+      "slug": "sol-one-shoulder-gown",
+      "sku": "VS-04",
+      "categorySlug": "dresses",
+      "names": {
+        "en": "Sol One-Shoulder Gown"
+      },
+      "summaries": {
+        "en": "A single sculpted shoulder gives way to softly layered chiffon and an asymmetric hem."
+      },
+      "specs": [
+        {
+          "key": "length",
+          "label": {
+            "en": "Sample length"
+          },
+          "value": "146",
+          "unit": "cm",
+          "verifiedSource": "collection.json"
+        },
+        {
+          "key": "minimum",
+          "label": {
+            "en": "Minimum order"
+          },
+          "value": "60",
+          "unit": "pieces per style",
+          "verifiedSource": "collection.json"
+        }
+      ],
+      "attributes": [
+        {
+          "key": "fabric",
+          "label": {
+            "en": "Fabric"
+          },
+          "value": {
+            "en": "Chiffon"
+          },
+          "verifiedSource": "collection.json"
+        },
+        {
+          "key": "color",
+          "label": {
+            "en": "Colour"
+          },
+          "value": {
+            "en": "Ivory"
+          },
+          "verifiedSource": "collection.json"
+        }
+      ],
+      "applications": [
+        "Private label",
+        "Boutique collections"
+      ],
+      "mediaAssets": [
+        {
+          "path": "/media/asset-04-5b3bb5b8.webp",
+          "alt": {
+            "en": "Sol One-Shoulder Gown"
+          },
+          "width": 448,
+          "height": 1344,
+          "isHero": true,
+          "verifiedSource": "VS-04.webp"
+        }
+      ],
+      "faqs": [
+        {
+          "question": {
+            "en": "Can I request a sample of the Sol One-Shoulder Gown?"
+          },
+          "answer": {
+            "en": "Yes. Include VS-04 with your size and fabric direction. The first sample takes 10 working days after the brief is confirmed."
+          },
+          "verifiedSource": "collection.json"
+        },
+        {
+          "question": {
+            "en": "Can the Sol One-Shoulder Gown be developed in another colour?"
+          },
+          "answer": {
+            "en": "Yes. The sample is shown in ivory. Send a colour reference with your request to review swatches before production."
+          },
+          "verifiedSource": "collection.json"
+        }
+      ]
+    },
+    {
+      "verifiedSource": "collection.json",
+      "slug": "iris-pleated-gown",
+      "sku": "VS-05",
+      "categorySlug": "dresses",
+      "names": {
+        "en": "Iris Pleated Gown"
+      },
+      "summaries": {
+        "en": "A deep V neckline, a defined waist and fine pleats with a full sweep through the skirt."
+      },
+      "specs": [
+        {
+          "key": "length",
+          "label": {
+            "en": "Sample length"
+          },
+          "value": "144",
+          "unit": "cm",
+          "verifiedSource": "collection.json"
+        },
+        {
+          "key": "minimum",
+          "label": {
+            "en": "Minimum order"
+          },
+          "value": "60",
+          "unit": "pieces per style",
+          "verifiedSource": "collection.json"
+        }
+      ],
+      "attributes": [
+        {
+          "key": "fabric",
+          "label": {
+            "en": "Fabric"
+          },
+          "value": {
+            "en": "Pleated crepe"
+          },
+          "verifiedSource": "collection.json"
+        },
+        {
+          "key": "color",
+          "label": {
+            "en": "Colour"
+          },
+          "value": {
+            "en": "Olive"
+          },
+          "verifiedSource": "collection.json"
+        }
+      ],
+      "applications": [
+        "Private label",
+        "Boutique collections"
+      ],
+      "mediaAssets": [
+        {
+          "path": "/media/asset-05-2da88ce7.webp",
+          "alt": {
+            "en": "Iris Pleated Gown"
+          },
+          "width": 448,
+          "height": 1344,
+          "isHero": true,
+          "verifiedSource": "VS-05.webp"
+        }
+      ],
+      "faqs": [
+        {
+          "question": {
+            "en": "Can I request a sample of the Iris Pleated Gown?"
+          },
+          "answer": {
+            "en": "Yes. Include VS-05 with your size and fabric direction. The first sample takes 10 working days after the brief is confirmed."
+          },
+          "verifiedSource": "collection.json"
+        },
+        {
+          "question": {
+            "en": "Can the Iris Pleated Gown be developed in another colour?"
+          },
+          "answer": {
+            "en": "Yes. The sample is shown in olive. Send a colour reference with your request to review swatches before production."
+          },
+          "verifiedSource": "collection.json"
+        }
+      ]
+    },
+    {
+      "verifiedSource": "collection.json",
+      "slug": "noa-fitted-blazer",
+      "sku": "VS-06",
+      "categorySlug": "tailoring",
+      "names": {
+        "en": "Noa Fitted Blazer"
+      },
+      "summaries": {
+        "en": "A defined waist and a long lapel give this single-breasted blazer a precise silhouette."
+      },
+      "specs": [
+        {
+          "key": "length",
+          "label": {
+            "en": "Sample length"
+          },
+          "value": "74",
+          "unit": "cm",
+          "verifiedSource": "collection.json"
+        },
+        {
+          "key": "minimum",
+          "label": {
+            "en": "Minimum order"
+          },
+          "value": "60",
+          "unit": "pieces per style",
+          "verifiedSource": "collection.json"
+        }
+      ],
+      "attributes": [
+        {
+          "key": "fabric",
+          "label": {
+            "en": "Fabric"
+          },
+          "value": {
+            "en": "Coated twill"
+          },
+          "verifiedSource": "collection.json"
+        },
+        {
+          "key": "color",
+          "label": {
+            "en": "Colour"
+          },
+          "value": {
+            "en": "Espresso"
+          },
+          "verifiedSource": "collection.json"
+        }
+      ],
+      "applications": [
+        "Private label",
+        "Boutique collections"
+      ],
+      "mediaAssets": [
+        {
+          "path": "/media/asset-06-f835df31.webp",
+          "alt": {
+            "en": "Noa Fitted Blazer"
+          },
+          "width": 448,
+          "height": 1344,
+          "isHero": true,
+          "verifiedSource": "VS-06.webp"
+        }
+      ],
+      "faqs": [
+        {
+          "question": {
+            "en": "Can I request a sample of the Noa Fitted Blazer?"
+          },
+          "answer": {
+            "en": "Yes. Include VS-06 with your size and fabric direction. The first sample takes 10 working days after the brief is confirmed."
+          },
+          "verifiedSource": "collection.json"
+        },
+        {
+          "question": {
+            "en": "Can the Noa Fitted Blazer be developed in another colour?"
+          },
+          "answer": {
+            "en": "Yes. The sample is shown in espresso. Send a colour reference with your request to review swatches before production."
+          },
+          "verifiedSource": "collection.json"
+        }
+      ]
+    }
+  ],
+  "heroMedia": {
+    "path": "/media/asset-01-844685b7.webp",
+    "alt": {
+      "en": "Velaire Studio"
+    },
+    "width": 448,
+    "height": 1344,
+    "isHero": true
+  }
+}

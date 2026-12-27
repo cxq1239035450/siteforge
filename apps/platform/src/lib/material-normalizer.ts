@@ -329,7 +329,7 @@ async function transcribePagesWithVisionLlm(params: {
 
   if (!agentSupportsImages()) {
     warnings.push(
-      `检测到 ${items.length} 页纯图片扫描页，当前解析 Agent 未开启视觉读图（需配置 AGENT_PROVIDER=agy-cli），已保留提取的页面原图`
+      `检测到 ${items.length} 页纯图片扫描页，当前解析 Agent 未开启视觉读图（可选 AGENT_PROVIDER=agy-cli 或 codex-cli），已保留提取的页面原图`
     );
     return { byPage, recognizedCount: 0, warnings };
   }

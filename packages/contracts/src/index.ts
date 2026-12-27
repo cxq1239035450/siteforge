@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { ForgedPlacementSchema, ForgedSectionSchema } from "./forged-layout";
+export * from "./forged-layout";
 
 /**
  * 1. 企业资料单一事实源 (Enterprise Dossier — SSOT)
@@ -701,6 +703,12 @@ export const TemplateBlueprintSchema = z.object({
   hiddenBlocks: z.array(z.string().trim().min(1).max(160)).max(40).optional(),
   /** 设计师在可视化设计台中自由添加的内容区块或可嵌套容器实例。 */
   customBlocks: z.array(CustomBlockPlacementSchema).max(20).optional(),
+  forgedSections: z.array(ForgedPlacementSchema).max(8).optional(),
+  /** 兼容已有站点的文案复核约束，保留原值供后续重建使用。 */
+  copyGuard: z.object({
+    neutralClaims: z.array(z.enum(["tooling", "oem", "automation", "apparel", "sampling", "certification", "customization"])).max(7).optional(),
+    splitBilingual: z.boolean().optional(),
+  }).strict().optional(),
   /** 按内页类型（如 about / product-detail / category-index / contact / quality 等）声明的独立版式规则。 */
   innerPageLayouts: z.record(z.string().min(1), InnerPageLayoutSchema).optional(),
   /** 参考站结构线索：只含类别枚举，不含第三方文字。 */
@@ -916,6 +924,7 @@ export const CompiledBlockSchema = CompiledBlockLeafSchema.extend({
 });
 
 export const CompiledPageSchema = z.object({
+  forgedSections: z.array(ForgedSectionSchema).max(8).optional(),
   route: z.string(), // e.g. "/en", "/en/products/4-station-cnc-polisher-ap400"
   locale: z.string(),
   pageType: PageTypeEnum,

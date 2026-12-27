@@ -30,6 +30,7 @@ import {
   pinLiveVersion,
   promoteVersion,
 } from "./release-store";
+import { assertLiveConfiguration, guardLiveRelease } from "./live-check";
 
 /** 新版统一内容热发布血缘元数据文件名。 */
 export const CONTENT_RELEASE_META_FILE = "content-release.json";
@@ -262,6 +263,8 @@ export async function republishLiveContentRelease(
       join(stagingDir, "src", "data", "site.json")
     );
 
+    assertLiveConfiguration(slug, stagingDir);
+    const previous = deployment(paths)?.active?.id ?? null;
     promoteVersion(paths, stagingDir, newReleaseId, options.actor);
     const promotedActive = deployment(paths)?.active;
     if (promotedActive?.id === newReleaseId) {
@@ -295,6 +298,7 @@ export async function republishLiveContentRelease(
         writeJson(join(releaseDir, CONTENT_RELEASE_META_FILE), meta);
       }
     }
+    await guardLiveRelease(root, slug, newReleaseId, previous);
   } finally {
     rmSync(stagingDir, { recursive: true, force: true });
   }

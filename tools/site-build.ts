@@ -14,11 +14,13 @@ const { positionals: [slug], values } = parseArgs({ allowPositionals: true, opti
   actor: { type: "string", default: "admin" }, parent: { type: "string" }, from: { type: "string" },
   task: { type: "string" }, verify: { type: "string" }, inspect: { type: "string" },
   rescore: { type: "string" }, "no-wait": { type: "boolean" }, "require-deliverable": { type: "boolean" },
-  "check-readiness": { type: "boolean" }, "auto-verify": { type: "boolean" },
+  "check-readiness": { type: "boolean" }, "auto-verify": { type: "boolean" }, publish: { type: "boolean" },
 } });
 
 /** 输出运行号、阶段、用量和实际交付结论。日志不包含用户资料与远端凭据。 */
 async function main() {
+  if (values.publish && (!values["require-deliverable"] || values["no-wait"] || values["check-readiness"] || values.inspect || values.rescore))
+    throw new AdminHttpError(400, "发布需显式传入 --publish --require-deliverable，且不可与只读、重评分或异步返回选项混用");
   if (!slug || (values["no-wait"] && values["require-deliverable"]) || [values.task, values.verify, values.inspect, values.rescore, values.parent].filter(Boolean).length > 1)
     throw new AdminHttpError(400, "用法 pnpm site:build <slug> [--task id | --verify id | --inspect id | --rescore id | --parent id --from role]");
   const actor = values.actor;
@@ -89,10 +91,15 @@ async function main() {
     });
   }
   const { run, status } = inspectBuild(slug, id, true);
+  const ready = status.verified && !status.stale && !!run?.quality.deliverable;
+  if (values.publish && ready) {
+    requireTaskAdmin(actor);
+    await decideVersion(slug, actor, { action: "publish", run_id: id });
+  }
   console.log(JSON.stringify({ ...status, engines: run?.engines?.map(item => item.stage + "/" + item.engine),
     roles: run?.steps.map(step => [step.code, step.status, step.contract, step.quality_status, step.duration_ms]),
-    rework: run?.rework.map(round => round.outcome), approve: false }));
-  if (values["require-deliverable"] && (!status.verified || status.stale || !run?.quality.deliverable)) process.exitCode = 2;
+    rework: run?.rework.map(round => round.outcome), approve: Boolean(values.publish && ready) }));
+  if (values["require-deliverable"] && !ready) process.exitCode = 2;
 }
 
 main().catch(error => {

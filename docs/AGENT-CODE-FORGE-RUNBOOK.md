@@ -4,30 +4,24 @@
 
 ---
 
-## 一、前置环境核对（只需检查一次）
+## 一、前置环境
 
-1. **Node.js 22 + pnpm 10**，已在仓库根目录完成 `pnpm install`。
-2. **本机 Codex CLI 已安装并登录**（路线 B 使用受限目录写沙箱 `--sandbox workspace-write`）：
+使用 Node.js 22、pnpm 10、可用的 Chromium 渠道和已登录的 Codex CLI 或 AGY CLI。本机运行 `pnpm infra:up` 后使用 `pnpm local:configure codex-cli` 或 `pnpm local:configure agy-cli`。通过 `CODEX_CLI_PATH` 或 `AGY_CLI_BIN` 指定原生程序路径。结构化模式将模型生成的源码按文件清单写入工程。原生写模式分别使用 `--sandbox workspace-write` 或 `--mode accept-edits --sandbox`。后台队列可用 `pnpm worker:local` 单独启动，`pnpm local:check` 检查 CLI 登录、任务表、队列和浏览器。完整生成和改版需要读图能力。使用低权限隔离环境。仅生成脚手架无需调用模型。
 
-```powershell
-# 1. 确认 codex 可执行文件在 PATH 中
-where.exe codex
-
-# 2. 检查登录态（未登录则先执行 codex login）
-codex login status
-```
-
-3. **确认环境变量已开启 `codex-cli`**（仓库已默认写在 `apps/platform/.env.local` 中，`pnpm site:forge` 会自动读取）：
-
-```env
-AGENT_PROVIDER=codex-cli
-# 可选：指定模型与推理强度（默认 medium，超时 600000ms）
-# CODEX_FORGE_MODEL=gpt-5.4
+```dotenv
+AGENT_PROVIDER=agy-cli
+AGY_FORGE_MODE=structured
+# AGENT_PROVIDER=codex-cli
+# CODEX_FORGE_MODE=structured
 # CODEX_FORGE_REASONING=medium
-# CODEX_FORGE_TIMEOUT_MS=600000
+# CODEX_FORGE_TIMEOUT_MS=900000
+# AGY_FORGE_MODEL=
+# AGY_FORGE_EFFORT=medium
+# AGY_FORGE_TIMEOUT_MS=600000
+# BROWSER_CHANNEL=msedge
 ```
 
----
+`pnpm site:forge` 读取 `apps/platform/.env.local` 与 `.env.siteforge-local`。后台队列模式的审批、下载、独立部署及询盘授权见[部署与验收手册](FORGE-OPS.md)。以下直接执行的 CLI 写入指定的本地工程，不能替代后台审批。
 
 ## 二、核心执行命令（直接复制运行）
 
@@ -47,7 +41,7 @@ pnpm site:forge xg-forge --from xg
 
 ### 2. 本地零依赖即时预览（含本地询盘测试）
 
-生成通过后，直接拉起零依赖静态预览服务，在浏览器查看完整多级导航、交互橱窗、实拍产品详情与移动端效果：
+生成通过后，预览服务仅监听回环地址，表单只做字段校验。
 
 ```powershell
 # 默认端口 3020，打开 http://127.0.0.1:3020/
@@ -55,6 +49,9 @@ pnpm site:forge-preview nuoxi-forge
 
 # 如需同时对比两座站点，可指定不同端口
 pnpm site:forge-preview xg-forge --port 3021
+
+# 后台队列通过验收后，读取本次已校验的候选
+pnpm site:forge-preview xg-forge --candidate --port 3020
 ```
 
 ### 3. 对话式增量修改源码（不推倒重来，精准改页面/模块/导航）
@@ -93,7 +90,7 @@ workspaces/<targetSlug>/
 ├─ dossier/
 │  ├─ dossier.json                     # 单一企业事实源（锁定只读）
 │  ├─ raw/media/                       # 原始核验实拍图
-│  ├─ inquiries/inquiries.jsonl        # 本地预览测试询盘记录
+│  ├─ inquiries/                      # 仅保留正式询盘，测试提交不写入
 │  └─ artifacts/
 │     ├─ forge-plan.json               # Stage 1 创意总监规划（多级导航/频道/设计规范）
 │     └─ forge-report.json             # 最终执行报告（耗时、自愈轮次、门禁结果）
@@ -114,11 +111,13 @@ workspaces/<targetSlug>/
 2. 浏览器 `1440px` 桌面与 `375px` 手机视口检查：多级下拉菜单展开正常、无横向滚动条、无裂图。
 3. 核对中文 `/zh` 与英文 `/en` 切换是否保留当前路径后缀，无中英混杂。
 4. 抽查 2–3 个产品详情页：规格参数与 `dossier.json` 原件来源锚点一致，无虚构参数。
-5. 提交一条测试询盘，确认在 `workspaces/<targetSlug>/dossier/inquiries/inquiries.jsonl` 正常落盘。
+5. 用本地预览提交测试表单并核对 `preview: true`。确认客户询盘记录数不变。
 
 ---
 
 ## 四、独立部署方式（两种模式任选）
+
+`--build-only` 默认只校验编译与静态门禁。如需双视口与视觉打分，使用 `--build-only --vision`。这种校验不会自动改写源码。
 
 ### 方式 A：纯静态托管（Nginx / 宝塔 / Cloudflare Pages / OSS + CDN）
 直接把 `workspaces/<targetSlug>/site/out/` 目录上传至静态托管服务即可。如需接收线上询盘，在构建前配置平台或外部网关地址：
@@ -142,8 +141,9 @@ pnpm start
 
 | 现象 | 原因 | 解决方法 |
 |---|---|---|
-| 报错 `需要配置 AGENT_PROVIDER=codex-cli` | 未读取到本机 env | 确认 `apps/platform/.env.local` 含 `AGENT_PROVIDER=codex-cli`，或在终端执行 `$env:AGENT_PROVIDER="codex-cli"` |
-| 报错 `Coding Agent 退出码 1` | Codex 未登录或网络代理不可达 | 先运行 `codex login status` 核查登录态，或检查终端 `HTTP_PROXY`/`HTTPS_PROXY` |
-| 报错 `Coding Agent 执行超时` | 复杂页面单轮耗时超过 10 分钟 | 调大超时 `$env:CODEX_FORGE_TIMEOUT_MS="900000"` 或用 `--reasoning low` 加速 |
+| CLI 未配置 | 未读取到本机配置 | 核查 `AGENT_PROVIDER`、原生 CLI 路径和 Worker 启动环境 |
+| 模型请求失败 | 未登录或网络不可用 | 使用 `agy login --status` 或 `codex login status` 检查执行账户，核对代理和模型配额 |
+| AGY 在生成文件时中断 | 结构化结果缺失、输出不完整或上游异常 | `AGY_FORGE_MODE=structured` 会逐批生成布局、组件、首页、专属频道和目录等文件。任务中心显示当前批次。已配置签名且有完整批次时，由原提交人重试失败的队列任务，继续未完成的批次。直接运行 CLI 时没有队列检查点 |
+| 源码生成超时 | 复杂页面单轮耗时过长 | 按所选引擎调整 `AGY_FORGE_TIMEOUT_MS` 或 `CODEX_FORGE_TIMEOUT_MS`，并检查推理强度是否受模型支持 |
 | `pnpm install --offline` 失败 | 本地 pnpm store 缺少某依赖 | 确保本机联网后重跑一次 `pnpm site:forge <slug> --build-only` |
 | 3 轮自愈后仍构建失败 | 某组件存在顽固类型或导出冲突 | 查看 `workspaces/<slug>/dossier/artifacts/forge-report.json` 中的报错堆栈，执行 `pnpm site:forge <slug> --edit "修复 ... 报错"` 继续定向修复 |

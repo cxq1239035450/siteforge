@@ -123,7 +123,9 @@ function isUsableShowcaseImage(dim: ImageDimensions | null, byteLength: number):
   if (dim.channels !== 1 && dim.channels !== 3 && dim.channels !== 4) return false;
   if (dim.width < MIN_WIDTH || dim.height < MIN_HEIGHT) return false;
   const ratio = dim.width / dim.height;
-  if (ratio < 0.38 || ratio > 3.6) return false;
+  // 全身服装图常为 1:3，保留有足够横向细节的竖版素材，仍排除窄条和长截图。
+  const portrait = dim.width >= 400 && dim.height >= 1000 && ratio >= 1 / 3;
+  if ((ratio < 0.38 && !portrait) || ratio > 3.6) return false;
   // 极小正方图且体积很小通常是二维码或小徽标
   if (Math.abs(ratio - 1) < 0.06 && dim.width <= 320 && byteLength < 22 * 1024) return false;
   return true;

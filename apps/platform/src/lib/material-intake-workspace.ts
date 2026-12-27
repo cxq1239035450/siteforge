@@ -1418,7 +1418,7 @@ async function executeConfirmedDraftExtraction(
           status: "empty",
           chars: 0,
           pages: item.rec.pages,
-          message: "可读文本为空（若为纯图片扫描件，请启用本机 AGY CLI 视觉识图）",
+          message: "可读文本为空（若为纯图片扫描件，请启用本机 AGY CLI 或 Codex CLI 视觉识图）",
         };
         completedDocs += 1;
         return;
@@ -1432,7 +1432,7 @@ async function executeConfirmedDraftExtraction(
           status: "failed",
           chars: readableText.length,
           pages: item.rec.pages,
-          message: "需配置解析 Agent（本机 AGY CLI 或 Mastra）才能从自由排版可读文件中抽取建站事实",
+          message: "需配置解析 Agent（本机 AGY CLI、Codex CLI 或 Mastra）才能从自由排版可读文件中抽取建站事实",
         };
         completedDocs += 1;
         return;

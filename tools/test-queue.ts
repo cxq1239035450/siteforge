@@ -17,8 +17,8 @@ import { GET as getTasks, POST as postTasks } from "../apps/platform/src/app/api
 import { authenticateAccount } from "../apps/platform/src/lib/admin-auth";
 import { verifyBuildQueue } from "./verify-build-queue";
 import { createAndProvisionSite, loadTenantDossier } from "../apps/platform/src/lib/admin-service";
-import { dbReady, closeStore, claimTask, getTask, updateTask } from "../apps/platform/src/lib/task-store";
-import { startReviewWorker, queueStatus } from "../apps/platform/src/lib/task-queue";
+import { dbReady, closeStore, claimTask, getTask, updateTask, tryOperationsLock } from "../apps/platform/src/lib/task-store";
+import { startReviewWorker, queueStatus, workerPresence } from "../apps/platform/src/lib/task-queue";
 
 const load = createRequire(new URL("../apps/platform/package.json", import.meta.url));
 const { Client } = load("pg") as typeof import("../apps/platform/node_modules/@types/pg");
@@ -155,6 +155,7 @@ async function verify(): Promise<void> {
       SITEFORGE_DATABASE_URL: db.href, SITEFORGE_QUEUE_NAME: queueName, SITEFORGE_AUTH_SECRET: randomUUID(),
       SITEFORGE_BOOTSTRAP_ADMIN_PASSWORD: adminPassword, SITEFORGE_BOOTSTRAP_TENANT_PASSWORD: tenantPassword,
       SITEFORGE_SKELETON_LIVE_CRAWL: "off",
+      SITEFORGE_ROOT: root, SITEFORGE_SMTP_HOST: "", SITEFORGE_SCHEDULER: "1", SITEFORGE_LIVE_ORIGINS: "",
       AGENT_PROVIDER: "mastra", MASTRA_API_URL: "", MASTRA_ASSISTANT_ENGINE: "agy", MASTRA_API_KEY: "test-key",
       MASTRA_POLL_INTERVAL_MS: "2", MASTRA_AGY_WORKFLOW_ID: "agy-task", MASTRA_REQUEST_TIMEOUT_MS: "12000",
       REVIEWER_PROVIDER: "rakazo", RAKAZO_URL: rakazo, RAKAZO_API_KEY: "test-key", RAKAZO_SITEFORGE_BOT: "fake-review",
@@ -164,6 +165,22 @@ async function verify(): Promise<void> {
     mkdirSync(join(root, "tenants"));
     process.chdir(root);
     await dbReady();
+    await tryOperationsLock(slug, async () => {
+      assert.equal(await tryOperationsLock(slug, async () => assert.fail("同一租户重复调度")), false);
+      assert.equal(await tryOperationsLock(slug + "-other", async () => undefined), true);
+    });
+    assert.equal(await tryOperationsLock(slug, async () => undefined), true);
+    stop = await startReviewWorker();
+    process.env.SITEFORGE_SCHEDULER = "0";
+    const stopSecond = await startReviewWorker();
+    try {
+      assert.deepEqual(await workerPresence(), { workers: 2, scheduler: true });
+      await stop();
+      stop = undefined;
+      assert.deepEqual(await workerPresence(), { workers: 1, scheduler: false });
+    } finally { await stopSecond(); }
+    assert.deepEqual(await workerPresence(), { workers: 0, scheduler: false });
+    console.log("通过 双 Worker 独立心跳、优雅离线和跨节点租户调度锁");
     const admin = authenticateAccount("admin", adminPassword).access_token;
     const member = authenticateAccount("demo_operator", tenantPassword).access_token;
     const seed = CreateSiteFromDossierInputSchema.parse({
@@ -296,6 +313,11 @@ async function verify(): Promise<void> {
     stop = undefined;
     await tasks({ action: "configure", prices, limit: 60 });
     await verifyBuildQueue({ root, admin, member, seed, until });
+    if (process.env.SITEFORGE_TEST_BROWSER === "1") {
+      process.chdir(base);
+      const { verifyBlockQueue } = await import("./verify-block-queue");
+      await verifyBlockQueue(root);
+    }
   } finally {
     mock.blockBot = false;
     await stop?.();
@@ -305,7 +327,7 @@ async function verify(): Promise<void> {
     try {
       assert.equal(queue.name, queueName);
       await queue.obliterate({ force: true });
-      await (await queue.client).del(queueName + ":worker-ready");
+      await (await queue.client).del(queueName + ":worker-ready", queueName + ":workers");
     } finally {
       await queue.close();
       await sql.query("DROP SCHEMA " + schema + " CASCADE");

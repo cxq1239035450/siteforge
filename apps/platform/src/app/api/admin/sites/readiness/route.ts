@@ -1,6 +1,8 @@
 import { z } from "zod";
 import type { NextRequest } from "next/server";
-import { MaterialsDraftSchema } from "@siteforge/contracts";
+import { MaterialsDraftSchema, type ForgeRuntimeStatus } from "@siteforge/contracts";
+import { getAgentStatus } from "@siteforge/adapters/src/agent";
+import { workerPresence } from "../../../../../lib/task-queue";
 import { AdminHttpError, handleAdminApiError, okJson, requireAdminSession } from "../../../../../lib/admin-auth";
 import { assessMaterialsDraftReadiness } from "../../../../../lib/build-readiness";
 
@@ -11,6 +13,24 @@ const DraftReadinessInputSchema = z.object({
   default_locale: z.enum(["en", "zh", "vi"]).default("en"),
   materials: MaterialsDraftSchema,
 });
+
+/** 只返回执行条件和心跳数量，不发起模型请求，也不返回可执行文件或数据库地址。 */
+export async function GET(req: NextRequest) {
+  try {
+    requireAdminSession(req);
+    const agent = getAgentStatus();
+    const { workers } = await workerPresence();
+    const state: ForgeRuntimeStatus = {
+      agy: agent.provider === "agy-cli" && agent.configured,
+      codex: agent.provider === "codex-cli" && agent.configured, workers,
+      database: Boolean(process.env.SITEFORGE_DATABASE_URL?.trim()),
+      redis: Boolean(process.env.SITEFORGE_REDIS_URL?.trim()),
+    };
+    const res = okJson(state);
+    res.headers.set("Cache-Control", "private, no-store");
+    return res;
+  } catch (error) { return handleAdminApiError(error); }
+}
 
 /** 管理员在正式提交新建站前，预检资料草稿的就绪度与缺口补料清单。 */
 export async function POST(req: NextRequest) {
