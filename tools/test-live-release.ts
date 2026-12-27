@@ -137,8 +137,7 @@ async function checkFieldEndpoint(release: string) {
 }
 
 /** 在测试根目录生成自带位置标记的只读页面，验证浏览器选区与同源策略。 */
-function seedForgePreview() {
-  const tenant = "preview-fixture";
+function seedForgePreview(tenant = "preview-fixture") {
   const id = randomUUID();
   const files = buildFiles(root, tenant, id);
   const original = JSON.parse(readFileSync(paths.dossierFile, "utf8"));
@@ -147,6 +146,8 @@ function seedForgePreview() {
   const src = join(files.source.siteDir, "src");
   mkdirSync(out, { recursive: true });
   mkdirSync(src, { recursive: true });
+  writeJson(join(src, "data/dossier.json"), JSON.parse(readFileSync(files.source.dossierFile, "utf8")));
+  cpSync(src, join(files.dir, "candidate/site/src"), { recursive: true });
   writeFileSync(join(out, "en.html"), '<!doctype html><html lang="en"><body><main><section data-sf-section="intro" data-sf-source="src/app/en/page.tsx:3:1" data-sf-component="Intro"><h1>Fixture heading</h1></section></main><script>document.title="Unexpected script"</script></body></html>');
   writeJson(join(files.source.artifactsDir, "forge-candidate.json"), { id, locale: "en", hash: fileSetHash([out]),
     source_hash: fileSetHash([src]), visual_score: 89, pages: 1 });
@@ -210,12 +211,68 @@ async function verifyCatalogUi(page: import("playwright-core").Page, base: strin
   console.log("管理员通过浏览器查看企业原件与图片、逐款确认和签署通过，未切换正式版本");
 }
 
+/** 在临时目录实际准备示例资料，浏览器仅模拟 CLI 状态和队列回执，不创建真实任务。 */
+async function verifyForgeReuseUi(page: import("playwright-core").Page, base: string) {
+  for (const file of ["docs/velaire/design-brief.txt", "workspaces/velaire-studio-lab/dossier/raw/materials/collection.json",
+    "workspaces/velaire-studio-lab/dossier/raw/materials-draft.json",
+    ...Array.from({ length: 6 }, (_, i) => "apps/platform/public/runway/look-" + (i + 1) + ".webp")]) {
+    cpSync(resolve(file), join(root, file));
+  }
+  const ready = base + "/api/admin/sites/readiness?probe=1";
+  const endpoint = base + "/api/admin/sites";
+  const sent: Array<Record<string, unknown>> = [];
+  const acknowledgements = new Map<string, object>();
+  const taskUrl = (url: URL) => url.pathname.endsWith("/build-versions") && url.searchParams.has("task");
+  await page.route(ready, route => route.fulfill({ json: { code: 0, data: {
+    providers: ["codex-cli", "agy-cli"], default_provider: "codex-cli",
+    logins: { "codex-cli": "ok", "agy-cli": "ok" }, database: true, redis: true, workers: 1,
+  } } }));
+  await page.route(endpoint, async route => {
+    if (route.request().method() !== "POST") return route.fallback();
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    sent.push(body);
+    if (body.forge_provider === "codex-cli" && sent.length <= 2)
+      return route.fulfill({ status: 409, json: { code: 409, message: "模拟第一条冲突" } });
+    const task = { id: randomUUID(), tenant: body.slug, state: "paused", kind: "build", stage: "模拟排队",
+      build: { mode: "forge", provider: body.forge_provider, progress: 0 }, events: [] };
+    acknowledgements.set(task.id, task);
+    return route.fulfill({ status: 202, json: { code: 0, data: { task } } });
+  });
+  await page.route(taskUrl, route => route.fulfill({ json: {
+    code: 0, data: acknowledgements.get(new URL(route.request().url()).searchParams.get("task")!),
+  } }));
+  try {
+    await page.getByRole("button", { name: "同资料建站" }).click();
+    await page.getByRole("button", { name: "读取并核对资料" }).click();
+    await page.getByText(/3 个分类 · 6 款产品 · 6 张独立图片/).waitFor();
+    await page.getByRole("checkbox", { name: "AGY CLI", exact: true }).check();
+    await page.getByRole("button", { name: "提交 2 个源码任务" }).click();
+    await page.getByText(/模拟第一条冲突/).waitFor();
+    await page.getByText("已排队", { exact: true }).first().waitFor();
+    assert.equal(sent.length, 2);
+    assert.notEqual(sent[0].slug, sent[1].slug);
+    for (const field of ["materials", "design_brief", "locales", "domain", "upload_id"])
+      assert.ok(JSON.stringify(sent[0][field]) === JSON.stringify(sent[1][field]), "两任务输入不一致");
+    await page.getByRole("button", { name: "提交 1 个源码任务" }).click();
+    await page.locator(".ant-modal:visible").waitFor({ state: "hidden" });
+    assert.equal(sent.filter(item => item.forge_provider === "agy-cli").length, 1);
+    assert.equal(sent.filter(item => item.forge_provider === "codex-cli").length, 2);
+    assert.equal(acknowledgements.size, 2);
+    console.log("管理员实际复用六款资料、两路模拟提交和单任务重试通过");
+  } finally {
+    await page.unroute(ready);
+    await page.unroute(endpoint);
+    await page.unroute(taskUrl);
+  }
+}
+
 /** 临时账户经真实登录页进入控制台，逐项核验入口和角色差异。 */
 async function browserSmoke() {
   const { chromium } = await import("playwright-core");
   const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || "msedge", headless: true });
   const base = "http://127.0.0.1:" + port;
   const sourceSite = seedForgePreview();
+  seedForgePreview("other-preview");
   seedReviewFiles();
   try {
     for (const admin of [true, false]) {
@@ -237,18 +294,35 @@ async function browserSmoke() {
       await page.getByText("新建与站点管理", { exact: true }).first().waitFor();
       const create = page.getByRole("button", { name: /新建自动化站点/ });
       const block = page.getByRole("button", { name: "区块锻造" });
+      const reuse = page.getByRole("button", { name: "同资料建站" });
+      const compare = page.getByRole("button", { name: "源码站对照" });
       if (admin) {
+        await verifyForgeReuseUi(page, base);
+        await compare.click();
+        await page.getByText("企业档案相同", { exact: true }).waitFor();
+        for (const named of [sourceSite, "other-preview"]) {
+          const preview = page.frameLocator('iframe[title$="源码预览 ' + named + '"]');
+          await preview.getByText("Fixture heading").first().waitFor();
+          assert.notEqual(await preview.locator("body").evaluate(node => node.ownerDocument.title), "Unexpected script");
+        }
+        await page.getByText("手机 375", { exact: true }).click();
+        await page.waitForFunction(() => [...document.querySelectorAll<HTMLIFrameElement>(".sf-compare-pane iframe")]
+          .filter(frame => frame.contentWindow?.innerWidth === 375).length === 2);
+        await page.locator(".sf-compare .ant-modal-close").press("Escape");
+        await page.locator(".sf-compare").waitFor({ state: "hidden" });
         await create.click();
         await page.getByText("AI 源码定制模式").click();
-        await page.getByText(env.SITEFORGE_DATABASE_URL ? /缺少配置或可执行文件.*AGY CLI.*Redis/ :
-          /缺少配置或可执行文件.*PostgreSQL.*Redis/).waitFor();
+        await page.getByText(env.SITEFORGE_DATABASE_URL ? /缺少.*Redis.*CLI/ : /缺少.*PostgreSQL.*Redis/).waitFor();
+        assert.equal(await page.locator('input[type="radio"][value="agy-cli"]').isDisabled(), true);
         await page.keyboard.press("Escape");
         await page.getByText("AI 源码定制模式").waitFor({ state: "hidden" });
         await block.click();
         await page.getByText(/生成需要视觉模型/).waitFor();
-        console.log("管理员标准与源码双轨向导、配置提示、区块抽屉通过");
+        console.log("管理员双轨向导、资料复用、双站只读对照、配置提示和区块抽屉通过");
       } else {
         assert.equal(await create.count(), 0);
+        assert.equal(await reuse.count(), 0);
+        assert.equal(await compare.count(), 0);
         assert.equal(await block.count(), 0);
       }
       await page.goto(base + "/?tab=seo-loop&sub=maintain&site=" + slug);

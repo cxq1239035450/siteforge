@@ -4,12 +4,13 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, r
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
-import { agentRevisionSettings, type AgentImageInput } from "@siteforge/adapters/src/agent";
+import { agentRevisionSettings, getAgentStatus, type AgentImageInput } from "@siteforge/adapters/src/agent";
+import { withConfiguredForge } from "./forge-providers";
 import { ForgeEditRequestSchema, type ForgeEditRequest, type ForgeWorkspace, type TaskItem, type ForgeDelivery } from "@siteforge/contracts";
 import { forgeCustomSite, resolveForgeAllowedFiles, resolveTenantWorkspacePaths } from "@siteforge/generator";
 import { AdminHttpError, requireTaskAdmin, resolveWorkspaceRoot } from "./admin-auth";
 import { buildFiles, digest, fileSetHash, writeJson } from "./build-files";
-import { FORGE_SITE_FILES, forgeBaseHash, forgeCandidate, requireForgeRuntime, type ForgeSnapshot } from "./forge-build";
+import { FORGE_SITE_FILES, candidateProvider, forgeBaseHash, forgeCandidate, forgeFailure, requireForgeRuntime, type ForgeSnapshot } from "./forge-build";
 import { approvedForgeExport } from "./inquiry-access";
 import { assertSiteSlug, withSiteJobLock } from "./site-job-lock";
 import { verifyWebpBuffer } from "./site-media-pool";
@@ -24,7 +25,7 @@ function checkSnapshot(slug: string, version: ForgeSnapshot) {
 }
 
 /** 比较当次操作基准和现有文件，拒绝覆盖手工修改或其他任务的新结果。 */
-function currentVersion(slug: string, expected: string) {
+export function currentVersion(slug: string, expected: string) {
   const current = forgeCandidate(slug);
   if (!current || current.id !== expected) throw new AdminHttpError(409, "源码候选已变化，请刷新");
   checkSnapshot(slug, current);
@@ -76,7 +77,7 @@ export async function forgeWorkspace(slug: string): Promise<ForgeWorkspace> {
   const task = process.env.SITEFORGE_DATABASE_URL ? await activeBuild(slug) : null;
   const receipt = approvedForgeExport(resolveTenantWorkspacePaths(resolveWorkspaceRoot(), slug));
   return { run_id: current.id, approved_export: receipt?.id, can_undo: Boolean(current.previous), active: task?.build?.mode === "forge-edit" ? task : null,
-    changed_files: result?.changed_files ?? [] };
+    provider: candidateProvider(slug, current), changed_files: result?.changed_files ?? [] };
 }
 
 /** 只授权工程下载和显式配置的回流，不将生成代码挂载到多租户后台域名。 */
@@ -146,9 +147,15 @@ export async function queueForgeEdit(slug: string, actor: string, request: Forge
   assertSiteSlug(slug);
   requireTaskAdmin(actor);
   const input = ForgeEditRequestSchema.parse(request);
-  requireForgeRuntime();
   if (!input.base_run_id) throw new AdminHttpError(400, "选区缺少基准版本");
-  currentVersion(slug, input.base_run_id);
+  const current = currentVersion(slug, input.base_run_id);
+  const provider = candidateProvider(slug, current);
+  return withConfiguredForge(provider, () => enqueueEdit(slug, actor, input, provider));
+}
+
+/** 原站的生成引擎同时用于局部改版和后续重试。 */
+async function enqueueEdit(slug: string, actor: string, input: ForgeEditRequest, provider: ForgeSnapshot["provider"]) {
+  requireForgeRuntime();
   const id = randomUUID();
   const files = buildFiles(resolveWorkspaceRoot(), slug, id);
   try { resolveForgeAllowedFiles(files.source.siteDir, input.target_scope); }
@@ -159,7 +166,7 @@ export async function queueForgeEdit(slug: string, actor: string, request: Forge
   writeJson(file, input);
   try {
     const task = await createTask({ id, tenant: slug, actor, kind: "build", needsQuota: true, revision,
-      key: digest([actor, revision]), build: { mode: "forge-edit", progress: 0 } });
+      key: digest([actor, revision]), build: { mode: "forge-edit", provider, progress: 0 } });
     if (task.id !== id) rmSync(file, { force: true });
     return task;
   } catch (error) {
@@ -223,9 +230,10 @@ export async function executeForgeEdit(task: TaskItem, signal: AbortSignal) {
       });
       authorize();
       const passed = result.buildPassed && result.gate.ok && (result.inspections?.at(-1)?.verdict?.score ?? 0) >= 85;
-      writeJson(join(files.dir, "forge-result.json"), { run_id: id, passed, changed_files: result.changedFiles,
-        blockers: result.gate.blockers, inspections: result.inspections });
-      if (!passed) throw new AdminHttpError(422, "源码改版未通过验收，已保留原版本");
+      writeJson(join(files.dir, "forge-result.json"), { run_id: id, passed, provider: getAgentStatus().provider, changed_files: result.changedFiles,
+          response_time_checked: true, recovered_calls: result.recoveredCalls, duration_ms: result.durationMs,
+          blockers: result.gate.blockers, inspections: result.inspections });
+      if (!passed) throw new AdminHttpError(422, forgeFailure(result) + "。已保留原版本");
       if (!result.changedFiles?.length) throw new AdminHttpError(422, "改版没有产生有效的源码变更");
       const candidate = join(files.dir, "candidate/site");
       const sourceHash = fileSetHash([join(work.siteDir, "src")]);
@@ -238,6 +246,8 @@ export async function executeForgeEdit(task: TaskItem, signal: AbortSignal) {
         editInput(task);
         const last = result.inspections?.at(-1);
         switchSource(slug, initial.id, { id, locale: initial.locale, hash, source_hash: sourceHash,
+          provider: build.provider, origin_id: initial.origin_id ?? initial.id, input_hash: initial.input_hash,
+          evidence_hash: fileSetHash([join(files.dir, "forge-qa")]),
           pages: last?.pages, visual_score: last?.verdict?.score, base_hash: initial.base_hash }, false);
       });
     } finally { rmSync(scratch, { recursive: true, force: true, maxRetries: 3 }); }

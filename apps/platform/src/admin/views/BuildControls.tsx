@@ -101,6 +101,7 @@ export function BuildProgress({ job, onFinish, onDismiss, onRetry }: {
       <Progress size="small" percent={Math.round(100 * count / BUILD_ROLE_COUNT)} showInfo={false} aria-label="已完成角色" />
       {error || task?.error ? <span role="alert">{error || task?.error}</span> : null}
       <Space wrap>
+        {task?.build?.provider && <Tag color="blue">{task.build.provider === "codex-cli" ? "Codex CLI" : "AGY CLI"}</Tag>}
         <Tag>{id.slice(0, 8)}</Tag>
         {active && <><Button size="small" disabled={pending} onClick={() => void change(task.state === "paused" ? "resume" : "pause")}>
           {task.state === "paused" ? "继续建站" : "暂停"}

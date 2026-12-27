@@ -49,7 +49,8 @@ import {
 import { validateBlockInstance } from "@siteforge/blocks";
 import { verifiedBlockData } from "./forged-data";
 export { verifiedBlockData } from "./forged-data";
-export { inspectForgeExport, judgeForgeImages } from "./forge-critic";
+export { inspectForgeExport, judgeForgeImages, exportRoutes as forgeExportRoutes } from "./forge-critic";
+export { unverifiedResponseTime } from "./forge-response-time";
 import {
   buildStandaloneSiteFiles,
   sanitizeFontName,

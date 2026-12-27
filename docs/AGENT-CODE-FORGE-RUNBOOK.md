@@ -23,6 +23,10 @@ AGY_FORGE_MODE=structured
 
 `pnpm site:forge` 读取 `apps/platform/.env.local` 与 `.env.siteforge-local`。后台队列模式的审批、下载、独立部署及询盘授权见[部署与验收手册](FORGE-OPS.md)。以下直接执行的 CLI 写入指定的本地工程，不能替代后台审批。
 
+单次命令可加 `--provider codex-cli` 或 `--provider agy-cli`，无需修改默认引擎。完整建站可使用 `--brief-file docs/velaire/design-brief.txt` 读取 1 至 600 个字符的设计要求。仅使用可提供给模型的文本或 Markdown 文件。
+
+后台的「同资料建站」支持两个任务复用同一份已核对的资料，保留原域名和设计要求。直接使用 `--from` 时新站会得到自己的示例域名。对照两座已验收的站点可在「新建与站点管理 → 源码站对照」选择设备、同步切换页面并下载验收截图。
+
 ## 二、核心执行命令（直接复制运行）
 
 ### 1. 基于已有企业资料，一键实时生成全新定制独立站

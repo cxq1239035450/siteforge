@@ -51,7 +51,7 @@ import {
 } from "@ant-design/icons";
 import type {
   CreateSiteFromMaterialsInput,
-  ForgeRuntimeStatus,
+  ForgeProvider,
   MaterialsDraft,
   MaterialsParseResult,
   SessionProfile,
@@ -72,7 +72,6 @@ import {
   ejectSiteRepo,
   fetchSiteSupplement,
   fetchSites,
-  requestAdmin,
   setSelectedSiteSlug,
 } from "../api";
 import { MaterialsReview } from "./MaterialsReview";
@@ -86,6 +85,8 @@ import {
   setIntakeWizardModalOpen,
   useMaterialIntakeState,
 } from "../intake-coordinator";
+import { ForgeCompareDialog } from "./ForgeComparison";
+import { FORGE_NAMES, ForgeReuseDialog, ForgeRuntimeNotice, useForgeRuntime } from "./ForgeInputs";
 import { SitePreview, BuildProgress } from "./BuildControls";
 import { BuildRunTimeline } from "./BuildRunTimeline";
 import {
@@ -204,21 +205,13 @@ export function SitesAndBuilderView({
   const [ejectingSlug, setEjectingSlug] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
   const [track, setTrack] = useState<"standard" | "forge">("standard");
-  const [runtime, setRuntime] = useState<ForgeRuntimeStatus>();
-  const [runtimeFailed, setRuntimeFailed] = useState(false);
-  const activeCli = runtime?.codex ? "Codex CLI" : runtime?.agy ? "AGY CLI" : "AGY CLI 或 Codex CLI";
-  const prerequisites = runtime ? [!runtime.agy && !runtime.codex && activeCli, !runtime.database && "PostgreSQL", !runtime.redis && "Redis"]
-    .filter(Boolean).join("、") : "";
-  useEffect(() => {
-    if (!isAdmin || !createOpen || track !== "forge") return;
-    const controller = new AbortController();
-    setRuntime(undefined);
-    setRuntimeFailed(false);
-    void requestAdmin<ForgeRuntimeStatus>("/api/admin/sites/readiness", { cache: "no-store", signal: controller.signal })
-      .then(result => { if (!controller.signal.aborted) setRuntime(result); })
-      .catch(() => { if (!controller.signal.aborted) setRuntimeFailed(true); });
-    return () => controller.abort();
-  }, [isAdmin, createOpen, track]);
+  const [reuseOpen, setReuseOpen] = useState(false);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [provider, setProvider] = useState<ForgeProvider>();
+  const status = useForgeRuntime(isAdmin && createOpen && track === "forge");
+  const selectedProvider = provider ?? status.runtime?.default_provider;
+  const activeCli = selectedProvider ? FORGE_NAMES[selectedProvider] : "CLI";
+  const prerequisites = !selectedProvider || !status.usable.includes(selectedProvider) || !!status.missing;
   const [step, setStep] = useState(0);
   const [created, setCreated] = useState<TenantSiteItem | null>(null);
   const trackKey = "siteforge:builds:" + session.username;
@@ -344,7 +337,7 @@ export function SitesAndBuilderView({
   }, []);
 
   useEffect(() => {
-    if (createOpen && step === 2 && !architecture && !architecting) {
+    if (createOpen && track === "standard" && step === 2 && !architecture && !architecting) {
       void runWebDesigner(0);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -595,12 +588,18 @@ export function SitesAndBuilderView({
     const activeResult = overrideResult ?? parsed?.result;
     const activeIntakeId = overrideIntakeId ?? parsed?.intakeId;
     if (!activeResult) return;
+    if (track === "forge" && prerequisites) {
+      setStep(0);
+      messageApi.warning("请选择已配置的源码引擎并检查执行环境");
+      return;
+    }
     const formValues: BuilderFormValues = form.getFieldsValue(true);
     const design = Object.fromEntries(
       Object.entries(overrides).filter(([, value]) => typeof value === "string" && HEX_COLOR.test(value))
     ) as DesignOverrides;
     const input: CreateSiteFromMaterialsInput = {
       build_track: track,
+      ...(track === "forge" ? { forge_provider: selectedProvider } : {}),
       slug: formValues.slug,
       domain: formValues.domain,
       locales: formValues.locales,
@@ -608,9 +607,9 @@ export function SitesAndBuilderView({
       upload_id: activeResult.upload_id,
       ...(activeIntakeId ? { intake_id: activeIntakeId } : {}),
       materials: mergeFacts(activeResult.draft, formValues),
-      design_overrides: Object.keys(design).length ? design : undefined,
+      design_overrides: track === "standard" && Object.keys(design).length ? design : undefined,
       ...(designBrief.trim() ? { design_brief: designBrief.trim() } : {}),
-      ...(architecture ? { design_architecture: architecture } : {}),
+      ...(track === "standard" && architecture ? { design_architecture: architecture } : {}),
     };
     setSaving(true);
     setSubmitError("");
@@ -619,6 +618,7 @@ export function SitesAndBuilderView({
       if ("task" in result) {
         trackBuild(result.task.tenant, result.task.id);
         setTrack("standard");
+        setProvider(undefined);
         setCreateOpen(false);
         setStep(0);
         form.resetFields();
@@ -732,7 +732,10 @@ export function SitesAndBuilderView({
       width: 170,
       render: (_, item) =>
         item.forge_candidate ? (
-          <Tag color="purple">源码候选 · 待部署</Tag>
+          <Space size={2} wrap>
+            <Tag color="purple">源码候选 · 待部署</Tag>
+            {isAdmin && item.forge_provider && <Tag>{FORGE_NAMES[item.forge_provider]}</Tag>}
+          </Space>
         ) : item.delivery_mode !== "fleet-hosted" ? (
           <Space size={4} wrap>
             <Tag color="success" style={{ marginInlineEnd: 0 }}>
@@ -844,6 +847,9 @@ export function SitesAndBuilderView({
         </div>
         {isAdmin && (
           <Space wrap>
+            {sites.filter(site => site.forge_candidate).length >= 2 &&
+              <Button onClick={() => setCompareOpen(true)}>源码站对照</Button>}
+            <Button onClick={() => setReuseOpen(true)}>同资料建站</Button>
             <Button
               type="primary"
               icon={<PlusOutlined />}
@@ -854,6 +860,9 @@ export function SitesAndBuilderView({
           </Space>
         )}
       </div>
+
+      {isAdmin && reuseOpen && <ForgeReuseDialog sites={sites} onQueued={trackBuild} onClose={() => setReuseOpen(false)} />}
+      {isAdmin && compareOpen && <ForgeCompareDialog sites={sites} onClose={() => setCompareOpen(false)} />}
 
       {isAdmin && Object.entries(pending).map(([tenant, id]) => <BuildProgress key={id} job={{ tenant, id }}
         onDismiss={() => trackBuild(tenant)} onRetry={next => trackBuild(tenant, next)}
@@ -946,10 +955,10 @@ export function SitesAndBuilderView({
                 <Button
                   type="primary"
                   loading={saving}
-                  disabled={busy || (step === 1 && !parsed) || (step === 3 && track === "forge" && !!prerequisites)}
+                  disabled={busy || (step === 1 && !parsed) || ((step === 0 || step === 3) && track === "forge" && prerequisites)}
                   onClick={advance}
                 >
-                  {step === 3 && track === "forge" ? "提交源码定制任务" : nextLabels[step]}
+                  {step === 3 && track === "forge" ? "提交源码定制任务" : step === 1 && track === "forge" ? "下一步，填写设计要求" : nextLabels[step]}
                 </Button>
               </Space>
             )
@@ -958,7 +967,7 @@ export function SitesAndBuilderView({
           <Steps
             size="small"
             current={step}
-            items={steps}
+            items={track === "forge" ? steps.map((item, i) => i === 2 ? { title: "设计要求" } : item) : steps}
             responsive={false}
             className="sf-intake-steps"
           />
@@ -982,12 +991,18 @@ export function SitesAndBuilderView({
                   <Radio.Button value="forge">AI 源码定制模式</Radio.Button>
                 </Radio.Group>
               </Form.Item>
-              {track === "forge" && <Alert showIcon style={{ marginBottom: 12 }}
-                type={runtimeFailed || prerequisites || (runtime && !runtime.workers) ? "warning" : "info"}
-                message={runtimeFailed ? "暂时无法读取执行环境，提交时将重新校验" : !runtime ? "正在检查源码建站配置" :
-                  prerequisites ? "缺少配置或可执行文件：" + prerequisites + "。配置完成后重新选择此模式。" :
-                  !runtime.workers ? "暂未收到独立 Worker 心跳，提交后任务可能等待执行" :
-                  "已检测到 " + runtime.workers + " 个 Worker。请确保各节点的 " + activeCli + " 已登录并可读取图片。"} />}
+              {track === "forge" && <>
+                <Form.Item label="源码引擎" extra="同一任务的规划、源码生成、审稿与返工使用同一引擎。">
+                  <Radio.Group aria-label="源码引擎" value={selectedProvider} onChange={event => setProvider(event.target.value)}>
+                    <Radio.Button value="codex-cli" disabled={!status.usable.includes("codex-cli")}>Codex CLI</Radio.Button>
+                    <Radio.Button value="agy-cli" disabled={!status.usable.includes("agy-cli")}>AGY CLI</Radio.Button>
+                  </Radio.Group>
+                </Form.Item>
+                <ForgeRuntimeNotice status={status} />
+                <Button style={{ marginBottom: 12 }} onClick={() => { setCreateOpen(false); setReuseOpen(true); }}>
+                  复用已建站资料或 Velaire 示例
+                </Button>
+              </>}
               <div className="sf-intake-section-title">站点地址与语言</div>
               <Row gutter={16}>
                 <Col xs={24} sm={10}>
@@ -1256,7 +1271,12 @@ export function SitesAndBuilderView({
             </div>
 
             <div hidden={step !== 2}>
-              <div className="sf-designer-studio">
+              {track === "forge" ? <Form.Item label="源码站设计要求"
+                extra={activeCli + " 将以企业资料和这段要求规划页面。留空时由引擎自行设计，确认提交后才开始生成源码。"}>
+                <Input.TextArea aria-label="源码站设计要求" value={designBrief} maxLength={600} showCount
+                  autoSize={{ minRows: 5, maxRows: 14 }} onChange={event => setDesignBrief(event.target.value)}
+                  placeholder="例如，首屏完整展示产品，使用浅色背景，强调版型和面料细节。手机端优先保留询盘入口。" />
+              </Form.Item> : <div className="sf-designer-studio">
                 <div className="sf-designer-brief-box">
                   <div className="sf-designer-brief-head">
                     <Space size={8}>
@@ -1466,7 +1486,7 @@ export function SitesAndBuilderView({
                     message="正在等待首席网页设计师 Agent 构思整站架构..."
                   />
                 )}
-              </div>
+              </div>}
             </div>
 
             <div hidden={step !== 3}>
@@ -1518,8 +1538,8 @@ export function SitesAndBuilderView({
                     </span>
                   )}
                 </Descriptions.Item>
-                <Descriptions.Item label="网页设计师架构">
-                  {architecture ? (
+                <Descriptions.Item label={track === "forge" ? "源码引擎与设计要求" : "网页设计师架构"}>
+                  {track === "forge" ? <><Tag color="blue">{activeCli}</Tag>{designBrief.trim() || "按企业档案设计"}</> : architecture ? (
                     <Space direction="vertical" size={6}>
                       <Space wrap size={6}>
                         <strong>{architecture.concept_name}</strong>

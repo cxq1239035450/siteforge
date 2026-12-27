@@ -2,7 +2,8 @@ import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "
 import { join, relative, resolve, sep } from "node:path";
 import { z } from "zod";
 import type { EnterpriseDossier } from "@siteforge/contracts";
-import { agentSupportsImages, runAgentTask, type AgentImageInput } from "../../adapters/src/agent";
+import { unverifiedResponseTime } from "./forge-response-time";
+import { AgentError, agentSupportsImages, runAgentTask, type AgentImageInput } from "../../adapters/src/agent";
 
 const ORIGIN = "https://forge-preview.invalid";
 export const FORGE_VIEWPORTS = [{ width: 1440, height: 900 }, { width: 375, height: 812 }] as const;
@@ -17,6 +18,7 @@ export interface ForgeInspection {
   submissions: number;
   issues: string[];
   images: AgentImageInput[];
+  captures: { route: string; width: number; height: number }[];
 }
 
 /** 复核截图只作评审证据，拒绝缺失分数、超界分数或不符合约定的模型回执。 */
@@ -32,16 +34,21 @@ export async function judgeForgeImages(images: AgentImageInput[], scope: string,
     properties: { score: { type: "integer", minimum: 0, maximum: 100 },
       issues: { type: "array", items: { type: "string" }, maxItems: 12 } },
   }, images);
-  return Verdict.parse(JSON.parse(result.text));
+  try {
+    return Verdict.parse(JSON.parse(result.text));
+  } catch {
+    throw new AgentError("视觉审稿未返回有效评分，请重试当前评审", true);
+  }
 }
 
 /** 从可见文字与结构化联系方式核对邮箱、电话、标注的款号和认证编号。 */
-export function verifyRenderedFacts(text: string, dossier: EnterpriseDossier): string[] {
+export function verifyRenderedFacts(text: string, dossier: EnterpriseDossier, onClaim?: (phrase: string) => void): string[] {
   const digits = (s: string) => s.replace(/\D/g, "");
   const compact = (s: string) => s.replace(/[\s-]/g, "").toUpperCase();
   const allowedPhones = [dossier.contact.phone, dossier.contact.whatsapp || ""].map(digits);
   const skus = new Set(dossier.products.map(p => p.sku?.toUpperCase()).filter(Boolean));
   const issues = new Set<string>();
+  if (unverifiedResponseTime(text, dossier, onClaim)) issues.add("回复时限缺少档案依据");
   for (const [email] of text.matchAll(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi)) {
     if (email.toLowerCase() !== dossier.contact.email.toLowerCase()) issues.add("邮箱与档案不符");
   }
@@ -77,7 +84,7 @@ export function verifyRenderedFacts(text: string, dossier: EnterpriseDossier): s
 }
 
 /** 拒绝链接目录，逐页枚举 Next.js 导出文件及其实际访问路由。 */
-function exportRoutes(root: string, dir = root): string[] {
+export function exportRoutes(root: string, dir = root): string[] {
   const routes: string[] = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name);
@@ -110,6 +117,7 @@ export async function inspectForgeExport(options: {
   base?: string;
   signal?: AbortSignal;
   block?: boolean;
+  onUnsupportedReply?: (phrase: string) => void;
 }): Promise<ForgeInspection> {
   const { dossier, signal, base = "" } = options;
   signal?.throwIfAborted();
@@ -118,6 +126,7 @@ export async function inspectForgeExport(options: {
   const issues = new Set<string>();
   const add = (message: string) => { if (issues.size < 40) issues.add(message.slice(0, 200)); };
   const images: AgentImageInput[] = [];
+  const captures: ForgeInspection["captures"] = [];
   let visits = 0;
   let submissions = 0;
   if (!routes.length) throw new Error("缺少可测 HTML");
@@ -199,6 +208,10 @@ export async function inspectForgeExport(options: {
           void page.close().catch(() => undefined);
         }, 35_000);
         page.setDefaultTimeout(6000);
+        page.on("dialog", async dialog => {
+          if (dossier) for (const message of verifyRenderedFacts(dialog.message(), dossier, options.onUnsupportedReply)) add(label + " 弹窗 " + message);
+          await dialog.dismiss().catch(() => undefined);
+        });
         page.on("pageerror", () => add(label + " 页面执行异常"));
         page.on("console", msg => { if (msg.type() === "error") add(label + " 控制台报错"); });
         try {
@@ -250,7 +263,7 @@ export async function inspectForgeExport(options: {
           }, Boolean(options.block));
           visits++;
           for (const item of facts.failures) add(label + " " + item);
-          if (dossier) for (const message of verifyRenderedFacts(facts.text, dossier)) add(label + " " + message);
+          if (dossier) for (const message of verifyRenderedFacts(facts.text, dossier, options.onUnsupportedReply)) add(label + " " + message);
           for (const href of facts.links) {
             if (!href.startsWith(ORIGIN + "/")) continue;
             const link = new URL(href);
@@ -260,18 +273,35 @@ export async function inspectForgeExport(options: {
           const key = options.block || (dossier && (route === "/" + dossier.defaultLocale ||
             route === "/" + dossier.defaultLocale + "/products/" + dossier.products[0]?.slug ||
             route === "/" + dossier.defaultLocale + "/contact"));
-          if (key && images.length - priorImages < 3)
+          if (key && images.length - priorImages < 3) {
             images.push({ data: await page.screenshot({ type: "jpeg", quality: 80, timeout: 6000 }), ext: ".jpg" });
+            captures.push({ route: path, ...viewport });
+          }
           for (const form of await page.locator("form:has([name=requirements])").all()) {
             submitted = false;
             await form.locator("[name=fullName]").fill("Test Buyer");
             await form.locator("[name=email]").fill("qa@example.invalid");
             await form.locator("[name=requirements]").fill("Please send a quotation for this product.");
+            const before = await page.locator("body").innerText();
             const response = page.waitForResponse(r => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/inquiries",
               { timeout: 4000 }).catch(() => undefined);
             await form.locator('button[type="submit"],button:not([type]),input[type="submit"]').last().click();
-            if (!(await response)?.ok() || !submitted) add(label + " 询盘模拟提交失败");
-            else submissions++;
+            const receipt = await response;
+            if (!receipt?.ok() || !submitted) add(label + " 询盘模拟提交失败");
+            else {
+              submissions++;
+              if (dossier) {
+                await receipt.finished();
+                // 等待表单处理异步回执并绘制新内容。只核对新增文字，避免把回显的测试邮箱当成联系方式。
+                await page.waitForFunction(prior => document.body.innerText !== prior, before, { timeout: 700 })
+                  .catch(() => undefined);
+                await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+                const oldLines = new Set(before.split("\n"));
+                const visible = (await page.locator("body").innerText()).split("\n").filter(line => !oldLines.has(line))
+                  .join("\n").replaceAll("qa@example.invalid", "");
+                for (const message of verifyRenderedFacts(visible, dossier, options.onUnsupportedReply)) add(label + " 询盘提交后 " + message);
+              }
+            }
           }
         } catch (error) {
           signal?.throwIfAborted();
@@ -290,5 +320,5 @@ export async function inspectForgeExport(options: {
     signal?.removeEventListener("abort", close);
     await browser.close();
   }
-  return { pages: routes.length, visits, submissions, images, issues: [...issues] };
+  return { pages: routes.length, visits, submissions, images, captures, issues: [...issues] };
 }

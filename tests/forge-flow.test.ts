@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EnterpriseDossierSchema, type BuildJobReceipt } from "@siteforge/contracts";
 import { IngestorEngine, parseStructuredMaterial, MATERIALS_MARKDOWN_TEMPLATE } from "@siteforge/ingestor";
 import { POST as submit, GET as sites } from "../apps/platform/src/app/api/admin/sites/route";
+import { POST as reuse } from "../apps/platform/src/app/api/admin/sites/forge-input/route";
 import { POST as edit } from "../apps/platform/src/app/api/admin/sites/[slug]/forge-edit/route";
 import { GET as download } from "../apps/platform/src/app/api/admin/sites/[slug]/eject/download/route";
 import { POST as inquiry } from "../apps/platform/src/app/api/inquiries/route";
@@ -24,6 +25,7 @@ import * as codexWriter from "../packages/adapters/src/codex-forge";
 import * as writer from "../packages/adapters/src/agy-forge";
 import * as agent from "../packages/adapters/src/agent";
 import { forgeCandidate } from "../apps/platform/src/lib/forge-build";
+import { withConfiguredForge } from "../apps/platform/src/lib/forge-providers";
 import { authenticateAccount } from "../apps/platform/src/lib/admin-auth";
 import { forgeWorkspace, undoForgeEdit } from "../apps/platform/src/lib/forge-revisions";
 import { buildFiles, fileSetHash, writeJson } from "../apps/platform/src/lib/build-files";
@@ -97,8 +99,9 @@ describe("源码站任务边界", () => {
     const options = { env, windowsHide: true, timeout: 25_000, encoding: "utf8" as const };
     const before = fileSetHash([paths().dossierFile]);
     const output = execFileSync(process.execPath, ["--import", "tsx", "tools/forge-site.ts", "sample-standalone",
-      "--from", slug, "--scaffold-only"], options);
+      "--from", slug, "--scaffold-only", "--provider", "codex-cli"], options);
     expect(output).toContain("scaffold-only");
+    expect(output).toContain("Codex CLI");
     expect(existsSync(join(resolveTenantWorkspacePaths(root, "sample-standalone").siteDir, "forge-locks.json"))).toBe(true);
     const status = execFileSync(process.execPath, ["tools/knowframe.mjs", "build", slug, "--check-readiness"], options);
     expect(status).toContain("can_build_release");
@@ -146,6 +149,61 @@ describe("源码站任务边界", () => {
       customPages: [{ ...plan.customPages[0], slug: "contact" }] }), engine: "agy-cli", runId: randomUUID() });
     await expect(forgeCustomSite({ workspaceRoot: root, targetSlug: slug })).rejects.toThrow("customPages.slug");
     expect(cli.runAgyCliTask).toHaveBeenCalledTimes(2);
+  });
+  it("Codex 规划和首页分别签名，越过两次中断后只生成未完成的目录和产品页", async () => {
+    vi.stubEnv("SITEFORGE_AUTH_SECRET", randomUUID());
+    vi.stubEnv("AGENT_PROVIDER", "codex-cli");
+    vi.stubEnv("CODEX_FORGE_MODE", "structured");
+    const task = { tenant: slug, id: randomUUID(), actor: "admin", revision: randomUUID() };
+    const planner = vi.spyOn(codex, "runCodexCliTask").mockResolvedValue({
+      text: JSON.stringify(plan), engine: "codex-cli", runId: randomUUID(),
+    });
+    const code = vi.spyOn(codexWriter, "runCodexWorkspaceForge").mockImplementation(async ({ workDir, sourceScope }) => {
+      for (const file of sourceScope!.editable) {
+        mkdirSync(dirname(join(workDir, file)), { recursive: true });
+        writeFileSync(join(workDir, file), file.endsWith(".css") ? "body{margin:0}" : "export default function Page(){return null}");
+      }
+      return { runId: randomUUID(), engine: "codex-cli-forge", summaryText: "ok", durationMs: 1 };
+    });
+    for (const stop of ["plan", "home", undefined]) {
+      const workspaceRoot = join(root, stop ?? "complete");
+      writeJson(resolveTenantWorkspacePaths(workspaceRoot, slug).dossierFile, dossier);
+      await expect(forgeCustomSite({ workspaceRoot, targetSlug: slug, resumeSource: loadForgeSource(task),
+        onCheckpoint: checkpoint => {
+          saveForgeSource(task, checkpoint);
+          if (checkpoint.stage === stop) throw new Error("阶段中断");
+        },
+      })).rejects.toThrow("阶段中断");
+      expect(loadForgeSource(task)?.files).toHaveLength(stop === "plan" ? 0 : stop === "home" ? 8 : 12);
+    }
+    expect(planner).toHaveBeenCalledTimes(1);
+    expect(code).toHaveBeenCalledTimes(2);
+    expect(code.mock.calls[1][0].sourceScope?.editable).not.toContain("src/app/layout.tsx");
+  });
+  it("结构化 CLI 退出 3 时只重试当前批次，逐次计量且整次生成最多自动恢复两次", async () => {
+    vi.stubEnv("AGENT_PROVIDER", "agy-cli");
+    vi.stubEnv("AGY_FORGE_MODE", "structured");
+    const code = vi.spyOn(writer, "runAgyWorkspaceForge")
+      .mockRejectedValue(new cli.AgyCliError("AGY CLI 任务未成功完成（退出码 3）", true));
+    const beforeModel = vi.fn(async () => undefined);
+    const onStage = vi.fn(async (_name: string) => undefined);
+    await expect(forgeCustomSite({ workspaceRoot: root, targetSlug: slug, beforeModel, onStage })).rejects.toThrow("退出码 3");
+    expect(cli.runAgyCliTask).toHaveBeenCalledTimes(1);
+    expect(code).toHaveBeenCalledTimes(3);
+    expect(beforeModel).toHaveBeenCalledTimes(4);
+    expect(code.mock.calls[1][0].sourceScope).toEqual(code.mock.calls[0][0].sourceScope);
+    expect(onStage.mock.calls.filter(([label]) => label.includes("仅重试"))).toHaveLength(2);
+  });
+  it.each(["auth", "abort", "workspace-write"])("登录错误、取消或非幂等写入不自动重试 %s", async kind => {
+    vi.stubEnv("AGENT_PROVIDER", "agy-cli");
+    vi.stubEnv("AGY_FORGE_MODE", kind === "workspace-write" ? "workspace-write" : "structured");
+    const controller = new AbortController();
+    const code = vi.spyOn(writer, "runAgyWorkspaceForge").mockImplementation(async () => {
+      if (kind === "abort") controller.abort();
+      throw new cli.AgyCliError("停止生成", kind !== "auth");
+    });
+    await expect(forgeCustomSite({ workspaceRoot: root, targetSlug: slug, signal: controller.signal })).rejects.toThrow("停止生成");
+    expect(code).toHaveBeenCalledTimes(1);
   });
   it("AGY 结构化分批只提交完整批次，恢复后按顺序生成剩余文件并逐次计量", async () => {
     vi.stubEnv("SITEFORGE_AUTH_SECRET", randomUUID());
@@ -214,7 +272,7 @@ describe("源码站任务边界", () => {
     });
     const beforeModel = vi.fn(async () => undefined);
     await expect(forgeCustomSite({ workspaceRoot: root, targetSlug: slug, beforeModel,
-      onCheckpoint: source => { saveForgeSource(task, source); throw new Error("中断在首次编译前"); },
+      onCheckpoint: source => { if (!source.stage) { saveForgeSource(task, source); throw new Error("中断在首次编译前"); } },
     })).rejects.toThrow("中断在首次编译前");
     expect(beforeModel).toHaveBeenCalledTimes(3);
     const source = loadForgeSource(task);
@@ -278,6 +336,77 @@ describe("源码站任务边界", () => {
     expect(readFileSync(title, "utf8")).toBe("original");
     expect(await forgeWorkspace(slug)).toMatchObject({ can_undo: false, run_id: previous.id });
   });
+  it.runIf(process.env.SITEFORGE_TEST_VELAIRE === "1").each(["codex-cli", "agy-cli"] as const)(
+    "离线回放 Velaire %s 全部源码，重现缺文件或中断与提交后承诺，原样例保持不变", async provider => {
+      const isAgy = provider === "agy-cli";
+      vi.stubEnv("AGENT_PROVIDER", isAgy ? "codex-cli" : "agy-cli");
+      vi.stubEnv("CODEX_CLI_PATH", process.execPath);
+      vi.stubEnv("AGY_CLI_BIN", process.execPath);
+      vi.stubEnv("AGY_FORGE_MODE", "structured");
+      vi.stubEnv("CODEX_FORGE_MODE", "structured");
+      const targetSlug = isAgy ? "velaire-studio-agy" : "velaire-studio-lab";
+      const sample = resolveTenantWorkspacePaths(process.cwd(), targetSlug);
+      const destination = resolveTenantWorkspacePaths(root, targetSlug);
+      const archived = join(sample.siteDir, "src");
+      const initial = fileSetHash([archived, sample.rawDir, sample.dossierFile]);
+      cpSync(sample.rawDir, destination.rawDir, { recursive: true });
+      cpSync(sample.dossierFile, destination.dossierFile);
+      const designBrief = readFileSync("docs/velaire/design-brief.txt", "utf8").trim();
+      const routes = isAgy ? ["craftsmanship", "small-batch"] : ["fit-development", "private-label"];
+      const outline = { ...plan, customPages: routes.map(slug => ({ ...plan.customPages[0], slug })) };
+      const seen = new Set<string>();
+      let first = true;
+      let corrections = 0;
+      /** 只替代模型回执。沿用被测适配器产生的真实授权文件清单和平台写入流程。 */
+      async function reply(prompt: string, _signal?: AbortSignal, schema?: unknown) {
+        expect(agent.getAgentStatus().provider).toBe(provider);
+        expect(prompt).toContain(designBrief);
+        const request = schema as { properties?: { files?: { items: { properties: { path: { enum: string[] } } } } } };
+        const names = request.properties?.files?.items.properties.path.enum;
+        const response = { engine: provider, runId: randomUUID() };
+        if (!names) return { ...response, text: JSON.stringify(outline) };
+        const repair = prompt.includes("移除未经证实的回复时限");
+        if (repair) {
+          corrections++;
+          expect([...names].sort()).toEqual(["src/app/[locale]/contact/page.tsx", "src/components/InquiryForm.tsx"]);
+        }
+        const omitLayout = first;
+        first = false;
+        if (isAgy && omitLayout) throw new cli.AgyCliError("AGY CLI 任务未成功完成（退出码 3）", true);
+        const files = names.filter(name => !omitLayout || name !== "src/app/layout.tsx").map(path => {
+          const content = readFileSync(join(sample.siteDir, path), "utf8");
+          seen.add(path);
+          return { path, content: repair ? content.replace("We respond within one working day.", "")
+            .replace("Our studio team will respond within one working day.", "") : content };
+        });
+        return { ...response, text: JSON.stringify({ files }) };
+      }
+      vi.mocked(cli.runAgyCliTask).mockImplementation(reply);
+      vi.spyOn(codex, "runCodexCliTask").mockImplementation(reply);
+      const visual = vi.spyOn(agent, "runAgentTask").mockImplementation(async (_prompt, _signal, _schema, images) => {
+        expect(agent.getAgentStatus().provider).toBe(provider);
+        expect(images).toHaveLength(6);
+        return { text: JSON.stringify({ score: 91, issues: [] }), engine: provider, runId: randomUUID() };
+      });
+      const report = await withConfiguredForge(provider, () => forgeCustomSite({
+        workspaceRoot: root, targetSlug, candidateRunId: randomUUID(), maxHealRounds: 0, designBrief,
+        onProgress: stage => console.log("Velaire", provider, stage),
+      }));
+      expect(report.buildPassed).toBe(true);
+      expect(report.gate.blockers).toEqual([]);
+      expect(report.recoveredCalls).toBe(1);
+      expect(report.inspections?.at(-1)).toMatchObject({ pages: 15, visits: 30, submissions: 30, issues: [] });
+      expect(report.inspections?.at(-1)?.captures).toHaveLength(6);
+      expect(visual).toHaveBeenCalledTimes(1);
+      expect(seen.size).toBe(13);
+      expect(corrections).toBe(isAgy ? 1 : 0);
+      if (isAgy) {
+        expect(report.inspections?.[0].issues.filter(issue => issue.includes("询盘提交后"))).toHaveLength(30);
+        expect(report.inspections?.[0].verdict).toBeUndefined();
+      }
+      expect(fileSetHash([archived, sample.rawDir, sample.dossierFile])).toBe(initial);
+      expect(isAgy ? codex.runCodexCliTask : cli.runAgyCliTask).not.toHaveBeenCalled();
+    }, 570_000);
   it.runIf(process.env.SITEFORGE_TEST_FORGE_BUILD === "1")("连续两轮低分后携截图返工，再次构建并通过", async () => {
     const id = randomUUID();
     const scores = [78, 84, 91];
@@ -333,14 +462,26 @@ it.runIf(process.env.SITEFORGE_TEST_FORGE_QUEUE === "1")("源码队列新建、�
   vi.stubEnv("SITEFORGE_BOOTSTRAP_TENANT_PASSWORD", password);
   vi.stubEnv("SITEFORGE_SCHEDULER", "0");
   vi.stubEnv("SITEFORGE_SMTP_HOST", "");
-  vi.stubEnv("AGENT_PROVIDER", "");
-  vi.spyOn(agent, "getAgentStatus").mockReturnValue({ provider: "agy-cli", configured: true, engine: "agy" });
+  vi.stubEnv("AGENT_PROVIDER", "codex-cli");
+  vi.stubEnv("CODEX_CLI_PATH", process.execPath);
+  vi.stubEnv("AGY_CLI_BIN", process.execPath);
+  vi.stubEnv("AGY_FORGE_MODE", "workspace-write");
   vi.spyOn(agent, "agentSupportsImages").mockReturnValue(true);
   vi.spyOn(agent, "runAgentTask").mockResolvedValue({ text: JSON.stringify({ score: 93, issues: [] }), engine: "agy", runId: randomUUID() });
-  vi.spyOn(writer, "runAgyWorkspaceForge").mockImplementation(async ({ workDir }) => {
+  let responseFixes = 0;
+  vi.spyOn(writer, "runAgyWorkspaceForge").mockImplementation(async ({ workDir, prompt, sourceScope }) => {
+    expect(agent.getAgentStatus().provider).toBe("agy-cli");
     const file = join(workDir, "src/app/en/page.tsx");
-    if (!existsSync(file)) writeTestSite(workDir);
-    else if (readFileSync(file, "utf8").includes("Product details") && existsSync(join(workDir, "pnpm-lock.yaml")))
+    const contact = join(workDir, "src/app/en/contact/page.tsx");
+    const promise = "We respond within one working day.";
+    if (!existsSync(file)) {
+      writeTestSite(workDir);
+      writeFileSync(contact, readFileSync(contact, "utf8").replace("</h1>", "</h1><p>" + promise + "</p>"));
+    } else if (prompt.includes("移除未经证实的回复时限")) {
+      expect(sourceScope?.editable).toEqual(["src/app/en/contact/page.tsx"]);
+      writeFileSync(contact, readFileSync(contact, "utf8").replace(promise, ""));
+      responseFixes++;
+    } else if (readFileSync(file, "utf8").includes("Product details") && existsSync(join(workDir, "pnpm-lock.yaml")))
       writeFileSync(file, readFileSync(file, "utf8").replace("Product details", "Updated products"));
     return { runId: randomUUID(), engine: "agy", summaryText: "test", durationMs: 1 };
   });
@@ -352,7 +493,7 @@ it.runIf(process.env.SITEFORGE_TEST_FORGE_QUEUE === "1")("源码队列新建、�
     headers: { Authorization: "Bearer " + token }, method: data ? "POST" : "GET", body: data && JSON.stringify(data),
   }) as NextRequest;
   const request = {
-    build_track: "forge", slug: tenant, domain: "https://test.example", locales: ["en"], default_locale: "en",
+    build_track: "forge", forge_provider: "agy-cli", slug: tenant, domain: "https://test.example", locales: ["en"], default_locale: "en",
     materials: parseStructuredMaterial("source.md", MATERIALS_MARKDOWN_TEMPLATE).draft,
   };
   /** 验证持久任务成功终态，失败回报只使用后台可见错误。 */
@@ -372,10 +513,29 @@ it.runIf(process.env.SITEFORGE_TEST_FORGE_QUEUE === "1")("源码队列新建、�
   let stop: (() => Promise<void>) | undefined;
   try {
     expect((await submit(req(request, member))).status).toBe(403);
+    expect((await submit(req({ ...request, build_track: "standard" }))).status).toBe(400);
+    expect((await submit(req({ ...request, forge_provider: "unknown" }))).status).toBe(400);
+    const reserved = resolveTenantWorkspacePaths(root, "reserved");
+    mkdirSync(reserved.siteDir, { recursive: true });
+    writeFileSync(join(reserved.siteDir, "local.txt"), "keep");
+    expect((await submit(req({ ...request, slug: "reserved" }))).status).toBe(409);
+    expect(readFileSync(join(reserved.siteDir, "local.txt"), "utf8")).toBe("keep");
     stop = await startReviewWorker();
     const created = await finished(await submit(req(request)));
     expect(created.build).toMatchObject({ mode: "forge", outcome: "deliverable", progress: 6 });
-    expect(created.units).toBe(4);
+    expect(created.build?.provider).toBe("agy-cli");
+    expect(agent.getAgentStatus().provider).toBe("codex-cli");
+    expect(responseFixes).toBe(1);
+    expect(created.units).toBe(5);
+    const copy = await reuse(req({ kind: "candidate", slug: tenant, run_id: created.id }));
+    expect(copy.status).toBe(200);
+    const draft = (await copy.json()).data;
+    expect(draft.input.materials).toEqual(request.materials);
+    expect(draft.input.slug).not.toBe(tenant);
+    expect(draft.input.forge_provider).toBeUndefined();
+    expect(draft.provider).toBe("agy-cli");
+    expect(copy.headers.get("Cache-Control")).toContain("no-store");
+    expect((await reuse(req({ kind: "candidate", slug: tenant, run_id: randomUUID() }))).status).toBe(409);
     expect(loadPublishedSite(tenant)).toBeNull();
     const list = (await (await sites(req())).json()).data;
     expect(list).toContainEqual(expect.objectContaining({ slug: tenant, published: false, forge_candidate: created.id,
@@ -410,8 +570,12 @@ it.runIf(process.env.SITEFORGE_TEST_FORGE_QUEUE === "1")("源码队列新建、�
     } } };
     expect((await edit(req(change, member), ctx)).status).toBe(403);
     const changed = await finished(await edit(req(change), ctx));
-    expect(changed.build).toMatchObject({ mode: "forge-edit", outcome: "deliverable" });
+    expect(changed.build).toMatchObject({ mode: "forge-edit", provider: "agy-cli", outcome: "deliverable" });
     expect(changed.units).toBe(2);
+    expect(agent.getAgentStatus().provider).toBe("codex-cli");
+    const editedCopy = await reuse(req({ kind: "candidate", slug: tenant, run_id: changed.id }));
+    expect(editedCopy.status).toBe(200);
+    expect((await editedCopy.json()).data.input.materials).toEqual(request.materials);
     expect(await forgeWorkspace(tenant)).toMatchObject({ run_id: changed.id, can_undo: true, changed_files: ["src/app/en/page.tsx"] });
     expect((await edit(req(change), ctx)).status).toBe(409);
     const undo = await edit(req({ action: "undo", base_run_id: changed.id }), ctx);

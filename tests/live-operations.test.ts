@@ -18,6 +18,9 @@ import { defaultSchedule, runDueOperations, siteOperations } from "../apps/platf
 import { readSiteJobLock, SITE_JOB_LOCK_STALE_MS, withSiteJobLock } from "../apps/platform/src/lib/site-job-lock";
 import { GET, POST } from "../apps/platform/src/app/api/admin/sites/[slug]/operations/route";
 import { GET as getBlock, POST as postBlock } from "../apps/platform/src/app/api/admin/sites/[slug]/block-forge/route";
+import { POST as prepareInput } from "../apps/platform/src/app/api/admin/sites/forge-input/route";
+import { POST as captures } from "../apps/platform/src/app/api/admin/sites/forge-compare/captures/route";
+import { POST as compareInput } from "../apps/platform/src/app/api/admin/sites/forge-compare/route";
 import { GET as readiness } from "../apps/platform/src/app/api/admin/sites/readiness/route";
 import { writeJson } from "../apps/platform/src/lib/build-files";
 import { utimesSync } from "node:fs";
@@ -257,11 +260,18 @@ describe("管理员运维、跨机器占用与定时检查", () => {
       expect((await route(req(tenant), ctx)).status).toBe(403);
       expect((await route(req(admin), ctx)).status).toBe(200);
     }
+    for (const route of [prepareInput, compareInput, captures]) {
+      expect((await route(req("", {}))).status).toBe(401);
+      expect((await route(req(tenant, { kind: "velaire" }))).status).toBe(403);
+      expect((await route(req(admin, { kind: "velaire", path: "../../.env" }))).status).toBe(400);
+      expect((await route(req(admin, { kind: "candidate", slug: "../demo", run_id: randomUUID() }))).status).toBe(400);
+    }
     expect((await readiness(req(""))).status).toBe(401);
     expect((await readiness(req(tenant))).status).toBe(403);
     const runtime = await readiness(req(admin));
     expect(runtime.status).toBe(200);
-    expect((await runtime.json()).data).toEqual({ agy: expect.any(Boolean), codex: expect.any(Boolean), workers: null, database: false, redis: false });
+    expect((await runtime.json()).data).toMatchObject({ agy: expect.any(Boolean), codex: expect.any(Boolean),
+      providers: expect.any(Array), workers: null, database: false, redis: false });
     for (const route of [POST, postBlock]) {
       expect((await route(req("", {}), ctx)).status).toBe(401);
       expect((await route(req(tenant, {}), ctx)).status).toBe(403);

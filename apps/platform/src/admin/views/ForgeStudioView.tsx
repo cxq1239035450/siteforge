@@ -119,6 +119,7 @@ export function ForgeStudioView({ slug, onChanged }: { slug: string; onChanged?:
           <Segmented value={mode} onChange={switchMode} options={[{ label: "选区", value: "inspect" }, { label: "浏览", value: "interact" }]} />
           <Segmented value={mobile ? "mobile" : "desktop"} onChange={value => setMobile(value === "mobile")}
             options={[{ label: "桌面", value: "desktop" }, { label: "手机", value: "mobile" }]} />
+          {workspace?.provider && <Tag color="blue">{workspace.provider === "codex-cli" ? "Codex CLI" : "AGY CLI"}</Tag>}
           {workspace && <Tag>候选 {workspace.run_id.slice(0, 8)}</Tag>}
         </Space>
         {src && <iframe ref={frame} key={src} src={src} title={"源码预览 " + slug}

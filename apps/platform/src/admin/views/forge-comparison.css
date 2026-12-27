@@ -1,0 +1,52 @@
+.sf-compare-pair,
+.sf-compare-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.sf-compare-pair {
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 8px;
+}
+.sf-compare-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid #dfe5ee;
+  background: #f8fafc;
+  border-radius: 12px;
+}
+.sf-compare-screen {
+  display: flex;
+  justify-content: center;
+  position: relative;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #e5eaf0;
+}
+.sf-compare-screen iframe {
+  flex: none;
+  max-width: none;
+  transform-origin: top center;
+  background: white;
+  border: 0;
+}
+.sf-compare-loading {
+  position: absolute;
+  top: 42%;
+  color: #314155;
+  font-size: 13px;
+}
+.sf-compare-screen .ant-alert {
+  position: absolute;
+  top: 12px;
+}
+@media (max-width: 760px) {
+  .sf-compare-grid { grid-template-columns: minmax(0, 1fr); }
+  .sf-compare .ant-modal-content { padding: 16px 12px; }
+  .sf-compare-pair { grid-template-columns: minmax(0, 1fr) auto; }
+  .sf-compare-pair > :last-child { grid-row: 2; grid-column: 1 / -1; }
+  .sf-compare-pane { padding: 8px; }
+}

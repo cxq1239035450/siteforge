@@ -4,24 +4,19 @@ import { chromium } from "playwright-core";
 import { workerPresence } from "../apps/platform/src/lib/task-queue";
 import { probeAgyCli } from "../packages/adapters/src/agy-cli";
 import { probeCodexCli } from "../packages/adapters/src/codex-cli";
+import { withForgeProvider } from "../packages/adapters/src/forge-provider";
 
 const requirePlatform = createRequire(new URL("../apps/platform/package.json", import.meta.url));
 const { Client } = requirePlatform("pg") as typeof import("../apps/platform/node_modules/@types/pg");
 const selected = process.env.AGENT_PROVIDER?.trim();
 
-/** 自检进程依次按两个引擎的原生参数检查登录，保留现有 Web 与 Worker 的选择。 */
+/** 使用独立上下文并行检查两个 CLI 的登录状态，保持当前引擎不变。 */
 async function logins() {
-  const previous = process.env.AGENT_PROVIDER;
-  try {
-    process.env.AGENT_PROVIDER = "codex-cli";
-    const codex = await probeCodexCli().catch(() => undefined);
-    process.env.AGENT_PROVIDER = "agy-cli";
-    const agy = await probeAgyCli().catch(() => undefined);
-    return { codex, agy };
-  } finally {
-    if (previous === undefined) delete process.env.AGENT_PROVIDER;
-    else process.env.AGENT_PROVIDER = previous;
-  }
+  const [codex, agy] = await Promise.all([
+    withForgeProvider("codex-cli", probeCodexCli).catch(() => undefined),
+    withForgeProvider("agy-cli", probeAgyCli).catch(() => undefined),
+  ]);
+  return { codex, agy };
 }
 
 /** 只读查询验证现有任务表，不触发迁移，也不使用系统默认数据库。 */

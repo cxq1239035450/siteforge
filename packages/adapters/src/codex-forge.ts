@@ -3,6 +3,7 @@
  * @description 支持只读模型输出受限源文件清单，或在单站候选目录内以 workspace-write 模式运行。
  * 不加载用户全局配置、规则和插件，严格隔离环境变量，支持取消、超时和视觉参考。
  */
+import { selectedAgentProvider } from "./forge-provider";
 import { randomUUID } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -97,7 +98,7 @@ export function buildCodexForgeArgs(params: {
 export async function runCodexWorkspaceForge(
   options: CodexForgeOptions
 ): Promise<CodexForgeResult> {
-  if (process.env.AGENT_PROVIDER?.trim() !== "codex-cli") {
+  if (selectedAgentProvider() !== "codex-cli") {
     throw new AgentError("路线 B Coding Agent 锻造需要配置 AGENT_PROVIDER=codex-cli");
   }
   const absWorkDir = resolve(options.workDir);

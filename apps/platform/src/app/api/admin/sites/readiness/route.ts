@@ -1,7 +1,8 @@
 import { z } from "zod";
 import type { NextRequest } from "next/server";
-import { MaterialsDraftSchema, type ForgeRuntimeStatus } from "@siteforge/contracts";
-import { getAgentStatus } from "@siteforge/adapters/src/agent";
+import { ForgeProviderSchema, MaterialsDraftSchema, type ForgeRuntimeStatus } from "@siteforge/contracts";
+import { forgeProviders } from "../../../../../lib/forge-providers";
+import { getAgentStatus, probeAgentReadiness, withForgeProvider } from "@siteforge/adapters/src/agent";
 import { workerPresence } from "../../../../../lib/task-queue";
 import { AdminHttpError, handleAdminApiError, okJson, requireAdminSession } from "../../../../../lib/admin-auth";
 import { assessMaterialsDraftReadiness } from "../../../../../lib/build-readiness";
@@ -19,13 +20,22 @@ export async function GET(req: NextRequest) {
   try {
     requireAdminSession(req);
     const agent = getAgentStatus();
+    const selected = ForgeProviderSchema.safeParse(agent.provider);
     const { workers } = await workerPresence();
     const state: ForgeRuntimeStatus = {
+      providers: forgeProviders(),
+      default_provider: selected.success ? selected.data : undefined,
       agy: agent.provider === "agy-cli" && agent.configured,
       codex: agent.provider === "codex-cli" && agent.configured, workers,
       database: Boolean(process.env.SITEFORGE_DATABASE_URL?.trim()),
       redis: Boolean(process.env.SITEFORGE_REDIS_URL?.trim()),
     };
+    if (new URL(req.url).searchParams.get("probe") === "1") {
+      state.logins = Object.fromEntries(await Promise.all((state.providers ?? []).map(async provider => {
+        const result = await withForgeProvider(provider, probeAgentReadiness).catch(() => undefined);
+        return [provider, result?.status ?? "error"];
+      })));
+    }
     const res = okJson(state);
     res.headers.set("Cache-Control", "private, no-store");
     return res;

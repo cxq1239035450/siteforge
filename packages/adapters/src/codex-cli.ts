@@ -3,6 +3,7 @@
  * @description 以 `codex exec` 非交互方式运行只读文本任务。每次任务使用独立空目录，不加载用户配置、
  * MCP 服务、插件与钩子，关闭联网搜索和命令工具，并在只读沙箱中执行。提示词经标准输入传递，不写日志。
  */
+import { selectedAgentProvider } from "./forge-provider";
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
@@ -60,7 +61,7 @@ export class CodexCliError extends AgentError {}
 /** 只从服务端环境读取 Codex CLI 配置。 */
 export function readCodexConfig() {
   return ConfigSchema.safeParse({
-    provider: process.env.AGENT_PROVIDER?.trim(),
+    provider: selectedAgentProvider(),
     command: process.env.CODEX_CLI_PATH?.trim() || "codex",
     model: process.env.CODEX_CLI_MODEL?.trim() || undefined,
     reasoning: process.env.CODEX_CLI_REASONING?.trim() || "low",
@@ -72,7 +73,7 @@ export function readCodexConfig() {
 /** 只暴露配置是否就绪，不启动进程，也不透露可执行文件路径。 */
 export function getCodexCliStatus(): { provider: string; configured: boolean; engine: string } {
   const config = readCodexConfig();
-  const provider = process.env.AGENT_PROVIDER?.trim() === "codex-cli" ? "codex-cli" : "disabled";
+  const provider = selectedAgentProvider() === "codex-cli" ? "codex-cli" : "disabled";
   return { provider, configured: config.success, engine: config.success ? ENGINE : "" };
 }
 
@@ -211,11 +212,11 @@ async function readOutput(file: string): Promise<string> {
   try {
     raw = await readFile(file);
   } catch {
-    throw new CodexCliError("Codex CLI 未写出最终回复");
+    throw new CodexCliError("Codex CLI 未写出最终回复", true);
   }
   if (raw.byteLength > MAX_OUTPUT_BYTES) throw new CodexCliError("Codex CLI 返回内容过长");
   const content = raw.toString("utf8").trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, "$1").trim();
-  if (!content) throw new CodexCliError("Codex CLI 返回了空结果");
+  if (!content) throw new CodexCliError("Codex CLI 返回了空结果", true);
   return content;
 }
 
@@ -272,7 +273,7 @@ export async function runCodexCliTask(
     return { text: await readOutput(outputFile), runId, engine: ENGINE };
   } catch (error) {
     if (signal?.aborted) throw new CodexCliError("Codex CLI 任务已取消");
-    if (timeout.aborted) throw new CodexCliError("Codex CLI 任务执行超时");
+    if (timeout.aborted) throw new CodexCliError("Codex CLI 任务执行超时", true);
     if (error instanceof CodexCliError) throw error;
     throw new CodexCliError("Codex CLI 任务结果无法读取");
   } finally {

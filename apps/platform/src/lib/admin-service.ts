@@ -53,7 +53,7 @@ import { SeoGeoAuditor } from "@siteforge/seo-geo";
 import { MaintainerEngine } from "@siteforge/maintainer";
 import { AdminHttpError, resolveWorkspaceRoot } from "./admin-auth";
 import { listAllTenantIds, loadCompiledTenantSite } from "./tenant-store";
-import { forgeCandidate } from "./forge-build";
+import { candidateProvider, forgeCandidate } from "./forge-build";
 import { claimMaterialUpload, inspectMaterialUpload, inspectQueuedUpload } from "./material-uploads";
 import { archiveMaterialIntakeToWorkspace } from "./material-intake-workspace";
 import { enrichDossierWithMaterialMedia } from "./material-media";
@@ -621,7 +621,8 @@ export async function listAuthorizedSites(
         legal_name: dossier.legalName,
         domain: site.domain,
         preview_url: `/sites/${slug}/${site.defaultLocale}`,
-        ...(forge ? { forge_candidate: forge.id, forge_visual_score: forge.visual_score } : {}),
+        ...(forge ? { forge_candidate: forge.id, forge_visual_score: forge.visual_score,
+          ...(session.role === "admin" ? { forge_provider: candidateProvider(slug, forge) } : {}) } : {}),
         locales: site.locales,
         default_locale: site.defaultLocale,
         status: existsSync(paths.siteCompiledJsonFile) ? "compiled" : "draft",

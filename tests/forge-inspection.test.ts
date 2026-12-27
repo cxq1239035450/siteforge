@@ -21,6 +21,23 @@ beforeEach(() => { root = mkdtempSync(join(tmpdir(), "sf-critic-")); });
 afterEach(() => { rmSync(root, { recursive: true, force: true }); });
 
 describe("锻造门禁", () => {
+  it("联系承诺需有可核对的回复时限，不能借用打样周期或把工作日换算成小时", () => {
+    const withProfile = (en: string) => ({ ...dossier, companyProfile: { summary: { en }, verifiedSource: "manual" } });
+    const missing = "回复时限缺少档案依据";
+    const unsupported = withProfile("First sample within one working day. We cannot promise to reply in 24 hours.");
+    for (const text of ["We respond within one working day.", "Our studio team will respond within one working day.",
+      "Response time: 24 hours", "24-hour response", "我们将在1个工作日内与您联系", "24小时内回复", "回复时间为一天"]) {
+      expect(verifyRenderedFacts(text, unsupported), text).toContain(missing);
+    }
+    const approved = withProfile("We reply within 1 business day.");
+    expect(verifyRenderedFacts("We respond within one working day.", approved)).toEqual([]);
+    expect(verifyRenderedFacts("我们将在1个工作日内与您联系", approved)).toEqual([]);
+    expect(verifyRenderedFacts("We respond within 24 hours.", approved)).toContain(missing);
+    expect(verifyRenderedFacts("We reply in one day.", approved)).toContain(missing);
+    expect(verifyRenderedFacts("First sample turnaround in 10 working days. Your inquiry was received.", unsupported)).toEqual([]);
+    expect(verifyRenderedFacts("Can we reply in one working day?", unsupported)).toEqual([]);
+    expect(verifyRenderedFacts("We will reply within two days.", withProfile("We reply in 2-5 days."))).toContain(missing);
+  });
   it("已核验服装款名不触发 WRAP 认证误报，独立认证声明仍需来源", () => {
     const data = { ...dossier, industry: "apparel" as const,
       trustSignals: { ...dossier.trustSignals, certifications: [] },
@@ -138,7 +155,13 @@ describe.runIf(enabled)("Playwright 锻造实测", () => {
     expect(result).toMatchObject({ pages: 5, visits: 10, submissions: 2 });
     expect(result.images).toHaveLength(6);
     writeFileSync(join(root, "sitemap.xml"), buildForgeSeoFiles(dossier).sitemapXml.replace("/en/about</loc>", "/en/contact</loc>"));
-    const broken = await inspectForgeExport({ dir: root, dossier, base });
+    const receipt = form.replace("})}</script>", '}).then(()=>{document.querySelector("form").textContent="We respond within one working day."})}</script>');
+    writeFileSync(join(root, "en/contact/index.html"), html.replace("<main></main>", receipt));
+    const phrases = new Set<string>();
+    const broken = await inspectForgeExport({ dir: root, dossier, base, onUnsupportedReply: phrase => phrases.add(phrase) });
+    expect([...phrases]).toEqual(["respond within one working day"]);
+    expect(broken.captures.map(item => [item.route, item.width])).toContainEqual(["/en/contact/", 375]);
+    expect(broken.issues.filter(item => item.includes("询盘提交后 回复时限缺少档案依据"))).toHaveLength(2);
     expect(broken.issues).toContain("站点地图缺少页面 /en/about");
     expect(broken.issues).toContain("站点地图重复收录 /en/contact");
   }, 65_000);

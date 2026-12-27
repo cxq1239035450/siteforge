@@ -51,7 +51,7 @@ export function applyForgeSourceFiles(root: string, scope: ForgeSourceScope, val
     seen.add(file.path.toLowerCase());
     sourcePath(root, file.path);
   }
-  if (scope.requireAll && seen.size !== allowed.size) throw new AgentError("CLI 未生成全部指定源文件");
+  if (scope.requireAll && seen.size !== allowed.size) throw new AgentError("CLI 未生成全部指定源文件", true);
   for (const file of parsed.data.files) {
     const dest = sourcePath(root, file.path);
     mkdirSync(dirname(dest), { recursive: true });
@@ -108,7 +108,7 @@ export async function generateForgeSourceFiles(
   signal?.throwIfAborted();
   let response: unknown;
   try { response = JSON.parse(result.text); }
-  catch { throw new AgentError("CLI 源码回复不是完整 JSON"); }
+  catch { throw new AgentError("CLI 源码回复不是完整 JSON", true); }
   const files = applyForgeSourceFiles(root, scope, response);
   return { runId: result.runId, summaryText: "已写入 " + files.join("、") };
 }

@@ -3,6 +3,7 @@
  * @description 以 `agy --print --mode plan --sandbox --disable-slash-commands --output-format json` 非交互方式运行只读文本与多模态视觉任务。
  * 每次任务使用独立临时目录，严格白名单过滤环境变量，通过 `--json-schema` 约束结构化输出，通过 `--add-dir` 安全传入隔离图片与长提示词文件。
  */
+import { selectedAgentProvider } from "./forge-provider";
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
@@ -160,7 +161,7 @@ function parseFlagEnv(value: string | undefined): boolean {
 
 /** 只从服务端环境读取 AGY CLI 配置，并同步确认可执行文件存在。 */
 function readConfig() {
-  const rawProvider = process.env.AGENT_PROVIDER?.trim();
+  const rawProvider = selectedAgentProvider();
   const resolvedCommand = resolveAgyBinary(process.env.AGY_CLI_BIN);
   return ConfigSchema.safeParse({
     provider: rawProvider,
@@ -175,7 +176,7 @@ function readConfig() {
 
 /** 仅在显式选择 AGY 时启用本机 AGY 进程。 */
 export function isAgyCliProviderSelected(): boolean {
-  const raw = process.env.AGENT_PROVIDER?.trim();
+  const raw = selectedAgentProvider();
   return raw === "agy-cli";
 }
 
@@ -316,22 +317,29 @@ function parseJsonObjectFromStdout(stdout: string): Record<string, unknown> | nu
 
 /** 根据退出码与错误摘要返回固定脱敏故障说明，绝不回显原始提示词或凭据。 */
 export function describeAgyFailure(code: number | null, detailText: string): string {
+  return classifyAgyFailure(code, detailText).message;
+}
+
+/** 用固定错误类型标记仅适用于只读调用的临时中断，避免按翻译后的报错文本判断。 */
+function classifyAgyFailure(code: number | null, detailText: string): AgyCliError {
   if (/not logged in|login required|unauthenticated|unauthori[sz]ed|\b401\b|invalid (?:api key|credentials)|token (?:has )?expired|oauth/i.test(detailText)) {
-    return "AGY CLI 未登录或凭据已失效，请在服务器上运行 agy login";
+    return new AgyCliError("AGY CLI 未登录或凭据已失效，请在服务器上运行 agy login");
   }
-  if (/print_timeout|deadline_exceeded|timed out|timeout/i.test(detailText)) {
-    return "AGY CLI 任务执行超时";
-  }
+  if (/\b403\b|access denied|permission denied|forbidden|not authorized/i.test(detailText))
+    return new AgyCliError("AGY CLI 无权执行此任务，请核对账号和沙箱权限");
   if (/\b429\b|resource_exhausted|rate limit|usage limit|quota/i.test(detailText)) {
-    return "AGY CLI 调用额度受限（HTTP 429），请稍后重试";
+    return new AgyCliError("AGY CLI 调用额度受限（HTTP 429），请稍后重试");
   }
   if (/plan model not specified|invalid model|unknown model|model not found/i.test(detailText)) {
-    return "AGY CLI 模型配置无效，请检查 AGY_CLI_MODEL 或运行 agy models 核对";
+    return new AgyCliError("AGY CLI 模型配置无效，请检查 AGY_CLI_MODEL 或运行 agy models 核对");
+  }
+  if (/print_timeout|deadline_exceeded|timed out|timeout/i.test(detailText)) {
+    return new AgyCliError("AGY CLI 任务执行超时", true);
   }
   if (/\b(?:502|503|504)\b|service unavailable|bad gateway|unavailable/i.test(detailText)) {
-    return "AGY CLI 上游服务暂不可用（HTTP 503）";
+    return new AgyCliError("AGY CLI 上游服务暂不可用（HTTP 503）");
   }
-  return "AGY CLI 任务未成功完成（退出码 " + (code ?? "无") + "）";
+  return new AgyCliError("AGY CLI 任务未成功完成（退出码 " + (code ?? "无") + "）", code === 3);
 }
 
 /** 解析 `agy --output-format json` 标准输出信封，优先提取结构化 `structured_output`。 */
@@ -343,7 +351,7 @@ export function parseAgyJsonOutput(
     throw new AgyCliError("AGY CLI 返回内容过长");
   }
   const trimmed = stdout.trim();
-  if (!trimmed) throw new AgyCliError("AGY CLI 返回了空结果");
+  if (!trimmed) throw new AgyCliError("AGY CLI 返回了空结果", true);
 
   const obj = parseJsonObjectFromStdout(trimmed);
   const looksLikeEnvelope =
@@ -363,7 +371,7 @@ export function parseAgyJsonOutput(
     }
     const env = parsed.data;
     if (env.status && env.status.toUpperCase() !== "SUCCESS") {
-      throw new AgyCliError(describeAgyFailure(null, `${env.error ?? ""} ${env.finished_reason ?? ""}`));
+      throw classifyAgyFailure(null, `${env.error ?? ""} ${env.finished_reason ?? ""}`);
     }
     const conversationId = (env.conversation_id ?? env.session_id ?? "").trim();
 
@@ -387,12 +395,12 @@ export function parseAgyJsonOutput(
       }
     }
 
-    if (!text.trim()) throw new AgyCliError("AGY CLI 返回了空结果");
+    if (!text.trim()) throw new AgyCliError("AGY CLI 返回了空结果", true);
     return { text: text.trim(), conversationId };
   }
 
   const fallback = hasSchema ? (extractLastValidJson(trimmed) ?? stripCodeFence(trimmed)) : stripCodeFence(trimmed);
-  if (!fallback) throw new AgyCliError("AGY CLI 返回了空结果");
+  if (!fallback) throw new AgyCliError("AGY CLI 返回了空结果", true);
   return { text: fallback, conversationId: "" };
 }
 
@@ -512,7 +520,7 @@ function execAgy(
       const envObj = parseJsonObjectFromStdout(stdout);
       const envError = typeof envObj?.error === "string" ? envObj.error : "";
       const envReason = typeof envObj?.finished_reason === "string" ? envObj.finished_reason : "";
-      finish(new AgyCliError(describeAgyFailure(code, `${envError} ${envReason} ${stderrTail}`)));
+      finish(classifyAgyFailure(code, `${envError} ${envReason} ${stderrTail}`));
     });
 
     child.stdin?.on("error", () => undefined);
@@ -637,7 +645,7 @@ export async function runAgyCliTask(
     return { text: parsed.text, runId, engine };
   } catch (error) {
     if (signal?.aborted) throw new AgyCliError("AGY CLI 任务已取消");
-    if (timeout.aborted) throw new AgyCliError("AGY CLI 任务执行超时");
+    if (timeout.aborted) throw new AgyCliError("AGY CLI 任务执行超时", true);
     if (error instanceof AgyCliError) throw error;
     throw new AgyCliError("AGY CLI 任务结果无法读取");
   } finally {

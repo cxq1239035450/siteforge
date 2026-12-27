@@ -236,6 +236,7 @@ export interface SiteSkillQualitySummary {
 
 export interface TenantSiteItem {
   forge_candidate?: string;
+  forge_provider?: ForgeProvider;
   forge_visual_score?: number;
   slug: string;
   name: string;
@@ -322,9 +323,13 @@ export type CreateSiteFromDossierInput = z.infer<
 
 const HexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 
+export const ForgeProviderSchema = z.enum(["codex-cli", "agy-cli"]);
+export type ForgeProvider = z.infer<typeof ForgeProviderSchema>;
+
 /** 基于已核对的公司资料草稿与模板站点建站；只缺品牌名称与公司全称时拒绝，其余缺失项生成待补充资料。 */
 export const CreateSiteFromMaterialsInputSchema = z.object({
   build_track: z.enum(["standard", "forge"]).optional(),
+  forge_provider: ForgeProviderSchema.optional(),
   slug: CreateSiteFromDossierInputSchema.shape.slug,
   domain: z.string().url(),
   locales: z.array(z.enum(["en", "zh", "vi"])).min(1),
@@ -345,6 +350,65 @@ export const CreateSiteFromMaterialsInputSchema = z.object({
 export type CreateSiteFromMaterialsInput = z.infer<
   typeof CreateSiteFromMaterialsInputSchema
 >;
+
+/** 仅接受内置示例或当前已验证候选，绝不接受文件路径和任意历史任务号。 */
+export const ForgeVersionRefSchema = z.object({
+  slug: CreateSiteFromDossierInputSchema.shape.slug.max(150),
+  run_id: z.string().uuid(),
+}).strict();
+export type ForgeVersionRef = z.infer<typeof ForgeVersionRefSchema>;
+
+export const ForgeInputSourceSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("velaire") }).strict(),
+  ForgeVersionRefSchema.extend({ kind: z.literal("candidate") }).strict(),
+]);
+export type ForgeInputSource = z.infer<typeof ForgeInputSourceSchema>;
+
+export interface ForgePreparedInput {
+  input: CreateSiteFromMaterialsInput;
+  provider?: ForgeProvider;
+  suggested_slugs: Record<ForgeProvider, string>;
+  media_count: number;
+  expires_at?: string;
+}
+
+export const ForgeComparisonRequestSchema = z.object({ left: ForgeVersionRefSchema, right: ForgeVersionRefSchema }).strict();
+export type ForgeComparisonRequest = z.infer<typeof ForgeComparisonRequestSchema>;
+
+export interface ForgeComparisonSite extends ForgeVersionRef {
+  provider?: ForgeProvider;
+  locale: string;
+  routes: string[];
+  captured_routes: string[];
+  visual_score?: number;
+  visits?: number;
+  submissions?: number;
+  duration_ms?: number;
+  repair_rounds?: number;
+  recovered_calls?: number;
+  response_time_checked: boolean;
+  unsupported_response_time: boolean;
+}
+
+const CapturedPageSchema = ForgeVersionRefSchema.extend({ route: z.string().min(1).max(480) }).strict();
+export const ForgeCaptureRequestSchema = z.object({
+  left: CapturedPageSchema, right: CapturedPageSchema, device: z.enum(["desktop", "mobile"]),
+}).strict();
+export type ForgeCaptureRequest = z.infer<typeof ForgeCaptureRequestSchema>;
+
+export interface ForgeCapturePair {
+  left: string;
+  right: string;
+}
+
+export interface ForgeComparison {
+  left: ForgeComparisonSite;
+  right: ForgeComparisonSite;
+  same_dossier: boolean;
+  same_media: boolean;
+  same_brief: boolean | null;
+  same_materials: boolean | null;
+}
 
 export interface MaterialFileReport {
   name: string;
@@ -1297,6 +1361,7 @@ export type SiteBuildRunRecord = SiteBuildRun;
 /** 建站提交、执行和候选发布共用的最小公开信息，原件与检查点留在站点目录。 */
 export const BuildTaskInfoSchema = z.object({
   mode: z.enum(["create", "replan", "rebuild", "forge", "forge-edit", "block-forge"]),
+  provider: ForgeProviderSchema.optional(),
   parent: z.string().uuid().optional(),
   from: BuildRoleIdEnum.optional(),
   outcome: z.enum(["deliverable", "blocked"]).optional(),
@@ -1749,6 +1814,7 @@ export interface ForgeEditResponse {
 }
 export interface ForgeWorkspace {
   run_id: string;
+  provider?: ForgeProvider;
   approved_export?: string;
   can_undo: boolean;
   active: TaskItem | null;
@@ -1758,6 +1824,9 @@ export interface ForgeWorkspace {
 export interface ForgeRuntimeStatus {
   agy: boolean;
   codex: boolean;
+  default_provider?: ForgeProvider;
+  providers?: ForgeProvider[];
+  logins?: Partial<Record<ForgeProvider, "ok" | "error" | "unchecked">>;
   database: boolean;
   redis: boolean;
   workers: number | null;

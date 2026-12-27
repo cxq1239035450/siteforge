@@ -307,7 +307,10 @@ describe("本机 AGY CLI 适配器与统一路由", () => {
 
   it.each([
     ["Error: 401 Unauthorized: token expired", "未登录"],
+    ["403 Permission denied, timeout", "无权执行"],
+    ["401 Unauthorized: timeout", "未登录"],
     ["stream error: 429 Too Many Requests, quota exhausted", "HTTP 429"],
+    ["deadline_exceeded", "超时"],
     ["plan model not specified", "模型配置无效"],
     ["503 Service Unavailable", "HTTP 503"],
     ["unexpected panic", "退出码 3"],
@@ -323,6 +326,7 @@ describe("本机 AGY CLI 适配器与统一路由", () => {
     expect(error).toBeInstanceOf(AgyCliError);
     expect(error).toBeInstanceOf(AgentError);
     expect((error as Error).message).toContain(expectedMsg);
+    expect((error as AgyCliError).retryReadOnly).toBe(["退出码 3", "超时"].includes(expectedMsg));
     expect((error as Error).message).not.toContain("私有段落");
     expect(existsSync(tempDir)).toBe(false);
   });

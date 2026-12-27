@@ -12,6 +12,7 @@ const cp = vi.hoisted(() => ({ spawn: vi.fn() }));
 vi.mock("node:child_process", async load => ({ ...(await load<typeof import("node:child_process")>()), spawn: cp.spawn }));
 
 import { agentRevisionSettings, getAgentStatus } from "../packages/adapters/src/agent";
+import { forgeProviders, withConfiguredForge } from "../apps/platform/src/lib/forge-providers";
 import { applyForgeSourceFiles, generateForgeSourceFiles } from "../packages/adapters/src/forge-source";
 import { runAgyWorkspaceForge } from "../packages/adapters/src/agy-forge";
 import { buildCodexForgeArgs, runCodexWorkspaceForge } from "../packages/adapters/src/codex-forge";
@@ -44,6 +45,27 @@ afterEach(() => {
 });
 
 describe("本机 CLI 源码模式", () => {
+  it("两个引擎并发提交和异常结束均保持任务隔离，不改变服务默认值", async () => {
+    vi.stubEnv("AGENT_PROVIDER", "codex-cli");
+    vi.stubEnv("AGY_FORGE_MODEL", "model-a");
+    vi.stubEnv("CODEX_FORGE_MODEL", "model-c");
+    expect(forgeProviders()).toEqual(["codex-cli", "agy-cli"]);
+    const results = await Promise.all(["agy-cli", "codex-cli", "agy-cli"].map(async (key) =>
+      withConfiguredForge(key === "agy-cli" ? key : "codex-cli", async () => {
+        await new Promise(resolve => setTimeout(resolve, key === "agy-cli" ? 2 : 1));
+        expect(process.env.AGENT_PROVIDER).toBe("codex-cli");
+        expect(agentRevisionSettings(true)).toContain(key === "agy-cli" ? "model-a" : "model-c");
+        return getAgentStatus().provider;
+      })));
+    expect(results).toEqual(["agy-cli", "codex-cli", "agy-cli"]);
+    expect(() => withConfiguredForge("agy-cli", () => { throw new Error("cancelled"); })).toThrow("cancelled");
+    expect(getAgentStatus().provider).toBe("codex-cli");
+    vi.stubEnv("AGY_CLI_BIN", "");
+    expect(() => withConfiguredForge("agy-cli", () => getAgentStatus())).toThrow("不可用");
+    vi.stubEnv("AGENT_PROVIDER", "mastra");
+    expect(forgeProviders()).toEqual([]);
+    expect(cp.spawn).not.toHaveBeenCalled();
+  });
   it("Codex 结构化写入使用只读沙箱、独立参数与临时目录", async () => {
     vi.stubEnv("AGENT_PROVIDER", "codex-cli");
     vi.stubEnv("CODEX_FORGE_MODEL", "test-codex");

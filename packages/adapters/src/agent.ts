@@ -2,6 +2,7 @@
  * @file 解析 Agent 统一入口
  * @description 按 AGENT_PROVIDER 显式选择本机 Codex CLI、AGY CLI 或 Mastra，失败时不跨引擎重试。
  */
+import { selectedAgentProvider } from "./forge-provider";
 import { AgentError } from "./agent-error";
 import {
   getAgyCliStatus,
@@ -14,6 +15,7 @@ import { getCodexCliStatus, probeCodexCli, runCodexCliTask } from "./codex-cli";
 import { getMastraStatus, mastraSupportsVision, runMastraTask } from "./mastra";
 
 export { AgentError };
+export { withForgeProvider } from "./forge-provider";
 export type AgentImageInput = AgyImageInput;
 
 export interface AgentStatus {
@@ -52,7 +54,7 @@ export interface AgentResult {
 
 /** 判断是否应使用本机 Codex 的登录和沙箱。 */
 export function isCodexCliProviderSelected(): boolean {
-  return process.env.AGENT_PROVIDER?.trim() === "codex-cli";
+  return selectedAgentProvider() === "codex-cli";
 }
 
 /** 只报告所选 Agent 的本地配置状态，不发起模型调用。 */
@@ -83,7 +85,7 @@ export function agentSupportsImages(): boolean {
 
 /** 汇总脱敏的 LLM 与多模态视觉配置自检清单，绝不返回任何密钥、路径或环境变量原文。 */
 export function getAgentCapabilityDiagnostics(): AgentCapabilityDiagnostics {
-  const rawProvider = process.env.AGENT_PROVIDER?.trim() || "disabled";
+  const rawProvider = selectedAgentProvider() || "disabled";
   const status = getAgentStatus();
   const visionSupported = agentSupportsImages();
   const cli = isCodexCliProviderSelected() ? "Codex CLI" : isAgyCliProviderSelected() ? "AGY CLI" : "";
