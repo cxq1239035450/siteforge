@@ -1,13 +1,45 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useState, type CSSProperties } from "react";
 import Image from "next/image";
 
-export type Picture = { src: string; alt: string; width: number; height: number };
+export type Picture = {
+  src: string;
+  alt: string;
+  width: number;
+  height: number;
+  mediaRole?: "cutout" | "scene" | "diagram" | "hero";
+  focalPoint?: string;
+};
 export type Item = {
   name: string; sku?: string; summary?: string; categoryName?: string; href: string; image?: Picture;
   keyFacts: { label: string; value: string }[];
 };
+
+const SAFE_FOCAL_POINT_RE =
+  /^(?:left|right|top|bottom|center|\d{1,3}(?:\.\d+)?%)(?:\s+(?:left|right|top|bottom|center|\d{1,3}(?:\.\d+)?%))?$/i;
+
+/** 根据图片纵横比、媒体角色与焦点坐标推导选款卡片图片属性，避免竖图服饰被强制压缩留白边或裁切畸变。 */
+function resolveFinderImageMeta(image: Picture): {
+  orientation: "portrait" | "landscape" | "square";
+  style?: CSSProperties;
+} {
+  const isPortrait = image.height > image.width;
+  const orientation = isPortrait ? "portrait" : image.height === image.width ? "square" : "landscape";
+  const style: CSSProperties = {};
+  if (image.mediaRole === "cutout" || image.mediaRole === "diagram") {
+    style.objectFit = "contain";
+  } else if (isPortrait && image.width > 0 && image.height > 0) {
+    const intrinsic = image.width / image.height;
+    if (Math.abs(0.75 / intrinsic - 1) > 0.04) {
+      style.aspectRatio = `${image.width} / ${image.height}`;
+    }
+  }
+  if (typeof image.focalPoint === "string" && SAFE_FOCAL_POINT_RE.test(image.focalPoint.trim())) {
+    style.objectPosition = image.focalPoint.trim();
+  }
+  return { orientation, style: Object.keys(style).length > 0 ? style : undefined };
+}
 
 /** 以产品链接为稳定标识，跨搜索和分类切换保留本页对比项。 */
 export function Finder({ items, zh, heading, intro, categoryPage, catalogOnly, primary }: {
@@ -62,9 +94,12 @@ export function Finder({ items, zh, heading, intro, categoryPage, catalogOnly, p
     <div className="ed-products">{shown.map((p, index) => {
       const chosen = selected.includes(p.href);
       const eager = categoryPage && index === 0;
+      const imgMeta = p.image ? resolveFinderImageMeta(p.image) : undefined;
       return <article className="sf-product-card ed-item" key={p.href}>
         <a href={p.href}>
-          {p.image && <Image className="ed-style-photo" {...p.image} sizes="(max-width:600px) 90vw, (max-width:1199px) 45vw, 22vw"
+          {p.image && <Image className="ed-style-photo" src={p.image.src} alt={p.image.alt} width={p.image.width} height={p.image.height}
+            data-orientation={imgMeta?.orientation} data-media-role={p.image.mediaRole} style={imgMeta?.style}
+            sizes="(max-width:600px) 90vw, (max-width:1199px) 45vw, 22vw"
             unoptimized={!/^\/(?:sites\/[a-z0-9-]+\/)?media\//.test(p.image.src)}
             loading={eager ? "eager" : "lazy"} fetchPriority={eager ? "high" : undefined} />}
           <small>{p.sku || (zh ? "系列参考" : "Collection")}</small>

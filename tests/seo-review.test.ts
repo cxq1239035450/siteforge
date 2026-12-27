@@ -7,7 +7,7 @@ import { SeoGeoAuditor } from "@siteforge/seo-geo";
 
 describe("SEO 与 GEO 检查范围", () => {
   const audit = new SeoGeoAuditor();
-  const dossier = EnterpriseDossierSchema.parse(JSON.parse(readFileSync("workspaces/demo-industrial/dossier/dossier.json", "utf8")));
+  const dossier = EnterpriseDossierSchema.parse(JSON.parse(readFileSync("tests/fixtures/workspaces/demo-industrial/dossier/dossier.json", "utf8")));
 
   it("档案不虚报页面数，空站及默认语言错误均阻断", async () => {
     const before = audit.auditDossierReadiness(dossier);

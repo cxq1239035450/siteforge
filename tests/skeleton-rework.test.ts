@@ -77,7 +77,7 @@ describe("低分换骨架返工", () => {
     expect(skeleton.chosen_by).toBe("rework");
     expect(skeleton.switches).toEqual([{ round: 1, from: scoring.first, to: skeleton.chosen, outcome: "improved" }]);
     expect(skeleton.trials.filter((t) => t.adopted)).toEqual([expect.objectContaining({ id: skeleton.chosen, score: 90 })]);
-    expect(run.rework[0]).toMatchObject({ outcome: "improved", dispatched: [{ role: "ia-cro-planner-agent", actions: ["skeleton:" + skeleton.chosen] }] });
+    expect(run.rework[0]).toMatchObject({ outcome: "improved", dispatched: [{ role: "site-architect-agent", actions: ["skeleton:" + skeleton.chosen] }] });
     expect(run.rework.length).toBeLessThanOrEqual(2);
   });
 

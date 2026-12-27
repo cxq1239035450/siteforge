@@ -66,6 +66,7 @@ export function buildFiles(root: string, slug: string, id: string) {
     dir, source, candidate,
     upload: join(dir, "upload"),
     journal: join(dir, "journal.json"), result: join(dir, "run.json"),
+    previewReady: join(dir, "preview-ready.json"),
     validation: join(dir, "validation.json"),
     checkpoint: (n: number) => join(dir, "step-" + n + ".json"),
   };

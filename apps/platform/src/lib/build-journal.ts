@@ -72,8 +72,11 @@ export class BuildJournal {
     this.resumeFrom = parent ? buildFiles(workspaceRoot, slug, parent) : undefined;
     this.prefix = from ? roles.findIndex(item => item.role === from) : roles.length;
     this.total = roles.length;
+    const mediaIdx = roles.findIndex(
+      (item) => item.role === "media-art-director-agent" || item.role === "media-curator-agent"
+    );
     this.stages = {
-      media: roles.findIndex(item => item.role === "media-curator-agent") + 1,
+      media: mediaIdx + 1,
       forge: roles.findIndex(item => item.role === "ui-forge-agent") + 1,
     };
     if (this.prefix < 0 || (from && !parent)) throw new AdminHttpError(409, "重跑需要有效的历史编号和职责");

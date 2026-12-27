@@ -496,6 +496,19 @@ function imageSize(file: string) {
   return ext === ".png" ? inspectPngDimensions(buf) : ext === ".webp" ? inspectWebpDimensions(buf) : inspectJpegDimensions(buf);
 }
 
+/** 为新增产品参数生成不与现有规格键冲突的稳定标识（非 ASCII 标签回退为 spec，冲突时按 _2、_3 递增）。 */
+function allocateUniqueSpecKey(labelEn: string, usedKeys: Set<string>): string {
+  const base = labelEn.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "spec";
+  let candidate = base;
+  let suffix = 2;
+  while (usedKeys.has(candidate.toLowerCase())) {
+    candidate = `${base}_${suffix}`;
+    suffix += 1;
+  }
+  usedKeys.add(candidate.toLowerCase());
+  return candidate;
+}
+
 /** 写入前备份当前档案，只保留最近若干份。 */
 function backupDossier(dossierFile: string, artifactsDir: string): string {
   const dir = join(artifactsDir, BACKUP_DIR);
@@ -565,18 +578,34 @@ export async function saveProfileFacts(slug: string, body: ProfileFactSaveReques
         }
       }
       if (fact.photo) {
-        const file = join(paths.rawMediaDir, fact.photo.path.replace(/^\/media\//, ""));
-        const size = existsSync(file) ? imageSize(file) : null;
+        const filename = fact.photo.path.replace(/^\/media\//, "");
+        const candidateFile = [join(paths.rawMediaDir, filename), join(paths.sitePublicMediaDir, filename)].find((f) =>
+          existsSync(f)
+        );
+        const size = candidateFile ? imageSize(candidateFile) : null;
         if (!size) throw new AdminHttpError(400, `产品「${product.sku ?? product.slug}」的图片不存在或无法读取`);
-        product.mediaAssets = [{ path: fact.photo.path, alt: product.names, width: size.width, height: size.height, isHero: true, verifiedSource: fact.photo.source }];
+        const primaryAsset = {
+          path: fact.photo.path,
+          alt: product.names,
+          width: size.width,
+          height: size.height,
+          isHero: true,
+          verifiedSource: fact.photo.source,
+        };
+        const secondaryAssets = product.mediaAssets
+          .filter((asset) => asset.path !== fact.photo!.path)
+          .map((asset) => (asset.isHero ? { ...asset, isHero: false } : asset));
+        product.mediaAssets = [primaryAsset, ...secondaryAssets];
+        resolved.add(`products.${product.slug}.mediaAssets`);
         const ai = suggested?.photo?.path === fact.photo.path && suggested.photo.source === fact.photo.source;
         fields.push({ target: `products.${product.slug}.photo`, origin: ai ? "ai" : "manual", source: fact.photo.source });
       }
       if (fact.specs?.length) {
+        const usedSpecKeys = new Set(product.specs.map((spec) => spec.key.trim().toLowerCase()));
         product.specs = [
           ...product.specs,
           ...fact.specs.map((s) => ({
-            key: s.label_en.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "spec",
+            key: allocateUniqueSpecKey(s.label_en, usedSpecKeys),
             label: localized(dossier.locales, s.label_zh, s.label_en),
             value: s.value,
             ...(s.unit ? { unit: s.unit } : {}),

@@ -607,7 +607,7 @@ describe("多行业内容丰满度、视觉区块编排与内嵌图片提取", (
       expect(created.skill_quality).toBeDefined();
       expect(created.skill_quality?.total_score).toBeLessThan(100);
       expect(created.skill_quality?.deliverable).toBe(false);
-      expect(created.skill_quality?.applied_preset).toBe("athletic-craft");
+      expect(created.skill_quality?.applied_preset).toBe("kinfolk-textile-atelier");
       expect(created.skill_quality?.generated_visuals_count).toBeGreaterThanOrEqual(2);
 
       const savedDossier = loadTenantDossier("hongda-sport");
@@ -698,7 +698,7 @@ describe("多行业内容丰满度、视觉区块编排与内嵌图片提取", (
       );
 
       expect(createdZipSite.skill_quality?.deliverable).toBe(false);
-      expect(createdZipSite.skill_quality?.applied_preset).toBe("cleanroom-hvac");
+      expect(createdZipSite.skill_quality?.applied_preset).toBe("cleanroom-clinical-studio");
       expect(createdZipSite.skill_quality?.real_photos_count).toBeGreaterThanOrEqual(1);
       const ruikeDossier = loadTenantDossier("ruike-filter");
       expect(ruikeDossier.products[0].mediaAssets[0]?.path).toMatch(/\.jpg$/);

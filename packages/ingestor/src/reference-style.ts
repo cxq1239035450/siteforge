@@ -79,17 +79,17 @@ export const SECTION_KEYWORD_MAP: Array<{ section: SectionPattern; pattern: RegE
   { section: "contact", pattern: /\b(?:contact|inquiry|enquiry|rfq|quote|get in touch|request|form)\b|联系|询盘|询价|报价|留言/i, blockType: "RfqInquiryFormBlock" },
   { section: "comparison", pattern: /\b(?:compar\w*|vs|versus|model selection|selector)\b|对比|比较|选型/i, blockType: "ComparisonMatrixBlock" },
   { section: "specs", pattern: /\b(?:specs?|specifications?|parameters?|datasheet|technical data|tolerances?)\b|参数|规格|技术指标/i, blockType: "ProductSpecTableBlock" },
-  { section: "testimonials", pattern: /\b(?:testimonials?|reviews?|what (?:our )?(?:clients|customers) say|feedback)\b|客户评价|客户心声|口碑|评价/i, blockType: null },
-  { section: "process", pattern: /\b(?:process|steps?|workflow|how it works|procedure)\b|流程|步骤|工艺/i, blockType: null },
+  { section: "testimonials", pattern: /\b(?:testimonials?|reviews?|what (?:our )?(?:clients|customers) say|feedback)\b|客户评价|客户心声|口碑|评价/i, blockType: "TestimonialsBlock" },
+  { section: "process", pattern: /\b(?:process|steps?|workflow|how it works|procedure)\b|流程|步骤|工艺/i, blockType: "ProcessTimelineBlock" },
   { section: "certifications", pattern: /\b(?:certificates?|certifications?|certified|iso\s?\d+|honou?rs?|patents?)\b|认证|证书|资质|荣誉|专利/i, blockType: "FactoryProofGalleryBlock" },
   { section: "stats", pattern: /\b(?:stats|statistics|numbers|counters?|achievements|metrics|kpis?)\b|数据|数字/i, blockType: "HeroMetricsBlock" },
   { section: "features", pattern: /\b(?:features?|advantages?|why (?:choose|us)|benefits?|services?|strengths?|highlights?|technolog(?:y|ies)|innovations?)\b|优势|特点|特色|为什么选择|服务|技术|创新/i, blockType: "FeatureHighlightsBlock" },
-  { section: "cases", pattern: /\b(?:cases?|case studies|projects?|portfolio|applications?|success stor(?:y|ies)|customer stor(?:y|ies)|references)\b|案例|项目|应用/i, blockType: null },
+  { section: "cases", pattern: /\b(?:cases?|case studies|projects?|portfolio|applications?|success stor(?:y|ies)|customer stor(?:y|ies)|references)\b|案例|项目|应用/i, blockType: "CaseStudiesBlock" },
   { section: "products", pattern: /\b(?:products?|categor\w*|catalog\w*|series|lineup|collections?|solutions?|machines?|systems|equipment|portfolio)\b|产品|系列|分类|设备|系统/i, blockType: "CategoryMatrixBlock" },
   { section: "about", pattern: /\b(?:about|who we are|company|factory|our story|profile|workshop|at a glance|worldwide|locations?|global presence|sustainability|careers?|history|mission)\b|关于|简介|工厂|实力|全球|可持续|招聘/i, blockType: "FactoryProofGalleryBlock" },
-  { section: "logos", pattern: /\b(?:partners?|clients?|logos?|brands?|trusted by)\b|合作伙伴|客户|品牌/i, blockType: null },
+  { section: "logos", pattern: /\b(?:partners?|clients?|logos?|brands?|trusted by)\b|合作伙伴|客户|品牌/i, blockType: "BrandLogoWallBlock" },
   { section: "news", pattern: /\b(?:news|newsroom|blog|articles?|insights|press|events?|exhibitions?|trade fairs?|publications?|reports|stories|topics|media)\b|新闻|资讯|动态|博客|展会|媒体/i, blockType: null },
-  { section: "video", pattern: /\b(?:video|watch)\b|视频/i, blockType: null },
+  { section: "video", pattern: /\b(?:video|watch)\b|视频/i, blockType: "MediaStoryBlock" },
 ];
 
 /** 区块类别与核心区块、锻造建议名的对应关系。 */
@@ -104,12 +104,12 @@ export const SECTION_PATTERN_BLOCKS: Record<SectionPattern, { blockType: CoreBlo
   certifications: { blockType: "FactoryProofGalleryBlock", suggestedBlockName: "FactoryProofGalleryBlock" },
   faq: { blockType: "BuyerFaqAccordionBlock", suggestedBlockName: "BuyerFaqAccordionBlock" },
   contact: { blockType: "RfqInquiryFormBlock", suggestedBlockName: "RfqInquiryFormBlock" },
-  process: { blockType: null, suggestedBlockName: "ProcessStepsBlock" },
-  cases: { blockType: null, suggestedBlockName: "CaseStudiesBlock" },
-  testimonials: { blockType: null, suggestedBlockName: "TestimonialsBlock" },
-  logos: { blockType: null, suggestedBlockName: "LogoWallBlock" },
+  process: { blockType: "ProcessTimelineBlock", suggestedBlockName: "ProcessTimelineBlock" },
+  cases: { blockType: "CaseStudiesBlock", suggestedBlockName: "CaseStudiesBlock" },
+  testimonials: { blockType: "TestimonialsBlock", suggestedBlockName: "TestimonialsBlock" },
+  logos: { blockType: "BrandLogoWallBlock", suggestedBlockName: "BrandLogoWallBlock" },
   news: { blockType: null, suggestedBlockName: "NewsListBlock" },
-  video: { blockType: null, suggestedBlockName: "VideoShowcaseBlock" },
+  video: { blockType: "MediaStoryBlock", suggestedBlockName: "MediaStoryBlock" },
   other: { blockType: null, suggestedBlockName: "CustomSectionBlock" },
 };
 
@@ -1300,6 +1300,45 @@ export function analyzeReferencePage(html: string, cssTexts: string[] = []): Ref
     } else if (surfaceHsl.h >= 20 && surfaceHsl.h <= 55 && surfaceHsl.s >= 0.12 && surfaceHsl.l >= 0.88) {
       tokens.surfaceMood = "warm-editorial";
       tokenSources.surfaceMood = "inferred-surface";
+    }
+  }
+
+  // 根据参考站页眉与页脚结构特征推导多骨架壳体布局（仅在识别出明确信号时设置）。
+  const headerNode = root.querySelector("header, [role=banner], .header, #header");
+  if (headerNode) {
+    const hHtml = headerNode.innerHTML.toLowerCase();
+    const hasTopUtility =
+      Boolean(headerNode.querySelector("[class*=top-bar], [class*=topbar], [class*=utility]")) ||
+      (/(?:mailto:|tel:|whatsapp)/i.test(hHtml) && headerNode.querySelectorAll("nav").length >= 1);
+    const hasCenteredBrand =
+      /\b(?:justify-center|text-center|logo-center|centered)\b/i.test(attrSignal(headerNode));
+    if (hasTopUtility) {
+      tokens.headerLayout = "utility-industrial";
+      tokenSources.headerLayout = "markup";
+    } else if (hasCenteredBrand || tokens.typographyMood === "editorial-serif") {
+      tokens.headerLayout = "centered-editorial";
+      tokenSources.headerLayout = "markup";
+    } else if (tokens.surfaceMood === "dark-tech") {
+      tokens.headerLayout = "split-enterprise";
+      tokenSources.headerLayout = "inferred-surface";
+    } else if (tokens.headerStyle === "light" && tokens.radius === "round") {
+      tokens.headerLayout = "clean-floating";
+      tokenSources.headerLayout = "inferred-radius";
+    }
+  }
+  const footerNode = root.querySelector("footer, [role=contentinfo], .footer, #footer");
+  if (footerNode) {
+    const footerCols = footerNode.querySelectorAll("ul, [class*=col]").length;
+    const hasFooterCta = Boolean(footerNode.querySelector("a[class*=btn], button, [class*=cta]"));
+    if (hasFooterCta) {
+      tokens.footerLayout = "cta-banded";
+      tokenSources.footerLayout = "markup";
+    } else if (footerCols >= 4) {
+      tokens.footerLayout = "enterprise-4col";
+      tokenSources.footerLayout = "markup";
+    } else if (tokens.typographyMood === "editorial-serif" || footerCols <= 1) {
+      tokens.footerLayout = "minimal-editorial";
+      tokenSources.footerLayout = "markup";
     }
   }
 

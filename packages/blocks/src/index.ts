@@ -1,4 +1,7 @@
 import { z } from "zod";
+import { BlockLocalStyleSchema, type BlockLocalStyle } from "@siteforge/contracts";
+
+export { BlockLocalStyleSchema, type BlockLocalStyle };
 
 /**
  * @siteforge/blocks
@@ -12,6 +15,22 @@ export const BlockMediaImageSchema = z.object({
   alt: z.string(),
   width: z.number(),
   height: z.number(),
+  mediaRole: z.enum(["cutout", "scene", "diagram", "hero"]).optional(),
+  focalPoint: z.string().trim().min(1).max(40).optional(),
+});
+
+/** Hero 首屏轮播单帧 Banner 协议（支持语种无关稳定 slideKey）。 */
+export const HeroCarouselSlideSchema = z.object({
+  id: z.string(),
+  slideKey: z.string().min(1).max(80).optional(),
+  eyebrow: z.string().optional(),
+  headline: z.string(),
+  subheadline: z.string().optional(),
+  ctaLabel: z.string(),
+  ctaHref: z.string(),
+  secondaryCtaLabel: z.string().optional(),
+  secondaryCtaHref: z.string().optional(),
+  image: BlockMediaImageSchema.optional(),
 });
 
 export const HeroMetricsBlockPropsSchema = z.object({
@@ -34,9 +53,14 @@ export const HeroMetricsBlockPropsSchema = z.object({
     count: z.number().int().positive(),
   })).max(4).optional(),
   heroImage: BlockMediaImageSchema.optional(),
+  slides: z.array(HeroCarouselSlideSchema).max(6).optional(),
   galleryImages: z.array(BlockMediaImageSchema).optional(),
   spotlightTitle: z.string().optional(),
   highlights: z.array(z.string()).optional(),
+  showMetrics: z.boolean().optional(),
+  showSpotlight: z.boolean().optional(),
+  carouselMode: z.enum(["auto", "on", "off"]).optional(),
+  carouselIntervalMs: z.number().int().min(4000).max(12000).optional(),
   metrics: z.array(
     z.object({
       label: z.string(),
@@ -70,6 +94,17 @@ export const ProductShowcaseGridBlockPropsSchema = z.object({
   heading: z.string(),
   subheading: z.string().optional(),
   ctaLabel: z.string().optional(),
+  filterPlaceholder: z.string().optional(),
+  siblingCategories: z
+    .array(
+      z.object({
+        name: z.string(),
+        href: z.string(),
+        count: z.number().int().nonnegative(),
+        active: z.boolean().optional(),
+      })
+    )
+    .optional(),
   products: z.array(
     z.object({
       slug: z.string(),
@@ -157,6 +192,26 @@ export const ProductSpecTableBlockPropsSchema = z.object({
       source: z.string(),
     })
     .optional(),
+  relatedProducts: z
+    .array(
+      z.object({
+        slug: z.string(),
+        sku: z.string().optional(),
+        name: z.string(),
+        summary: z.string(),
+        href: z.string(),
+        image: BlockMediaImageSchema.optional(),
+        keyFacts: z
+          .array(
+            z.object({
+              label: z.string(),
+              value: z.string(),
+            })
+          )
+          .optional(),
+      })
+    )
+    .optional(),
   /** 资料尚未提供参数时显示的「待补充」提示。 */
   pendingLabel: z.string().optional(),
 });
@@ -237,6 +292,8 @@ export const RfqInquiryFormBlockPropsSchema = z.object({
   whatsapp: z.string().optional(),
   emailLabel: z.string().optional(),
   phoneLabel: z.string().optional(),
+  checklistTitle: z.string().optional(),
+  checklistItems: z.array(z.string()).optional(),
   formLabels: z
     .object({
       requirementsLabel: z.string().optional(),
@@ -285,13 +342,223 @@ export const TopicIndexBlockPropsSchema = z.object({
     .min(1),
 });
 
+/** 行业工程案例展示区块：只渲染带 verifiedSource 的真实客户项目与量化结果。 */
+export const CaseStudiesBlockPropsSchema = z.object({
+  eyebrow: z.string().optional(),
+  heading: z.string(),
+  subheading: z.string().optional(),
+  items: z
+    .array(
+      z.object({
+        id: z.string(),
+        title: z.string(),
+        industry: z.string(),
+        summary: z.string(),
+        outcome: z.string(),
+        metrics: z.array(z.object({ label: z.string(), value: z.string() })).optional(),
+        image: BlockMediaImageSchema.optional(),
+        href: z.string().optional(),
+        verifiedSource: z.string(),
+      })
+    )
+    .min(1),
+});
+
+/** 技术型录、CAD 图纸与资质证书下载中心区块。 */
+export const ResourceDownloadsBlockPropsSchema = z.object({
+  eyebrow: z.string().optional(),
+  heading: z.string(),
+  subheading: z.string().optional(),
+  downloadLabel: z.string().optional(),
+  items: z
+    .array(
+      z.object({
+        id: z.string(),
+        title: z.string(),
+        category: z.enum(["catalog", "datasheet", "cad", "certificate", "manual"]),
+        format: z.string(),
+        sizeLabel: z.string().optional(),
+        href: z.string(),
+        description: z.string().optional(),
+        verifiedSource: z.string(),
+      })
+    )
+    .min(1),
+});
+
+/** 核验客户评价与采购背书区块。 */
+export const TestimonialsBlockPropsSchema = z.object({
+  eyebrow: z.string().optional(),
+  heading: z.string(),
+  subheading: z.string().optional(),
+  items: z
+    .array(
+      z.object({
+        id: z.string(),
+        quote: z.string(),
+        author: z.string(),
+        role: z.string(),
+        company: z.string(),
+        region: z.string().optional(),
+        verifiedSource: z.string(),
+      })
+    )
+    .min(1),
+});
+
+/** 图文故事 / 产线叙事展示区块。 */
+export const MediaStoryBlockPropsSchema = z.object({
+  eyebrow: z.string().optional(),
+  heading: z.string(),
+  body: z.string(),
+  highlights: z.array(z.string()).optional(),
+  image: BlockMediaImageSchema.optional(),
+  ctaLabel: z.string().optional(),
+  ctaHref: z.string().optional(),
+  verifiedSource: z.string().optional(),
+});
+
+/** 受控双栏槽位容器：支持 50/50、60/40、40/60 与左吸顶分栏，子区块通过 slots.left / slots.right 组合。 */
+export const SplitLayoutBlockPropsSchema = z.object({
+  eyebrow: z.string().optional(),
+  heading: z.string().optional(),
+  subheading: z.string().optional(),
+  ratio: z.enum(["50-50", "60-40", "40-60", "sticky-left"]).default("50-50"),
+});
+
+/** 受控非对称 Bento 网格容器：支持独立卡片项或通过 slots.cells 组合子区块。 */
+export const BentoGridBlockPropsSchema = z.object({
+  eyebrow: z.string().optional(),
+  heading: z.string(),
+  subheading: z.string().optional(),
+  items: z
+    .array(
+      z.object({
+        id: z.string(),
+        badge: z.string().optional(),
+        title: z.string(),
+        value: z.string().optional(),
+        description: z.string().optional(),
+        href: z.string().optional(),
+        image: BlockMediaImageSchema.optional(),
+        span: z.enum(["normal", "wide", "tall"]).default("normal"),
+      })
+    )
+    .optional(),
+});
+
+/** 独立站文章与行业洞察列表区块 Props 契约。 */
+export const ArticleListBlockPropsSchema = z.object({
+  eyebrow: z.string().optional(),
+  heading: z.string(),
+  intro: z.string().optional(),
+  categories: z.array(z.string()).default([]),
+  articles: z.array(
+    z.object({
+      id: z.string(),
+      slug: z.string(),
+      title: z.string(),
+      summary: z.string(),
+      category: z.string(),
+      layout: z.string(),
+      coverImage: z.string().optional(),
+      readingMinutes: z.number().int().min(1),
+      publishedAt: z.string().optional(),
+      href: z.string(),
+      tags: z.array(z.string()).optional(),
+    })
+  ),
+  ctaLabel: z.string().optional(),
+  ctaHref: z.string().optional(),
+});
+export type ArticleListBlockProps = z.infer<typeof ArticleListBlockPropsSchema>;
+
+/** 独立站单篇文章正文与自主排版区块 Props 契约。 */
+export const ArticleDetailBlockPropsSchema = z.object({
+  articleId: z.string(),
+  slug: z.string(),
+  layout: z.enum([
+    "editorial-guide",
+    "case-deep-dive",
+    "comparison-brief",
+    "product-spotlight",
+  ]),
+  category: z.string(),
+  title: z.string(),
+  summary: z.string(),
+  authorName: z.string(),
+  readingMinutes: z.number().int().min(1),
+  publishedAt: z.string().optional(),
+  updatedAt: z.string().optional(),
+  tags: z.array(z.string()).default([]),
+  coverImage: z.string().optional(),
+  backHref: z.string(),
+  backLabel: z.string(),
+  sections: z.array(
+    z.object({
+      id: z.string(),
+      kind: z.enum([
+        "prose",
+        "key-takeaways",
+        "comparison-table",
+        "media-callout",
+        "cta-banner",
+      ]),
+      heading: z.string(),
+      body: z.string(),
+      bullets: z.array(z.string()).optional(),
+      tableHeaders: z.array(z.string()).optional(),
+      tableRows: z.array(z.array(z.string())).optional(),
+      imagePath: z.string().optional(),
+      imageCaption: z.string().optional(),
+      ctaLabel: z.string().optional(),
+      ctaHref: z.string().optional(),
+    })
+  ),
+  faqs: z
+    .array(
+      z.object({
+        question: z.string(),
+        answer: z.string(),
+        sourceRef: z.string().optional(),
+      })
+    )
+    .optional(),
+  relatedProducts: z
+    .array(
+      z.object({
+        slug: z.string(),
+        name: z.string(),
+        sku: z.string().default(""),
+        summary: z.string(),
+        href: z.string(),
+        imagePath: z.string().optional(),
+      })
+    )
+    .optional(),
+  sourceRefs: z.array(z.string()).optional(),
+});
+export type ArticleDetailBlockProps = z.infer<typeof ArticleDetailBlockPropsSchema>;
+
 export const CORE_LAYOUT_BLOCK_NAMES = [
   "HeroMetricsBlock",
+  "BrandLogoWallBlock",
   "FeatureHighlightsBlock",
   "CategoryMatrixBlock",
+  "ProductShowcaseGridBlock",
   "ProductSpecTableBlock",
-  "FactoryProofGalleryBlock",
   "ComparisonMatrixBlock",
+  "FactoryProofGalleryBlock",
+  "ProcessTimelineBlock",
+  "TopicIndexBlock",
+  "CaseStudiesBlock",
+  "ResourceDownloadsBlock",
+  "TestimonialsBlock",
+  "MediaStoryBlock",
+  "SplitLayoutBlock",
+  "BentoGridBlock",
+  "ArticleListBlock",
+  "ArticleDetailBlock",
   "BuyerFaqAccordionBlock",
   "RfqInquiryFormBlock",
 ] as const;
@@ -309,10 +576,33 @@ export const BLOCK_REGISTRY_SCHEMAS = {
   BuyerFaqAccordionBlock: BuyerFaqAccordionBlockPropsSchema,
   RfqInquiryFormBlock: RfqInquiryFormBlockPropsSchema,
   TopicIndexBlock: TopicIndexBlockPropsSchema,
+  CaseStudiesBlock: CaseStudiesBlockPropsSchema,
+  ResourceDownloadsBlock: ResourceDownloadsBlockPropsSchema,
+  TestimonialsBlock: TestimonialsBlockPropsSchema,
+  MediaStoryBlock: MediaStoryBlockPropsSchema,
+  SplitLayoutBlock: SplitLayoutBlockPropsSchema,
+  BentoGridBlock: BentoGridBlockPropsSchema,
+  ArticleListBlock: ArticleListBlockPropsSchema,
+  ArticleDetailBlock: ArticleDetailBlockPropsSchema,
 } as const;
 
 export type CoreBlockType = (typeof CORE_LAYOUT_BLOCK_NAMES)[number];
 export type RegisteredBlockType = keyof typeof BLOCK_REGISTRY_SCHEMAS;
+
+export const DEFAULT_HOME_TEMPLATE_BLOCKS = [
+  "HeroMetricsBlock",
+  "BrandLogoWallBlock",
+  "FeatureHighlightsBlock",
+  "CategoryMatrixBlock",
+  "ProductShowcaseGridBlock",
+  "ProductSpecTableBlock",
+  "ComparisonMatrixBlock",
+  "FactoryProofGalleryBlock",
+  "ProcessTimelineBlock",
+  "TopicIndexBlock",
+  "BuyerFaqAccordionBlock",
+  "RfqInquiryFormBlock",
+] as const;
 
 export const REGISTERED_CORE_BLOCKS: CoreBlockType[] = [
   ...CORE_LAYOUT_BLOCK_NAMES,
@@ -338,6 +628,19 @@ export const BLOCK_VARIANT_CATALOG: Record<string, readonly string[]> = {
   CategoryMatrixBlock: ["cards", "editorial-tiles", "compact-directory"],
   FactoryProofGalleryBlock: ["mosaic", "split-showcase", "editorial-dossier"],
   ProcessTimelineBlock: ["grid", "connected-rail", "vertical-editorial"],
+  CaseStudiesBlock: ["cards", "editorial-split", "compact-strip"],
+  ResourceDownloadsBlock: ["table", "card-grid"],
+  TestimonialsBlock: ["quotes-grid", "featured-quote"],
+  MediaStoryBlock: ["split-left", "split-right", "cinema-band"],
+  SplitLayoutBlock: ["50-50", "60-40", "40-60", "sticky-left"],
+  BentoGridBlock: ["asymmetric", "metrics-first"],
+  ArticleListBlock: ["magazine-grid", "editorial-list", "card-rows"],
+  ArticleDetailBlock: [
+    "editorial-guide",
+    "case-deep-dive",
+    "comparison-brief",
+    "product-spotlight",
+  ],
 };
 
 export const BlockPresentationSchema = z.object({
@@ -347,12 +650,21 @@ export const BlockPresentationSchema = z.object({
   mediaRatio: z.enum(["auto", "16:9", "4:3", "1:1", "3:4"]).optional(),
 });
 
-export const BlockInstanceSchema = z.object({
+/** 单层页面区块实例契约（支持跨语种 canonicalKey 与受控局部样式 localStyle）。 */
+export const BlockLeafInstanceSchema = z.object({
   blockId: z.string(),
+  canonicalKey: z.string().min(1).max(160).optional(),
   blockType: z.string(),
   props: z.record(z.string(), z.unknown()),
   sourceFactRefs: z.array(z.string()),
   presentation: BlockPresentationSchema.optional(),
+  localStyle: BlockLocalStyleSchema.optional(),
+});
+
+export type BlockLeafInstance = z.infer<typeof BlockLeafInstanceSchema>;
+
+export const BlockInstanceSchema = BlockLeafInstanceSchema.extend({
+  slots: z.record(z.string(), z.array(BlockLeafInstanceSchema)).optional(),
 });
 
 export type BlockInstance = z.infer<typeof BlockInstanceSchema>;
@@ -400,6 +712,24 @@ export function validateBlockInstance(instance: BlockInstance): {
         `[${instance.blockType}] presentation.variant: 不支持的变体 "${instance.presentation.variant}"`,
       ],
     };
+  }
+  if (instance.slots) {
+    const slotErrors: string[] = [];
+    for (const [slotName, children] of Object.entries(instance.slots)) {
+      for (const child of children) {
+        if (child.blockType === "SplitLayoutBlock" || child.blockType === "BentoGridBlock") {
+          slotErrors.push(`[${instance.blockType}] slots.${slotName}: 不允许超过两层的容器嵌套 (${child.blockType})`);
+          continue;
+        }
+        const childRes = validateBlockInstance(child);
+        if (!childRes.valid) {
+          slotErrors.push(...childRes.errors.map((e) => `[${instance.blockType}.slots.${slotName}] ${e}`));
+        }
+      }
+    }
+    if (slotErrors.length > 0) {
+      return { valid: false, errors: slotErrors };
+    }
   }
   return { valid: true, errors: [] };
 }

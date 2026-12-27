@@ -5,7 +5,7 @@ import { AgentError, runAgentTask } from "@siteforge/adapters/src/agent";
 import { ReviewError, runRakazoReview } from "@siteforge/adapters/src/rakazo";
 import {
   ReviewOutputSchema, ReviewerOutputSchema, ReviewRunSchema,
-  type ReviewRequest, type ReviewRun, type ReviewWorkspace, type WorkspaceSnapshot,
+  type ReviewRequest, type ReviewRun, type ReviewWorkspace, type TaskItem, type WorkspaceSnapshot,
 } from "@siteforge/contracts";
 import { resolveTenantWorkspacePaths } from "@siteforge/generator";
 import { AdminHttpError, resolveWorkspaceRoot } from "./admin-auth";
@@ -43,11 +43,22 @@ function save(run: ReviewRun) {
   renameSync(temporary, file);
 }
 
-/** 站点更新后不再向使用方提供旧建议，进程异常中断后允许重试。 */
+/** 站点更新后不再向使用方提供旧建议，数据库离线时降级展示本地体检，不掩盖进行中的旧任务。 */
 export async function readReviewWorkspace(slug: string): Promise<ReviewWorkspace> {
   const file = resultPath(slug);
   const snapshot = await inspectWorkspace(slug);
-  const stored = process.env.SITEFORGE_DATABASE_URL ? await latestReview(slug) : null;
+  let stored: TaskItem | null = null;
+  if (process.env.SITEFORGE_DATABASE_URL?.trim()) {
+    try {
+      stored = await latestReview(slug);
+    } catch {
+      return {
+        snapshot,
+        latest: null,
+        db_warning: "任务数据库暂未连接，以下展示本地确定性体检结果，暂不可发起异步复核。",
+      };
+    }
+  }
   if (!stored?.run && !existsSync(file)) return { snapshot, latest: null };
   let latest: ReviewRun;
   try {
@@ -60,10 +71,31 @@ export async function readReviewWorkspace(slug: string): Promise<ReviewWorkspace
       Date.now() - Date.parse(latest.started_at) > deadline + 10_000) {
     latest = { ...latest, state: "failed", error: "上次任务已超时，请重新复核" };
   }
-  if (latest.revision !== snapshot.revision || latest.state === "stale" || latest.reviewer_version !== reviewerVersion(latest.mode)) {
+
+  const outdated = latest.revision !== snapshot.revision || latest.reviewer_version !== reviewerVersion(latest.mode);
+  let dbWarning: string | undefined;
+
+  if (stored && (stored.state === "queued" || stored.state === "running")) {
+    if (outdated) {
+      const warning = stored.state === "queued"
+        ? "资料或复核配置已变化，当前排队中的旧版本任务已过期；重新发起复核将自动取消旧任务并按最新资料执行。"
+        : "资料或复核配置已变化，当前运行中的旧版本任务已过期；可强制重启新复核或前往任务中心取消旧任务。";
+      latest = { ...latest, plan: undefined, review: undefined, error: warning };
+      dbWarning = warning;
+    } else if (stored.state === "queued") {
+      const { queueStatus } = await import("./task-queue");
+      const ready = await queueStatus().catch(() => null);
+      if (ready === false) {
+        dbWarning = "复核任务已排队，但暂未检测到后台执行器在线；请确认执行器已启动，或前往任务中心取消任务。";
+      } else if (ready === null) {
+        dbWarning = "任务队列（Redis）暂未连接，排队中的任务暂无法执行；请检查队列服务或前往任务中心取消任务。";
+      }
+    }
+  } else if (outdated || latest.state === "stale") {
     latest = { ...latest, state: "stale", plan: undefined, review: undefined, error: "资料或复核配置已变化，请重新复核" };
   }
-  return { snapshot, latest };
+
+  return dbWarning ? { snapshot, latest, db_warning: dbWarning } : { snapshot, latest };
 }
 
 /** 仅传检查编号、汇总证据及可选的上一步建议，拒收跨请求和跨范围的输出。 */

@@ -19,11 +19,12 @@ const COMPARISON = "ComparisonMatrixBlock";
 /** 首页可参与排布的平台区块（主视觉与询盘位置固定）。 */
 export const HOME_SKELETON_BODY_BLOCKS = [
   CATEGORY, SHOWCASE, COMPARISON, "FeatureHighlightsBlock", "FactoryProofGalleryBlock",
-  "ProcessTimelineBlock", "BrandLogoWallBlock", "BuyerFaqAccordionBlock",
+  "ProcessTimelineBlock", "BrandLogoWallBlock", "CaseStudiesBlock", "ResourceDownloadsBlock",
+  "TestimonialsBlock", "MediaStoryBlock", "BuyerFaqAccordionBlock",
 ] as const;
 
 /** 平台尚无对应区块、只记录为后续候选的参考站区块类别。 */
-const FUTURE_PATTERNS = new Set(["testimonials", "cases", "news", "video"]);
+const FUTURE_PATTERNS = new Set(["news"]);
 
 /** 参考站区块类别到平台区块的映射；第二次出现的 products 视为产品画廊。 */
 const PATTERN_BLOCK: Record<string, string | null> = {
@@ -38,6 +39,9 @@ const PATTERN_BLOCK: Record<string, string | null> = {
   stats: "FactoryProofGalleryBlock",
   process: "ProcessTimelineBlock",
   logos: "BrandLogoWallBlock",
+  cases: "CaseStudiesBlock",
+  testimonials: "TestimonialsBlock",
+  video: "MediaStoryBlock",
   faq: "BuyerFaqAccordionBlock",
   contact: RFQ,
 };
@@ -51,8 +55,8 @@ interface ArchetypePrior {
 /** 四种骨架原型的先验顺序与视觉默认值，样本投票在此基础上调整。 */
 export const SKELETON_PRIORS: Record<SkeletonArchetype, ArchetypePrior> = {
   "industrial-precision": {
-    order: [COMPARISON, CATEGORY, "FeatureHighlightsBlock", SHOWCASE, "ProcessTimelineBlock", "FactoryProofGalleryBlock", "BrandLogoWallBlock", "BuyerFaqAccordionBlock"],
-    hero: "split", cards: "bordered",
+    order: [SHOWCASE, CATEGORY, "FeatureHighlightsBlock", "FactoryProofGalleryBlock", COMPARISON, "ProcessTimelineBlock", "BrandLogoWallBlock", "BuyerFaqAccordionBlock"],
+    hero: "industrial-spec", cards: "bordered",
   },
   "brand-catalogue": {
     order: [SHOWCASE, CATEGORY, "BrandLogoWallBlock", "FeatureHighlightsBlock", "FactoryProofGalleryBlock", "ProcessTimelineBlock", "BuyerFaqAccordionBlock", COMPARISON],

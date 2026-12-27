@@ -1,12 +1,12 @@
-import { TaskActionSchema } from "@siteforge/contracts";
+import { TaskActionSchema, type ServiceProbe } from "@siteforge/contracts";
 import { AdminHttpError, handleAdminApiError, okJson, requireAdminSession, requireSiteAccess } from "../../../../../../lib/admin-auth";
 import { changeTask, checkTaskScope, readTaskCenter } from "../../../../../../lib/task-center";
 
 type Context = { params: Promise<{ slug: string }> };
 
 /** 任务、用量和内部探测不可被中间缓存保存。 */
-async function response(slug: string, admin: boolean) {
-  const result = okJson(await readTaskCenter(slug, admin));
+async function response(slug: string, admin: boolean, overrideProbes?: ServiceProbe[]) {
+  const result = okJson(await readTaskCenter(slug, admin, overrideProbes));
   result.headers.set("Cache-Control", "private, no-store");
   return result;
 }
@@ -27,14 +27,15 @@ export async function GET(req: Request, { params }: Context) {
 /** 管理员可操作该站已有任务、执行只读探测或变更计价与配额。 */
 export async function POST(req: Request, { params }: Context) {
   try {
-    requireAdminSession(req);
+    const actor = requireAdminSession(req);
     const { slug } = await params;
     await checkTaskScope(slug, true);
     const action = TaskActionSchema.safeParse(await req.json().catch(() => null));
     if (!action.success) throw new AdminHttpError(400, "任务操作或参数无效");
-    await changeTask(slug, requireAdminSession(req).username, action.data);
+    const outcome = await changeTask(slug, actor.username, action.data);
     requireAdminSession(req);
-    return await response(slug, true);
+    const overrideProbes = action.data.action === "probe" && Array.isArray(outcome) ? outcome : undefined;
+    return await response(slug, true, overrideProbes);
   } catch (error) {
     return handleAdminApiError(error instanceof AdminHttpError ? error : new AdminHttpError(503, "任务操作未完成"));
   }

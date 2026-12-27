@@ -52,12 +52,18 @@ describe("整站结构硬规则", () => {
     expect(codes(site)).toEqual(expect.arrayContaining(["nav-duplicate", "nav-broken"]));
   });
 
-  it("首页骨架漏列询盘区时，交付检查判为结构阻断并交给信息架构角色", () => {
+  it("非标准骨架不静默删除漏列区块；若编译产物缺失询盘区则交付检查判为结构阻断并交给信息架构角色", () => {
     const { dossier, blueprint } = compiled();
     blueprint.designTokens.storefrontSkeleton = "brand-catalogue";
     const home = blueprint.pageLayouts.find((layout) => layout.pageType === "home")!;
-    home.sections = home.sections.filter((type) => type !== "RfqInquiryFormBlock");
+    home.sections = home.sections.filter((type) => type !== "RfqInquiryFormBlock" && type !== "ProductShowcaseGridBlock");
     const site = engine.compileSiteManifest(dossier, blueprint);
+    const defaultHome = site.pages.find((p) => p.route === `/${site.defaultLocale}`)!;
+    expect(defaultHome.blocks.some((b) => b.blockType === "RfqInquiryFormBlock")).toBe(true);
+    expect(defaultHome.blocks.some((b) => b.blockType === "ProductShowcaseGridBlock")).toBe(true);
+
+    // 模拟编译后产物确实缺失询盘区时，交付门禁准确阻断并归因 ia-cro-planner-agent
+    defaultHome.blocks = defaultHome.blocks.filter((b) => b.blockType !== "RfqInquiryFormBlock");
     const findings: BuildFinding[] = [];
     checkDelivery(dossier, site, undefined, findings);
     const finding = findings.find((item) => item.code === "structure-rfq-missing");

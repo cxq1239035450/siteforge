@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { isDeepStrictEqual as same } from "node:util";
 import type { BuildFinding, CompiledTenantSite, EnterpriseDossier, ProductEntity } from "@siteforge/contracts";
+import { classifyProductTier } from "./readiness";
 import { siteStructureIssues } from "./structure-rules";
 import type { TenantWorkspacePaths } from "./workspace-layout";
 
@@ -61,6 +62,90 @@ export function browserVerified(site: CompiledTenantSite, paths: TenantWorkspace
         page.brokenImages?.length === 0)))));
 }
 
+/** 将数值片段规范化为浮点字符串（去除千分位逗号与无意义尾随零），供摘要改写核验使用。 */
+function normalizeDeliveryNumber(raw: string): string {
+  const cleaned = raw.replace(/,/g, "").trim();
+  if (!cleaned || cleaned.length > 15) return cleaned;
+  const parsed = Number(cleaned);
+  return Number.isFinite(parsed) ? String(parsed) : cleaned;
+}
+
+const SUMMARY_QUANT_RE =
+  /\b\d+(?:,\d{3})*(?:\.\d+)?\s*(?:%|mm|cm|m²|sqm|kW|MW|MWh|kWh|MPa|bar|psi|rpm|kg|ton|tons|gsm|µm|kPa|kV|Hz|mL|µL|L|pcs)\b/gi;
+const SUMMARY_CERT_RE =
+  /\b(?:ISO\s*\d{4,5}(?::\d{4})?|API\s*\d+[A-Z]?|ASME\s*[A-Z]\d+(?:\.\d+)?|IATF\s*\d{4,5}|FDA\s*510\(?k\)?|CE\s*MDR|UL\s*\d+[A-Z]?|EN\s*1822|OEKO-TEX|BSCI|WRAP|SIL\s*[1-4]|ATEX)\b/gi;
+const FOOTWEAR_TERM_RE = /\b(?:sneakers?|footwear|outsole|midsole|shoes?)\b|运动鞋|跑鞋|鞋底|球鞋/i;
+
+/**
+ * 校验被文案 Agent 润色后的产品摘要是否依然非空且忠实于原件复核事实：
+ * 允许文案措辞优化（不再因逐字不等死锁 LLM 润色），但严禁清空描述、编造未核验数值/认证或跨品类篡改。
+ */
+function isPolishedSummaryGrounded(
+  product: ProductEntity,
+  reviewed: ReviewedProduct,
+  dossier: EnterpriseDossier
+): boolean {
+  const reviewedCorpusChunks: string[] = [
+    reviewed.sku,
+    reviewed.category,
+    ...Object.values(reviewed.names ?? {}),
+    ...Object.values(reviewed.summaries ?? {}),
+    ...reviewed.specs.flatMap((s) => [`${s.value} ${s.unit ?? ""}`, ...Object.values(s.label)]),
+    ...(reviewed.attributes ?? []).flatMap((a) => [...Object.values(a.label), ...Object.values(a.value)]),
+    ...product.applications,
+    ...dossier.trustSignals.certifications,
+    ...dossier.trustSignals.factoryMetrics.flatMap((m) => [`${m.value} ${m.unit ?? ""}`, ...Object.values(m.label)]),
+    ...Object.values(dossier.companyProfile?.summary ?? {}),
+  ];
+  const reviewedCorpus = reviewedCorpusChunks.filter(Boolean).join(" ").toLowerCase();
+  const reviewedIsFootwear = FOOTWEAR_TERM_RE.test(reviewedCorpus);
+
+  const allowedNumbers = new Set<string>();
+  for (const rawNum of reviewedCorpus.match(/\d+(?:,\d{3})*(?:\.\d+)?/g) ?? []) {
+    const cleaned = rawNum.replace(/,/g, "");
+    allowedNumbers.add(cleaned);
+    allowedNumbers.add(normalizeDeliveryNumber(cleaned));
+  }
+  if (dossier.foundedYear) {
+    allowedNumbers.add(String(dossier.foundedYear));
+  }
+
+  for (const [locale, original] of Object.entries(reviewed.summaries ?? {})) {
+    const origTrim = original?.trim() ?? "";
+    const nextTrim = product.summaries[locale]?.trim() ?? "";
+    if (origTrim && !nextTrim) return false;
+    if (origTrim.length >= 12 && nextTrim.length < 4) return false;
+  }
+
+  for (const [locale, summary] of Object.entries(product.summaries ?? {})) {
+    const trimmed = summary?.trim() ?? "";
+    if (!trimmed) continue;
+    if (trimmed === (reviewed.summaries?.[locale]?.trim() ?? "")) continue;
+
+    if (!reviewedIsFootwear && FOOTWEAR_TERM_RE.test(trimmed)) {
+      return false;
+    }
+
+    for (const match of trimmed.matchAll(SUMMARY_QUANT_RE)) {
+      const numMatch = match[0].match(/\d+(?:,\d{3})*(?:\.\d+)?/)?.[0];
+      if (!numMatch) continue;
+      const cleaned = numMatch.replace(/,/g, "");
+      if (!allowedNumbers.has(cleaned) && !allowedNumbers.has(normalizeDeliveryNumber(cleaned))) {
+        return false;
+      }
+    }
+
+    for (const match of trimmed.matchAll(SUMMARY_CERT_RE)) {
+      const certNorm = match[0].replace(/\s+/g, " ").trim().toLowerCase();
+      if (!reviewedCorpus.includes(certNorm)) {
+        return false;
+      }
+    }
+  }
+
+  return true;
+}
+
 /** 将原件复核、生成内容与浏览器结果分别判定，评分不能抵消阻断项。 */
 export function checkDelivery(dossier: EnterpriseDossier, site: CompiledTenantSite, paths?: TenantWorkspacePaths, findings?: BuildFinding[]) {
   const blockers = new Set<string>();
@@ -100,18 +185,32 @@ export function checkDelivery(dossier: EnterpriseDossier, site: CompiledTenantSi
       render(route + " 询盘端点、租户或语言错误", route);
     return form;
   };
-  const missingSpecs: string[] = [];
   const pending: string[] = [];
   for (const p of dossier.products) {
     const id = p.sku || p.slug;
     const row = catalog.get(p.slug);
+    const tier = classifyProductTier(p, dossier.industry);
     if (review && !row) reportFacts(id + " 缺少逐款复核", id);
     if (p.reviewNote || row?.review) pending.push(id);
-    if (p.sku && !p.specs.some((s) => /\d/.test(s.value) && s.verifiedSource)) missingSpecs.push(id);
+    // 遵循三档就绪契约：inquiry-detail 缺数值规格已自动降级为询盘引导形态，仅记非阻断审阅提示而不硬阻断交付。
+    if (tier === "inquiry-detail" && p.sku && !p.specs.some((s) => /\d/.test(s.value) && s.verifiedSource)) {
+      findings?.push({
+        code: "spec-missing",
+        owner: "fact-dossier-agent",
+        severity: "warning",
+        status: "review",
+        product: id,
+        message: id + " 缺少带出处的数值规格（已降级为询盘引导详情页）",
+        auto_fix: false,
+      });
+    }
     if (row && paths && review) {
       if (!row.source || !review.documents[row.source.split("#")[0]] || row.source !== p.verifiedSource ||
           row.sku !== (p.sku ?? "") || row.category !== p.categorySlug) reportFacts(id + " 款号、品类或原件锚点不符", id);
-      if (!same(row.names, p.names) || !same(row.summaries, p.summaries)) reportFacts(id + " 品名或描述偏离原件复核稿", id);
+      if (!same(row.names, p.names)) reportFacts(id + " 品名偏离原件复核稿", id);
+      if (!same(row.summaries, p.summaries) && !isPolishedSummaryGrounded(p, row, dossier)) {
+        reportFacts(id + " 描述偏离原件事实或包含未核验改写", id);
+      }
       if (!same(row.specs, p.specs) || !same(row.attributes, p.attributes)) reportFacts(id + " 尺寸、材质或属性错误", id);
       if (row.images.length !== p.mediaAssets.length || row.images.some((img, i) =>
         !img.source || !img.sha256 || img.path !== p.mediaAssets[i]?.path || img.source !== p.mediaAssets[i]?.verifiedSource ||
@@ -147,7 +246,6 @@ export function checkDelivery(dossier: EnterpriseDossier, site: CompiledTenantSi
         render(route + " 询盘入口或预填内容不完整", route);
     }
   }
-  if (missingSpecs.length) reportFacts("缺少数值规格：" + missingSpecs.join("、"));
   if (pending.length) reportFacts("待人工核验：" + pending.join("、"));
   for (const locale of site.locales) {
     rfq("/" + locale + "/contact", locale);

@@ -1,19 +1,95 @@
 import type { CompiledTenantSite } from "@siteforge/contracts";
+import { resolvePageProductContext, type ShellPageData } from "@siteforge/storefront-ui";
 import { loadCompiledTenantSite, loadPublishedSite } from "./tenant-store";
 import { NextResponse, type NextRequest } from "next/server";
+import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { resolveTenantWorkspacePaths } from "@siteforge/generator";
 import { resolveWorkspaceRoot } from "./admin-auth";
 import { deployment } from "./release-store";
 
-/** 接收公开工程询盘或外部独立站回流 Webhook，经防蜜罐校验后归档至对应工作区 dossier/inquiries/。 */
+interface ValidatedLineItem {
+  slug?: string;
+  productName: string;
+  sku?: string;
+  quantity: string;
+  specifications?: string;
+  sourcePage?: string;
+}
+
+/** 校验并清洗多型号询价清单（支持 FormData JSON 字符串或原生数组格式），拦截跨租户路径伪造。 */
+function parseAndValidateLineItems(
+  raw: unknown,
+  site: CompiledTenantSite,
+  locale: string
+): ValidatedLineItem[] | null {
+  if (raw === undefined || raw === "") return [];
+  let list: unknown = raw;
+  if (typeof raw === "string") {
+    try {
+      list = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  if (!Array.isArray(list) || list.length > 25) return null;
+
+  const validated: ValidatedLineItem[] = [];
+  for (const entry of list) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return null;
+    const obj = entry as Record<string, unknown>;
+    const productName = typeof obj.productName === "string" ? obj.productName.trim() : "";
+    if (!productName || productName.length > 160) return null;
+
+    const sku = typeof obj.sku === "string" ? obj.sku.trim().slice(0, 80) : "";
+    const slug = typeof obj.slug === "string" ? obj.slug.trim().slice(0, 120) : "";
+    const quantity =
+      typeof obj.quantity === "string" && obj.quantity.trim()
+        ? obj.quantity.trim().slice(0, 40)
+        : typeof obj.quantity === "number" && Number.isFinite(obj.quantity)
+          ? String(obj.quantity).slice(0, 40)
+          : "1";
+    const specifications =
+      typeof obj.specifications === "string" ? obj.specifications.trim().slice(0, 400) : "";
+    const sourcePage = typeof obj.sourcePage === "string" ? obj.sourcePage.trim() : "";
+
+    if (sourcePage) {
+      if (
+        sourcePage.length > 240 ||
+        !sourcePage.startsWith(`/${locale}/products/`) ||
+        !site.pages.some((p) => p.route === sourcePage && p.pageType === "product-detail")
+      ) {
+        return null;
+      }
+    }
+
+    validated.push({
+      ...(slug ? { slug } : {}),
+      productName,
+      ...(sku ? { sku } : {}),
+      quantity,
+      ...(specifications ? { specifications } : {}),
+      ...(sourcePage ? { sourcePage } : {}),
+    });
+  }
+  return validated;
+}
+
+/** 接收公开工程询盘、多型号 BOM 询价单或外部独立站回流 Webhook，经防蜜罐校验后归档至对应工作区 dossier/inquiries/。 */
 export async function handleInquiry(req: NextRequest, preview?: CompiledTenantSite) {
   const input: unknown = await req.json().catch(() => null);
   const invalid = () => NextResponse.json({ ok: false, error: "Invalid inquiry fields." }, { status: 400 });
-  if (!input || typeof input !== "object" || Array.isArray(input) ||
-      Object.values(input).some((v) => typeof v !== "string")) return invalid();
-  const body = input as Record<string, string>;
+  if (!input || typeof input !== "object" || Array.isArray(input)) return invalid();
+
+  const rawEntries = Object.entries(input as Record<string, unknown>);
+  if (rawEntries.some(([k, v]) => k !== "lineItems" && typeof v !== "string")) return invalid();
+
+  const body: Record<string, string> = {};
+  for (const [k, v] of rawEntries) {
+    if (typeof v === "string") body[k] = v;
+  }
+
   if (body.company_website_fax?.trim()) return NextResponse.json({ ok: true, filtered: true });
   const tenantId = body.tenantId;
   const fullName = body.fullName?.trim();
@@ -32,14 +108,26 @@ export async function handleInquiry(req: NextRequest, preview?: CompiledTenantSi
   if (!site || site.tenantId !== tenantId) return invalid();
   const locale = body.locale || site.defaultLocale;
   if (!site.locales.includes(locale)) return invalid();
+
   let context: Record<string, string> = {};
   if (hasProduct) {
-    const page = site.pages.find((p) => p.route === body.sourcePage && p.pageType === "product-detail" && p.route.startsWith("/" + locale + "/"));
+    const page = site.pages.find(
+      (p) => p.route === body.sourcePage && p.pageType === "product-detail" && p.route.startsWith("/" + locale + "/")
+    );
     const props = page?.blocks.find((b) => b.blockType === "RfqInquiryFormBlock")?.props as Record<string, unknown> | undefined;
-    const expected = props?.product as Record<string, string> | undefined;
+    const explicitExpected = props?.product as Record<string, string> | undefined;
+    const expected = explicitExpected ?? (resolvePageProductContext(page as unknown as ShellPageData) as unknown as Record<string, string> | undefined);
     if (!expected || ["productName", "sku", "specifications", "sourcePage"].some((key) => body[key] !== expected[key])) return invalid();
     context = expected;
   }
+
+  const lineItems = parseAndValidateLineItems(
+    (input as Record<string, unknown>).lineItems,
+    site,
+    locale
+  );
+  if (lineItems === null) return invalid();
+
   if (preview) return NextResponse.json({ ok: true, preview: true }, { headers: { "Cache-Control": "no-store" } });
   const targetFile = existsSync(paths.dossierDir)
     ? paths.inquiriesFile
@@ -52,11 +140,16 @@ export async function handleInquiry(req: NextRequest, preview?: CompiledTenantSi
     { recursive: true }
   );
 
+  const id = randomUUID();
   const record = {
+    id,
     receivedAt: new Date().toISOString(),
     tenantId,
     locale,
     ...context,
+    ...(lineItems.length > 0 ? { lineItems } : {}),
+    ...(body.requestType?.trim() ? { requestType: body.requestType.trim().slice(0, 60) } : {}),
+    ...(body.quantity?.trim() ? { quantity: body.quantity.trim().slice(0, 60) } : {}),
     fullName,
     email,
     phone: body.phone || "",
@@ -64,5 +157,5 @@ export async function handleInquiry(req: NextRequest, preview?: CompiledTenantSi
   };
   appendFileSync(targetFile, JSON.stringify(record) + "\n", "utf-8");
 
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, id });
 }

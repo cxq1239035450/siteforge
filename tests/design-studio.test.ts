@@ -207,6 +207,9 @@ describe("方案二：区块级可视化设计台、白名单 CSS 变量与选�
     expect(saved.state.design_tokens.surfaceMood).toBe("dark-tech");
     expect(saved.state.theme_overrides.containerMaxPx).toBe(1320);
     expect(saved.state.can_undo).toBe(true);
+    const homeOutline = saved.state.pages.find((p: { route: string }) => p.route === "/en");
+    const factoryOutline = homeOutline?.blocks.find((b: { block_id: string }) => b.block_id === "home-en-factory");
+    expect(factoryOutline?.presentation).toMatchObject({ variant: "split-showcase", tone: "dark" });
 
     const paths = resolveTenantWorkspacePaths(root, slug);
     expect(existsSync(paths.legacyOverridesFile)).toBe(false);
@@ -291,8 +294,8 @@ describe("方案二：区块级可视化设计台、白名单 CSS 变量与选�
         variant: "editorial-dossier",
         tone: "dark",
         columns: "keep",
-        media_ratio: "4:3",
-        reply: "已将工厂实景区块切换为深底杂志档案版式。",
+        media_ratio: "16:9",
+        reply: "已将工厂实景区块切换为深底杂志档案版式与宽屏画幅。",
       }),
       engine: "codex-cli",
       runId: "run-block-patch-1",
@@ -322,7 +325,7 @@ describe("方案二：区块级可视化设计台、白名单 CSS 变量与选�
       expect.arrayContaining([
         expect.objectContaining({ field: "block_variant", after: "editorial-dossier" }),
         expect.objectContaining({ field: "block_tone", after: "dark" }),
-        expect.objectContaining({ field: "block_media_ratio", after: "4:3" }),
+        expect.objectContaining({ field: "block_media_ratio", after: "16:9" }),
       ])
     );
     expect(optRes.headers.get("set-cookie") ?? "").toContain("sf_preview=");

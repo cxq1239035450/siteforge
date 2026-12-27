@@ -2,75 +2,75 @@
   "pages": {
     "/en": {
       "pageType": "home",
-      "digest": "eaf24b6d42889ce7"
+      "digest": "e3e3bb476697c52b"
     },
     "/en/about": {
       "pageType": "about",
-      "digest": "7421c075f5c2d1ba"
+      "digest": "00a12d6e13a4c744"
     },
     "/en/categories/core-equipment": {
       "pageType": "category-index",
-      "digest": "c461b6845af5038f"
+      "digest": "bfa6719167413dc6"
     },
     "/en/contact": {
       "pageType": "contact",
-      "digest": "997245bc86c095ff"
+      "digest": "2a38eae1525944ea"
     },
     "/en/products/hc-12000g": {
       "pageType": "product-detail",
-      "digest": "4d92925f6444031a"
+      "digest": "a790019da969e1f8"
     },
     "/en/products/hc-3000w-robotic-welder": {
       "pageType": "product-detail",
-      "digest": "f7b0ea1956d41445"
+      "digest": "f5ab31b9683d20ad"
     },
     "/vi": {
       "pageType": "home",
-      "digest": "f3d07e5334f6a25d"
+      "digest": "5c99c2de3b4aa041"
     },
     "/vi/about": {
       "pageType": "about",
-      "digest": "5200ff94c5df0fc8"
+      "digest": "c6f78d4ebf01949f"
     },
     "/vi/categories/core-equipment": {
       "pageType": "category-index",
-      "digest": "23bbda016ca23eda"
+      "digest": "387bcd2d64abc677"
     },
     "/vi/contact": {
       "pageType": "contact",
-      "digest": "f6c1da0bf1289ee1"
+      "digest": "f6f15378384bf927"
     },
     "/vi/products/hc-12000g": {
       "pageType": "product-detail",
-      "digest": "2ee8135c84dc0c60"
+      "digest": "64dc8cfcc200be90"
     },
     "/vi/products/hc-3000w-robotic-welder": {
       "pageType": "product-detail",
-      "digest": "b31e9ac3986cf33b"
+      "digest": "758ab8e6cca51e08"
     },
     "/zh": {
       "pageType": "home",
-      "digest": "efd6a1de56837f54"
+      "digest": "d11aad1c448ab94b"
     },
     "/zh/about": {
       "pageType": "about",
-      "digest": "bef16a7761656e18"
+      "digest": "e233a87e2e161fc6"
     },
     "/zh/categories/core-equipment": {
       "pageType": "category-index",
-      "digest": "66e352c601f90672"
+      "digest": "9fcf61b205ad6870"
     },
     "/zh/contact": {
       "pageType": "contact",
-      "digest": "e2c4199bf4be9254"
+      "digest": "17d6caadb1ce2cbc"
     },
     "/zh/products/hc-12000g": {
       "pageType": "product-detail",
-      "digest": "e555698bf209fb85"
+      "digest": "36486349ec1a66bf"
     },
     "/zh/products/hc-3000w-robotic-welder": {
       "pageType": "product-detail",
-      "digest": "ee8966903edba404"
+      "digest": "587663afe1e1d03c"
     }
   },
   "navigation": "04bedede12c3c03f",

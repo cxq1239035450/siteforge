@@ -73,8 +73,8 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-describe("建站总控调度七类职责", () => {
-  it("后台建站按固定顺序执行七类职责、逐步通过契约并落盘运行记录", async () => {
+describe("建站总控调度六类单写入者职责", () => {
+  it("后台建站按固定顺序执行六类职责、逐步通过契约并落盘运行记录", async () => {
     const created = await createAndProvisionSite(input);
     const file = join(root, "workspaces", slug, "dossier", "artifacts", "build-run.json");
     const run = SiteBuildRunSchema.parse(JSON.parse(readFileSync(file, "utf8")));
@@ -153,8 +153,7 @@ describe("建站总控调度七类职责", () => {
       mode: "rebuild", source: "cli",
       collectReference: async () => ({ blueprint: stored, skipped: true, summary: "沿用工作区已存蓝图" }),
     });
-    expect(run.steps.find((s) => s.role === "ia-cro-planner-agent")?.status).toBe("skipped");
-    expect(run.steps.find((s) => s.role === "industry-architect-agent")?.status).toBe("skipped");
+    expect(run.steps.find((s) => s.role === "site-architect-agent")?.status).toBe("skipped");
     expect(run.rework).toEqual([]);
     expect(run.open_findings.some((f) => f.code === "contrast-primary")).toBe(true);
   });

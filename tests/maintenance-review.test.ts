@@ -13,7 +13,7 @@ import { GET, POST, PUT } from "../apps/platform/src/app/api/admin/sites/[slug]/
 /** 将测试产出的草稿隔离在新建的临时目录里。 */
 async function createFixture() {
   const dossier = EnterpriseDossierSchema.parse(JSON.parse(
-    readFileSync("workspaces/demo-industrial/dossier/dossier.json", "utf8")
+    readFileSync("tests/fixtures/workspaces/demo-industrial/dossier/dossier.json", "utf8")
   ));
   const blueprint = await new IngestorEngine().buildTemplateBlueprint({});
   const site = new SiteGeneratorEngine().compileSiteManifest(dossier, blueprint);

@@ -9,7 +9,7 @@ import { buildStandaloneSiteFiles, SiteGeneratorEngine } from "@siteforge/genera
 describe("选款目录版式", () => {
   it("平台与独立工程共用组件，旧站不强制加载新模板", async () => {
     const dossier = EnterpriseDossierSchema.parse(JSON.parse(
-      readFileSync("workspaces/demo-industrial/dossier/dossier.json", "utf8")
+      readFileSync("tests/fixtures/workspaces/demo-industrial/dossier/dossier.json", "utf8")
     ));
     const blueprint = await new IngestorEngine().buildTemplateBlueprint({});
     const generator = new SiteGeneratorEngine();

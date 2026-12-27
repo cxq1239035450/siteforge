@@ -1,20 +1,63 @@
-import type { CompiledTenantSite, SiteStructure } from "@siteforge/contracts";
+import {
+  deriveCanonicalBlockKey,
+  type CompiledBlock,
+  type CompiledTenantSite,
+  type SiteStructure,
+} from "@siteforge/contracts";
 
 /** 首屏、核验参数和询盘是页面的必备内容，不能通过显隐配置移除。 */
 export const REQUIRED_BLOCK_TYPES = new Set([
   "HeroMetricsBlock", "ProductSpecTableBlock", "RfqInquiryFormBlock",
 ]);
 
-/** 只允许重排已有区块，包括编译器按资料附加但未显式列在模板中的区块。 */
+/** 递归展开页面区块及其双层容器槽位中的所有子区块，供结构规则与显隐校验统一遍历。 */
+export function flattenPageBlocks(blocks: CompiledBlock[]): CompiledBlock[] {
+  const out: CompiledBlock[] = [];
+  for (const block of blocks) {
+    out.push(block);
+    if (block.slots) {
+      for (const children of Object.values(block.slots)) {
+        for (const child of children) out.push(child);
+      }
+    }
+  }
+  return out;
+}
+
+/** 只允许重排已有区块，包括编译器按资料附加或通过 customBlocks 插入的受控区块。 */
 export function structureEditIssue(
   structure: SiteStructure,
   outline: CompiledTenantSite,
   edits: { pageLayouts?: Pick<SiteStructure["pageLayouts"][number], "pageType" | "sections">[]; hiddenBlocks?: string[] },
 ): string | undefined {
-  const ids = new Map(outline.pages.flatMap(page => page.blocks.map(b => [b.blockId, b.blockType] as const)));
+  const ids = new Map<string, string>();
+  for (const page of outline.pages) {
+    for (const block of page.blocks) {
+      const parentCanonical =
+        block.canonicalKey ?? deriveCanonicalBlockKey(block.blockId, page.locale);
+      ids.set(block.blockId, block.blockType);
+      if (parentCanonical) ids.set(parentCanonical, block.blockType);
+      if (block.slots) {
+        for (const [slotName, children] of Object.entries(block.slots)) {
+          for (const child of children) {
+            const childCanonical =
+              child.canonicalKey ?? deriveCanonicalBlockKey(child.blockId, page.locale);
+            ids.set(child.blockId, child.blockType);
+            if (childCanonical) ids.set(childCanonical, child.blockType);
+            ids.set(`${block.blockId}/slots.${slotName}/${child.blockId}`, child.blockType);
+            if (parentCanonical && childCanonical) {
+              ids.set(`${parentCanonical}/slots.${slotName}/${childCanonical}`, child.blockType);
+            }
+          }
+        }
+      }
+    }
+  }
   const types = new Set(ids.values());
   for (const key of edits.hiddenBlocks ?? []) {
-    const type = ids.get(key) ?? key;
+    const colonIdx = key.indexOf(":");
+    const stripped = colonIdx > 0 ? key.slice(colonIdx + 1) : key;
+    const type = ids.get(key) ?? stripped;
     if (REQUIRED_BLOCK_TYPES.has(type)) return "首屏、规格表和询盘区块不可隐藏";
     if (!types.has(type) && !structure.hiddenBlocks?.includes(key)) return "不能隐藏未知区块";
   }
@@ -25,7 +68,7 @@ export function structureEditIssue(
     seen.add(pageType);
     const allowed = new Set(layout.sections);
     for (const page of outline.pages) {
-      if (page.pageType === pageType) for (const block of page.blocks) allowed.add(block.blockType);
+      if (page.pageType === pageType) for (const block of flattenPageBlocks(page.blocks)) allowed.add(block.blockType);
     }
     if (new Set(sections).size !== sections.length || sections.some(type => !allowed.has(type))) {
       return "页面包含重复或不属于该页面的区块";
@@ -45,8 +88,8 @@ export function compiledStructureIssue(before: CompiledTenantSite, after: Compil
     if (!page.blocks.length) return "不能隐藏页面全部区块";
     if ((page.pageType === "home" || original?.blocks[0]?.blockType === "HeroMetricsBlock") &&
         page.blocks[0].blockType !== "HeroMetricsBlock") return "首屏必须排在第一位";
-    const visible = new Set(page.blocks.map(block => block.blockId));
-    if (original?.blocks.some(block => REQUIRED_BLOCK_TYPES.has(block.blockType) && !visible.has(block.blockId))) {
+    const visible = new Set(flattenPageBlocks(page.blocks).map(block => block.blockId));
+    if (original && flattenPageBlocks(original.blocks).some(block => REQUIRED_BLOCK_TYPES.has(block.blockType) && !visible.has(block.blockId))) {
       return "不能移除首屏、规格表或询盘区块";
     }
   }
@@ -77,8 +120,9 @@ export function siteStructureIssues(site: CompiledTenantSite): StructureIssue[] 
       issues.push({ code: "empty-page", message: page.route + " 没有任何区块", ...at });
       continue;
     }
-    const types = page.blocks.map(block => block.blockType);
-    if (types.includes("HeroMetricsBlock") && types[0] !== "HeroMetricsBlock") {
+    const allBlocks = flattenPageBlocks(page.blocks);
+    const types = allBlocks.map(block => block.blockType);
+    if (types.includes("HeroMetricsBlock") && page.blocks[0].blockType !== "HeroMetricsBlock") {
       issues.push({ code: "hero-order", message: page.route + " 首屏未排在第一位", ...at });
     }
     if (!types.includes("RfqInquiryFormBlock")) {

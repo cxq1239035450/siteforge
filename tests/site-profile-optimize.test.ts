@@ -44,11 +44,13 @@ const blueprintOf = (): TemplateBlueprint =>
 const buildRunOf = () =>
   SiteBuildRunSchema.parse(JSON.parse(readFileSync(join(root, "workspaces", slug, "dossier", "artifacts", "build-run.json"), "utf8")));
 
-/** 模拟已配置的 Codex：规划、复审、对话调整三类任务按提示词分流。 */
+/** 模拟已配置的 Codex：文案、规划、复审、对话调整按提示词分流。 */
 function configureAgent(adjustment: Record<string, string>) {
   agent.getAgentStatus.mockReturnValue({ configured: true, provider: "codex-cli", engine: "codex-cli" });
   agent.runAgentTask.mockImplementation(async (prompt: string) => {
     const text = prompt.includes("一句话调整") ? JSON.stringify(adjustment)
+      : prompt.includes("品牌文案与双语创译总监")
+        ? JSON.stringify({ headline: {}, subheadline: {}, company_summary: {}, products: [], categories: [] })
       : prompt.includes("根据本地预编译检查结果")
         ? JSON.stringify({ navigation: "keep", productFaq: "keep", missingDescriptions: "keep", duplicateSummaries: "keep" })
         : JSON.stringify({ journey: "capabilities", layout: "standard", hero: "banner", cards: "elevated", detail: "sampling", question: "specifications", proof: "process" });
@@ -84,9 +86,9 @@ describe("首屏文字对比度门禁", () => {
     expect(found).toContainEqual(expect.objectContaining({ code: "contrast-hero", owner: "ui-forge-agent", auto_fix: true }));
   });
 
-  it("非 banner 首屏比对正文色与表面色，问题需人工处理", () => {
+  it("非 banner 首屏比对正文色与表面色，同样派给前端锻造自动返工修复", () => {
     const found = classifyFindings([], blueprint({ heroVariant: "split", textColor: "#D4D4D8", surfaceColor: "#FFFFFF" }));
-    expect(found).toContainEqual(expect.objectContaining({ code: "contrast-hero", auto_fix: false }));
+    expect(found).toContainEqual(expect.objectContaining({ code: "contrast-hero", owner: "ui-forge-agent", auto_fix: true }));
     expect(classifyFindings([], blueprint({ heroVariant: "split" })).some((f) => f.code === "contrast-hero")).toBe(false);
   });
 
@@ -111,7 +113,7 @@ describe("企业画像、按画像自动建站与对话优化", () => {
     const profile = await json(await getProfile(req(slug + "/profile", admin), ctx(slug)));
     const run = buildRunOf();
     const facts = run.steps.find((s) => s.role === "fact-dossier-agent" && s.round === 0)!.outputs;
-    const media = run.steps.find((s) => s.role === "media-curator-agent")!.outputs;
+    const media = run.steps.find((s) => s.role === "media-art-director-agent")!.outputs;
     expect(profile.counts.products).toBe(facts.products);
     const forged = run.steps.find((s) => s.role === "ui-forge-agent" && s.round === 0)!.outputs;
     expect(profile.counts.categories).toBe(forged.categories ?? facts.categories);
@@ -163,18 +165,37 @@ describe("企业画像、按画像自动建站与对话优化", () => {
     expect(run.mode).toBe("replan");
     expect(run.run_id).not.toBe(first.run_id);
     expect(run.steps.filter((s) => s.round === 0).map((s) => s.role)).toEqual(BUILD_ROLES.map((r) => r.role));
-    const planner = run.steps.find((s) => s.role === "ia-cro-planner-agent")!;
-    expect(planner).toMatchObject({ status: "passed", contract: "passed" });
-    expect(planner.outputs.engine).toBe("codex-cli");
-    expect(agent.runAgentTask).toHaveBeenCalledTimes(2);
+    const architect = run.steps.find((s) => s.role === "site-architect-agent")!;
+    expect(architect).toMatchObject({ status: "passed", contract: "passed" });
+    // P0-1：已落盘设计师架构的站点在 replan 时保真沿用设计师架构，不被旧规划器拆毁
     expect(blueprintOf()).toEqual(original);
-    const candidate = join(root, "workspaces", slug, "dossier", "artifacts", "builds", run.run_id, "workspaces", slug, "dossier");
+    const preservedCandidate = join(root, "workspaces", slug, "dossier", "artifacts", "builds", run.run_id, "workspaces", slug, "dossier");
+    expect(JSON.parse(readFileSync(join(preservedCandidate, "design.json"), "utf8")).designTokens.heroVariant)
+      .toBe(original.designTokens.heroVariant);
+    expect(run.steps.find((s) => s.role === "brand-copywriter-agent")?.llm_calls).toBe(1);
+
+    // 移除设计师简报模拟传统模板站：replan 应重新调用模型规划与复审，写入 storefront-plan 与候选 design.json
+    agent.runAgentTask.mockClear();
+    rmSync(join(root, "workspaces", slug, "dossier", "artifacts", "web-designer-brief.json"), { force: true });
+    const legacyRes = await postBuildRun(req(slug + "/build-run", admin, {}), ctx(slug));
+    expect(legacyRes.status).toBe(200);
+    const legacyRun = SiteBuildRunSchema.parse(await json(legacyRes));
+    expect(legacyRun.mode).toBe("replan");
+    expect(legacyRun.steps.find((s) => s.role === "site-architect-agent")).toMatchObject({
+      status: "passed",
+      contract: "passed",
+      execution_mode_used: "llm",
+    });
+    expect(legacyRun.engines.map((e) => e.stage)).toEqual(expect.arrayContaining(["copywriting", "planning", "review"]));
+    expect(agent.runAgentTask.mock.calls.length).toBeGreaterThanOrEqual(3);
+    expect(blueprintOf()).toEqual(original);
+    const candidate = join(root, "workspaces", slug, "dossier", "artifacts", "builds", legacyRun.run_id, "workspaces", slug, "dossier");
     expect(JSON.parse(readFileSync(join(candidate, "design.json"), "utf8")).designTokens)
       .toMatchObject({ heroVariant: "banner", cardStyle: "elevated" });
 
     const profile = await json(await getProfile(req(slug + "/profile", admin), ctx(slug)));
-    expect(profile.build_run.run_id).toBe(run.run_id);
-    expect(profile.design.candidate_run_id).toBe(run.run_id);
+    expect(profile.build_run.run_id).toBe(legacyRun.run_id);
+    expect(profile.design.candidate_run_id).toBe(legacyRun.run_id);
     expect(profile.design.selection).toMatchObject({ journey: "capabilities", hero: "banner", detail: "sampling" });
     expect(profile.lock.busy).toBe(false);
   });

@@ -1,8 +1,20 @@
 import type {
-  AuditFinding, CompiledTenantSite, EnterpriseDossier, SeoGeoAuditReport,
+  AuditFinding, CompiledBlockLeaf, CompiledTenantSite, EnterpriseDossier, SeoGeoAuditReport,
 } from "@siteforge/contracts";
-import { isSourcedMeasurement, measureCatalogCoverage, measureDossierCoverage } from "./coverage";
-export { isSourcedMeasurement, measureCatalogCoverage, measureDossierCoverage } from "./coverage";
+import { flattenCompiledBlocks, isSourcedMeasurement, measureCatalogCoverage, measureDossierCoverage } from "./coverage";
+export { flattenCompiledBlocks, isSourcedMeasurement, measureCatalogCoverage, measureDossierCoverage } from "./coverage";
+export {
+  AI_FLUFF_PATTERNS,
+  DOSSIER_FLUFF_SCAN_FIELDS,
+  auditContentQuality,
+  findAiFluffMatches,
+  normalizeNumericToken,
+  stripAiFluffFromDossierFields,
+  stripAiFluffText,
+  type AiFluffPatternRule,
+  type DossierFluffScanField,
+} from "./content-guard";
+import { findAiFluffMatches } from "./content-guard";
 
 export type ScoringVersion = "v1" | "v2";
 
@@ -155,6 +167,73 @@ function faqKey(locale: string, question: string) {
   return locale + "/" + question.normalize("NFKC").toLowerCase().replace(/[\s\p{P}]+/gu, "");
 }
 
+/** 收集单个编译页面与全部嵌套槽位区块中的可见文案，供站点模式 AI 腔与夸大宣传检测使用。 */
+function collectCompiledPageCopy(
+  page: CompiledTenantSite["pages"][number],
+  allBlocks: ReadonlyArray<CompiledBlockLeaf>
+): string {
+  const chunks = new Set<string>();
+  const push = (...values: unknown[]) => {
+    for (const value of values) {
+      if (typeof value === "string") {
+        const trimmed = value.trim();
+        if (trimmed) chunks.add(trimmed);
+      }
+    }
+  };
+  const pushArrayStrings = (value: unknown) => {
+    if (!Array.isArray(value)) return;
+    for (const item of value) push(item);
+  };
+  const pushArrayFields = (value: unknown, keys: readonly string[]) => {
+    if (!Array.isArray(value)) return;
+    for (const row of records(value)) {
+      for (const key of keys) push(row[key]);
+    }
+  };
+
+  push(page.title, page.description);
+  for (const block of allBlocks) {
+    const p = block.props;
+    push(
+      p.eyebrow, p.badge, p.headline, p.subheadline,
+      p.primaryCtaLabel, p.secondaryCtaLabel, p.spotlightTitle,
+      p.heading, p.subheading, p.intro, p.caption,
+      p.productName, p.summary, p.methodology, p.body,
+      p.ctaLabel, p.checklistTitle, p.filterPlaceholder,
+    );
+    pushArrayStrings(p.highlights);
+    pushArrayStrings(p.applications);
+    pushArrayStrings(p.certifications);
+    pushArrayStrings(p.checklistItems);
+    pushArrayFields(p.slides, ["eyebrow", "headline", "subheadline", "ctaLabel", "secondaryCtaLabel"]);
+    pushArrayFields(p.items, [
+      "title", "description", "badge", "value", "question", "answer",
+      "name", "note", "industry", "summary", "outcome", "quote", "author", "role", "company",
+    ]);
+    pushArrayFields(p.categories, ["name", "description"]);
+    pushArrayFields(p.products, ["name", "summary"]);
+    pushArrayFields(p.relatedProducts, ["name", "summary"]);
+    pushArrayFields(p.steps, ["title", "description"]);
+    pushArrayFields(p.specs, ["label", "value"]);
+    pushArrayFields(p.attributes, ["label", "value"]);
+    pushArrayFields(p.metrics, ["label"]);
+    pushArrayFields(p.rows, ["productName"]);
+    pushArrayFields(p.articles, ["title", "summary"]);
+    pushArrayFields(p.sections, ["heading", "body", "imageCaption", "ctaLabel"]);
+    pushArrayFields(p.faqs, ["question", "answer"]);
+    if (p.featuredLink && typeof p.featuredLink === "object") {
+      push((p.featuredLink as JsonObject).label);
+    }
+    pushArrayFields(p.collectionLinks, ["label"]);
+    if (p.formLabels && typeof p.formLabels === "object") {
+      const fl = p.formLabels as JsonObject;
+      push(fl.requirementsLabel, fl.requirementsHint, fl.submitLabel);
+    }
+  }
+  return [...chunks].join("\n");
+}
+
 /** 将档案、编译清单和外部单页分别检查，避免混用检查结论。 */
 export class SeoGeoAuditor {
   /** 资料预审不计入网页或 JSON-LD 实测量。 */
@@ -210,15 +289,25 @@ export class SeoGeoAuditor {
             key + " → " + (page.alternates[key] || "缺失") + "，预期 " + domain + target, path);
         }
       }
-      const specBlocks = page.blocks.filter(b => b.blockType === "ProductSpecTableBlock");
+      const allBlocks = flattenCompiledBlocks(page.blocks);
+      const specBlocks = allBlocks.filter(b => b.blockType === "ProductSpecTableBlock");
       const specs = specBlocks.flatMap(b => records(b.props.specs));
       const attributes = specBlocks.flatMap(b => records(b.props.attributes));
       const allDatasheetRows = [...specs, ...attributes];
-      const faq = page.blocks.filter(b => b.blockType === "BuyerFaqAccordionBlock").flatMap(b => records(b.props.items));
-      audit.metrics.tablesCount += specBlocks.length + page.blocks.filter(b => b.blockType === "ComparisonMatrixBlock").length;
+      const faq = [
+        ...allBlocks.filter(b => b.blockType === "BuyerFaqAccordionBlock").flatMap(b => records(b.props.items)),
+        ...allBlocks.filter(b => b.blockType === "ArticleDetailBlock").flatMap(b => records(b.props.faqs)),
+      ];
+      audit.metrics.tablesCount += specBlocks.length + allBlocks.filter(b => b.blockType === "ComparisonMatrixBlock").length;
       audit.metrics.quantitativeFactsCount += specs.length;
       for (const item of faq) if (item.question && item.answer) faqKeys.add(faqKey(page.locale, String(item.question)));
       audit.metrics.faqItemsCount = faqKeys.size;
+      const promotional = findAiFluffMatches(collectCompiledPageCopy(page, allBlocks)).map((item) => item.match);
+      if (promotional.length) {
+        audit.metrics.promotionalFluffHits += promotional.length;
+        audit.add(FACTS, "warning", "PROMOTIONAL_FLUFF_DETECTED", "发现需核实的宣传用语",
+          "用有出处的实测数据说明产品差异。", [...new Set(promotional)].slice(0, 4).join("、"), path);
+      }
       if (page.pageType === "product-detail") {
         const coverage = audit.coverage?.pages.get(path);
         if (!(coverage?.hasTable ?? allDatasheetRows.length)) audit.add(STRUCTURE, "warning", "PRODUCT_MISSING_SPECS", "产品缺少规格表内容",
@@ -241,7 +330,7 @@ export class SeoGeoAuditor {
         ...specs.map(s => [s.value, s.unit].filter(Boolean).join(" ")),
         ...attributes.map(a => String(a.value ?? "")),
         ...faq.flatMap(f => [f.question, f.answer]),
-        ...page.blocks.map(b => b.props.headline),
+        ...allBlocks.map(b => b.props.headline),
       ]);
       checkEntities(audit, page.jsonLdGraph, text => fields.has(text), path);
     }
@@ -283,11 +372,28 @@ export class SeoGeoAuditor {
     }
     if (/[?&](?:lang|locale)=/i.test(url)) audit.add(LANG, "blocker", "QUERY_PARAM_LOCALE_URL",
       "语言通过查询参数区分", "为每种语言分配独立目录。", url);
-    if (input.expectedLocales && input.expectedLocales.length > 1) {
-      const alternates = links.filter(tag => attribute(tag, "rel").toLowerCase() === "alternate" && attribute(tag, "href"));
-      for (const lang of [...input.expectedLocales, "x-default"]) {
-        if (!alternates.some(tag => attribute(tag, "hreflang") === lang)) audit.add(LANG, lang === "x-default" ? "warning" : "blocker",
-          "MISSING_HREFLANG_" + lang.toUpperCase().replace("-", "_"), "缺少语言链接", "补充对应语言的 alternate 链接。", lang);
+    const expectedLocales = (input.expectedLocales ?? [])
+      .map((locale) => locale.trim())
+      .filter(Boolean);
+    const alternates = links.filter(tag => attribute(tag, "rel").toLowerCase() === "alternate" && attribute(tag, "href"));
+    if (expectedLocales.length === 0) {
+      const declared = [...new Set(alternates.map(tag => attribute(tag, "hreflang").trim()).filter(Boolean))].slice(0, 8);
+      audit.add(
+        LANG,
+        "opportunity",
+        "HREFLANG_EXPECTED_LOCALES_UNSPECIFIED",
+        "未指定预期语种，无法完整核验多语种 hreflang 互链",
+        "传入站点预期语种列表或在整站清单模式下核验全部语种 alternate 与 x-default 回链。",
+        declared.length
+          ? `未指定预期语种；页面已声明 hreflang：${declared.join("、")}`
+          : '未指定预期语种，且页面未检测到 rel="alternate" hreflang 链接'
+      );
+    } else if (expectedLocales.length > 1) {
+      for (const lang of [...expectedLocales, "x-default"]) {
+        if (!alternates.some(tag => attribute(tag, "hreflang").toLowerCase() === lang.toLowerCase())) {
+          audit.add(LANG, lang === "x-default" ? "warning" : "blocker",
+            "MISSING_HREFLANG_" + lang.toUpperCase().replace("-", "_"), "缺少语言链接", "补充对应语言的 alternate 链接。", lang);
+        }
       }
     }
     const body = markup.replace(/<head\b[^>]*>[\s\S]*?<\/head>/i, "");
@@ -303,7 +409,7 @@ export class SeoGeoAuditor {
     audit.metrics.quantitativeFactsCount = numbers.length;
     if (numbers.length < 3 && /\/products\//i.test(url)) audit.add(FACTS, "opportunity", "LOW_GEO_QUANTITATIVE_DENSITY",
       "识别到的量化信息较少", "按实测资料补充型号、尺寸、公差或功率。", numbers.join("、") || "未识别到常用单位或认证编号");
-    const promotional = text.match(/world-class|best in the world|unmatched|revolutionary|cutting-edge|ultra-fast|super high precision|number one|#1|世界第一|行业顶尖|极致精工|无与伦比|绝对领先|超高精度/gi) ?? [];
+    const promotional = findAiFluffMatches(text).map((item) => item.match);
     audit.metrics.promotionalFluffHits = promotional.length;
     if (promotional.length) audit.add(FACTS, "warning", "PROMOTIONAL_FLUFF_DETECTED", "发现需核实的宣传用语",
       "用有出处的实测数据说明产品差异。", promotional.slice(0, 4).join("、"));

@@ -1,4 +1,12 @@
 export * from "./structure-rules";
+export * from "./readiness";
+export {
+  PAGE_MANIFEST,
+  evaluatePageManifest,
+  extractSitemapLocs,
+  manifestChecksToFindings,
+  type PageManifestSpec,
+} from "./compile/page-manifest";
 import { writeWorkspaceBlueprint } from "./blueprint-files";
 export * from "./blueprint-files";
 export { metricIssue } from "./factory-metrics";
@@ -15,20 +23,27 @@ export {
   industryPageEvidence,
 } from "./industry-pages";
 export { checkDelivery, browserVerified } from "./delivery";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
+  closeSync,
   cpSync,
   existsSync,
   mkdirSync,
+  openSync,
   readFileSync,
   renameSync,
+  statSync,
+  unlinkSync,
   writeFileSync,
+  writeSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   CompiledTenantSiteSchema,
+  SiteArticleSchema,
   type CompiledTenantSite,
   type EnterpriseDossier,
+  type SiteArticle,
   type TemplateBlueprint,
 } from "@siteforge/contracts";
 import { validateBlockInstance } from "@siteforge/blocks";
@@ -46,7 +61,10 @@ import {
 
 export {
   STOREFRONT_VARIANT_CSS,
+  SUPPORTED_GOOGLE_FONTS,
+  TYPOGRAPHY_PRESETS,
   buildFontStack,
+  buildGoogleFontsHref,
   buildStandaloneSiteFiles,
   ensureContrastOnDark,
   ensureContrastOnWhite,
@@ -56,6 +74,8 @@ export {
   type ButtonStyleVariant,
   type CardVariant,
   type DensityVariant,
+  type FooterLayoutVariant,
+  type HeaderLayoutVariant,
   type HeaderVariant,
   type HeroVariant,
   type MediaFrameVariant,
@@ -65,6 +85,7 @@ export {
   type StorefrontTheme,
   type SurfaceMoodVariant,
   type TypographyMoodVariant,
+  type TypographyPreset,
 } from "./standalone-templates";
 
 export {
@@ -75,12 +96,48 @@ export {
 };
 
 
-export { normalizeFaq, detectDossierIndustry } from "./compile/shared";
+export {
+  normalizeFaq,
+  detectDossierIndustry,
+  detectDossierSubVertical,
+  normalizeSubVertical,
+  resolveDossierUi,
+  buildComparisonBlock,
+  type IndustrySubVertical,
+} from "./compile/shared";
 export { PAGE_COMPILERS, type PageCompiler } from "./compile/registry";
+export {
+  compileArticleDetailPages,
+  compileArticlesListPages,
+} from "./compile/pages/article";
 export type { PageCompileContext, SiteCompileContext } from "./compile/context";
+export {
+  applyPageBlockOverrides,
+  resolveBlockOverride,
+  resolveChromeOverrides,
+} from "./compile/overrides";
+export { resolveDefaultBlockPresentation } from "./compile/presentation";
+export {
+  forgeCustomSite,
+  resolveForgeAllowedFiles,
+  snapshotForgeSource,
+  verifyAndEnforceForgeScope,
+  type ForgeRunReport,
+  type ForgeScopeVerifyResult,
+  type ForgeSiteOptions,
+} from "./code-forge";
 import { createLocaleContext, createSiteContext } from "./compile/context";
 import { buildNavigation } from "./compile/navigation";
-import { arrangePageBlocks } from "./compile/layout";
+import {
+  applyPageBlockPresentations,
+  orderAndFilterPageBlocks,
+} from "./compile/layout";
+import {
+  applyPageBlockOverrides,
+  buildDossierMediaLookup,
+  resolveChromeOverrides,
+} from "./compile/overrides";
+import { applyLocaleBlockVariantOverrides } from "./compile/presentation";
 import { PAGE_COMPILERS } from "./compile/registry";
 
 export type DeliveryMode = "fleet-hosted" | "standalone-eject" | "dual-ready";
@@ -113,6 +170,34 @@ export interface ProvisionWorkspaceResult extends MaterializeSiteResult {
 }
 
 export const TEMPLATE_VERSION = "nextjs16-dual-v2";
+
+/** 读取指定工作区 dossier/articles/articles.json 中的全部有效文章，缺失或损坏时安全返回空数组。 */
+export function readWorkspaceArticles(root: string, slug: string): SiteArticle[] {
+  if (!root || !slug) return [];
+  const paths = resolveTenantWorkspacePaths(root, slug);
+  const articlesFile = join(paths.dossierDir, "articles", "articles.json");
+  if (!existsSync(articlesFile)) return [];
+  try {
+    const raw = JSON.parse(readFileSync(articlesFile, "utf-8")) as unknown;
+    const list = Array.isArray(raw)
+      ? raw
+      : raw &&
+          typeof raw === "object" &&
+          Array.isArray((raw as { articles?: unknown }).articles)
+        ? (raw as { articles: unknown[] }).articles
+        : [];
+    const valid: SiteArticle[] = [];
+    for (const item of list) {
+      const parsed = SiteArticleSchema.safeParse(item);
+      if (parsed.success) {
+        valid.push(parsed.data);
+      }
+    }
+    return valid;
+  } catch {
+    return [];
+  }
+}
 
 /** 统一换行符计算文本 SHA-256，防止 Windows CRLF 与 LF 差异误判文件已被人工修改。 */
 export function computeNormalizedSha256(content: string): string {
@@ -147,11 +232,114 @@ export function inspectCustomizedSiteFiles(siteDir: string): string[] {
   }
 }
 
+const SLEEP_BUFFER = new Int32Array(new SharedArrayBuffer(4));
+
+function sleepSyncMs(ms: number): void {
+  if (ms <= 0) return;
+  Atomics.wait(SLEEP_BUFFER, 0, 0, ms);
+}
+
+/**
+ * 跨进程原子文件锁：基于 `openSync(lockPath, "wx")` 串行化集群注册表写入，
+ * 内置过期锁自愈、有界重试与 finally 强制清理，防止并发批量建站写坏 registry.json。
+ */
+export function withFleetRegistryLock<T>(
+  platformDataRoot: string,
+  fn: () => T,
+  options?: { staleLockMs?: number; timeoutMs?: number; retryDelayMs?: number }
+): T {
+  mkdirSync(platformDataRoot, { recursive: true });
+  const lockPath = join(platformDataRoot, ".registry.lock");
+  const staleLockMs = options?.staleLockMs ?? 15_000;
+  const timeoutMs = options?.timeoutMs ?? 10_000;
+  const retryDelayMs = options?.retryDelayMs ?? 20;
+  const deadline = Date.now() + timeoutMs;
+
+  let acquired = false;
+  while (!acquired) {
+    try {
+      const fd = openSync(lockPath, "wx");
+      try {
+        writeSync(
+          fd,
+          JSON.stringify({ pid: process.pid, acquiredAt: new Date().toISOString() }) + "\n"
+        );
+      } finally {
+        closeSync(fd);
+      }
+      acquired = true;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException | undefined)?.code;
+      if (code !== "EEXIST") throw error;
+
+      try {
+        const stat = statSync(lockPath);
+        if (Date.now() - stat.mtimeMs > staleLockMs) {
+          try {
+            unlinkSync(lockPath);
+          } catch {
+            // 已被其他竞争进程释放
+          }
+          continue;
+        }
+      } catch {
+        // 锁文件已释放，立即重试
+        continue;
+      }
+
+      if (Date.now() >= deadline) {
+        throw new Error(`获取集群注册表并发文件锁超时（${timeoutMs}ms）：${lockPath}`);
+      }
+      sleepSyncMs(retryDelayMs + Math.floor(Math.random() * 10));
+    }
+  }
+
+  try {
+    return fn();
+  } finally {
+    try {
+      unlinkSync(lockPath);
+    } catch {
+      // 忽略清理竞争
+    }
+  }
+}
+
+/** 兼容 Windows 文件重命名瞬态占用的原子替换写入辅助函数。 */
+function atomicWriteJsonFile(targetPath: string, payload: unknown): void {
+  const uniqueSuffix = `${process.pid}.${Date.now()}.${randomBytes(4).toString("hex")}`;
+  const pendingPath = `${targetPath}.${uniqueSuffix}.tmp`;
+  writeFileSync(pendingPath, JSON.stringify(payload, null, 2), "utf-8");
+  try {
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      try {
+        renameSync(pendingPath, targetPath);
+        return;
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException | undefined)?.code;
+        if ((code === "EPERM" || code === "EACCES" || code === "EBUSY") && attempt < 5) {
+          sleepSyncMs(15 * (attempt + 1));
+          continue;
+        }
+        throw error;
+      }
+    }
+  } catch (error) {
+    try {
+      if (existsSync(pendingPath)) unlinkSync(pendingPath);
+    } catch {
+      // 忽略临时文件清理失败
+    }
+    throw error;
+  }
+}
+
 export class SiteGeneratorEngine {
-  /** 将 EnterpriseDossier + TemplateBlueprint 编译为强校验的多语言整站 JSON 清单。 */
+  /** 将 EnterpriseDossier + TemplateBlueprint (+ 可选已发布文章) 编译为强校验的多语言整站 JSON 清单。 */
   compileSiteManifest(
     dossier: EnterpriseDossier,
-    blueprint: TemplateBlueprint
+    blueprint: TemplateBlueprint,
+    articles: SiteArticle[] = []
   ): CompiledTenantSite {
     const baseDomain = dossier.domain.replace(/\/$/, "");
     const domainHost = new URL(baseDomain).host;
@@ -164,14 +352,37 @@ export class SiteGeneratorEngine {
       ])
     );
 
-    const site = createSiteContext(dossier, blueprint);
+    const site = createSiteContext(dossier, blueprint, articles);
     const { industry } = site;
     const navigation = buildNavigation(site);
     const pages = dossier.locales.flatMap((locale) => {
       const ctx = createLocaleContext(site, locale);
-      return PAGE_COMPILERS.flatMap((compiler) => compiler.compile(ctx));
+      const localePages = PAGE_COMPILERS.flatMap((compiler) => compiler.compile(ctx));
+      orderAndFilterPageBlocks(localePages, blueprint, industry);
+      if (blueprint.customBlocks?.length) {
+        for (const page of localePages) {
+          ctx.materializeCustomBlocks(page, blueprint.customBlocks);
+        }
+      }
+      applyPageBlockPresentations(localePages, blueprint, industry, ctx.ui.eyebrows);
+      if (blueprint.blockVariants && Object.keys(blueprint.blockVariants).length > 0) {
+        for (const page of localePages) {
+          applyLocaleBlockVariantOverrides(page.blocks, locale, blueprint.blockVariants);
+        }
+      }
+      if (blueprint.blockOverrides && Object.keys(blueprint.blockOverrides).length > 0) {
+        const mediaByPath = buildDossierMediaLookup(dossier, locale, ctx.brand);
+        for (const page of localePages) {
+          page.blocks = applyPageBlockOverrides(
+            page.blocks,
+            locale,
+            blueprint.blockOverrides,
+            { mediaByPath }
+          );
+        }
+      }
+      return localePages;
     });
-    arrangePageBlocks(pages, blueprint, industry);
 
     const validationErrors: string[] = [];
     for (const p of pages) {
@@ -187,6 +398,8 @@ export class SiteGeneratorEngine {
         `Block validation failed:\n${validationErrors.join("\n")}`
       );
     }
+
+    const chromeOverrides = resolveChromeOverrides(blueprint.chromeOverrides);
 
     return CompiledTenantSiteSchema.parse({
       tenantId: dossier.tenantId,
@@ -205,7 +418,14 @@ export class SiteGeneratorEngine {
         headingFont:
           sanitizeFontName(blueprint.designTokens.headingFont) || "Geist",
         bodyFont: sanitizeFontName(blueprint.designTokens.bodyFont) || "Inter",
+        ...(blueprint.designTokens.monoFont
+          ? {
+              monoFont:
+                sanitizeFontName(blueprint.designTokens.monoFont) || "JetBrains Mono",
+            }
+          : {}),
       },
+      ...(chromeOverrides ? { chromeOverrides } : {}),
       navigation,
       pages,
     });
@@ -393,6 +613,7 @@ export class SiteGeneratorEngine {
     dossier: EnterpriseDossier;
     blueprint: TemplateBlueprint;
     forceTemplateSync?: boolean;
+    articles?: SiteArticle[];
   }): ProvisionWorkspaceResult {
     const {
       workspaceRoot,
@@ -400,7 +621,9 @@ export class SiteGeneratorEngine {
       blueprint,
       forceTemplateSync = false,
     } = params;
-    const site = this.compileSiteManifest(dossier, blueprint);
+    const articles =
+      params.articles ?? readWorkspaceArticles(workspaceRoot, dossier.tenantId);
+    const site = this.compileSiteManifest(dossier, blueprint, articles);
     const platformDataRoot = join(workspaceRoot, "apps", "platform", "data");
     const registryPath = this.registerSiteInFleetRegistry(
       site,
@@ -445,7 +668,8 @@ export class SiteGeneratorEngine {
     const workspaceRoot = findSiteForgeRoot(
       join(platformDataRoot, "..", "..", "..")
     );
-    const site = this.compileSiteManifest(dossier, blueprint);
+    const articles = readWorkspaceArticles(workspaceRoot, dossier.tenantId);
+    const site = this.compileSiteManifest(dossier, blueprint, articles);
     const registryPath = this.registerSiteInFleetRegistry(
       site,
       platformDataRoot
@@ -472,8 +696,10 @@ export class SiteGeneratorEngine {
     outputRepoDir: string,
     options: { force?: boolean; rawMediaDir?: string } = {}
   ): MaterializeSiteResult {
-    const site = this.compileSiteManifest(dossier, blueprint);
-    const paths = resolveTenantWorkspacePaths(findSiteForgeRoot(), dossier.tenantId);
+    const root = findSiteForgeRoot();
+    const articles = readWorkspaceArticles(root, dossier.tenantId);
+    const site = this.compileSiteManifest(dossier, blueprint, articles);
+    const paths = resolveTenantWorkspacePaths(root, dossier.tenantId);
     const blockers = checkDelivery(dossier, site, paths);
     if (blockers.length) throw new Error("交付被阻止：" + blockers.join("；"));
     return this.materializeStandaloneSite({
@@ -486,61 +712,83 @@ export class SiteGeneratorEngine {
     });
   }
 
-  /** 原子更新集群域名注册表并拦截跨租户域名抢占。 */
-  private registerSiteInFleetRegistry(
+  /** 跨进程加锁原子更新集群域名注册表并拦截跨租户域名抢占。 */
+  registerSiteInFleetRegistry(
     site: CompiledTenantSite,
     platformDataRoot: string
   ): string {
-    mkdirSync(platformDataRoot, { recursive: true });
-    const registryPath = join(platformDataRoot, "registry.json");
-    let registry: {
-      updatedAt: string;
-      tenants: Record<
-        string,
-        {
-          tenantId: string;
-          domain: string;
-          locales: string[];
-          defaultLocale: string;
-          hostnames: string[];
-        }
-      >;
-      hostnameMap: Record<string, string>;
-    } = {
-      updatedAt: new Date().toISOString(),
-      tenants: {},
-      hostnameMap: {},
-    };
+    return withFleetRegistryLock(platformDataRoot, () => {
+      const registryPath = join(platformDataRoot, "registry.json");
+      let registry: {
+        updatedAt: string;
+        tenants: Record<
+          string,
+          {
+            tenantId: string;
+            domain: string;
+            locales: string[];
+            defaultLocale: string;
+            hostnames: string[];
+          }
+        >;
+        hostnameMap: Record<string, string>;
+      } = {
+        updatedAt: new Date().toISOString(),
+        tenants: {},
+        hostnameMap: {},
+      };
 
-    if (existsSync(registryPath)) {
-      registry = JSON.parse(readFileSync(registryPath, "utf-8"));
-    }
-
-    for (const hostname of site.hostnames) {
-      const owner = registry.hostnameMap[hostname.toLowerCase()];
-      if (owner && owner !== site.tenantId) {
-        throw new Error(`域名已分配给其他站点：${hostname}`);
+      if (existsSync(registryPath)) {
+        registry = JSON.parse(readFileSync(registryPath, "utf-8"));
       }
-    }
-    for (const [hostname, owner] of Object.entries(registry.hostnameMap)) {
-      if (owner === site.tenantId) delete registry.hostnameMap[hostname];
-    }
 
-    registry.updatedAt = new Date().toISOString();
-    registry.tenants[site.tenantId] = {
-      tenantId: site.tenantId,
-      domain: site.domain,
-      locales: site.locales,
-      defaultLocale: site.defaultLocale,
-      hostnames: site.hostnames,
-    };
-    for (const h of site.hostnames) {
-      registry.hostnameMap[h.toLowerCase()] = site.tenantId;
-    }
+      for (const hostname of site.hostnames) {
+        const owner = registry.hostnameMap[hostname.toLowerCase()];
+        if (owner && owner !== site.tenantId) {
+          throw new Error(`域名已分配给其他站点：${hostname}`);
+        }
+      }
+      for (const [hostname, owner] of Object.entries(registry.hostnameMap)) {
+        if (owner === site.tenantId) delete registry.hostnameMap[hostname];
+      }
 
-    const pendingPath = `${registryPath}.${process.pid}.tmp`;
-    writeFileSync(pendingPath, JSON.stringify(registry, null, 2), "utf-8");
-    renameSync(pendingPath, registryPath);
-    return registryPath;
+      registry.updatedAt = new Date().toISOString();
+      registry.tenants[site.tenantId] = {
+        tenantId: site.tenantId,
+        domain: site.domain,
+        locales: site.locales,
+        defaultLocale: site.defaultLocale,
+        hostnames: site.hostnames,
+      };
+      for (const h of site.hostnames) {
+        registry.hostnameMap[h.toLowerCase()] = site.tenantId;
+      }
+
+      atomicWriteJsonFile(registryPath, registry);
+      return registryPath;
+    });
+  }
+
+  /** 跨进程加锁原子注销指定租户的集群域名注册记录。 */
+  unregisterSiteFromFleetRegistry(
+    tenantId: string,
+    platformDataRoot: string
+  ): string {
+    return withFleetRegistryLock(platformDataRoot, () => {
+      const registryPath = join(platformDataRoot, "registry.json");
+      if (!existsSync(registryPath)) return registryPath;
+      const registry = JSON.parse(readFileSync(registryPath, "utf-8")) as {
+        updatedAt: string;
+        tenants: Record<string, unknown>;
+        hostnameMap: Record<string, string>;
+      };
+      delete registry.tenants[tenantId];
+      for (const [hostname, owner] of Object.entries(registry.hostnameMap)) {
+        if (owner === tenantId) delete registry.hostnameMap[hostname];
+      }
+      registry.updatedAt = new Date().toISOString();
+      atomicWriteJsonFile(registryPath, registry);
+      return registryPath;
+    });
   }
 }

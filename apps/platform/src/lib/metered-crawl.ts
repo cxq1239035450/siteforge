@@ -12,6 +12,26 @@ import { chargeTask, createTask, updateTask } from "./task-store";
 const LABELS = { audit: "页面审计", build: "建站参考页", blueprint: "参考页分析" };
 const PROVIDERS = new Set(["crawler-hub", "firecrawl", "firecrawl-api", "direct"]);
 const HEARTBEAT_MS = 30_000;
+const CrawlerErrorBase: unknown = Object.getPrototypeOf(CrawlerBlockedError);
+
+/** 识别适配器内部构造的脱敏中文 CrawlerError，排除任意未知错误以防泄露网址或页面正文。 */
+function isSafeCrawlerError(error: unknown): error is Error {
+  if (!(error instanceof Error)) return false;
+  return (
+    typeof CrawlerErrorBase === "function" &&
+    CrawlerErrorBase !== Error &&
+    error instanceof (CrawlerErrorBase as typeof Error)
+  );
+}
+
+/** 将适配器受控错误语义映射为对应 HTTP 状态码。 */
+function crawlerErrorStatus(message: string): number {
+  if (/本机或内网|公网地址|完整的 HTTP|账号或密码/.test(message)) return 400;
+  if (/超过 8 MiB|没有返回 HTML|未返回可用的 HTML/.test(message)) return 422;
+  if (/超时/.test(message)) return 504;
+  return 502;
+}
+
 export interface CrawlAccess {
   actor: string;
   authorize: () => void;
@@ -40,13 +60,19 @@ function checkAccess(access: CrawlAccess): void {
   }
 }
 
-/** 上游报错可能含网址或页面正文，仅返回固定的业务提示。 */
+/** 保留适配器受控中文错误语义，同时防止未知异常中的网址或正文透传到界面。 */
 async function readPage(target: string): Promise<FirecrawlScrapeResult> {
   try {
     return await extractWebPage(target);
   } catch (error) {
     // 人机校验提示由适配器固定生成，不含页面正文，可直接告知管理员换参考站。
     if (error instanceof CrawlerBlockedError) throw new AdminHttpError(422, error.message);
+    if (isSafeCrawlerError(error)) {
+      const message = error.message.trim();
+      if (message && message.length <= 300) {
+        throw new AdminHttpError(crawlerErrorStatus(message), message);
+      }
+    }
     throw new AdminHttpError(502, "页面抓取失败，请核对公开页面和爬虫服务");
   }
 }
@@ -63,7 +89,10 @@ export async function meteredCrawl(input: CrawlAccess & {
   let target: string;
   try {
     target = validateCrawlTarget(input.url).href;
-  } catch {
+  } catch (error) {
+    if (isSafeCrawlerError(error) && error.message.trim()) {
+      throw new AdminHttpError(400, error.message.trim());
+    }
     throw new AdminHttpError(400, "请使用不含账号密码的公开 HTTP 或 HTTPS 网址");
   }
   const crawler = getCrawlerStatus();

@@ -22,7 +22,7 @@ export async function GET(
   }
 }
 
-/** 管理员用一句话调整站点版式与配色，支持传入 target_block_id 执行选区级局部改版。 */
+/** 管理员用一句话调整站点版式与配色，支持传入结构化 target（或兼容 target_block_id）执行选区级局部改版。 */
 export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ slug: string }> }
@@ -37,11 +37,18 @@ export async function POST(
       slug,
       parsed.data.message,
       admin.username,
-      parsed.data.target_block_id
+      !parsed.data.target && parsed.data.target_block_id
         ? { blockId: parsed.data.target_block_id, blockType: parsed.data.target_block_type }
-        : undefined
+        : undefined,
+      {
+        rememberPreference: parsed.data.remember_preference,
+        target: parsed.data.target,
+        localeScope: parsed.data.locale_scope,
+        elementScreenshotBase64: parsed.data.element_screenshot_base64,
+      }
     );
     const response = okJson(result);
+    response.headers.set("Cache-Control", "private, no-store");
     if (result.turn.build_run_id) {
       response.cookies.set(PREVIEW_COOKIE, signPreview(req, slug, result.turn.build_run_id), {
         path: "/preview/" + slug + "/" + result.turn.build_run_id,

@@ -7,7 +7,15 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { extname, join } from "node:path";
 import { deflateSync, inflateSync } from "node:zlib";
-import type { EnterpriseDossier, MediaAsset } from "@siteforge/contracts";
+import {
+  MediaProfileSchema,
+  type EnterpriseDossier,
+  type IndustryKind,
+  type MediaAsset,
+  type MediaProfile,
+  type MediaRole,
+} from "@siteforge/contracts";
+import { detectDossierIndustry } from "@siteforge/generator";
 import { listZipEntries, readZipEntry } from "./zip-archive";
 
 const MAX_EXTRACTED_IMAGES = 24;
@@ -591,4 +599,374 @@ export function enrichDossierWithMaterialMedia(params: {
   }
 
   return { extractedCount: stored.length };
+}
+
+/** 解析本地位图文件的实际像素尺寸与通道数（支持 PNG / JPEG / WebP）。 */
+export function inspectLocalImageFile(
+  filePath: string
+): { width: number; height: number; channels: number; ext: ".jpg" | ".png" | ".webp"; sha256: string } | null {
+  if (!existsSync(filePath)) return null;
+  const rawExt = extname(filePath).toLowerCase();
+  if (![".jpg", ".jpeg", ".png", ".webp"].includes(rawExt)) return null;
+  let buf: Buffer;
+  try {
+    buf = readFileSync(filePath);
+  } catch {
+    return null;
+  }
+  const dim =
+    rawExt === ".png"
+      ? inspectPngDimensions(buf)
+      : rawExt === ".webp"
+        ? inspectWebpDimensions(buf)
+        : inspectJpegDimensions(buf);
+  if (!dim) return null;
+  return {
+    width: dim.width,
+    height: dim.height,
+    channels: dim.channels,
+    ext: rawExt === ".jpeg" ? ".jpg" : (rawExt as ".jpg" | ".png" | ".webp"),
+    sha256: createHash("sha256").update(buf).digest("hex"),
+  };
+}
+
+/** 判断媒体条目是否为有效的非 SVG 实拍位图。 */
+export function isRealPhotoAsset(asset?: MediaAsset): asset is MediaAsset {
+  return Boolean(
+    asset &&
+      (asset.path.startsWith("/") || /^https?:\/\//i.test(asset.path)) &&
+      !/\.svg(?:[?#]|$)/i.test(asset.path)
+  );
+}
+
+/**
+ * 全仓唯一真实实拍图去重统计口径（AGT-03 / AGT-05 / AGT-06 共用），
+ * 按去重路径统计首屏、工厂图集、产品实拍、案例与故事中的真实照片数，彻底消灭跨阶段统计分裂。
+ */
+export function countUniqueRealPhotos(dossier: EnterpriseDossier): number {
+  const unique = new Set<string>();
+  const register = (asset?: MediaAsset) => {
+    if (isRealPhotoAsset(asset)) unique.add(asset.path);
+  };
+  register(dossier.heroMedia);
+  for (const m of dossier.factoryMedia ?? []) register(m);
+  for (const p of dossier.products) {
+    for (const m of p.mediaAssets) register(m);
+  }
+  for (const cs of dossier.caseStudies ?? []) register(cs.image);
+  for (const st of dossier.stories ?? []) register(st.image);
+  return unique.size;
+}
+
+/** 计算本地 `/media/*` 资源的内容哈希与路径键，用于跨槽位撞图检测。 */
+function mediaIdentityKey(assetPath: string, rawMediaDir?: string): string {
+  if (rawMediaDir && /^\/media\/[^/\\]+$/.test(assetPath)) {
+    const file = join(rawMediaDir, assetPath.slice("/media/".length));
+    const inspected = inspectLocalImageFile(file);
+    if (inspected) return inspected.sha256;
+  }
+  return assetPath.trim().toLowerCase();
+}
+
+/**
+ * 统一跨槽位撞图消解（P1-4）：
+ * 检测 `factoryMedia` 是否与任一产品主图（或唯一实拍图）重复（按路径或内容 SHA-256）；
+ * 若发生冲突，优先从 `rawMediaDir` 提拔未占用的真实场景图，其次复用不冲突的 `heroMedia` 实景图，
+ * 或在保留其他非冲突工厂图的前提下剔除冲突项，确保产品详情页专属配图与工厂图集零互殴。
+ */
+export function reconcileCrossSlotMedia(
+  dossier: EnterpriseDossier,
+  rawMediaDir?: string
+): { reconciled: number; promoted: string[]; remainingCollisions: string[] } {
+  const factory = dossier.factoryMedia ?? [];
+  if (!factory.length || !dossier.products.length) {
+    return { reconciled: 0, promoted: [], remainingCollisions: [] };
+  }
+
+  const productPrimaryKeys = new Set<string>();
+  const allProductKeys = new Set<string>();
+  for (const product of dossier.products) {
+    const realAssets = product.mediaAssets.filter(isRealPhotoAsset);
+    const primary = realAssets.find((m) => m.isHero) ?? realAssets[0];
+    if (primary) productPrimaryKeys.add(mediaIdentityKey(primary.path, rawMediaDir));
+    for (const m of realAssets) allProductKeys.add(mediaIdentityKey(m.path, rawMediaDir));
+  }
+
+  // 检查是否与产品实拍存在重叠（优先以产品主图/全部产品图判定，确保与 storefront-score.ts 口径 100% 一致）
+  const collidesWithProduct = (asset: MediaAsset): boolean => {
+    if (!isRealPhotoAsset(asset)) return false;
+    const key = mediaIdentityKey(asset.path, rawMediaDir);
+    return productPrimaryKeys.has(key);
+  };
+
+  if (!factory.some(collidesWithProduct)) {
+    return { reconciled: 0, promoted: [], remainingCollisions: [] };
+  }
+
+  const brandAlt = Object.fromEntries(
+    dossier.locales.map((loc) => [
+      loc,
+      dossier.brandName[loc] ?? dossier.brandName[dossier.defaultLocale] ?? dossier.tenantId,
+    ])
+  );
+
+  const existingFactoryKeys = new Set(
+    factory.filter((m) => !collidesWithProduct(m)).map((m) => mediaIdentityKey(m.path, rawMediaDir))
+  );
+  const heroKey =
+    dossier.heroMedia && isRealPhotoAsset(dossier.heroMedia)
+      ? mediaIdentityKey(dossier.heroMedia.path, rawMediaDir)
+      : undefined;
+
+  // 1. 扫描 rawMediaDir 中未被任何产品、首屏主图和工厂占用的真实位图作为优先候选（避免误拿 hero 图覆盖工厂并丢失原始 alt/focalPoint）
+  const unusedLocalCandidates: Array<{ path: string; width: number; height: number; sha256: string }> = [];
+  if (rawMediaDir && existsSync(rawMediaDir)) {
+    for (const fileName of readdirSync(rawMediaDir).sort()) {
+      if (fileName.startsWith(".") || /\.svg$/i.test(fileName)) continue;
+      const fullPath = join(rawMediaDir, fileName);
+      const info = inspectLocalImageFile(fullPath);
+      if (!info) continue;
+      if (
+        allProductKeys.has(info.sha256) ||
+        existingFactoryKeys.has(info.sha256) ||
+        (heroKey && info.sha256 === heroKey)
+      ) {
+        continue;
+      }
+      unusedLocalCandidates.push({
+        path: `/media/${fileName}`,
+        width: info.width,
+        height: info.height,
+        sha256: info.sha256,
+      });
+    }
+    unusedLocalCandidates.sort((a, b) => {
+      const aLand = a.width >= a.height ? 1 : 0;
+      const bLand = b.width >= b.height ? 1 : 0;
+      if (aLand !== bLand) return bLand - aLand;
+      return b.width * b.height - a.width * a.height;
+    });
+  }
+
+  let reconciled = 0;
+  const promoted: string[] = [];
+  const nextFactory: MediaAsset[] = [];
+
+  for (const item of factory) {
+    if (!collidesWithProduct(item)) {
+      nextFactory.push(item);
+      continue;
+    }
+    // 尝试提拔未占用的本地实拍图
+    const unused = unusedLocalCandidates.shift();
+    if (unused) {
+      existingFactoryKeys.add(unused.sha256);
+      nextFactory.push({
+        path: unused.path,
+        alt: { ...brandAlt },
+        width: unused.width,
+        height: unused.height,
+        isHero: false,
+        mediaRole: "scene",
+        focalPoint: "50% 50%",
+        ...(item.verifiedSource ? { verifiedSource: item.verifiedSource } : {}),
+      });
+      promoted.push(unused.path);
+      reconciled += 1;
+      continue;
+    }
+
+    // 其次：复用不与任何产品主图冲突的 heroMedia 实景图，并完整保留原始 alt、像素尺寸与焦点元数据
+    if (dossier.heroMedia && isRealPhotoAsset(dossier.heroMedia)) {
+      const candidateHeroKey = heroKey ?? mediaIdentityKey(dossier.heroMedia.path, rawMediaDir);
+      if (!productPrimaryKeys.has(candidateHeroKey) && !existingFactoryKeys.has(candidateHeroKey)) {
+        existingFactoryKeys.add(candidateHeroKey);
+        const preservedAlt = Object.keys(dossier.heroMedia.alt).length
+          ? { ...dossier.heroMedia.alt }
+          : Object.keys(item.alt).length
+            ? { ...item.alt }
+            : { ...brandAlt };
+        nextFactory.push({
+          path: dossier.heroMedia.path,
+          alt: preservedAlt,
+          width: dossier.heroMedia.width,
+          height: dossier.heroMedia.height,
+          isHero: false,
+          mediaRole: dossier.heroMedia.mediaRole === "cutout" ? "cutout" : "scene",
+          focalPoint: dossier.heroMedia.focalPoint ?? item.focalPoint ?? "50% 50%",
+          ...(dossier.heroMedia.verifiedSource
+            ? { verifiedSource: dossier.heroMedia.verifiedSource }
+            : item.verifiedSource
+              ? { verifiedSource: item.verifiedSource }
+              : {}),
+        });
+        promoted.push(dossier.heroMedia.path);
+        reconciled += 1;
+        continue;
+      }
+    }
+
+    // 若已有其他非冲突工厂图，直接去重移除该冲突项
+    if (existingFactoryKeys.size > 0) {
+      reconciled += 1;
+      continue;
+    }
+
+    // 兜底：无替代图且仅此一张时保留，并在 remainingCollisions 中显式上报
+    nextFactory.push(item);
+  }
+
+  dossier.factoryMedia = nextFactory;
+  const remainingCollisions = nextFactory
+    .filter(collidesWithProduct)
+    .map((m) => m.path);
+  return { reconciled, promoted, remainingCollisions };
+}
+
+/**
+ * 为单张媒体资产解析真实本地像素尺寸，并按行业与画幅比例智能标注 `mediaRole` 与 `focalPoint`（防裁头与白底抠图变形）。
+ */
+export function artDirectMediaAsset(
+  asset: MediaAsset,
+  options: { slot: "hero" | "factory" | "product" | "case" | "story"; industry: IndustryKind; rawMediaDir?: string }
+): boolean {
+  let changed = false;
+  let channels = 3;
+  if (options.rawMediaDir && /^\/media\/[^/\\]+$/.test(asset.path) && !/\.svg$/i.test(asset.path)) {
+    const inspected = inspectLocalImageFile(join(options.rawMediaDir, asset.path.slice("/media/".length)));
+    if (inspected) {
+      channels = inspected.channels;
+      if (asset.width !== inspected.width || asset.height !== inspected.height) {
+        asset.width = inspected.width;
+        asset.height = inspected.height;
+        changed = true;
+      }
+    }
+  }
+
+  const ratio = asset.height > 0 ? asset.width / asset.height : 1.5;
+  let inferredRole: MediaRole;
+  if (/\.svg(?:[?#]|$)/i.test(asset.path)) {
+    inferredRole = "diagram";
+  } else if (options.slot === "hero") {
+    inferredRole = "hero";
+  } else if (options.slot === "product") {
+    const cutoutHint = /cutout|isolated|packshot|transparent|studio-white|white-bg/i.test(
+      `${asset.path} ${Object.values(asset.alt).join(" ")}`
+    );
+    const pngAlphaCutout = /\.png$/i.test(asset.path) && channels === 4 && ratio >= 0.7 && ratio <= 1.45;
+    inferredRole = cutoutHint || pngAlphaCutout ? "cutout" : "scene";
+  } else {
+    inferredRole = "scene";
+  }
+
+  if (!asset.mediaRole) {
+    asset.mediaRole = inferredRole;
+    changed = true;
+  }
+
+  if (!asset.focalPoint) {
+    if (options.industry === "apparel" && ratio < 0.95) {
+      // 竖幅服饰/模特实拍图焦点上移至 22%，防止上身与头部被裁切
+      asset.focalPoint = "50% 22%";
+    } else if (options.slot === "hero" && ratio >= 1.5) {
+      asset.focalPoint = "50% 45%";
+    } else {
+      asset.focalPoint = "50% 50%";
+    }
+    changed = true;
+  }
+
+  return changed;
+}
+
+/** 计算 Stage 1.5 媒体实测画像（实拍总数、主图/工厂图覆盖、产品主导纵横比与朝向），供 Stage 2 文案与架构并行分支感知。 */
+export function computeMediaProfile(dossier: EnterpriseDossier, rawMediaDir?: string): MediaProfile {
+  const uniqueRealPhotos = countUniqueRealPhotos(dossier);
+  const hasHeroPhoto = isRealPhotoAsset(dossier.heroMedia);
+  const hasFactoryPhoto = (dossier.factoryMedia ?? []).some(isRealPhotoAsset);
+
+  const ratios: number[] = [];
+  for (const product of dossier.products) {
+    const realAssets = product.mediaAssets.filter(isRealPhotoAsset);
+    const primary = realAssets.find((m) => m.isHero) ?? realAssets[0];
+    if (!primary) continue;
+    let width = primary.width;
+    let height = primary.height;
+    if (rawMediaDir && /^\/media\/[^/\\]+$/.test(primary.path)) {
+      const inspected = inspectLocalImageFile(join(rawMediaDir, primary.path.slice("/media/".length)));
+      if (inspected) {
+        width = inspected.width;
+        height = inspected.height;
+      }
+    }
+    if (width > 0 && height > 0) {
+      ratios.push(width / height);
+    }
+  }
+
+  let dominantProductRatio: number | null = null;
+  let productOrientation: MediaProfile["productOrientation"] = "none";
+  if (ratios.length > 0) {
+    const sorted = [...ratios].sort((a, b) => a - b);
+    const mid = Math.floor(sorted.length / 2);
+    const median =
+      sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+    dominantProductRatio = Math.round(median * 1000) / 1000;
+    if (dominantProductRatio >= 1.1) productOrientation = "landscape";
+    else if (dominantProductRatio <= 0.9) productOrientation = "portrait";
+    else productOrientation = "square";
+  }
+
+  return MediaProfileSchema.parse({
+    uniqueRealPhotos,
+    hasHeroPhoto,
+    hasFactoryPhoto,
+    dominantProductRatio,
+    productOrientation,
+  });
+}
+
+/** 对整份档案的全部媒体槽位执行尺寸校准、视觉角色标注、焦点坐标推导与跨槽位撞图消解，并产出 Stage 1.5 MediaProfile。 */
+export function artDirectDossierMedia(
+  dossier: EnterpriseDossier,
+  rawMediaDir?: string
+): {
+  inspectedAssets: number;
+  updatedAssets: number;
+  reconciledCollisions: number;
+  promotedPaths: string[];
+  remainingCollisions: string[];
+  uniqueRealPhotos: number;
+  mediaProfile: MediaProfile;
+} {
+  const industry = dossier.industry ?? detectDossierIndustry(dossier);
+  const { reconciled, promoted, remainingCollisions } = reconcileCrossSlotMedia(dossier, rawMediaDir);
+
+  let inspectedAssets = 0;
+  let updatedAssets = 0;
+  const apply = (asset: MediaAsset | undefined, slot: "hero" | "factory" | "product" | "case" | "story") => {
+    if (!asset) return;
+    inspectedAssets += 1;
+    if (artDirectMediaAsset(asset, { slot, industry, rawMediaDir })) updatedAssets += 1;
+  };
+
+  apply(dossier.heroMedia, "hero");
+  for (const m of dossier.factoryMedia ?? []) apply(m, "factory");
+  for (const p of dossier.products) {
+    for (const m of p.mediaAssets) apply(m, "product");
+  }
+  for (const cs of dossier.caseStudies ?? []) apply(cs.image, "case");
+  for (const st of dossier.stories ?? []) apply(st.image, "story");
+
+  const mediaProfile = computeMediaProfile(dossier, rawMediaDir);
+  return {
+    inspectedAssets,
+    updatedAssets,
+    reconciledCollisions: reconciled,
+    promotedPaths: promoted,
+    remainingCollisions,
+    uniqueRealPhotos: mediaProfile.uniqueRealPhotos,
+    mediaProfile,
+  };
 }

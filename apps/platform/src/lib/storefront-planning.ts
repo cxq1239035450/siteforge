@@ -1,21 +1,42 @@
 import { z } from "zod";
-import { getAgentStatus, runAgentTask } from "@siteforge/adapters/src/agent";
+import * as agentAdapter from "@siteforge/adapters/src/agent";
+import type { AgentImageInput } from "@siteforge/adapters/src/agent";
 import {
   BlockColumnsEnum,
   BlockMediaRatioEnum,
   BlockToneEnum,
   ButtonStyleEnum,
   DensityEnum,
+  FooterLayoutEnum,
+  HeaderLayoutEnum,
   IndustryKindEnum,
   MediaFrameEnum,
+  ScopedModulePatchSchema,
   SectionRhythmEnum,
   StorefrontSelectionSchema,
   SurfaceMoodEnum,
   TypographyMoodEnum,
   type BlockPresentation,
+  type LocaleEditScope,
+  type ScopedModulePatch,
+  type SiteMediaAssetItem,
   type SkeletonCandidate,
+  type StudioTargetDescriptor,
 } from "@siteforge/contracts";
 import { storefrontSkillGuidance } from "./storefront-skills";
+
+const { getAgentStatus, runAgentTask } = agentAdapter;
+
+/** 安全探测当前解析 Agent 是否支持多模态读图，兼容仅模拟文本接口的测试替身。 */
+function safeAgentSupportsImages(): boolean {
+  try {
+    return typeof agentAdapter.agentSupportsImages === "function"
+      ? agentAdapter.agentSupportsImages()
+      : false;
+  } catch {
+    return false;
+  }
+}
 
 /** 仅允许无客户身份的行业和版型特征进入设计提示词。 */
 const briefSchema = z.object({
@@ -163,6 +184,8 @@ const adjustmentSchema = z.object({
   cards: adjustKeep(decisions.cards.options),
   journey: adjustKeep(decisions.journey.options),
   detail: adjustKeep(decisions.detail.options),
+  header_layout: adjustKeep(HeaderLayoutEnum.options).default("keep"),
+  footer_layout: adjustKeep(FooterLayoutEnum.options).default("keep"),
   surface_mood: adjustKeep(SurfaceMoodEnum.options).default("keep"),
   density: adjustKeep(DensityEnum.options).default("keep"),
   section_rhythm: adjustKeep(SectionRhythmEnum.options).default("keep"),
@@ -180,6 +203,8 @@ const ADJUSTMENT_ENUM_KEYS = [
   "cards",
   "journey",
   "detail",
+  "header_layout",
+  "footer_layout",
   "surface_mood",
   "density",
   "section_rhythm",
@@ -193,6 +218,8 @@ const ADJUSTMENT_ENUM_OPTIONS: Record<(typeof ADJUSTMENT_ENUM_KEYS)[number], rea
   cards: [...decisions.cards.options, "keep"],
   journey: [...decisions.journey.options, "keep"],
   detail: [...decisions.detail.options, "keep"],
+  header_layout: [...HeaderLayoutEnum.options, "keep"],
+  footer_layout: [...FooterLayoutEnum.options, "keep"],
   surface_mood: [...SurfaceMoodEnum.options, "keep"],
   density: [...DensityEnum.options, "keep"],
   section_rhythm: [...SectionRhythmEnum.options, "keep"],
@@ -221,6 +248,8 @@ export async function requestStorefrontAdjustment(input: {
   current: Pick<StorefrontSelection, "hero" | "cards" | "journey" | "detail">;
   colors: { primary_color: string; accent_color: string };
   visual?: {
+    header_layout?: string;
+    footer_layout?: string;
     surface_mood?: string;
     density?: string;
     section_rhythm?: string;
@@ -236,6 +265,8 @@ export async function requestStorefrontAdjustment(input: {
     "你负责按管理员的一句话调整 B2B 独立站的版式、视觉气质与配色，只返回给定结构。无需工具或外部资料。",
     "只能修改给定枚举字段与 primary_color、accent_color 两个颜色；不需要改的字段返回 keep。",
     "hero: split 左文右图，banner 整幅主色渐变色块且白字，centered 居中标题，editorial-fullbleed 全幅画册深底首屏，bento-showcase 拼盘网格首屏，industrial-spec 工业规格总览首屏。",
+    "header_layout: utility-industrial 顶部联络条双层工业页头，clean-floating 单层极简胶囊悬浮页头，centered-editorial 居中品牌字标画册页头，split-enterprise 左置品牌导航企业页头。",
+    "footer_layout: enterprise-4col 四栏工业页脚，cta-banded 顶部询盘横幅转化页脚，minimal-editorial 极简画册单行页脚，compact-3col 紧凑三栏页脚。",
     "cards: flat 无边框，bordered 描边，elevated 投影浮起。",
     "surface_mood: clean-white 纯白清爽，warm-editorial 暖调画册，industrial-grid 精密网格，dark-tech 深色科技暗夜。",
     "density: airy 大留白，balanced 标准，compact 紧凑高密度。section_rhythm: uniform 统一，alternating-tint 交替浅底，high-contrast-bands 深色对比节律带。",
@@ -316,4 +347,290 @@ export async function requestBlockAdjustment(
     parsed.variant = "keep";
   }
   return { ...decisionEnvelope.parse({ engine, runId }), adjustment: parsed };
+}
+
+/** 选区级局部改版上下文载荷：仅传递目标模块、合法枚举、核验媒体清单与最小事实切片。 */
+export interface ScopedModulePatchInput {
+  brief: StorefrontBrief;
+  target: StudioTargetDescriptor;
+  localeScope: LocaleEditScope;
+  siteLocales: string[];
+  allowedVariants: string[];
+  targetSnapshot: Record<string, unknown>;
+  verifiedMedia: Array<
+    Pick<SiteMediaAssetItem, "path" | "aspect_ratio" | "source_role" | "label" | "related_sku">
+  >;
+  dossierFactSlice: Record<string, unknown>;
+  message: string;
+  screenshotWebp?: Buffer;
+}
+
+/** 为指定语种列表构造严格的多语种展示文案 JSON Schema，避免开放字典被结构化输出模式拒收。 */
+function buildLocalizedCopyJsonSchema(locales: string[]): Record<string, unknown> {
+  return {
+    type: "object",
+    additionalProperties: false,
+    properties: Object.fromEntries(
+      locales.map((loc) => [loc, { type: "string", minLength: 1, maxLength: 260 }])
+    ),
+  };
+}
+
+/** 根据目标层级与可用资产构造紧致、严格的 ScopedModulePatch JSON Schema。 */
+function buildScopedModulePatchContract(input: {
+  target: StudioTargetDescriptor;
+  activeLocales: string[];
+  allowedVariants: string[];
+  mediaPaths: string[];
+}): Record<string, unknown> {
+  const localizedCopy = buildLocalizedCopyJsonSchema(input.activeLocales);
+  const hrefSchema = {
+    type: "string",
+    description: "站内相对路径（以 / 开头）或页内锚点（以 # 开头）",
+  };
+  const mediaPathSchema: Record<string, unknown> =
+    input.mediaPaths.length > 0
+      ? { type: "string", enum: input.mediaPaths }
+      : { type: "string", pattern: "^/media/[A-Za-z0-9._-]+\\.(?:jpe?g|png|webp)$" };
+
+  const slideProperties: Record<string, unknown> = {
+    slideKey:
+      input.target.slide_key
+        ? { type: "string", enum: [input.target.slide_key] }
+        : { type: "string", pattern: "^[a-z0-9-]+$" },
+    hidden: { type: "boolean" },
+    order: { type: "integer", minimum: 0, maximum: 10 },
+    eyebrow: localizedCopy,
+    headline: localizedCopy,
+    subheadline: localizedCopy,
+    ctaLabel: localizedCopy,
+    ctaHref: hrefSchema,
+    secondaryCtaLabel: localizedCopy,
+    secondaryCtaHref: hrefSchema,
+    ...(input.mediaPaths.length > 0 ? { imagePath: mediaPathSchema } : {}),
+  };
+
+  const slideSchema: Record<string, unknown> = {
+    type: "object",
+    additionalProperties: false,
+    required: ["slideKey"],
+    properties: slideProperties,
+  };
+
+  const properties: Record<string, unknown> = {
+    reply: {
+      type: "string",
+      description: "一句中文说明本次局部修改或无法修改的原因，不超过 120 字",
+    },
+    rejectedReason: {
+      type: "string",
+      description: "若用户要求修改企业事实、规格参数或不存在的图片，在此简述拒绝原因",
+    },
+  };
+
+  if (input.target.kind === "chrome") {
+    const chromeProps: Record<string, unknown> = {};
+    if (
+      input.target.target_id === "chrome:utility-banner" ||
+      input.target.target_id === "chrome:header"
+    ) {
+      chromeProps.utilityBanner = {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          enabled: { type: "boolean" },
+          announcement: localizedCopy,
+          showSocials: { type: "boolean" },
+          tone: { type: "string", enum: ["deep", "primary", "surface"] },
+        },
+      };
+    }
+    if (
+      input.target.target_id === "chrome:footer-cta" ||
+      input.target.target_id === "chrome:footer"
+    ) {
+      chromeProps.footerCta = {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          enabled: { type: "boolean" },
+          eyebrow: localizedCopy,
+          heading: localizedCopy,
+          subheading: localizedCopy,
+          primaryCtaLabel: localizedCopy,
+          primaryCtaHref: hrefSchema,
+          tone: { type: "string", enum: ["brand", "dark", "tinted"] },
+        },
+      };
+    }
+    if (Object.keys(chromeProps).length > 0) {
+      properties.chromeOverride = {
+        type: "object",
+        additionalProperties: false,
+        properties: chromeProps,
+      };
+    }
+  } else if (input.target.kind === "subitem" && input.target.target_type === "hero-slide") {
+    properties.slideOverride = slideSchema;
+  } else {
+    const presentationProps: Record<string, unknown> = {
+      tone: { type: "string", enum: [...BlockToneEnum.options] },
+      columns: { type: "string", enum: [...BlockColumnsEnum.options] },
+      mediaRatio: { type: "string", enum: [...BlockMediaRatioEnum.options] },
+    };
+    if (input.allowedVariants.length > 0) {
+      presentationProps.variant = { type: "string", enum: [...input.allowedVariants] };
+    }
+    properties.presentation = {
+      type: "object",
+      additionalProperties: false,
+      properties: presentationProps,
+    };
+    properties.blockOverride = {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        eyebrow: localizedCopy,
+        badge: localizedCopy,
+        headline: localizedCopy,
+        subheadline: localizedCopy,
+        primaryCtaLabel: localizedCopy,
+        primaryCtaHref: hrefSchema,
+        secondaryCtaLabel: localizedCopy,
+        secondaryCtaHref: hrefSchema,
+        ...(input.mediaPaths.length > 0 ? { heroImagePath: mediaPathSchema } : {}),
+        showMetrics: { type: "boolean" },
+        showSpotlight: { type: "boolean" },
+        carouselMode: { type: "string", enum: ["auto", "on", "off"] },
+        carouselIntervalMs: { type: "integer", minimum: 4000, maximum: 12000 },
+        splitRatio: { type: "string", enum: ["50-50", "60-40", "40-60", "sticky-left"] },
+        localStyle: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            paddingScale: { type: "string", enum: ["compact", "normal", "spacious"] },
+            maxWidth: { type: "string", enum: ["narrow", "default", "wide"] },
+            align: { type: "string", enum: ["left", "center"] },
+            overlayOpacity: { type: "number", minimum: 0.25, maximum: 0.85 },
+          },
+        },
+        ...(input.target.target_type === "HeroMetricsBlock"
+          ? {
+              slides: {
+                type: "array",
+                maxItems: 6,
+                items: {
+                  type: "object",
+                  additionalProperties: false,
+                  required: ["slideKey"],
+                  properties: {
+                    ...slideProperties,
+                    slideKey: { type: "string", pattern: "^[a-z0-9-]+$" },
+                  },
+                },
+              },
+            }
+          : {}),
+      },
+    };
+  }
+
+  return {
+    type: "object",
+    additionalProperties: false,
+    required: ["reply"],
+    properties,
+  };
+}
+
+/** 递归清洗模型输出中的 null、空串与空对象，便于严格契约校验且避免空壳补丁覆盖原值。 */
+function pruneNullAndEmptyObjects(value: unknown, preserveTopReply = false): unknown {
+  if (value === null || value === undefined) return undefined;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
+  }
+  if (Array.isArray(value)) {
+    const cleaned = value
+      .map((item) => pruneNullAndEmptyObjects(item))
+      .filter((item) => item !== undefined);
+    return cleaned.length > 0 ? cleaned : undefined;
+  }
+  if (typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+      const cleaned = pruneNullAndEmptyObjects(entry);
+      if (cleaned !== undefined) out[key] = cleaned;
+    }
+    if (preserveTopReply && typeof out.reply !== "string") {
+      out.reply = "已完成选区目标解析。";
+    }
+    return Object.keys(out).length > 0 ? out : undefined;
+  }
+  return value;
+}
+
+/** 针对统一三层选区目标（chrome / block / subitem）构造高信噪比紧凑上下文并请求严格 ScopedModulePatch。 */
+export async function requestScopedModulePatch(
+  input: ScopedModulePatchInput,
+  signal?: AbortSignal
+): Promise<{ engine: string; runId: string; patch: ScopedModulePatch }> {
+  signal?.throwIfAborted();
+  if (!getAgentStatus().configured) throw new Error("未配置规划引擎");
+
+  const activeLocales =
+    input.localeScope === "all-locales"
+      ? [...new Set(input.siteLocales.length ? input.siteLocales : [input.target.locale])]
+      : [input.target.locale];
+  const mediaPaths = input.verifiedMedia.map((m) => m.path);
+  const contract = buildScopedModulePatchContract({
+    target: input.target,
+    activeLocales,
+    allowedVariants: input.allowedVariants,
+    mediaPaths,
+  });
+
+  const images: AgentImageInput[] =
+    input.screenshotWebp && safeAgentSupportsImages()
+      ? [{ data: input.screenshotWebp, ext: ".webp" }]
+      : [];
+
+  const prompt = [
+    "你是 B2B 企业独立站的选区级模块局部改版专家，只返回严格符合 JSON Schema 的 ScopedModulePatch 对象，不输出 Markdown 或多余文字。",
+    "严格遵守以下硬规则：",
+    "1. 只允许修改当前锁定目标（target）对应的受控视觉表现、展示文案、局部样式或已核验图片，严禁修改任何其他模块、页面或全局配色。",
+    "2. 零幻觉底线：严禁编造产品型号、技术参数、认证证书、产能数字、联系方式或客户评价；若管理员要求修改企业事实档案，请不输出任何改动字段，并在 rejectedReason 与 reply 中提示前往企业资料档案补充。",
+    "3. 媒体白名单：任何 heroImagePath 或 imagePath 必须严格选自 verified_media 列表中的真实路径，禁止编造路径或外部链接。",
+    "4. 链接安全：任何 *Href 字段只能填写站内相对路径（以 / 开头）或页内锚点（以 # 开头），禁止外部网址或脚本链接。",
+    input.localeScope === "all-locales"
+      ? `5. 多语种同步模式（all-locales）：请结合 dossier_fact_slice 中的品牌名称与行业术语，为全部语种 [${activeLocales.join(", ")}] 一并生成准确、地道的营销展示文案。`
+      : `5. 单语种模式（current-locale）：展示文案字典仅允许填写当前语种 "${input.target.locale}"，不要改动其他语种。`,
+    "6. 仅输出需要变更的字段；无需修改的字段请直接省略。",
+    JSON.stringify({
+      brief: briefSchema.parse(input.brief),
+      target: input.target,
+      locale_scope: input.localeScope,
+      active_locales: activeLocales,
+      allowed_variants: input.allowedVariants,
+      target_snapshot: input.targetSnapshot,
+      verified_media: input.verifiedMedia.slice(0, 40),
+      dossier_fact_slice: input.dossierFactSlice,
+      has_visual_screenshot: images.length > 0,
+      message: input.message.slice(0, 500),
+    }),
+  ].join("\n");
+
+  const { text, engine, runId } =
+    images.length > 0
+      ? await runAgentTask(prompt, signal, contract, images)
+      : await runAgentTask(prompt, signal, contract);
+  signal?.throwIfAborted();
+
+  const raw = JSON.parse(text) as unknown;
+  const cleaned = pruneNullAndEmptyObjects(raw, true);
+  const patch = ScopedModulePatchSchema.parse(cleaned);
+  return {
+    ...decisionEnvelope.parse({ engine, runId }),
+    patch,
+  };
 }

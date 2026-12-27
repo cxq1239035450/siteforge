@@ -16,6 +16,215 @@ const options = {
 };
 type JobData = { tenant: string; id: string };
 
+/** 轻量进程内异步任务记录（无 Redis/Postgres 时的受控回退，不存原始密钥或客户正文）。 */
+export interface LocalQueueJobRecord {
+  id: string;
+  tenant: string;
+  kind: string;
+  state: "queued" | "running" | "completed" | "failed";
+  enqueued_at: string;
+  started_at?: string;
+  finished_at?: string;
+  error?: string;
+}
+
+/** 队列运行时状态摘要（供后台架构页与健康观测区分分布式 BullMQ 与轻量本地队列）。 */
+export interface QueueRuntimeSummary {
+  mode: "bullmq-redis" | "local-inprocess";
+  redis_configured: boolean;
+  database_configured: boolean;
+  concurrency: number;
+  queued: number;
+  running: number;
+  completed: number;
+  failed: number;
+  recent: LocalQueueJobRecord[];
+}
+
+interface PendingLocalEntry {
+  record: LocalQueueJobRecord;
+  run: () => Promise<unknown>;
+  resolve: (value: unknown) => void;
+  reject: (error: unknown) => void;
+}
+
+const MAX_LOCAL_HISTORY = 50;
+
+/** 并发受控的进程内 FIFO 异步任务队列，在未配置 Redis/PostgreSQL 时承接后台建站与批量任务。 */
+export class LocalAsyncJobQueue {
+  private readonly concurrency: number;
+  private readonly pending: PendingLocalEntry[] = [];
+  private readonly active = new Map<string, LocalQueueJobRecord>();
+  private readonly history: LocalQueueJobRecord[] = [];
+  private readonly activePromises = new Map<string, Promise<unknown>>();
+  private completedCount = 0;
+  private failedCount = 0;
+
+  constructor(concurrency = 2) {
+    this.concurrency = Math.max(1, Math.min(6, Math.floor(concurrency)));
+  }
+
+  /** 按 jobId 去重入队，超出并发上限的任务自动按 FIFO 顺序排队。 */
+  enqueue<T>(params: { id?: string; tenant: string; kind: string; run: () => Promise<T> }): {
+    record: LocalQueueJobRecord;
+    promise: Promise<T>;
+  } {
+    const id = params.id ?? randomUUID();
+    const existingPromise = this.activePromises.get(id);
+    const existingRecord =
+      this.active.get(id) ?? this.pending.find((entry) => entry.record.id === id)?.record;
+    if (existingPromise && existingRecord) {
+      return { record: { ...existingRecord }, promise: existingPromise as Promise<T> };
+    }
+
+    const record: LocalQueueJobRecord = {
+      id,
+      tenant: params.tenant,
+      kind: params.kind,
+      state: "queued",
+      enqueued_at: new Date().toISOString(),
+    };
+
+    let resolveFn!: (value: unknown) => void;
+    let rejectFn!: (error: unknown) => void;
+    const promise = new Promise<T>((resolve, reject) => {
+      resolveFn = resolve as (value: unknown) => void;
+      rejectFn = reject;
+    });
+
+    this.activePromises.set(id, promise);
+    this.pending.push({
+      record,
+      run: () => params.run(),
+      resolve: resolveFn,
+      reject: rejectFn,
+    });
+    this.pump();
+    return { record: { ...record }, promise };
+  }
+
+  /** 拉取待执行任务并保持活动数不超过 concurrency 上限。 */
+  private pump(): void {
+    while (this.active.size < this.concurrency && this.pending.length > 0) {
+      const next = this.pending.shift()!;
+      next.record.state = "running";
+      next.record.started_at = new Date().toISOString();
+      this.active.set(next.record.id, next.record);
+
+      void Promise.resolve()
+        .then(() => next.run())
+        .then(
+          (value) => {
+            next.record.state = "completed";
+            next.record.finished_at = new Date().toISOString();
+            this.completedCount += 1;
+            this.finish(next.record);
+            next.resolve(value);
+          },
+          (error: unknown) => {
+            next.record.state = "failed";
+            next.record.finished_at = new Date().toISOString();
+            next.record.error =
+              error instanceof AdminHttpError
+                ? error.message
+                : error instanceof Error
+                  ? error.message.slice(0, 200)
+                  : "任务执行失败";
+            this.failedCount += 1;
+            this.finish(next.record);
+            next.reject(error);
+          }
+        );
+    }
+  }
+
+  private finish(record: LocalQueueJobRecord): void {
+    this.active.delete(record.id);
+    this.activePromises.delete(record.id);
+    this.history.unshift({ ...record });
+    if (this.history.length > MAX_LOCAL_HISTORY) this.history.length = MAX_LOCAL_HISTORY;
+    this.pump();
+  }
+
+  /** 按任务编号查询当前或近期状态。 */
+  getJob(id: string): LocalQueueJobRecord | undefined {
+    const running = this.active.get(id);
+    if (running) return { ...running };
+    const queued = this.pending.find((entry) => entry.record.id === id)?.record;
+    if (queued) return { ...queued };
+    const past = this.history.find((item) => item.id === id);
+    return past ? { ...past } : undefined;
+  }
+
+  /** 列出全部在途及近期完成任务（可选按租户过滤）。 */
+  listJobs(tenant?: string): LocalQueueJobRecord[] {
+    const all = [
+      ...this.active.values(),
+      ...this.pending.map((entry) => entry.record),
+      ...this.history,
+    ].map((item) => ({ ...item }));
+    return tenant ? all.filter((item) => item.tenant === tenant) : all;
+  }
+
+  /** 等待所有已入队与运行中的本地任务排空。 */
+  async waitForIdle(): Promise<void> {
+    while (this.activePromises.size > 0) {
+      await Promise.allSettled([...this.activePromises.values()]);
+    }
+  }
+
+  /** 返回当前本地队列的并发与统计摘要。 */
+  snapshot(): Omit<QueueRuntimeSummary, "mode" | "redis_configured" | "database_configured"> {
+    return {
+      concurrency: this.concurrency,
+      queued: this.pending.length,
+      running: this.active.size,
+      completed: this.completedCount,
+      failed: this.failedCount,
+      recent: this.listJobs().slice(0, 12),
+    };
+  }
+}
+
+let defaultLocalQueue: LocalAsyncJobQueue | undefined;
+
+/** 获取全局单例轻量本地队列，按 SITEFORGE_LOCAL_QUEUE_CONCURRENCY 限制并发度（默认 2）。 */
+export function getLocalJobQueue(): LocalAsyncJobQueue {
+  if (!defaultLocalQueue) {
+    const parsed = Number(process.env.SITEFORGE_LOCAL_QUEUE_CONCURRENCY || 2);
+    defaultLocalQueue = new LocalAsyncJobQueue(Number.isFinite(parsed) && parsed > 0 ? parsed : 2);
+  }
+  return defaultLocalQueue;
+}
+
+/** 判断外部 Redis + PostgreSQL 分布式队列是否同时配置就绪。 */
+export function isExternalQueueConfigured(): boolean {
+  return Boolean(process.env.SITEFORGE_REDIS_URL?.trim() && process.env.SITEFORGE_DATABASE_URL?.trim());
+}
+
+/** 在无外部 Redis/PG 环境下向进程内轻量并发队列提交异步建站或批处理任务。 */
+export function enqueueLocalJob<T>(params: {
+  id?: string;
+  tenant: string;
+  kind: string;
+  run: () => Promise<T>;
+}): { record: LocalQueueJobRecord; promise: Promise<T> } {
+  return getLocalJobQueue().enqueue(params);
+}
+
+/** 获取当前队列模式（分布式 BullMQ 或轻量本地回退队列）与实时排队指标。 */
+export function getQueueRuntimeSummary(): QueueRuntimeSummary {
+  const redisConfigured = Boolean(process.env.SITEFORGE_REDIS_URL?.trim());
+  const dbConfigured = Boolean(process.env.SITEFORGE_DATABASE_URL?.trim());
+  const local = getLocalJobQueue().snapshot();
+  return {
+    mode: redisConfigured && dbConfigured ? "bullmq-redis" : "local-inprocess",
+    redis_configured: redisConfigured,
+    database_configured: dbConfigured,
+    ...local,
+  };
+}
+
 /** 测试环境使用独立队列名，生产使用固定队列便于跨进程恢复。 */
 function queueName() {
   const name = process.env.SITEFORGE_QUEUE_NAME || "siteforge-reviews-v1";
@@ -38,8 +247,11 @@ function connection(worker = false): ConnectionOptions {
   };
 }
 
-/** 仅确认工作进程最近是否成功完成数据库补投扫描。 */
+/** 确认队列可用性：外部 Redis 未配置时自动回退至进程内轻量异步队列并报告就绪。 */
 export async function queueStatus() {
+  if (!process.env.SITEFORGE_REDIS_URL?.trim()) {
+    return true;
+  }
   const name = queueName();
   const queue = new Queue(name, { connection: connection(), skipWaitingForReady: true });
   queue.on("error", () => undefined);

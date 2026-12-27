@@ -13,7 +13,15 @@ import {
   slugifyMaterialKey,
   splitLocalizedText,
 } from "@siteforge/ingestor";
-import type { MaterialsDraft, ProductAttribute, QuantitativeSpec } from "@siteforge/contracts";
+import type {
+  CaseStudy,
+  MaterialsDraft,
+  MediaStory,
+  ProductAttribute,
+  QuantitativeSpec,
+  ResourceDownload,
+  Testimonial,
+} from "@siteforge/contracts";
 
 export const MAX_DOCUMENT_CHARS = 200_000;
 const AGY_PROMPT_BUDGET = 7_500;
@@ -155,6 +163,82 @@ const AiOutputSchema = z.object({
     )
     .max(40)
     .default([]),
+  case_studies: z
+    .array(
+      z.object({
+        title_zh: z.string().max(240).nullish(),
+        title_en: z.string().max(240).nullish(),
+        industry_zh: z.string().max(120).nullish(),
+        industry_en: z.string().max(120).nullish(),
+        summary_zh: z.string().max(1200).nullish(),
+        summary_en: z.string().max(1200).nullish(),
+        outcome_zh: z.string().max(1000).nullish(),
+        outcome_en: z.string().max(1000).nullish(),
+        metrics: z
+          .array(
+            z.object({
+              label_zh: z.string().max(120).nullish(),
+              label_en: z.string().max(120).nullish(),
+              value: z.string().trim().min(1).max(120),
+            })
+          )
+          .max(4)
+          .default([]),
+        related_sku: z.string().max(80).nullish(),
+        source: z.string().max(200),
+      })
+    )
+    .max(12)
+    .default([]),
+  resources: z
+    .array(
+      z.object({
+        title_zh: z.string().max(240).nullish(),
+        title_en: z.string().max(240).nullish(),
+        category: z.enum(["catalog", "datasheet", "cad", "certificate", "manual"]).default("datasheet"),
+        format: z.string().trim().min(1).max(20).default("PDF"),
+        size_label: z.string().max(30).nullish(),
+        href: z.string().max(300).nullish(),
+        description_zh: z.string().max(600).nullish(),
+        description_en: z.string().max(600).nullish(),
+        source: z.string().max(200),
+      })
+    )
+    .max(16)
+    .default([]),
+  testimonials: z
+    .array(
+      z.object({
+        quote_zh: z.string().max(1000).nullish(),
+        quote_en: z.string().max(1000).nullish(),
+        author: z.string().trim().min(1).max(120),
+        role_zh: z.string().max(160).nullish(),
+        role_en: z.string().max(160).nullish(),
+        company: z.string().trim().min(1).max(160),
+        region: z.string().max(80).nullish(),
+        source: z.string().max(200),
+      })
+    )
+    .max(12)
+    .default([]),
+  stories: z
+    .array(
+      z.object({
+        eyebrow_zh: z.string().max(120).nullish(),
+        eyebrow_en: z.string().max(120).nullish(),
+        title_zh: z.string().max(240).nullish(),
+        title_en: z.string().max(240).nullish(),
+        body_zh: z.string().max(2000).nullish(),
+        body_en: z.string().max(2000).nullish(),
+        highlights: z
+          .array(z.object({ zh: z.string().max(240).nullish(), en: z.string().max(240).nullish() }))
+          .max(5)
+          .default([]),
+        source: z.string().max(200),
+      })
+    )
+    .max(8)
+    .default([]),
 });
 type AiOutput = z.infer<typeof AiOutputSchema>;
 
@@ -201,6 +285,10 @@ export const MATERIALS_AI_JSON_SCHEMA: Record<string, unknown> = {
     "process_steps",
     "highlights",
     "products",
+    "case_studies",
+    "resources",
+    "testimonials",
+    "stories",
   ],
   properties: {
     industry: { type: ["string", "null"], enum: ["industrial", "apparel", "components", "general", null] },
@@ -316,6 +404,120 @@ export const MATERIALS_AI_JSON_SCHEMA: Record<string, unknown> = {
         },
       },
     },
+    case_studies: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: [
+          "title_zh",
+          "title_en",
+          "industry_zh",
+          "industry_en",
+          "summary_zh",
+          "summary_en",
+          "outcome_zh",
+          "outcome_en",
+          "metrics",
+          "related_sku",
+          "source",
+        ],
+        properties: {
+          title_zh: nullableString,
+          title_en: nullableString,
+          industry_zh: nullableString,
+          industry_en: nullableString,
+          summary_zh: nullableString,
+          summary_en: nullableString,
+          outcome_zh: nullableString,
+          outcome_en: nullableString,
+          metrics: {
+            type: "array",
+            items: {
+              type: "object",
+              additionalProperties: false,
+              required: ["label_zh", "label_en", "value"],
+              properties: { label_zh: nullableString, label_en: nullableString, value: { type: "string" } },
+            },
+          },
+          related_sku: nullableString,
+          source: { type: "string" },
+        },
+      },
+    },
+    resources: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: [
+          "title_zh",
+          "title_en",
+          "category",
+          "format",
+          "size_label",
+          "href",
+          "description_zh",
+          "description_en",
+          "source",
+        ],
+        properties: {
+          title_zh: nullableString,
+          title_en: nullableString,
+          category: { type: "string", enum: ["catalog", "datasheet", "cad", "certificate", "manual"] },
+          format: { type: "string" },
+          size_label: nullableString,
+          href: nullableString,
+          description_zh: nullableString,
+          description_en: nullableString,
+          source: { type: "string" },
+        },
+      },
+    },
+    testimonials: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["quote_zh", "quote_en", "author", "role_zh", "role_en", "company", "region", "source"],
+        properties: {
+          quote_zh: nullableString,
+          quote_en: nullableString,
+          author: { type: "string" },
+          role_zh: nullableString,
+          role_en: nullableString,
+          company: { type: "string" },
+          region: nullableString,
+          source: { type: "string" },
+        },
+      },
+    },
+    stories: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["eyebrow_zh", "eyebrow_en", "title_zh", "title_en", "body_zh", "body_en", "highlights", "source"],
+        properties: {
+          eyebrow_zh: nullableString,
+          eyebrow_en: nullableString,
+          title_zh: nullableString,
+          title_en: nullableString,
+          body_zh: nullableString,
+          body_en: nullableString,
+          highlights: {
+            type: "array",
+            items: {
+              type: "object",
+              additionalProperties: false,
+              required: ["zh", "en"],
+              properties: { zh: nullableString, en: nullableString },
+            },
+          },
+          source: { type: "string" },
+        },
+      },
+    },
   },
 };
 
@@ -330,9 +532,10 @@ function buildPrompt(name: string, anchor: ExtractedDocument["anchor"], chunk: s
     "3. 量化参数放入 specs：value 必须含数字且与原文数值逐字一致（含符号与小数），单位单独放入 unit；面料材质、颜色、工艺、尺码、表面处理等非纯数字规格放入 attributes，且 value 必须在原文中逐字出现。",
     "4. 根据企业主营业务将 industry 归类为 industrial（工业机械装备）、apparel（服装鞋帽纺织）、components（精密配件/过滤耗材/五金塑胶）或 general（综合制造）；产品需按真实品类细分 category 与英文 category_en，避免所有产品归入同一笼统分类。",
     "5. 基于原文事实同时填写中英双语展示字段（profile.zh/en、value_proposition、highlights 的 title_en/description_en、products 的 name_en/summary_en、process_steps），不得添加原文未提及的承诺或夸张用语；partner_brands 仅收录原文逐字出现的合作品牌名。",
-    `6. 每条参数、属性、价值主张、工厂指标、合作品牌、工艺流程、核心优势、公司简介、常见问题都必须在 source 中引用 ${cite}。`,
+    `6. 每条参数、属性、价值主张、工厂指标、合作品牌、工艺流程、核心优势、公司简介、常见问题、工程案例（case_studies）、技术文档（resources）、客户评价（testimonials）与品牌故事（stories）都必须在 source 中引用 ${cite}。`,
     "7. 公司邮箱、电话必须原样摘录；不确定时返回 null。",
     "8. products[].source 引用款号或名称所在页行。仅有编号时不按前缀或排序猜测品类、性能、面料。同行材质及边框须逐项摘录，禁止把别款或另一品牌的参数合并。自有品牌和制造基地不得列为客户。",
+    "9. 仅当原文明确记载真实项目交付案例、可提供/下载的型录规格书或证书清单、实名客户评价、制造研发故事段落时，才分别抽取到 case_studies、resources、testimonials、stories；原文未提及一律返回空数组，绝不编造虚构评价人、案例数值或下载链接。",
     "<<<资料开始>>>",
     chunk,
     "<<<资料结束>>>",
@@ -590,8 +793,182 @@ function groundOutput(name: string, output: AiOutput, sourceText: string): Mater
       faqs,
     });
   });
+
+  const buildBilingual = (zh?: string | null, en?: string | null): Record<string, string> => {
+    const map: Record<string, string> = {};
+    if (zh?.trim()) map.zh = zh.trim();
+    if (en?.trim()) map.en = en.trim();
+    return map;
+  };
+  const uniqueId = (base: string, existing: Set<string>, fallbackPrefix: string, idx: number): string => {
+    const clean = slugifyMaterialKey(base) || `${fallbackPrefix}-${idx + 1}`;
+    let candidate = clean;
+    for (let n = 2; existing.has(candidate); n += 1) candidate = `${clean}-${n}`;
+    existing.add(candidate);
+    return candidate;
+  };
+
+  // 工程交付案例（严格校验来源锚点与案例量化指标原文落地）
+  const caseIds = new Set<string>();
+  output.case_studies.forEach((item, index) => {
+    if (!citesFile(item.source, name)) {
+      warnings.push(`工程案例 #${index + 1} 来源未指向 ${name}，已丢弃`);
+      return;
+    }
+    const title = buildBilingual(item.title_zh, item.title_en);
+    const summary = buildBilingual(item.summary_zh, item.summary_en);
+    const outcome = buildBilingual(item.outcome_zh, item.outcome_en);
+    if (!Object.keys(title).length || (!Object.keys(summary).length && !Object.keys(outcome).length)) return;
+    const industry = buildBilingual(item.industry_zh, item.industry_en);
+    const metrics = item.metrics.flatMap((m) => {
+      if (!grounded(item.source, m.value)) {
+        warnings.push(`工程案例「${title.zh ?? title.en}」指标「${m.value}」未在原文对应页行找到，已丢弃`);
+        return [];
+      }
+      const label = buildBilingual(m.label_zh, m.label_en);
+      if (!Object.keys(label).length) return [];
+      return [{ label, value: m.value.trim() }];
+    });
+    const relatedSku = item.related_sku ? normalizeStyleNumber(item.related_sku).toLowerCase() : "";
+    const matchedProduct = relatedSku
+      ? draft.products.find((p) => p.sku?.toLowerCase() === relatedSku || p.slug === relatedSku)
+      : undefined;
+    draft.caseStudies.push({
+      id: uniqueId(title.en ?? title.zh ?? "", caseIds, "case", index),
+      title,
+      industry: Object.keys(industry).length ? industry : { zh: "行业应用", en: "Industry Application" },
+      summary: Object.keys(summary).length ? summary : outcome,
+      outcome: Object.keys(outcome).length ? outcome : summary,
+      ...(metrics.length ? { metrics } : {}),
+      ...(matchedProduct ? { relatedProductSlug: matchedProduct.slug } : {}),
+      verifiedSource: item.source.trim(),
+    });
+  });
+
+  // 技术型录与文档下载（仅允许安全站内或 https 链接，无链接时收敛至 /contact 索取）
+  const resourceIds = new Set<string>();
+  output.resources.forEach((item, index) => {
+    if (!citesFile(item.source, name)) {
+      warnings.push(`技术文档 #${index + 1} 来源未指向 ${name}，已丢弃`);
+      return;
+    }
+    const title = buildBilingual(item.title_zh, item.title_en);
+    if (!Object.keys(title).length) return;
+    const rawHref = item.href?.trim() ?? "";
+    const safeHref =
+      /^https?:\/\/[^\s"'<>]+$/i.test(rawHref) || /^\/(?:media|downloads|contact)(?:\/[^\s"'<>]*)?$/i.test(rawHref)
+        ? rawHref
+        : "/contact";
+    const description = buildBilingual(item.description_zh, item.description_en);
+    draft.resources.push({
+      id: uniqueId(title.en ?? title.zh ?? "", resourceIds, "resource", index),
+      title,
+      category: item.category,
+      format: item.format.trim().toUpperCase().slice(0, 20) || "PDF",
+      ...(item.size_label?.trim() ? { sizeLabel: item.size_label.trim().slice(0, 30) } : {}),
+      href: safeHref,
+      ...(Object.keys(description).length ? { description } : {}),
+      verifiedSource: item.source.trim(),
+    });
+  });
+
+  // 实名采购方评价（强制校验评价人或公司名在引用页行逐字落地，杜绝编造评价）
+  const testimonialIds = new Set<string>();
+  output.testimonials.forEach((item, index) => {
+    if (!citesFile(item.source, name)) {
+      warnings.push(`客户评价「${item.author}」来源未指向 ${name}，已丢弃`);
+      return;
+    }
+    const quote = buildBilingual(item.quote_zh, item.quote_en);
+    if (!Object.keys(quote).length) return;
+    if (!grounded(item.source, item.author) && !grounded(item.source, item.company)) {
+      warnings.push(`客户评价人「${item.author} / ${item.company}」未在引用页行出现，已丢弃`);
+      return;
+    }
+    const role = buildBilingual(item.role_zh, item.role_en);
+    draft.testimonials.push({
+      id: uniqueId(`${item.company}-${item.author}`, testimonialIds, "testimonial", index),
+      quote,
+      author: item.author.trim(),
+      role: Object.keys(role).length ? role : { zh: "采购负责人", en: "Procurement Lead" },
+      company: item.company.trim(),
+      ...(item.region?.trim() ? { region: item.region.trim() } : {}),
+      verifiedSource: item.source.trim(),
+    });
+  });
+
+  // 制造与品牌故事段落（需带来源锚点与有效标题正文）
+  const storyIds = new Set<string>();
+  output.stories.forEach((item, index) => {
+    if (!citesFile(item.source, name)) {
+      warnings.push(`品牌故事 #${index + 1} 来源未指向 ${name}，已丢弃`);
+      return;
+    }
+    const title = buildBilingual(item.title_zh, item.title_en);
+    const body = buildBilingual(item.body_zh, item.body_en);
+    if (!Object.keys(title).length || !Object.keys(body).length) return;
+    const eyebrow = buildBilingual(item.eyebrow_zh, item.eyebrow_en);
+    const highlights = item.highlights
+      .map((h) => buildBilingual(h.zh, h.en))
+      .filter((h) => Object.keys(h).length > 0);
+    draft.stories.push({
+      id: uniqueId(title.en ?? title.zh ?? "", storyIds, "story", index),
+      ...(Object.keys(eyebrow).length ? { eyebrow } : {}),
+      title,
+      body,
+      ...(highlights.length ? { highlights } : {}),
+      verifiedSource: item.source.trim(),
+    });
+  });
+
   draft.warnings = warnings;
   return draft;
+}
+
+/** 合并多段抽取出的案例、技术文档、客户评价与制造故事，按 id 与标题去重保留首条。 */
+export function mergeExtractedNarrativeSections(merged: MaterialsDraft, drafts: MaterialsDraft[]): void {
+  const pushUnique = <T extends { id: string }>(target: T[], incoming: T[], keyOf: (item: T) => string) => {
+    const ids = new Set(target.map((item) => item.id));
+    const keys = new Set(target.map(keyOf));
+    for (const item of incoming) {
+      const k = keyOf(item);
+      if (k && keys.has(k)) continue;
+      let id = item.id;
+      for (let n = 2; ids.has(id); n += 1) id = `${item.id}-${n}`;
+      ids.add(id);
+      if (k) keys.add(k);
+      target.push(id === item.id ? structuredClone(item) : { ...structuredClone(item), id });
+    }
+  };
+  for (const draft of drafts) {
+    pushUnique<CaseStudy>(
+      merged.caseStudies,
+      draft.caseStudies ?? [],
+      (item) => (item.title.en ?? item.title.zh ?? item.id).trim().toLowerCase()
+    );
+    pushUnique<ResourceDownload>(
+      merged.resources,
+      draft.resources ?? [],
+      (item) => (item.title.en ?? item.title.zh ?? item.id).trim().toLowerCase()
+    );
+    pushUnique<Testimonial>(
+      merged.testimonials,
+      draft.testimonials ?? [],
+      (item) => `${item.company}:${item.author}`.trim().toLowerCase()
+    );
+    pushUnique<MediaStory>(
+      merged.stories,
+      draft.stories ?? [],
+      (item) => (item.title.en ?? item.title.zh ?? item.id).trim().toLowerCase()
+    );
+  }
+}
+
+/** 导出供测试与离线校验复用：把 AI 抽取的原始 JSON 做逐项原文落地校验并转为草稿。 */
+export function groundAiMaterialOutput(name: string, rawOutput: unknown, sourceText: string): MaterialsDraft | null {
+  const parsed = AiOutputSchema.safeParse(rawOutput);
+  if (!parsed.success) return null;
+  return groundOutput(name, parsed.data, sourceText);
 }
 
 /** 解析模型返回的 JSON 文本，失败时只返回固定提示，不回显模型输出。 */
@@ -635,6 +1012,7 @@ export async function extractMaterialsWithAi(
     }
   }
   const merged = drafts.length ? mergeMaterialDrafts(drafts) : createEmptyMaterialsDraft();
+  if (drafts.length) mergeExtractedNarrativeSections(merged, drafts);
   merged.warnings = Array.from(new Set([...merged.warnings, ...notes, AI_REVIEW_WARNING]));
   return merged;
 }

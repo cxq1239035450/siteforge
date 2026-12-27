@@ -1,10 +1,26 @@
 "use client";
 
 import React, { useEffect, useId, useRef, useState } from "react";
+import { imageMediaAttrs } from "./theme";
+import {
+  deriveCanonicalBlockKey,
+  deriveCanonicalSlideKey,
+  sfInteractiveControl,
+  sfTarget,
+} from "./studio-target";
 
 export interface RfqProductContext {
   productName: string;
   sku: string;
+  specifications: string;
+  sourcePage: string;
+}
+
+export interface QuoteBasketItem {
+  slug: string;
+  productName: string;
+  sku: string;
+  quantity: string;
   specifications: string;
   sourcePage: string;
 }
@@ -16,6 +32,7 @@ export interface RfqFormClientProps {
   tenantId: string;
   locale: string;
   submitEndpoint: string;
+  contactEmail?: string;
   customLabels?: {
     requirementsLabel?: string;
     requirementsHint?: string;
@@ -23,8 +40,131 @@ export interface RfqFormClientProps {
   };
 }
 
+export interface ShowcaseFacetGroup {
+  label: string;
+  values: Array<{ value: string; count: number }>;
+}
+
+export interface ShowcaseCompareItem {
+  slug: string;
+  sku?: string;
+  name: string;
+  categoryName?: string;
+  href: string;
+  keyFacts: Array<{ label: string; value: string }>;
+}
+
+export interface GalleryImageItem {
+  src: string;
+  alt: string;
+  width: number;
+  height: number;
+  mediaRole?: "cutout" | "scene" | "diagram" | "hero";
+  focalPoint?: string;
+}
+
+export interface HeroCarouselSlide {
+  id: string;
+  slideKey?: string;
+  eyebrow?: string;
+  headline: string;
+  subheadline?: string;
+  ctaLabel: string;
+  ctaHref: string;
+  secondaryCtaLabel?: string;
+  secondaryCtaHref?: string;
+  image?: GalleryImageItem;
+}
+
+type SupportedLocale = "en" | "zh" | "vi";
+
+const CLOSED_BY_ANY: Record<string, string> = { closedby: "any" };
+const BASKET_EVENT = "sf:basket-change";
+const COMPARE_EVENT = "sf:compare-toggle";
+const COMPARE_SYNC_EVENT = "sf:compare-sync";
+const MAX_BASKET_ITEMS = 25;
+
+/** 归一化站点语言代码为内置多语字典键。 */
+function resolveUiLocale(locale?: string, zh?: boolean): SupportedLocale {
+  if (locale === "zh" || (!locale && zh)) return "zh";
+  if (locale === "vi") return "vi";
+  return "en";
+}
+
+function basketStorageKey(tenantId: string): string {
+  return `sf_quote_basket_${tenantId}`;
+}
+
+/** 从浏览器本地存储安全读取当前站点的多型号询价单。 */
+function readQuoteBasket(tenantId: string): QuoteBasketItem[] {
+  if (typeof window === "undefined" || !tenantId) return [];
+  try {
+    const raw = window.localStorage.getItem(basketStorageKey(tenantId));
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
+      .slice(0, MAX_BASKET_ITEMS)
+      .map((item) => ({
+        slug: typeof item.slug === "string" ? item.slug : "",
+        productName: typeof item.productName === "string" ? item.productName : "",
+        sku: typeof item.sku === "string" ? item.sku : "",
+        quantity: typeof item.quantity === "string" && item.quantity.trim() ? item.quantity.trim() : "1",
+        specifications: typeof item.specifications === "string" ? item.specifications : "",
+        sourcePage: typeof item.sourcePage === "string" ? item.sourcePage : "",
+      }))
+      .filter((item) => Boolean(item.slug && item.productName));
+  } catch {
+    return [];
+  }
+}
+
+/** 写入多型号询价单并通知当前页其他交互组件同步状态。 */
+function writeQuoteBasket(tenantId: string, items: QuoteBasketItem[]): void {
+  if (typeof window === "undefined" || !tenantId) return;
+  try {
+    const clamped = items.slice(0, MAX_BASKET_ITEMS);
+    if (clamped.length === 0) {
+      window.localStorage.removeItem(basketStorageKey(tenantId));
+    } else {
+      window.localStorage.setItem(basketStorageKey(tenantId), JSON.stringify(clamped));
+    }
+    window.dispatchEvent(new CustomEvent(BASKET_EVENT, { detail: { tenantId, items: clamped } }));
+  } catch {
+    // 隐私模式或存储配额不足时静默降级
+  }
+}
+
+/** 为不支持原生 closedby="any" 的浏览器（如 Safari）补充模态对话框外部点击关闭回退。 */
+function attachDialogLightDismiss(dialog: HTMLDialogElement | null): () => void {
+  if (!dialog || typeof HTMLDialogElement === "undefined") return () => undefined;
+  if ("closedBy" in HTMLDialogElement.prototype) return () => undefined;
+
+  let pressedOutside = false;
+  const isOutside = (e: PointerEvent) => {
+    const r = dialog.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+  const onDown = (e: PointerEvent) => {
+    pressedOutside = isOutside(e);
+  };
+  const onUp = (e: PointerEvent) => {
+    if (pressedOutside && isOutside(e) && dialog.open) {
+      dialog.close();
+    }
+    pressedOutside = false;
+  };
+  dialog.addEventListener("pointerdown", onDown);
+  dialog.addEventListener("pointerup", onUp);
+  return () => {
+    dialog.removeEventListener("pointerdown", onDown);
+    dialog.removeEventListener("pointerup", onUp);
+  };
+}
+
 const LABELS: Record<
-  string,
+  SupportedLocale,
   {
     fullName: string;
     email: string;
@@ -39,88 +179,143 @@ const LABELS: Record<
     submitting: string;
     success: string;
     failure: string;
+    staticNotice: string;
+    mailtoAction: string;
     noscript: string;
     productLegend: string;
+    basketLegend: string;
+    basketClear: string;
+    basketQtyLabel: string;
+    basketRemove: string;
     skuLabel: string;
     sourceLabel: string;
+    requestType: string;
+    requestTypes: Array<{ value: string; label: string }>;
+    quantity: string;
+    quantityPlaceholder: string;
   }
 > = {
   en: {
     fullName: "Full Name & Company",
     email: "Work Email Address",
-    emailHint: "Format: engineer@company.com",
-    emailError:
-      "Enter a valid work email address in the format engineer@company.com.",
+    emailHint: "Format: name@company.com",
+    emailError: "Enter a valid work email address in the format name@company.com.",
     phone: "Phone / WhatsApp (Optional)",
-    requirements: "Workpiece Specs & Target Cycle Time",
+    requirements: "Project Specifications & Requirements",
     requirementsHint:
-      "Include material, max dimensions (mm), and daily output target.",
+      "Share target models, material or specifications, customization needs, and delivery timeline.",
     requirementsError: "Describe your request in at least 10 characters.",
     nameError: "Please enter your name or company name.",
-    submit: "Send Engineering RFQ",
-    submitting: "Submitting RFQ...",
+    submit: "Submit Inquiry",
+    submitting: "Submitting inquiry...",
     success: "Thank you. Your inquiry has been recorded.",
-    failure: "Could not record your inquiry. Please keep your details and retry.",
+    failure: "Could not submit online right now. Please keep your details and retry.",
+    staticNotice: "Direct online submission is not configured on this static host. Send your details directly via email:",
+    mailtoAction: "Send via Email Client",
     noscript: "Enable JavaScript to send an inquiry.",
     productLegend: "Product inquiry",
+    basketLegend: "Selected Quote Basket Items (BOM)",
+    basketClear: "Clear list",
+    basketQtyLabel: "Qty",
+    basketRemove: "Remove item",
     skuLabel: "SKU",
     sourceLabel: "Source",
+    requestType: "Request Type",
+    requestTypes: [
+      { value: "selection-quotation", label: "Product selection & quotation" },
+      { value: "oem-odm-project", label: "Custom OEM / ODM project" },
+      { value: "documents-datasheets", label: "Technical datasheets & compliance" },
+      { value: "parts-support", label: "Samples & after-sales support" },
+    ],
+    quantity: "Estimated Quantity (Optional)",
+    quantityPlaceholder: "e.g. 50 units / sets",
   },
   zh: {
     fullName: "您的姓名与企业名称",
     email: "企业联系邮箱",
-    emailHint: "格式示例：engineer@company.com",
-    emailError: "请输入格式正确的联系邮箱，例如 engineer@company.com。",
+    emailHint: "格式示例：name@company.com",
+    emailError: "请输入格式正确的企业联系邮箱，例如 name@company.com。",
     phone: "联系电话 / 微信 / WhatsApp（选填）",
-    requirements: "工件材质、尺寸与节拍技术要求",
-    requirementsHint: "请简要说明工件尺寸(mm)、材质及期望产能节拍。",
-    requirementsError: "请用至少 10 个字符说明采购需求。",
+    requirements: "产品规格、需求说明与交付计划",
+    requirementsHint: "请简要说明意向型号、材质或工艺要求、定制细节及期望交期。",
+    requirementsError: "请用至少 10 个字符说明您的采购需求。",
     nameError: "请填写您的姓名或公司名称。",
-    submit: "提交工程技术询盘",
+    submit: "提交在线询盘",
     submitting: "正在提交询盘...",
-    success: "您的询盘已登记。",
-    failure: "未能登记询盘，请保留内容并重试。",
+    success: "感谢联系，您的询盘已成功登记。",
+    failure: "当前无法在线提交，请保留表单内容并稍后重试。",
+    staticNotice: "当前静态站点未配置在线收件网关，您可以直接通过邮件发送已填写的询盘内容：",
+    mailtoAction: "调用本地邮箱发送",
     noscript: "请启用 JavaScript 以提交询盘。",
     productLegend: "询价产品",
+    basketLegend: "多型号询价清单（BOM）",
+    basketClear: "清空清单",
+    basketQtyLabel: "数量",
+    basketRemove: "移除",
     skuLabel: "型号",
     sourceLabel: "来源",
+    requestType: "咨询类型",
+    requestTypes: [
+      { value: "selection-quotation", label: "选型与产品报价" },
+      { value: "oem-odm-project", label: "OEM / ODM 定制合作" },
+      { value: "documents-datasheets", label: "技术资料与资质文件" },
+      { value: "parts-support", label: "打样与售后支持" },
+    ],
+    quantity: "预计采购数量（选填）",
+    quantityPlaceholder: "例如：50 件/套",
   },
   vi: {
     fullName: "Họ tên & Tên công ty",
     email: "Email công việc",
-    emailHint: "Định dạng: engineer@company.com",
-    emailError:
-      "Vui lòng nhập địa chỉ email hợp lệ theo định dạng engineer@company.com.",
+    emailHint: "Định dạng: name@company.com",
+    emailError: "Vui lòng nhập địa chỉ email hợp lệ theo định dạng name@company.com.",
     phone: "Số điện thoại / WhatsApp / Zalo (Tùy chọn)",
-    requirements: "Kích thước phôi & Yêu cầu kỹ thuật",
+    requirements: "Thông số kỹ thuật & Yêu cầu dự án",
     requirementsHint:
-      "Ghi rõ vật liệu, kích thước tối đa (mm) và sản lượng mục tiêu.",
-    requirementsError:
-      "Vui lòng nhập ít nhất 10 ký tự mô tả yêu cầu gia công của bạn.",
+      "Ghi rõ mã sản phẩm, vật liệu/thông số, yêu cầu tùy chỉnh và tiến độ giao hàng.",
+    requirementsError: "Vui lòng nhập ít nhất 10 ký tự mô tả yêu cầu của bạn.",
     nameError: "Vui lòng nhập họ tên hoặc tên công ty.",
-    submit: "Gửi yêu cầu báo giá kỹ thuật",
+    submit: "Gửi yêu cầu báo giá",
     submitting: "Đang gửi...",
-    success:
-      "Đã nhận yêu cầu! Đội ngũ kỹ sư sẽ phản hồi trong vòng 24 giờ làm việc.",
-    failure: "Không thể ghi nhận yêu cầu. Vui lòng giữ nguyên nội dung và thử lại.",
+    success: "Đã ghi nhận yêu cầu của bạn. Đội ngũ phụ trách sẽ sớm phản hồi.",
+    failure: "Chưa thể gửi trực tuyến lúc này. Vui lòng giữ lại thông tin và thử lại.",
+    staticNotice: "Bản tĩnh này chưa cấu hình cổng nhận trực tuyến. Bạn có thể gửi trực tiếp qua email:",
+    mailtoAction: "Gửi bằng ứng dụng Email",
     noscript: "Vui lòng bật JavaScript để gửi yêu cầu.",
     productLegend: "Sản phẩm cần báo giá",
+    basketLegend: "Danh sách mã sản phẩm yêu cầu báo giá (BOM)",
+    basketClear: "Xóa danh sách",
+    basketQtyLabel: "SL",
+    basketRemove: "Xóa",
     skuLabel: "Mã SKU",
     sourceLabel: "Nguồn",
+    requestType: "Loại yêu cầu",
+    requestTypes: [
+      { value: "selection-quotation", label: "Tư vấn chọn mẫu & báo giá" },
+      { value: "oem-odm-project", label: "Dự án OEM / ODM theo yêu cầu" },
+      { value: "documents-datasheets", label: "Tài liệu kỹ thuật & chứng nhận" },
+      { value: "parts-support", label: "Yêu cầu mẫu & hỗ trợ kỹ thuật" },
+    ],
+    quantity: "Số lượng dự kiến (Tùy chọn)",
+    quantityPlaceholder: "VD: 50 bộ",
   },
 };
 
-/** 渲染遵循交互后校验、ARIA 动态播报与防垃圾蜜罐保护的多语种工程询盘表单，托管端与独立站共用。 */
+/** 渲染遵循交互后校验、ARIA 动态播报、多型号询价清单与防垃圾蜜罐保护的多语种询盘表单，托管端与独立站共用。 */
 export function RfqFormClient({
   headingId,
   tenantId,
   locale,
   submitEndpoint,
+  contactEmail,
   customLabels,
   product: directProduct,
   choices,
 }: RfqFormClientProps) {
   const [selected, setSelected] = useState("");
+  const [basketItems, setBasketItems] = useState<QuoteBasketItem[]>([]);
+  const [mailtoHref, setMailtoHref] = useState<string | null>(null);
+
   useEffect(() => {
     if (!choices) return;
     const slug = new URLSearchParams(window.location.search).get("product") ?? "";
@@ -133,6 +328,29 @@ export function RfqFormClient({
     }
   }, [choices]);
 
+  useEffect(() => {
+    setBasketItems(readQuoteBasket(tenantId));
+    const onChange = (event: Event) => {
+      const detail = (event as CustomEvent<{ tenantId?: string; items?: QuoteBasketItem[] }>).detail;
+      if (detail?.tenantId === tenantId && Array.isArray(detail.items)) {
+        setBasketItems(detail.items);
+      } else {
+        setBasketItems(readQuoteBasket(tenantId));
+      }
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === basketStorageKey(tenantId)) {
+        setBasketItems(readQuoteBasket(tenantId));
+      }
+    };
+    window.addEventListener(BASKET_EVENT, onChange);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener(BASKET_EVENT, onChange);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [tenantId]);
+
   const product =
     directProduct ??
     (choices && Object.hasOwn(choices, selected) ? choices[selected] : undefined);
@@ -144,10 +362,15 @@ export function RfqFormClient({
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: "success" | "error"; text: string } | null>(null);
 
-  const resolvedEndpoint =
-    (typeof process !== "undefined" && process.env?.NEXT_PUBLIC_INQUIRY_ENDPOINT?.trim()) ||
-    submitEndpoint;
-  const baseLabels = LABELS[locale] ?? LABELS.en;
+  const customEndpoint =
+    typeof process !== "undefined" ? process.env?.NEXT_PUBLIC_INQUIRY_ENDPOINT?.trim() : "";
+  const isStaticWithoutEndpoint =
+    typeof process !== "undefined" &&
+    process.env?.NEXT_PUBLIC_STATIC_EXPORT === "true" &&
+    !customEndpoint;
+  const resolvedEndpoint = customEndpoint || submitEndpoint;
+  const uiLocale = resolveUiLocale(locale);
+  const baseLabels = LABELS[uiLocale];
   const t = {
     ...baseLabels,
     ...(customLabels?.requirementsLabel
@@ -239,11 +462,52 @@ export function RfqFormClient({
     };
   }, []);
 
-  /** 校验表单字段并提交询盘至服务端接口。 */
+  /** 更新询价清单中单个产品的预计数量。 */
+  function handleBasketQtyChange(slug: string, nextQty: string) {
+    const updated = basketItems.map((item) =>
+      item.slug === slug ? { ...item, quantity: nextQty.slice(0, 40) } : item
+    );
+    writeQuoteBasket(tenantId, updated);
+  }
+
+  /** 从询价清单移除单个产品。 */
+  function handleBasketRemove(slug: string) {
+    writeQuoteBasket(
+      tenantId,
+      basketItems.filter((item) => item.slug !== slug)
+    );
+  }
+
+  /** 构造静态托管无后端时的邮件回退链接，确保访客不丢失已填写的询盘与 BOM 清单。 */
+  function buildMailtoFallback(payload: Record<string, FormDataEntryValue>): string | null {
+    if (!contactEmail) return null;
+    const lines = [
+      `Name / Company: ${String(payload.fullName ?? "")}`,
+      `Email: ${String(payload.email ?? "")}`,
+      payload.phone ? `Phone / WhatsApp: ${String(payload.phone)}` : "",
+      payload.quantity ? `Quantity: ${String(payload.quantity)}` : "",
+      product ? `Product: ${product.productName}${product.sku ? ` (${product.sku})` : ""}` : "",
+      basketItems.length > 0
+        ? `BOM Items:\n${basketItems
+            .map((item) => `- ${item.productName}${item.sku ? ` [${item.sku}]` : ""} x ${item.quantity}`)
+            .join("\n")}`
+        : "",
+      "",
+      String(payload.requirements ?? ""),
+    ].filter(Boolean);
+    const subject = encodeURIComponent(
+      `RFQ Inquiry${product ? ` - ${product.sku || product.productName}` : ""}`
+    );
+    const body = encodeURIComponent(lines.join("\n"));
+    return `mailto:${contactEmail}?subject=${subject}&body=${body}`;
+  }
+
+  /** 校验表单字段并提交询盘至服务端接口，失败时按需提供邮件客户端直发回退。 */
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
     setFeedback(null);
+    setMailtoHref(null);
 
     const requiredInputs = Array.from(
       form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
@@ -275,9 +539,9 @@ export function RfqFormClient({
     }
 
     setSubmitting(true);
+    const fd = new FormData(form);
+    const payload = Object.fromEntries(fd.entries());
     try {
-      const fd = new FormData(form);
-      const payload = Object.fromEntries(fd.entries());
       const res = await fetch(resolvedEndpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -288,11 +552,17 @@ export function RfqFormClient({
       if (announcerRef.current) {
         announcerRef.current.textContent = t.success;
       }
+      if (basketItems.length > 0) {
+        writeQuoteBasket(tenantId, []);
+      }
       form.reset();
     } catch {
-      setFeedback({ kind: "error", text: t.failure });
+      const fallbackLink = buildMailtoFallback(payload);
+      setMailtoHref(fallbackLink);
+      const errText = isStaticWithoutEndpoint && fallbackLink ? t.staticNotice : t.failure;
+      setFeedback({ kind: "error", text: errText });
       if (announcerRef.current) {
-        announcerRef.current.textContent = t.failure;
+        announcerRef.current.textContent = errText;
       }
     } finally {
       setSubmitting(false);
@@ -305,6 +575,8 @@ export function RfqFormClient({
   const emailHintId = `${uid}-email-hint`;
   const emailErrId = `${uid}-email-err`;
   const phoneId = `${uid}-phone`;
+  const typeId = `${uid}-type`;
+  const qtyId = `${uid}-qty`;
   const reqId = `${uid}-req`;
   const reqHintId = `${uid}-req-hint`;
   const reqErrId = `${uid}-req-err`;
@@ -337,6 +609,52 @@ export function RfqFormClient({
             ))}
           </fieldset>
         )}
+        {basketItems.length > 0 && (
+          <fieldset className="sf-inquiry-basket">
+            <legend>
+              <span>{t.basketLegend} ({basketItems.length})</span>
+              <button
+                type="button"
+                className="sf-basket-clear-inline"
+                onClick={() => writeQuoteBasket(tenantId, [])}
+              >
+                {t.basketClear}
+              </button>
+            </legend>
+            <ul className="sf-inquiry-basket-list">
+              {basketItems.map((item) => (
+                <li key={item.slug} className="sf-inquiry-basket-row">
+                  <div className="sf-inquiry-basket-info">
+                    <strong>{item.productName}</strong>
+                    {item.sku ? <span className="sf-sku-chip">{item.sku}</span> : null}
+                  </div>
+                  <div className="sf-inquiry-basket-ctrl">
+                    <label className="visually-hidden" htmlFor={`${uid}-qty-${item.slug}`}>
+                      {t.basketQtyLabel} · {item.productName}
+                    </label>
+                    <input
+                      id={`${uid}-qty-${item.slug}`}
+                      type="text"
+                      className="sf-basket-qty-input"
+                      value={item.quantity}
+                      aria-label={`${t.basketQtyLabel} ${item.productName}`}
+                      onChange={(e) => handleBasketQtyChange(item.slug, e.currentTarget.value)}
+                    />
+                    <button
+                      type="button"
+                      className="sf-basket-remove-btn"
+                      aria-label={`${t.basketRemove}: ${item.productName}`}
+                      onClick={() => handleBasketRemove(item.slug)}
+                    >
+                      ×
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <input type="hidden" name="lineItems" value={JSON.stringify(basketItems)} />
+          </fieldset>
+        )}
         <div
           aria-hidden="true"
           style={{ position: "absolute", insetInlineStart: "-9999px" }}
@@ -350,76 +668,103 @@ export function RfqFormClient({
         </div>
 
         <div className="sf-form-group">
-          <label htmlFor={nameId}>
-            {t.fullName}{" "}
-            <span className="sf-required-star" aria-hidden="true">
-              *
+          <label htmlFor={typeId}>{t.requestType}</label>
+          <select id={typeId} name="requestType" className="sf-input sf-select" defaultValue={t.requestTypes[0].value}>
+            {t.requestTypes.map((opt) => (
+              <option key={opt.value} value={opt.value}>{opt.label}</option>
+            ))}
+          </select>
+        </div>
+
+        <div className="sf-form-row-2">
+          <div className="sf-form-group">
+            <label htmlFor={nameId}>
+              {t.fullName}{" "}
+              <span className="sf-required-star" aria-hidden="true">
+                *
+              </span>
+            </label>
+            <input
+              id={nameId}
+              name="fullName"
+              type="text"
+              className="sf-input"
+              required
+              maxLength={120}
+              autoComplete="name"
+              enterKeyHint="next"
+              aria-invalid="false"
+              data-error={nameErrId}
+            />
+            <div id={nameErrId} className="sf-error-msg">
+              <span role="img" aria-label="Error">
+                ❌
+              </span>{" "}
+              {t.nameError}
+            </div>
+          </div>
+
+          <div className="sf-form-group">
+            <label htmlFor={emailId}>
+              {t.email}{" "}
+              <span className="sf-required-star" aria-hidden="true">
+                *
+              </span>
+            </label>
+            <input
+              id={emailId}
+              name="email"
+              type="email"
+              className="sf-input"
+              required
+              autoComplete="email"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              enterKeyHint="next"
+              aria-invalid="false"
+              aria-describedby={emailHintId}
+              data-error={emailErrId}
+            />
+            <span id={emailHintId} className="sf-hint">
+              {t.emailHint}
             </span>
-          </label>
-          <input
-            id={nameId}
-            name="fullName"
-            type="text"
-            className="sf-input"
-            required
-            maxLength={120}
-            autoComplete="name"
-            enterKeyHint="next"
-            aria-invalid="false"
-            data-error={nameErrId}
-          />
-          <div id={nameErrId} className="sf-error-msg">
-            <span role="img" aria-label="Error">
-              ❌
-            </span>{" "}
-            {t.nameError}
+            <div id={emailErrId} className="sf-error-msg">
+              <span role="img" aria-label="Error">
+                ❌
+              </span>{" "}
+              {t.emailError}
+            </div>
           </div>
         </div>
 
-        <div className="sf-form-group">
-          <label htmlFor={emailId}>
-            {t.email}{" "}
-            <span className="sf-required-star" aria-hidden="true">
-              *
-            </span>
-          </label>
-          <span id={emailHintId} className="sf-hint">
-            {t.emailHint}
-          </span>
-          <input
-            id={emailId}
-            name="email"
-            type="email"
-            className="sf-input"
-            required
-            autoComplete="email"
-            autoCorrect="off"
-            autoCapitalize="none"
-            spellCheck={false}
-            enterKeyHint="next"
-            aria-invalid="false"
-            aria-describedby={emailHintId}
-            data-error={emailErrId}
-          />
-          <div id={emailErrId} className="sf-error-msg">
-            <span role="img" aria-label="Error">
-              ❌
-            </span>{" "}
-            {t.emailError}
+        <div className="sf-form-row-2">
+          <div className="sf-form-group">
+            <label htmlFor={phoneId}>{t.phone}</label>
+            <input
+              id={phoneId}
+              name="phone"
+              type="tel"
+              className="sf-input"
+              autoComplete="tel"
+              enterKeyHint="next"
+              aria-invalid="false"
+            />
           </div>
-        </div>
 
-        <div className="sf-form-group">
-          <label htmlFor={phoneId}>{t.phone}</label>
-          <input
-            id={phoneId}
-            name="phone"
-            type="tel"
-            className="sf-input"
-            autoComplete="tel"
-            enterKeyHint="next"
-            aria-invalid="false"
-          />
+          <div className="sf-form-group">
+            <label htmlFor={qtyId}>{t.quantity}</label>
+            <input
+              id={qtyId}
+              name="quantity"
+              type="text"
+              maxLength={60}
+              placeholder={t.quantityPlaceholder}
+              className="sf-input"
+              enterKeyHint="next"
+              aria-invalid="false"
+            />
+          </div>
         </div>
 
         <div className="sf-form-group">
@@ -429,9 +774,6 @@ export function RfqFormClient({
               *
             </span>
           </label>
-          <span id={reqHintId} className="sf-hint">
-            {t.requirementsHint}
-          </span>
           <textarea
             id={reqId}
             name="requirements"
@@ -444,6 +786,9 @@ export function RfqFormClient({
             aria-describedby={reqHintId}
             data-error={reqErrId}
           />
+          <span id={reqHintId} className="sf-hint">
+            {t.requirementsHint}
+          </span>
           <div id={reqErrId} className="sf-error-msg">
             <span role="img" aria-label="Error">
               ❌
@@ -460,9 +805,16 @@ export function RfqFormClient({
           {submitting ? t.submitting : t.submit}
         </button>
 
+        {isStaticWithoutEndpoint && contactEmail ? (
+          <p className="sf-static-mailto-fallback">
+            <span>{t.staticNotice}</span>{" "}
+            <a href={`mailto:${contactEmail}`}>{contactEmail}</a>
+          </p>
+        ) : null}
+
         <noscript>{t.noscript}</noscript>
         {feedback ? (
-          <p
+          <div
             role={feedback.kind === "error" ? "alert" : "status"}
             className={
               feedback.kind === "error"
@@ -470,20 +822,56 @@ export function RfqFormClient({
                 : "sf-form-feedback sf-form-feedback-success"
             }
           >
-            {feedback.text}
-          </p>
+            <p style={{ margin: 0 }}>{feedback.text}</p>
+            {feedback.kind === "error" && mailtoHref ? (
+              <p style={{ margin: "0.5rem 0 0" }}>
+                <a className="sf-btn sf-btn-secondary" href={mailtoHref}>
+                  {t.mailtoAction}
+                </a>
+              </p>
+            ) : null}
+          </div>
         ) : null}
       </form>
     </>
   );
 }
 
-/** 在服务端渲染的对比表上按型号、材质和多项尺寸筛选。 */
-export function ComparisonFilter({ captionId, zh }: { captionId: string; zh: boolean }) {
+/** 在服务端渲染的对比表上按型号、材质和多项尺寸实时筛选，支持中/英/越三语。 */
+export function ComparisonFilter({
+  captionId,
+  zh,
+  locale,
+}: {
+  captionId: string;
+  zh: boolean;
+  locale?: string;
+}) {
   const [ready, setReady] = useState(false);
   useEffect(() => setReady(true), []);
   const [query, setQuery] = useState("");
   const [count, setCount] = useState<number>();
+  const lang = resolveUiLocale(locale, zh);
+  const copy = {
+    en: {
+      label: "Filter models and specifications",
+      reset: "Reset",
+      empty: "No matches. Try fewer filters.",
+      results: (n: number) => `${n} results`,
+    },
+    zh: {
+      label: "筛选型号与参数",
+      reset: "重置",
+      empty: "没有匹配型号，请调整条件",
+      results: (n: number) => `${n} 个结果`,
+    },
+    vi: {
+      label: "Lọc theo mẫu mã và thông số",
+      reset: "Đặt lại",
+      empty: "Không có kết quả phù hợp. Hãy thử bỏ bớt điều kiện.",
+      results: (n: number) => `${n} kết quả`,
+    },
+  }[lang];
 
   /** 同时匹配所有输入项，保留表头及原有详情链接。 */
   function filterRows(value: string) {
@@ -492,11 +880,11 @@ export function ComparisonFilter({ captionId, zh }: { captionId: string; zh: boo
       .getElementById(captionId)
       ?.closest("table")
       ?.querySelectorAll("tbody tr");
-    const tokens = value.toLowerCase().trim().split(/\s+/);
+    const tokens = value.toLowerCase().trim().split(/\s+/).filter(Boolean);
     let matches = 0;
     rows?.forEach((row) => {
       const text = (row.textContent ?? "").toLowerCase();
-      const shown = tokens.every((token) => text.includes(token));
+      const shown = tokens.length === 0 || tokens.every((token) => text.includes(token));
       row.toggleAttribute("hidden", !shown);
       if (shown) matches++;
     });
@@ -505,9 +893,7 @@ export function ComparisonFilter({ captionId, zh }: { captionId: string; zh: boo
 
   return (
     <div className="sf-filter">
-      <label htmlFor={captionId + "-query"}>
-        {zh ? "筛选型号与参数" : "Filter models and specifications"}
-      </label>
+      <label htmlFor={captionId + "-query"}>{copy.label}</label>
       <input
         type="search"
         disabled={!ready}
@@ -517,17 +903,1339 @@ export function ComparisonFilter({ captionId, zh }: { captionId: string; zh: boo
         onChange={(e) => filterRows(e.currentTarget.value)}
       />
       <button type="button" disabled={!ready} onClick={() => filterRows("")}>
-        {zh ? "重置" : "Reset"}
+        {copy.reset}
       </button>
       <output aria-live="polite">
-        {count === undefined
-          ? ""
-          : count === 0
-            ? zh
-              ? "没有匹配型号，请调整条件"
-              : "No matches. Try fewer filters."
-            : count + (zh ? " 个结果" : " results")}
+        {count === undefined ? "" : count === 0 ? copy.empty : copy.results(count)}
       </output>
+    </div>
+  );
+}
+
+/** 卡片与详情页共用的轻量“加入多型号询价单”切换按钮，数据按站点隔离存储在本地浏览器。 */
+export function AddToBasketButton({
+  tenantId,
+  item,
+  locale,
+  compact = false,
+}: {
+  tenantId: string;
+  item: Omit<QuoteBasketItem, "quantity">;
+  locale?: string;
+  compact?: boolean;
+}) {
+  const [inBasket, setInBasket] = useState(false);
+  const lang = resolveUiLocale(locale);
+  const copy = {
+    en: { add: "+ Add to RFQ", added: "✓ In RFQ" },
+    zh: { add: "+ 加入询价单", added: "✓ 已加入询价" },
+    vi: { add: "+ Thêm vào báo giá", added: "✓ Đã chọn" },
+  }[lang];
+
+  useEffect(() => {
+    const sync = () => {
+      const items = readQuoteBasket(tenantId);
+      setInBasket(items.some((entry) => entry.slug === item.slug));
+    };
+    sync();
+    window.addEventListener(BASKET_EVENT, sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener(BASKET_EVENT, sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, [tenantId, item.slug]);
+
+  /** 切换当前产品在多型号询价单中的收录状态。 */
+  function handleToggle() {
+    const current = readQuoteBasket(tenantId);
+    const exists = current.some((entry) => entry.slug === item.slug);
+    const next = exists
+      ? current.filter((entry) => entry.slug !== item.slug)
+      : [...current, { ...item, quantity: "1" }];
+    writeQuoteBasket(tenantId, next);
+  }
+
+  return (
+    <button
+      type="button"
+      className={compact ? "sf-basket-trigger is-compact" : "sf-btn sf-btn-secondary sf-basket-trigger"}
+      aria-pressed={inBasket}
+      aria-label={`${inBasket ? copy.added : copy.add} — ${item.productName}`}
+      onClick={handleToggle}
+    >
+      {inBasket ? copy.added : copy.add}
+    </button>
+  );
+}
+
+/** 产品卡片内嵌的快速对比切换按钮，通过自定义事件与同页 ProductShowcaseFilter 双向同步。 */
+export function ProductCompareButton({
+  gridId,
+  slug,
+  productName,
+  locale,
+}: {
+  gridId: string;
+  slug: string;
+  productName: string;
+  locale?: string;
+}) {
+  const [selected, setSelected] = useState(false);
+  const [disabled, setDisabled] = useState(false);
+  const lang = resolveUiLocale(locale);
+  const copy = {
+    en: { add: "Compare", added: "Comparing" },
+    zh: { add: "对比", added: "已选对比" },
+    vi: { add: "So sánh", added: "Đang so sánh" },
+  }[lang];
+
+  useEffect(() => {
+    const onSync = (event: Event) => {
+      const detail = (event as CustomEvent<{ gridId?: string; slugs?: string[] }>).detail;
+      if (detail?.gridId !== gridId || !Array.isArray(detail.slugs)) return;
+      const isSelected = detail.slugs.includes(slug);
+      setSelected(isSelected);
+      setDisabled(!isSelected && detail.slugs.length >= 3);
+    };
+    window.addEventListener(COMPARE_SYNC_EVENT, onSync);
+    return () => window.removeEventListener(COMPARE_SYNC_EVENT, onSync);
+  }, [gridId, slug]);
+
+  /** 向所属目录的筛选器发送加入或移出对比队列事件。 */
+  function handleClick() {
+    window.dispatchEvent(new CustomEvent(COMPARE_EVENT, { detail: { gridId, slug } }));
+  }
+
+  return (
+    <button
+      type="button"
+      className="sf-compare-toggle-btn"
+      aria-pressed={selected}
+      disabled={disabled}
+      aria-label={`${selected ? copy.added : copy.add}: ${productName}`}
+      onClick={handleClick}
+    >
+      {selected ? `✓ ${copy.added}` : `+ ${copy.add}`}
+    </button>
+  );
+}
+
+/** 跨页持久化的悬浮多型号询价单胶囊与原生模态抽屉，空列表时完全不渲染以保持首屏纯净。 */
+export function QuoteBasketClient({
+  tenantId,
+  locale,
+  contactHref,
+}: {
+  tenantId: string;
+  locale: string;
+  contactHref: string;
+}) {
+  const [items, setItems] = useState<QuoteBasketItem[]>([]);
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const titleId = useId();
+  const lang = resolveUiLocale(locale);
+  const copy = {
+    en: {
+      pill: (n: number) => `Quote Basket (${n})`,
+      title: "Multi-SKU Quote Basket",
+      subtitle: "Review selected models and quantities, then proceed to submit one combined RFQ.",
+      qty: "Quantity",
+      remove: "Remove",
+      clear: "Clear All",
+      proceed: "Proceed to RFQ",
+      close: "Close",
+    },
+    zh: {
+      pill: (n: number) => `询价清单 (${n})`,
+      title: "多型号询价清单（BOM）",
+      subtitle: "核对已选型号与预计数量，一键带入在线询盘表单提交整单报价。",
+      qty: "数量",
+      remove: "移除",
+      clear: "清空清单",
+      proceed: "去提交整单询盘",
+      close: "关闭",
+    },
+    vi: {
+      pill: (n: number) => `Danh sách báo giá (${n})`,
+      title: "Danh sách sản phẩm báo giá (BOM)",
+      subtitle: "Kiểm tra lại các mã đã chọn và số lượng để gửi chung một yêu cầu báo giá.",
+      qty: "Số lượng",
+      remove: "Xóa",
+      clear: "Xóa tất cả",
+      proceed: "Tiếp tục gửi báo giá",
+      close: "Đóng",
+    },
+  }[lang];
+
+  useEffect(() => {
+    setItems(readQuoteBasket(tenantId));
+    const sync = () => setItems(readQuoteBasket(tenantId));
+    window.addEventListener(BASKET_EVENT, sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener(BASKET_EVENT, sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, [tenantId]);
+
+  useEffect(() => attachDialogLightDismiss(dialogRef.current), [items.length]);
+
+  if (items.length === 0) return null;
+
+  /** 打开原生模态询价清单抽屉。 */
+  function openDrawer() {
+    dialogRef.current?.showModal();
+  }
+
+  /** 更新抽屉中某款产品的预计数量。 */
+  function updateQty(slug: string, value: string) {
+    writeQuoteBasket(
+      tenantId,
+      items.map((item) => (item.slug === slug ? { ...item, quantity: value.slice(0, 40) } : item))
+    );
+  }
+
+  /** 移除单个产品，若清空则关闭对话框。 */
+  function removeItem(slug: string) {
+    const next = items.filter((item) => item.slug !== slug);
+    writeQuoteBasket(tenantId, next);
+    if (next.length === 0) dialogRef.current?.close();
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        className="sf-basket-pill"
+        onClick={openDrawer}
+        aria-haspopup="dialog"
+      >
+        <span className="sf-basket-pill-count" aria-hidden="true">{items.length}</span>
+        <span>{copy.pill(items.length)}</span>
+      </button>
+
+      <dialog
+        ref={dialogRef}
+        className="sf-basket-dialog"
+        aria-labelledby={titleId}
+        {...CLOSED_BY_ANY}
+      >
+        <div className="sf-basket-dialog-head">
+          <div>
+            <h2 id={titleId}>{copy.title}</h2>
+            <p>{copy.subtitle}</p>
+          </div>
+          <button
+            type="button"
+            className="sf-dialog-close"
+            aria-label={copy.close}
+            onClick={() => dialogRef.current?.close()}
+          >
+            ×
+          </button>
+        </div>
+
+        <ul className="sf-basket-dialog-list">
+          {items.map((item) => (
+            <li key={item.slug} className="sf-basket-dialog-item">
+              <div className="sf-basket-dialog-meta">
+                <strong>{item.productName}</strong>
+                {item.sku ? <span className="sf-sku-chip">{item.sku}</span> : null}
+                {item.specifications ? <p>{item.specifications}</p> : null}
+              </div>
+              <div className="sf-basket-dialog-actions">
+                <label className="sf-basket-qty-wrap">
+                  <span>{copy.qty}</span>
+                  <input
+                    type="text"
+                    className="sf-basket-qty-input"
+                    value={item.quantity}
+                    onChange={(e) => updateQty(item.slug, e.currentTarget.value)}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="sf-basket-remove-btn"
+                  aria-label={`${copy.remove}: ${item.productName}`}
+                  onClick={() => removeItem(item.slug)}
+                >
+                  {copy.remove}
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+
+        <div className="sf-basket-dialog-foot">
+          <button
+            type="button"
+            className="sf-btn sf-btn-secondary"
+            onClick={() => {
+              writeQuoteBasket(tenantId, []);
+              dialogRef.current?.close();
+            }}
+          >
+            {copy.clear}
+          </button>
+          <a
+            href={contactHref}
+            className="sf-btn"
+            onClick={() => dialogRef.current?.close()}
+          >
+            {copy.proceed} →
+          </a>
+        </div>
+      </dialog>
+    </>
+  );
+}
+
+/** 统一的属性驱动多维目录筛选器：支持分类药丸、规格属性芯片、关键词检索、空态重置及最多 3 款横向快速对比。 */
+export function ProductShowcaseFilter({
+  gridId,
+  categories,
+  facets = [],
+  compareItems = [],
+  totalCount,
+  zh,
+  locale,
+  filterPlaceholder,
+}: {
+  gridId: string;
+  categories: Array<{ name: string; count: number }>;
+  facets?: ShowcaseFacetGroup[];
+  compareItems?: ShowcaseCompareItem[];
+  totalCount: number;
+  zh: boolean;
+  locale?: string;
+  filterPlaceholder?: string;
+}) {
+  const [ready, setReady] = useState(false);
+  const [activeCategory, setActiveCategory] = useState<string>("__all__");
+  const [activeFacets, setActiveFacets] = useState<string[]>([]);
+  const [query, setQuery] = useState("");
+  const [matched, setMatched] = useState<number>(totalCount);
+  const [compareSlugs, setCompareSlugs] = useState<string[]>([]);
+
+  const lang = resolveUiLocale(locale, zh);
+  const copy = {
+    en: {
+      region: "Filter product catalog",
+      searchLabel: "Search products by name, SKU, or specification",
+      placeholder: "Search by product name, SKU, or specification...",
+      reset: "Reset filters",
+      showing: (m: number, total: number) => `Showing ${m} of ${total} items`,
+      groupLabel: "Filter by product series",
+      allProducts: "All products",
+      facetRegion: "Filter by attributes",
+      emptyTitle: "No matching products found",
+      emptyHint: "Try clearing one or more attribute filters or resetting your search.",
+      compareHeading: "Quick Specification Comparison",
+      compareClear: "Clear comparison",
+      compareSpec: "Specification",
+      compareRemove: "Remove",
+    },
+    zh: {
+      region: "产品目录筛选",
+      searchLabel: "按产品名称、型号或规格搜索",
+      placeholder: "输入产品名称、型号或关键规格筛选...",
+      reset: "重置筛选",
+      showing: (m: number, total: number) => `显示 ${m} / ${total} 款`,
+      groupLabel: "按产品系列筛选",
+      allProducts: "全部系列",
+      facetRegion: "按关键属性筛选",
+      emptyTitle: "未找到符合当前筛选条件的产品",
+      emptyHint: "可取消部分属性标签或点击下方按钮恢复全部产品列表。",
+      compareHeading: "多款规格快速对比",
+      compareClear: "清空对比",
+      compareSpec: "关键参数",
+      compareRemove: "移出",
+    },
+    vi: {
+      region: "Lọc danh mục sản phẩm",
+      searchLabel: "Tìm theo tên sản phẩm, mã SKU hoặc thông số",
+      placeholder: "Tìm theo tên sản phẩm, mã SKU hoặc thông số...",
+      reset: "Đặt lại bộ lọc",
+      showing: (m: number, total: number) => `Hiển thị ${m} / ${total} mẫu`,
+      groupLabel: "Lọc theo dòng sản phẩm",
+      allProducts: "Tất cả sản phẩm",
+      facetRegion: "Lọc theo thuộc tính",
+      emptyTitle: "Không tìm thấy sản phẩm phù hợp",
+      emptyHint: "Hãy bỏ bớt bộ lọc thuộc tính hoặc đặt lại từ khóa tìm kiếm.",
+      compareHeading: "So sánh nhanh thông số",
+      compareClear: "Xóa so sánh",
+      compareSpec: "Thông số",
+      compareRemove: "Bỏ chọn",
+    },
+  }[lang];
+
+  useEffect(() => setReady(true), []);
+
+  useEffect(() => {
+    const onToggle = (event: Event) => {
+      const detail = (event as CustomEvent<{ gridId?: string; slug?: string }>).detail;
+      if (detail?.gridId !== gridId || !detail.slug) return;
+      const slug = detail.slug;
+      setCompareSlugs((prev) => {
+        const next = prev.includes(slug)
+          ? prev.filter((s) => s !== slug)
+          : prev.length < 3
+            ? [...prev, slug]
+            : prev;
+        window.dispatchEvent(new CustomEvent(COMPARE_SYNC_EVENT, { detail: { gridId, slugs: next } }));
+        return next;
+      });
+    };
+    window.addEventListener(COMPARE_EVENT, onToggle);
+    return () => window.removeEventListener(COMPARE_EVENT, onToggle);
+  }, [gridId]);
+
+  /** 更新对比队列并同步通知卡片按钮状态。 */
+  function updateCompareSlugs(next: string[]) {
+    setCompareSlugs(next);
+    window.dispatchEvent(new CustomEvent(COMPARE_SYNC_EVENT, { detail: { gridId, slugs: next } }));
+  }
+
+  /** 联合按分类标签、多维属性芯片与关键词词元筛选已 SSR 渲染的产品卡片。 */
+  function applyFilter(nextCategory: string, nextFacets: string[], nextQuery: string) {
+    setActiveCategory(nextCategory);
+    setActiveFacets(nextFacets);
+    setQuery(nextQuery);
+    const grid = document.getElementById(gridId);
+    if (!grid) return;
+    const cards = Array.from(grid.querySelectorAll<HTMLElement>(".sf-product-card"));
+    const tokens = nextQuery.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    let visible = 0;
+    for (const card of cards) {
+      const cat = card.dataset.sfCategory ?? "";
+      const catOk = nextCategory === "__all__" || cat === nextCategory;
+      const cardFacetTokens = (card.dataset.sfFacets ?? "").toLowerCase();
+      const text = (card.textContent ?? "").toLowerCase();
+      const facetsOk = nextFacets.every((fv) => {
+        const needle = fv.toLowerCase();
+        return cardFacetTokens.includes(`|${needle}|`) || text.includes(needle);
+      });
+      const queryOk = tokens.length === 0 || tokens.every((tk) => text.includes(tk));
+      const show = catOk && facetsOk && queryOk;
+      card.toggleAttribute("hidden", !show);
+      if (show) visible += 1;
+    }
+    setMatched(visible);
+  }
+
+  /** 切换单个属性筛选芯片的选中状态。 */
+  function toggleFacet(facetValue: string) {
+    const nextFacets = activeFacets.includes(facetValue)
+      ? activeFacets.filter((v) => v !== facetValue)
+      : [...activeFacets, facetValue];
+    applyFilter(activeCategory, nextFacets, query);
+  }
+
+  /** 一键重置全部筛选条件。 */
+  function resetAll() {
+    applyFilter("__all__", [], "");
+  }
+
+  const hasFilters = Boolean(query || activeCategory !== "__all__" || activeFacets.length > 0);
+  const selectedCompareItems = compareItems.filter((item) => compareSlugs.includes(item.slug));
+  const compareFactLabels = Array.from(
+    new Set(selectedCompareItems.flatMap((item) => item.keyFacts.map((f) => f.label)))
+  );
+
+  return (
+    <>
+      <div className="sf-range-toolbar" role="region" aria-label={copy.region}>
+        <div className="sf-range-search-row">
+          <label className="visually-hidden" htmlFor={`${gridId}-search`}>
+            {copy.searchLabel}
+          </label>
+          <input
+            id={`${gridId}-search`}
+            type="search"
+            className="sf-input sf-range-search"
+            disabled={!ready}
+            value={query}
+            onChange={(e) => applyFilter(activeCategory, activeFacets, e.currentTarget.value)}
+            placeholder={filterPlaceholder || copy.placeholder}
+          />
+          {hasFilters ? (
+            <button
+              type="button"
+              className="sf-range-reset"
+              disabled={!ready}
+              onClick={resetAll}
+            >
+              {copy.reset}
+            </button>
+          ) : null}
+          <output className="sf-range-count" aria-live="polite">
+            {copy.showing(matched, totalCount)}
+          </output>
+        </div>
+
+        {categories.length > 1 ? (
+          <div className="sf-range-pills" role="group" aria-label={copy.groupLabel}>
+            <button
+              type="button"
+              className="sf-range-pill"
+              aria-pressed={activeCategory === "__all__"}
+              disabled={!ready}
+              onClick={() => applyFilter("__all__", activeFacets, query)}
+            >
+              <span>{copy.allProducts}</span>
+              <span className="sf-range-pill-count">{totalCount}</span>
+            </button>
+            {categories.map((cat) => (
+              <button
+                key={cat.name}
+                type="button"
+                className="sf-range-pill"
+                aria-pressed={activeCategory === cat.name}
+                disabled={!ready}
+                onClick={() => applyFilter(cat.name, activeFacets, query)}
+              >
+                <span>{cat.name}</span>
+                <span className="sf-range-pill-count">{cat.count}</span>
+              </button>
+            ))}
+          </div>
+        ) : null}
+
+        {facets.length > 0 ? (
+          <div className="sf-facet-groups" role="group" aria-label={copy.facetRegion}>
+            {facets.map((group) => (
+              <div key={group.label} className="sf-facet-row">
+                <span className="sf-facet-label">{group.label}</span>
+                <div className="sf-facet-chips">
+                  {group.values.map((entry) => {
+                    const active = activeFacets.includes(entry.value);
+                    return (
+                      <button
+                        key={`${group.label}-${entry.value}`}
+                        type="button"
+                        className="sf-facet-chip"
+                        aria-pressed={active}
+                        disabled={!ready}
+                        onClick={() => toggleFacet(entry.value)}
+                      >
+                        <span>{entry.value}</span>
+                        <span className="sf-range-pill-count">{entry.count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </div>
+
+      {selectedCompareItems.length > 0 ? (
+        <div className="sf-compare-tray" role="region" aria-label={copy.compareHeading}>
+          <div className="sf-compare-tray-head">
+            <div role="status">
+              <strong>{copy.compareHeading}</strong> · {selectedCompareItems.length} / 3
+            </div>
+            <button
+              type="button"
+              className="sf-range-reset"
+              onClick={() => updateCompareSlugs([])}
+            >
+              {copy.compareClear}
+            </button>
+          </div>
+          <div className="table-wrapper" tabIndex={0}>
+            <table className="sf-data-table sf-compare-table">
+              <thead>
+                <tr>
+                  <th scope="col">{copy.compareSpec}</th>
+                  {selectedCompareItems.map((item) => (
+                    <th key={item.slug} scope="col">
+                      <div className="sf-compare-col-head">
+                        <a href={item.href}>{item.sku || item.name} ↗</a>
+                        <button
+                          type="button"
+                          className="sf-basket-remove-btn"
+                          aria-label={`${copy.compareRemove}: ${item.name}`}
+                          onClick={() =>
+                            updateCompareSlugs(compareSlugs.filter((s) => s !== item.slug))
+                          }
+                        >
+                          ×
+                        </button>
+                      </div>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">SKU</th>
+                  {selectedCompareItems.map((item) => (
+                    <td key={item.slug} className="sf-td-mono">
+                      {item.sku || "—"}
+                    </td>
+                  ))}
+                </tr>
+                {compareFactLabels.map((label) => (
+                  <tr key={label}>
+                    <th scope="row">{label}</th>
+                    {selectedCompareItems.map((item) => (
+                      <td key={item.slug} className="sf-td-mono">
+                        {item.keyFacts.find((f) => f.label === label)?.value ?? "—"}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : null}
+
+      {matched === 0 ? (
+        <div className="sf-range-empty" role="status">
+          <strong>{copy.emptyTitle}</strong>
+          <p>{copy.emptyHint}</p>
+          <button type="button" className="sf-btn sf-btn-secondary" onClick={resetAll}>
+            {copy.reset}
+          </button>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+/** 产品详情首屏交互画廊：保持原图纵横比零裁切，支持缩略图切换与原生 <dialog> 放大灯箱。 */
+export function ProductGalleryClient({
+  images,
+  locale,
+  featuredLink,
+}: {
+  images: GalleryImageItem[];
+  locale?: string;
+  featuredLink?: { label: string; sku?: string; href: string };
+}) {
+  const [activeIndex, setActiveIndex] = useState(0);
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const titleId = useId();
+  const lang = resolveUiLocale(locale);
+  const copy = {
+    en: {
+      galleryLabel: "Product image gallery",
+      zoom: "Zoom image",
+      close: "Close lightbox",
+      prev: "Previous image",
+      next: "Next image",
+      thumbPrefix: "View image",
+    },
+    zh: {
+      galleryLabel: "产品实拍图库",
+      zoom: "查看大图",
+      close: "关闭大图预览",
+      prev: "上一张图片",
+      next: "下一张图片",
+      thumbPrefix: "查看第",
+    },
+    vi: {
+      galleryLabel: "Thư viện ảnh sản phẩm",
+      zoom: "Phóng to ảnh",
+      close: "Đóng xem ảnh lớn",
+      prev: "Ảnh trước",
+      next: "Ảnh tiếp theo",
+      thumbPrefix: "Xem ảnh",
+    },
+  }[lang];
+
+  useEffect(() => attachDialogLightDismiss(dialogRef.current), []);
+
+  if (images.length === 0) return null;
+  const safeIndex = Math.min(activeIndex, images.length - 1);
+  const current = images[safeIndex];
+
+  /** 打开原生模态放大灯箱。 */
+  function openLightbox() {
+    dialogRef.current?.showModal();
+  }
+
+  /** 在灯箱或画廊中切换至上一张图片。 */
+  function showPrev() {
+    setActiveIndex((prev) => (prev - 1 + images.length) % images.length);
+  }
+
+  /** 在灯箱或画廊中切换至下一张图片。 */
+  function showNext() {
+    setActiveIndex((prev) => (prev + 1) % images.length);
+  }
+
+  /** 在模态灯箱打开时响应左右方向键切换多图。 */
+  function handleDialogKeyDown(e: React.KeyboardEvent<HTMLDialogElement>) {
+    if (images.length <= 1) return;
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      showPrev();
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      showNext();
+    }
+  }
+
+  return (
+    <div className="sf-gallery" role="region" aria-label={copy.galleryLabel}>
+      <div className="sf-gallery-stage">
+        <button
+          type="button"
+          className="sf-gallery-stage-btn"
+          aria-label={`${copy.zoom}: ${current.alt}`}
+          onClick={openLightbox}
+        >
+          <img
+            src={current.src}
+            alt={current.alt}
+            width={current.width}
+            height={current.height}
+            fetchPriority="high"
+            loading="eager"
+            {...imageMediaAttrs(current)}
+          />
+          <span className="sf-gallery-zoom-badge" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2">
+              <circle cx="11" cy="11" r="7" />
+              <path strokeLinecap="round" d="M21 21l-4.35-4.35M11 8v6M8 11h6" />
+            </svg>
+            <span>{copy.zoom}</span>
+          </span>
+        </button>
+
+        {featuredLink ? (
+          <a className="sf-hero-product" href={featuredLink.href}>
+            {featuredLink.sku ? <span>{featuredLink.sku}</span> : null}
+            {featuredLink.label}
+            <span aria-hidden="true">→</span>
+          </a>
+        ) : null}
+      </div>
+
+      {images.length > 1 ? (
+        <div className="sf-gallery-thumbs" role="group" aria-label={copy.galleryLabel}>
+          {images.map((img, idx) => (
+            <button
+              key={img.src}
+              type="button"
+              className={`sf-gallery-thumb${idx === safeIndex ? " is-active" : ""}`}
+              aria-pressed={idx === safeIndex}
+              aria-label={
+                lang === "zh"
+                  ? `${copy.thumbPrefix} ${idx + 1} 张：${img.alt}`
+                  : `${copy.thumbPrefix} ${idx + 1}: ${img.alt}`
+              }
+              onClick={() => setActiveIndex(idx)}
+            >
+              <img
+                src={img.src}
+                alt=""
+                width={img.width}
+                height={img.height}
+                loading="lazy"
+                {...imageMediaAttrs(img)}
+              />
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      <dialog
+        ref={dialogRef}
+        className="sf-lightbox-dialog"
+        aria-labelledby={titleId}
+        onKeyDown={handleDialogKeyDown}
+        {...CLOSED_BY_ANY}
+      >
+        <div className="sf-lightbox-bar">
+          <h2 id={titleId} className="sf-lightbox-caption">
+            {current.alt}
+            {images.length > 1 ? (
+              <span className="sf-lightbox-counter"> ({safeIndex + 1} / {images.length})</span>
+            ) : null}
+          </h2>
+          <button
+            type="button"
+            className="sf-dialog-close"
+            aria-label={copy.close}
+            onClick={() => dialogRef.current?.close()}
+          >
+            ×
+          </button>
+        </div>
+
+        <div className="sf-lightbox-body">
+          {images.length > 1 ? (
+            <button
+              type="button"
+              className="sf-lightbox-nav is-prev"
+              aria-label={copy.prev}
+              onClick={showPrev}
+            >
+              ‹
+            </button>
+          ) : null}
+          <img
+            src={current.src}
+            alt={current.alt}
+            width={current.width}
+            height={current.height}
+          />
+          {images.length > 1 ? (
+            <button
+              type="button"
+              className="sf-lightbox-nav is-next"
+              aria-label={copy.next}
+              onClick={showNext}
+            >
+              ›
+            </button>
+          ) : null}
+        </div>
+      </dialog>
+    </div>
+  );
+}
+
+/** 渐进增强导航分类下拉菜单：保留原生 <details> 无 JS 可用性，增加外部点击与 Esc 关闭及视口右边界自适应对齐。 */
+export function NavDropdownClient({
+  label,
+  active,
+  allHref,
+  allLabel,
+  items,
+  className = "sf-nav-dropdown",
+}: {
+  label: string;
+  active: boolean;
+  allHref: string;
+  allLabel: string;
+  items: Array<{ label: string; href: string; count: number }>;
+  className?: string;
+}) {
+  const detailsRef = useRef<HTMLDetailsElement | null>(null);
+  const summaryRef = useRef<HTMLElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const [alignEnd, setAlignEnd] = useState(false);
+
+  useEffect(() => {
+    const details = detailsRef.current;
+    if (!details) return;
+
+    const closeMenu = (restoreFocus = false) => {
+      if (details.open) {
+        details.open = false;
+        if (restoreFocus) summaryRef.current?.focus();
+      }
+    };
+
+    const onPointerDown = (event: PointerEvent) => {
+      if (!details.open) return;
+      if (!details.contains(event.target as Node)) {
+        closeMenu(false);
+      }
+    };
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && details.open) {
+        event.preventDefault();
+        closeMenu(true);
+      }
+    };
+
+    const onToggle = () => {
+      if (!details.open) return;
+      const panel = panelRef.current;
+      if (!panel) return;
+      const triggerRect = details.getBoundingClientRect();
+      const estimatedWidth = Math.min(520, window.innerWidth - 32);
+      setAlignEnd(triggerRect.left + estimatedWidth > window.innerWidth - 16);
+    };
+
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    details.addEventListener("toggle", onToggle);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+      details.removeEventListener("toggle", onToggle);
+    };
+  }, []);
+
+  /** 点击下拉菜单内的任意链接后立即收起面板。 */
+  function handleNavigate() {
+    if (detailsRef.current) detailsRef.current.open = false;
+  }
+
+  return (
+    <details ref={detailsRef} className={className}>
+      <summary
+        ref={summaryRef}
+        className="sf-nav-link"
+        aria-current={active ? "page" : undefined}
+      >
+        {label} <span aria-hidden="true" className="sf-caret">▾</span>
+      </summary>
+      <div
+        ref={panelRef}
+        className={`sf-nav-dropdown-panel${alignEnd ? " is-align-end" : ""}`}
+      >
+        <div className="sf-nav-dropdown-grid">
+          {items.map((cat) => (
+            <a
+              key={cat.href}
+              href={cat.href}
+              className="sf-nav-dropdown-item"
+              onClick={handleNavigate}
+            >
+              <span>{cat.label}</span>
+              {cat.count > 0 ? <small>{cat.count}</small> : null}
+            </a>
+          ))}
+        </div>
+        <div className="sf-nav-dropdown-foot">
+          <a href={allHref} onClick={handleNavigate}>
+            {allLabel} →
+          </a>
+        </div>
+      </div>
+    </details>
+  );
+}
+
+/** 首页自适应全宽主视觉轮播：支持 WCAG 2.2.2 暂停/播放按钮、44px 触控圆点、键盘与滑动翻页及多行业色彩变量。 */
+export function HeroCarouselClient({
+  slides,
+  zh,
+  locale,
+  mediaFrame,
+  collectionLinks,
+  secondaryCtaLabel,
+  inspectable = false,
+  blockId,
+  canonicalKey,
+  carouselIntervalMs,
+}: {
+  slides: HeroCarouselSlide[];
+  zh: boolean;
+  locale?: string;
+  mediaFrame?: string;
+  collectionLinks?: Array<{ label: string; href: string; count: number }>;
+  secondaryCtaLabel?: string;
+  inspectable?: boolean;
+  blockId?: string;
+  canonicalKey?: string;
+  carouselIntervalMs?: number;
+}) {
+  const [active, setActive] = useState(0);
+  const [hoverPaused, setHoverPaused] = useState(false);
+  const [userPaused, setUserPaused] = useState(false);
+  const [studioPaused, setStudioPaused] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(false);
+  const [statusMessage, setStatusMessage] = useState("");
+  const touchStartX = useRef<number | null>(null);
+  const total = slides.length;
+  const currentActive = total > 0 ? active % total : 0;
+  const resolvedIntervalMs =
+    typeof carouselIntervalMs === "number" && Number.isFinite(carouselIntervalMs)
+      ? Math.min(12000, Math.max(4000, Math.round(carouselIntervalMs)))
+      : 5500;
+  const resolvedBlockId = blockId ?? "hero-carousel";
+  const resolvedCanonicalBlock =
+    canonicalKey ?? deriveCanonicalBlockKey(resolvedBlockId, locale);
+  const lang = resolveUiLocale(locale, zh);
+  const copy = {
+    en: {
+      region: "Featured showcase",
+      prev: "Previous slide",
+      next: "Next slide",
+      pause: "Pause slideshow",
+      play: "Play slideshow",
+      dotsLabel: "Choose slide",
+      seriesLabel: "Product series",
+      slidePos: (i: number, n: number) => `Slide ${i} of ${n}`,
+      goTo: (i: number, title: string) => `Go to slide ${i}: ${title}`,
+    },
+    zh: {
+      region: "首页主视觉轮播",
+      prev: "上一张轮播",
+      next: "下一张轮播",
+      pause: "暂停自动轮播",
+      play: "恢复自动轮播",
+      dotsLabel: "轮播页切换",
+      seriesLabel: "核心产品系列",
+      slidePos: (i: number, n: number) => `第 ${i} 屏，共 ${n} 屏`,
+      goTo: (i: number, title: string) => `切换到第 ${i} 屏：${title}`,
+    },
+    vi: {
+      region: "Trình chiếu nổi bật",
+      prev: "Trang trước",
+      next: "Trang tiếp theo",
+      pause: "Tạm dừng trình chiếu",
+      play: "Tiếp tục trình chiếu",
+      dotsLabel: "Chọn trang trình chiếu",
+      seriesLabel: "Dòng sản phẩm chính",
+      slidePos: (i: number, n: number) => `Trang ${i} trên ${n}`,
+      goTo: (i: number, title: string) => `Chuyển đến trang ${i}: ${title}`,
+    },
+  }[lang];
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    setReducedMotion(mq.matches);
+    const onChange = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
+    mq.addEventListener?.("change", onChange);
+    return () => mq.removeEventListener?.("change", onChange);
+  }, []);
+
+  useEffect(() => {
+    if (!inspectable || typeof window === "undefined") return;
+
+    if (document.documentElement.getAttribute("data-sf-animations-paused") === "true") {
+      setStudioPaused(true);
+    }
+
+    const onAnimationsPaused = (event: Event) => {
+      const detail = (event as CustomEvent<{ paused?: boolean } | boolean>).detail;
+      if (typeof detail === "boolean") {
+        setStudioPaused(detail);
+      } else if (detail && typeof detail.paused === "boolean") {
+        setStudioPaused(detail.paused);
+      } else {
+        setStudioPaused(
+          document.documentElement.getAttribute("data-sf-animations-paused") === "true"
+        );
+      }
+    };
+
+    const onSetCarouselSlide = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{
+          blockId?: string;
+          canonicalKey?: string;
+          slideId?: string;
+          slideKey?: string;
+          index?: number;
+          slideIndex?: number;
+        }>
+      ).detail;
+      if (!detail) return;
+      if (
+        detail.blockId &&
+        blockId &&
+        detail.blockId !== blockId &&
+        detail.canonicalKey !== resolvedCanonicalBlock
+      ) {
+        return;
+      }
+      if (detail.slideId) {
+        const byId = slides.findIndex(
+          (item) =>
+            item.id === detail.slideId || `${resolvedBlockId}/slides/${item.id}` === detail.slideId
+        );
+        if (byId >= 0) {
+          setActive(byId);
+          return;
+        }
+      }
+      if (detail.slideKey) {
+        const byKey = slides.findIndex(
+          (item) => (item.slideKey || deriveCanonicalSlideKey(item.id, locale)) === detail.slideKey
+        );
+        if (byKey >= 0) {
+          setActive(byKey);
+          return;
+        }
+      }
+      const fallbackIndex = typeof detail.index === "number" ? detail.index : detail.slideIndex;
+      if (
+        typeof fallbackIndex === "number" &&
+        Number.isInteger(fallbackIndex) &&
+        fallbackIndex >= 0 &&
+        fallbackIndex < slides.length
+      ) {
+        setActive(fallbackIndex);
+      }
+    };
+
+    window.addEventListener("sf-studio:animations-paused", onAnimationsPaused);
+    window.addEventListener("sf-studio:set-carousel-slide", onSetCarouselSlide);
+    return () => {
+      window.removeEventListener("sf-studio:animations-paused", onAnimationsPaused);
+      window.removeEventListener("sf-studio:set-carousel-slide", onSetCarouselSlide);
+    };
+  }, [inspectable, blockId, resolvedCanonicalBlock, locale, slides]);
+
+  useEffect(() => {
+    if (total <= 1 || hoverPaused || userPaused || reducedMotion || studioPaused) return;
+    const timer = window.setInterval(() => {
+      setActive((prev) => (prev + 1) % total);
+    }, resolvedIntervalMs);
+    return () => window.clearInterval(timer);
+  }, [total, hoverPaused, userPaused, reducedMotion, studioPaused, resolvedIntervalMs]);
+
+  /** 切换至指定索引并按需向辅助技术播报当前屏次。 */
+  function goToSlide(nextIndex: number, announce = true) {
+    setActive(nextIndex);
+    if (announce && slides[nextIndex]) {
+      setStatusMessage(`${copy.slidePos(nextIndex + 1, total)}: ${slides[nextIndex].headline}`);
+    }
+  }
+
+  /** 切换至上一张轮播图。 */
+  function handlePrev() {
+    goToSlide((currentActive - 1 + total) % total, true);
+  }
+
+  /** 切换至下一张轮播图。 */
+  function handleNext() {
+    goToSlide((currentActive + 1) % total, true);
+  }
+
+  /** 响应左右方向键切换轮播页，避免劫持链接和按钮的默认按键行为。 */
+  function handleKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
+    if (total <= 1) return;
+    const target = e.target as HTMLElement | null;
+    if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      handlePrev();
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      handleNext();
+    }
+  }
+
+  /** 记录移动端触控起始位置以支持左右滑动翻页。 */
+  function handleTouchStart(e: React.TouchEvent<HTMLDivElement>) {
+    touchStartX.current = e.touches[0]?.clientX ?? null;
+  }
+
+  /** 根据滑动位移触发上一页或下一页切换。 */
+  function handleTouchEnd(e: React.TouchEvent<HTMLDivElement>) {
+    if (touchStartX.current === null || total <= 1) return;
+    const endX = e.changedTouches[0]?.clientX ?? touchStartX.current;
+    const delta = endX - touchStartX.current;
+    touchStartX.current = null;
+    if (Math.abs(delta) < 42) return;
+    if (delta > 0) handlePrev();
+    else handleNext();
+  }
+
+  return (
+    <div
+      className="sf-hero-carousel"
+      role="region"
+      aria-roledescription="carousel"
+      aria-label={copy.region}
+      onMouseEnter={() => setHoverPaused(true)}
+      onMouseLeave={() => setHoverPaused(false)}
+      onFocus={() => setHoverPaused(true)}
+      onBlur={() => setHoverPaused(false)}
+      onKeyDown={handleKeyDown}
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
+    >
+      <p className="visually-hidden" role="status" aria-live="polite">
+        {statusMessage}
+      </p>
+
+      <div className="sf-hero-carousel-track">
+        {slides.map((slide, idx) => {
+          const isCurrent = idx === currentActive;
+          const resolvedSlideKey = slide.slideKey || deriveCanonicalSlideKey(slide.id, locale);
+          const isCutoutFrame =
+            mediaFrame === "studio-cutout" ||
+            slide.image?.mediaRole === "cutout" ||
+            slide.image?.mediaRole === "diagram";
+          const isWidePhoto = Boolean(
+            !isCutoutFrame &&
+              slide.image &&
+              slide.image.width / Math.max(1, slide.image.height) >= 1.38
+          );
+          const slideMode = slide.image
+            ? isWidePhoto
+              ? "is-bleed"
+              : "is-spotlight"
+            : "is-editorial";
+          const TitleTag = idx === 0 ? "h1" : "h2";
+
+          return (
+            <article
+              key={slide.id}
+              className={`sf-hero-slide ${slideMode}${isCurrent ? " is-active" : ""}`}
+              role="group"
+              aria-roledescription="slide"
+              aria-label={copy.slidePos(idx + 1, total)}
+              aria-hidden={!isCurrent}
+              {...(inspectable ? { "data-sf-slide-index": String(idx) } : {})}
+              {...sfTarget(Boolean(inspectable), {
+                kind: "subitem",
+                targetId: `${resolvedBlockId}/slides/${slide.id}`,
+                canonicalKey: `${resolvedCanonicalBlock}/slides/${resolvedSlideKey}`,
+                targetType: "hero-slide",
+                label: `Banner #${idx + 1}`,
+                parentTargetId: resolvedBlockId,
+                slideId: slide.id,
+                slideKey: resolvedSlideKey,
+              })}
+            >
+              {slide.image && isWidePhoto ? (
+                <>
+                  <img
+                    className="sf-carousel-bg"
+                    src={slide.image.src}
+                    alt={slide.image.alt}
+                    width={slide.image.width}
+                    height={slide.image.height}
+                    fetchPriority={idx === 0 ? "high" : undefined}
+                    loading={idx === 0 ? "eager" : "lazy"}
+                    {...imageMediaAttrs(slide.image)}
+                  />
+                  <div className="sf-carousel-scrim" aria-hidden="true" />
+                </>
+              ) : (
+                <div className="sf-carousel-architectural-bg" aria-hidden="true" />
+              )}
+
+              <div className="sf-container sf-carousel-inner">
+                <div className={slideMode === "is-spotlight" ? "sf-carousel-spotlight-grid" : "sf-carousel-bleed-grid"}>
+                  <div className="sf-carousel-copy">
+                    {slide.eyebrow ? (
+                      <p className="sf-carousel-eyebrow">{slide.eyebrow}</p>
+                    ) : null}
+                    <TitleTag className="sf-carousel-title">{slide.headline}</TitleTag>
+                    {slide.subheadline ? (
+                      <p className="sf-carousel-lead">{slide.subheadline}</p>
+                    ) : null}
+                    <div className="sf-carousel-actions">
+                      <a
+                        className="sf-carousel-cta-primary"
+                        href={slide.ctaHref}
+                        tabIndex={isCurrent ? undefined : -1}
+                      >
+                        <span>{slide.ctaLabel}</span>
+                        <span aria-hidden="true">→</span>
+                      </a>
+                      {slide.secondaryCtaLabel && slide.secondaryCtaHref ? (
+                        <a
+                          className="sf-carousel-cta-secondary"
+                          href={slide.secondaryCtaHref}
+                          tabIndex={isCurrent ? undefined : -1}
+                        >
+                          {slide.secondaryCtaLabel}
+                        </a>
+                      ) : null}
+                    </div>
+                    {idx === 0 && collectionLinks && collectionLinks.length > 0 ? (
+                      <nav
+                        className="sf-carousel-quicklinks"
+                        aria-label={secondaryCtaLabel ?? copy.seriesLabel}
+                      >
+                        {collectionLinks.map((link) => (
+                          <a
+                            key={link.href}
+                            href={link.href}
+                            tabIndex={isCurrent ? undefined : -1}
+                          >
+                            <span>{link.label}</span>
+                            <small>({link.count}) ↗</small>
+                          </a>
+                        ))}
+                      </nav>
+                    ) : null}
+                  </div>
+
+                  {slideMode === "is-spotlight" && slide.image ? (
+                    <div className="sf-carousel-product-frame">
+                      <img
+                        className="sf-carousel-stage-img"
+                        src={slide.image.src}
+                        alt={slide.image.alt}
+                        width={slide.image.width}
+                        height={slide.image.height}
+                        fetchPriority={idx === 0 ? "high" : undefined}
+                        loading={idx === 0 ? "eager" : "lazy"}
+                        {...imageMediaAttrs(slide.image)}
+                      />
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+
+      {total > 1 ? (
+        <div
+          className="sf-carousel-controls"
+          {...sfInteractiveControl(Boolean(inspectable))}
+        >
+          <button
+            type="button"
+            className="sf-carousel-arrow is-prev"
+            aria-label={copy.prev}
+            onClick={handlePrev}
+          >
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M15 18l-6-6 6-6" />
+            </svg>
+          </button>
+
+          <div className="sf-carousel-dock">
+            <button
+              type="button"
+              className="sf-carousel-pause"
+              aria-pressed={userPaused}
+              aria-label={userPaused ? copy.play : copy.pause}
+              onClick={() => setUserPaused((p) => !p)}
+            >
+              {userPaused ? (
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+                  <path d="M8 5v14l11-7z" />
+                </svg>
+              ) : (
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+                  <path d="M6 5h4v14H6zm8 0h4v14h-4z" />
+                </svg>
+              )}
+            </button>
+
+            <div className="sf-carousel-dots" role="group" aria-label={copy.dotsLabel}>
+              {slides.map((slide, idx) => (
+                <button
+                  key={slide.id}
+                  type="button"
+                  className={`sf-carousel-dot${idx === currentActive ? " is-active" : ""}`}
+                  aria-current={idx === currentActive ? "true" : undefined}
+                  aria-label={copy.goTo(idx + 1, slide.headline)}
+                  onClick={() => goToSlide(idx, true)}
+                >
+                  <span className="sf-carousel-dot-pip" aria-hidden="true" />
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className="sf-carousel-arrow is-next"
+            aria-label={copy.next}
+            onClick={handleNext}
+          >
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M9 18l6-6-6-6" />
+            </svg>
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }

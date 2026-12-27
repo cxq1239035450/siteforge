@@ -8,7 +8,17 @@ import { AgentError } from "./agent-error";
 
 const GRACE_MS = 60_000;
 const AGY_INLINE_LIMIT = 8_000;
+const MAX_IMAGES = 16;
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const MAX_IMAGES_TOTAL_BYTES = 24 * 1024 * 1024;
+const VISION_MODEL_RE = /(?:gemini|gpt-4o|gpt-4\.1|gpt-5|claude-3|claude-4|claude-sonnet|claude-opus|qwen-?2?\.?5?-?vl|llava|pixtral)/i;
 const READ_ONLY = "只根据下文提供的材料作答。禁止使用工具、终端、文件系统或网络，禁止执行任何写操作。仅返回要求的 JSON。\n";
+
+/** 随 Mastra 多模态任务附带的图片载荷，仅接受 JPEG、PNG 与 WebP。 */
+export interface MastraImageInput {
+  data: Buffer;
+  ext: ".jpg" | ".png" | ".webp";
+}
 const EngineSchema = z.enum(["agy", "codex"]);
 const ConfigSchema = z.object({
   provider: z.literal("mastra"),
@@ -64,6 +74,24 @@ export function getMastraStatus(): { provider: string; configured: boolean; engi
   const config = readConfig();
   const provider = process.env.AGENT_PROVIDER?.trim() === "mastra" ? "mastra" : "disabled";
   return { provider, configured: config.success, engine: config.success ? config.data.engine : "" };
+}
+
+/** 检测 Mastra 工作流是否已声明支持多模态图像输入（MASTRA_VISION=1 或指定视觉模型）。 */
+export function mastraSupportsVision(): boolean {
+  const config = readConfig();
+  if (!config.success) return false;
+  const flag = process.env.MASTRA_VISION?.trim().toLowerCase();
+  if (flag === "0" || flag === "false") return false;
+  if (flag === "1" || flag === "true") return true;
+  const modelHint = process.env.MASTRA_VISION_MODEL?.trim() || process.env.MASTRA_MODEL?.trim() || "";
+  return Boolean(modelHint && VISION_MODEL_RE.test(modelHint));
+}
+
+/** 将受控图片扩展名映射为标准 MIME 类型。 */
+function imageExtToMime(ext: MastraImageInput["ext"]): string {
+  if (ext === ".png") return "image/png";
+  if (ext === ".webp") return "image/webp";
+  return "image/jpeg";
 }
 
 /** 提取 agy 信封或 Codex 正文，保留原始业务 JSON 和调用者的校验标记。 */
@@ -147,16 +175,33 @@ async function cancelRun(config: Config, runPath: string): Promise<void> {
   }
 }
 
-/** 只通过 HTTP 创建、启动并轮询同一工作流。任务之间不共享运行标识或本地文件。 */
+/** 只通过 HTTP 创建、启动并轮询同一工作流。任务之间不共享运行标识或本地文件；启用视觉时可随载荷附带受控图片。 */
 export async function runMastraTask(
   prompt: string,
   signal?: AbortSignal,
   jsonSchema?: Record<string, unknown>,
+  images: MastraImageInput[] = [],
 ): Promise<{ text: string; runId: string; engine: string }> {
   const settings = readConfig();
   if (!settings.success) throw new MastraError("Mastra 未配置或配置无效");
   const config = settings.data;
   if (!prompt.trim()) throw new MastraError("Mastra 任务内容为空");
+  if (images.length) {
+    if (!mastraSupportsVision()) {
+      throw new MastraError("当前 Mastra 未启用多模态读图，请配置 MASTRA_VISION=1 或指定视觉模型");
+    }
+    if (images.length > MAX_IMAGES) throw new MastraError("单次任务最多附带 " + MAX_IMAGES + " 张图片");
+    if (images.some((image) => image.data.byteLength > MAX_IMAGE_BYTES || ![".jpg", ".png", ".webp"].includes(image.ext))) {
+      throw new MastraError("附带图片格式不支持或单张超过 8 MiB");
+    }
+    if (images.reduce((sum, image) => sum + image.data.byteLength, 0) > MAX_IMAGES_TOTAL_BYTES) {
+      throw new MastraError("附带图片总量超过 24 MiB");
+    }
+  }
+  const encodedImages = images.map((image) => ({
+    mimeType: imageExtToMime(image.ext),
+    data: image.data.toString("base64"),
+  }));
   const task = READ_ONLY + prompt;
   if (config.engine === "agy" && task.length > AGY_INLINE_LIMIT) {
     throw new MastraError("agy 任务超过 8000 字符，请精简资料或改用 codex");
@@ -185,6 +230,7 @@ export async function runMastraTask(
           webSearch: false,
           outputFormat: "json",
           ...(jsonSchema === undefined ? {} : { jsonSchema }),
+          ...(encodedImages.length ? { images: encodedImages } : {}),
         },
       });
     }

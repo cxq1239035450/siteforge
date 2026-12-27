@@ -109,21 +109,20 @@ describe("参考站配色与版式提取", () => {
     expect(insights.sectionOutline.map((s) => s.pattern)).toEqual(["hero", "features", "products", "testimonials", "faq", "contact"]);
     expect(insights.navKinds).toEqual(["home", "products", "about", "faq", "contact"]);
     expect(matchedBlocks).toEqual([
-      "HeroMetricsBlock", "FeatureHighlightsBlock", "CategoryMatrixBlock", "BuyerFaqAccordionBlock", "RfqInquiryFormBlock",
+      "HeroMetricsBlock", "FeatureHighlightsBlock", "CategoryMatrixBlock", "TestimonialsBlock", "BuyerFaqAccordionBlock", "RfqInquiryFormBlock",
     ]);
     // 参考站命中的区块按原顺序在前，其余标准区块补在后面，询盘表单收尾。
     expect(blueprint.pageLayouts[0].sections).toEqual([
-      "HeroMetricsBlock", "FeatureHighlightsBlock", "CategoryMatrixBlock", "BuyerFaqAccordionBlock",
-      "ProductSpecTableBlock", "FactoryProofGalleryBlock", "ComparisonMatrixBlock", "RfqInquiryFormBlock",
+      "HeroMetricsBlock", "FeatureHighlightsBlock", "CategoryMatrixBlock", "TestimonialsBlock", "BuyerFaqAccordionBlock",
+      "BrandLogoWallBlock", "ProductShowcaseGridBlock", "ProductSpecTableBlock", "ComparisonMatrixBlock",
+      "FactoryProofGalleryBlock", "ProcessTimelineBlock", "TopicIndexBlock", "RfqInquiryFormBlock",
     ]);
     expect(blueprint.pageLayouts.some((p) => p.pageType === "faq")).toBe(true);
     expect(blueprint.reference).toEqual({
       navKinds: ["home", "products", "about", "faq", "contact"],
       sectionPatterns: ["hero", "features", "products", "testimonials", "faq", "contact"],
     });
-    expect(unmatchedSectionsForForge).toEqual([
-      { route: "/", heading: "What Clients Say About Acme", suggestedBlockName: "TestimonialsBlock" },
-    ]);
+    expect(unmatchedSectionsForForge).toEqual([]);
     expect(ReferenceInsightsSchema.safeParse(insights).success).toBe(true);
     expect(TemplateBlueprintSchema.safeParse(blueprint).success).toBe(true);
     const json = JSON.stringify(blueprint);
@@ -178,12 +177,12 @@ describe("参考站配色与版式提取", () => {
       { pattern: "hero", blockType: "HeroMetricsBlock" },
       { pattern: "products", blockType: "CategoryMatrixBlock" },
       { pattern: "features", blockType: "FeatureHighlightsBlock" },
-      { pattern: "cases", blockType: null },
+      { pattern: "cases", blockType: "CaseStudiesBlock" },
       { pattern: "faq", blockType: "BuyerFaqAccordionBlock" },
       { pattern: "contact", blockType: "RfqInquiryFormBlock" },
     ]);
     expect(matchedBlocks).toEqual([
-      "HeroMetricsBlock", "CategoryMatrixBlock", "FeatureHighlightsBlock", "BuyerFaqAccordionBlock", "RfqInquiryFormBlock",
+      "HeroMetricsBlock", "CategoryMatrixBlock", "FeatureHighlightsBlock", "CaseStudiesBlock", "BuyerFaqAccordionBlock", "RfqInquiryFormBlock",
     ]);
     expect(insights.navKinds).toEqual(["home", "products", "solutions", "cases", "about", "news", "faq", "contact"]);
     expect(blueprint.pageLayouts.find((p) => p.pageType === "faq")).toEqual({

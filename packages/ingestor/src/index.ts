@@ -7,7 +7,7 @@ import {
   type ReferenceInsights,
   type TemplateBlueprint,
 } from "@siteforge/contracts";
-import { REGISTERED_CORE_BLOCKS, type CoreBlockType } from "@siteforge/blocks";
+import { DEFAULT_HOME_TEMPLATE_BLOCKS, type CoreBlockType } from "@siteforge/blocks";
 import { parseSpecTable } from "./spec-table";
 import { analyzeReferencePage, SECTION_KEYWORD_MAP } from "./reference-style";
 
@@ -90,12 +90,12 @@ export class IngestorEngine {
             "HeroMetricsBlock",
             ...(matchedBlocks.includes("FeatureHighlightsBlock") ? [] : ["FeatureHighlightsBlock"]),
             ...matchedBlocks,
-            ...REGISTERED_CORE_BLOCKS,
+            ...DEFAULT_HOME_TEMPLATE_BLOCKS,
           ]),
         ]
           .filter((block) => block !== "RfqInquiryFormBlock")
           .concat("RfqInquiryFormBlock")
-      : [...REGISTERED_CORE_BLOCKS];
+      : [...DEFAULT_HOME_TEMPLATE_BLOCKS];
 
     const pageLayouts: TemplateBlueprint["pageLayouts"] = [
       {
@@ -107,7 +107,7 @@ export class IngestorEngine {
       {
         pageType: "category-index",
         routePattern: "/[locale]/categories/[slug]",
-        sections: ["CategoryMatrixBlock", "ComparisonMatrixBlock", "RfqInquiryFormBlock"],
+        sections: ["ProductShowcaseGridBlock", "CategoryMatrixBlock", "ComparisonMatrixBlock", "RfqInquiryFormBlock"],
         requiredSchemas: ["CollectionPage", "BreadcrumbList"],
       },
       {

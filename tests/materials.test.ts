@@ -340,14 +340,20 @@ describe("资料组装为企业档案", () => {
     expect(supplemented.products.find((p) => p.names.zh === "羽绒服")?.specs[0]).toMatchObject({ value: "200", verifiedSource: "产品目录.pdf#p5" });
   });
 
-  it("缺失项在页面区块中显示待补充，结构化数据不输出空值", async () => {
+  it("全行业 inquiry-detail 缺参数时隐藏内部待补充并给出询价引导，结构化数据不输出空值", async () => {
     const draft = parseStructuredMaterial("brief.md", "# 公司信息\n- 中文品牌: 诺希集团\n\n## 产品: E001\n- 型号: E001\n").draft;
     const { dossier } = buildDossierFromMaterials(draft, { ...site, tenantId: "nuoxi-preview" });
     const blueprint = await new IngestorEngine().buildTemplateBlueprint({});
     const compiled = new SiteGeneratorEngine().compileSiteManifest(dossier, blueprint);
+    for (const locale of ["zh", "en", "vi"]) {
+      const productPage = compiled.pages.find((p) => p.route === `/${locale}/products/e001`);
+      const specBlock = productPage?.blocks.find((b) => b.blockType === "ProductSpecTableBlock");
+      expect(specBlock?.props.specs, locale).toEqual([]);
+      expect(specBlock?.props.pendingLabel, locale).toBeUndefined();
+    }
     const zhProduct = compiled.pages.find((p) => p.route === "/zh/products/e001");
     const specBlock = zhProduct?.blocks.find((b) => b.blockType === "ProductSpecTableBlock");
-    expect(specBlock?.props).toMatchObject({ specs: [], pendingLabel: expect.stringContaining("待补充") });
+    expect(specBlock?.props).toMatchObject({ specs: [], heading: "询价前准备" });
     const zhHome = compiled.pages.find((p) => p.route === "/zh");
     expect(zhHome?.blocks.find((b) => b.blockType === "RfqInquiryFormBlock")?.props.pendingLabel).toBeUndefined();
     expect(zhHome?.blocks.find((b) => b.blockType === "FactoryProofGalleryBlock")?.props.pendingLabel).toBeUndefined();

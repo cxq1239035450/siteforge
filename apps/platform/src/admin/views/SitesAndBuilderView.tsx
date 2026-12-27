@@ -38,23 +38,23 @@ import {
 } from "../../lib/material-upload-limits";
 import type { FormRule, TableProps, UploadFile, UploadProps } from "antd";
 import {
-  BlockOutlined,
   DownloadOutlined,
-  EyeOutlined,
   FileSearchOutlined,
   InboxOutlined,
   PlusOutlined,
+  ReloadOutlined,
+  RobotOutlined,
   SearchOutlined,
   SyncOutlined,
+  ThunderboltOutlined,
 } from "@ant-design/icons";
 import type {
-  BlueprintClonePreview,
   CreateSiteFromMaterialsInput,
   MaterialsDraft,
   MaterialsParseResult,
   SessionProfile,
-  TemplateSiteItem,
   TenantSiteItem,
+  WebDesignArchitecture,
 } from "@siteforge/contracts";
 import {
   MATERIALS_CSV_HEADER,
@@ -65,12 +65,11 @@ import {
   buildDossierFromMaterials,
 } from "@siteforge/ingestor/src/materials";
 import {
-  cloneReferenceBlueprint,
+  architectSiteDesign,
   createSiteFromMaterials,
   ejectSiteRepo,
   fetchSiteSupplement,
   fetchSites,
-  fetchTemplateSites,
   setSelectedSiteSlug,
 } from "../api";
 import { MaterialsReview } from "./MaterialsReview";
@@ -87,19 +86,20 @@ import {
 import { SitePreview, BuildProgress } from "./BuildControls";
 import { BuildRunTimeline } from "./BuildRunTimeline";
 import {
-  ReferenceStylePreview,
+  FOOTER_LAYOUT_LABELS,
+  HEADER_LAYOUT_LABELS,
+  MOOD_LABELS,
+  MiniSitePreview,
+  blockNames,
   effectiveTokens,
   type DesignOverrides,
 } from "./ReferenceStylePreview";
 import "./intake.css";
-import "./templates.css";
 
 interface SitesAndBuilderViewProps {
   session: SessionProfile;
   onSiteChanged: () => void;
   onNavigate: (menuKey: string) => void;
-  initialReferenceUrl?: string;
-  onConsumeInitialReferenceUrl?: () => void;
 }
 
 type SiteLocale = CreateSiteFromMaterialsInput["locales"][number];
@@ -117,7 +117,6 @@ interface BuilderFormValues {
   address_en?: string;
   address_zh?: string;
   country_code?: string;
-  reference_url?: string;
 }
 
 interface ParsedMaterials {
@@ -126,12 +125,40 @@ interface ParsedMaterials {
   intakeId?: string;
 }
 
+const DESIGN_BRIEF_INSPIRATIONS: ReadonlyArray<{ label: string; brief: string }> = [
+  {
+    label: "瑞士精密工业风",
+    brief: "瑞士精密工程风：深海钢蓝配赤红强调色，首屏轮播展示产线与代表型号，强化规格对比矩阵与 60/40 工厂实景加技术文档下载双栏",
+  },
+  {
+    label: "暗夜硬件科技 Bento",
+    brief: "暗夜硬件精密科技感：深色曜石画布配高亮钴蓝，关闭轮播，采用非对称 Bento 首屏、中段 Bento 能力拼盘和 50/50 买家证言问答双栏",
+  },
+  {
+    label: "极简暖调画册美学",
+    brief: "极简静奢暖调画册：居中对称页头、高对比衬线标题与大留白呼吸感，隐藏工业参数表，突出 3:4 竖幅画册成衣陈列与工坊叙事",
+  },
+  {
+    label: "洁净医疗现代悬浮",
+    brief: "洁净医疗现代感：冰白画布配临床深青，悬浮胶囊顶栏与居中大留白首屏，突出合规质量认证与清晰技术文档下载",
+  },
+];
+
+const HERO_VARIANT_LABELS: Record<string, string> = {
+  "industrial-spec": "工业规格总览",
+  "bento-showcase": "暗夜 Bento 拼盘",
+  "editorial-fullbleed": "全幅画册沉浸",
+  centered: "居中大留白",
+  split: "左右工程分栏",
+  banner: "通栏权威横幅",
+};
+
 const languages: { label: string; value: SiteLocale }[] = [
   { label: "英语 (EN)", value: "en" },
   { label: "简体中文 (ZH)", value: "zh" },
   { label: "越南语 (VI)", value: "vi" },
 ];
-const steps = ["站点信息", "公司资料", "模板站点", "核对并生成"].map((title) => ({
+const steps = ["站点信息", "公司资料", "网页设计师构思", "核对并生成"].map((title) => ({
   title,
 }));
 const stepFields: (keyof BuilderFormValues)[][] = [
@@ -146,11 +173,11 @@ const stepFields: (keyof BuilderFormValues)[][] = [
     "address_zh",
     "country_code",
   ],
-  ["reference_url"],
+  [],
 ];
 const nextLabels = [
   "下一步：公司资料",
-  "下一步：模板站点",
+  "下一步：网页设计师构思",
   "下一步：核对",
   "生成站点",
 ];
@@ -158,13 +185,11 @@ const nextLabels = [
 const ACCEPTED_EXTENSIONS: readonly string[] = INTAKE_ACCEPTED_EXTENSIONS;
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 
-/** 核对企业、参数与参考页，生成后进入当前站点的检查工作区。 */
+/** 核对企业资料并由首席网页设计师 Agent 构思专属整站架构，生成后进入检查工作区。 */
 export function SitesAndBuilderView({
   session,
   onSiteChanged,
   onNavigate,
-  initialReferenceUrl,
-  onConsumeInitialReferenceUrl,
 }: SitesAndBuilderViewProps) {
   const isAdmin = session.role === "admin";
   const [form] = Form.useForm<BuilderFormValues>();
@@ -196,11 +221,11 @@ export function SitesAndBuilderView({
   }
 
   const [submitError, setSubmitError] = useState("");
-  const [drawerOpen, setDrawerOpen] = useState(false);
   const [buildRunSlug, setBuildRunSlug] = useState<string | null>(null);
-  const [reference, setReference] = useState("");
-  const [cloning, setCloning] = useState(false);
-  const [preview, setPreview] = useState<BlueprintClonePreview | null>(null);
+  const [designBrief, setDesignBrief] = useState("");
+  const [variationIndex, setVariationIndex] = useState(0);
+  const [architecting, setArchitecting] = useState(false);
+  const [architecture, setArchitecture] = useState<WebDesignArchitecture | null>(null);
   const [fileList, setFileList] = useState<UploadFile[]>([]);
   const [manualText, setManualText] = useState("");
   const [parsing, setParsing] = useState(false);
@@ -215,15 +240,13 @@ export function SitesAndBuilderView({
     intake.job?.stage === "vision_ocr" ||
     intake.job?.stage === "extracting_draft";
   const [overrides, setOverrides] = useState<DesignOverrides>({});
-  const [templateSites, setTemplateSites] = useState<TemplateSiteItem[]>([]);
   const locales = Form.useWatch("locales", form) ?? [];
   const defaultLocale = Form.useWatch("default_locale", form);
   const watchedFacts = Form.useWatch((all: BuilderFormValues) => all, {
     form,
     preserve: true,
   });
-  const inlineUrl = (Form.useWatch("reference_url", form) ?? "").trim();
-  const busy = saving || parsing || cloning;
+  const busy = saving || parsing || architecting;
 
   const signature = useMemo(
     () =>
@@ -251,8 +274,6 @@ export function SitesAndBuilderView({
       ? "待上传文件列表已变更，请重新导入转译后再继续。"
       : (pendingPreview?.blocker ?? "");
   const pendingFacts = pendingPreview?.pending ?? [];
-  const wizardPreview =
-    preview && inlineUrl && preview.source_url === inlineUrl ? preview : null;
   const values: BuilderFormValues | null =
     createOpen && step === 3 ? form.getFieldsValue(true) : null;
 
@@ -270,37 +291,45 @@ export function SitesAndBuilderView({
     }
   };
 
+  /** 呼叫首席网页设计师 Agent 实时构思或切换一套全新的整站架构方案。 */
+  const runWebDesigner = async (nextVariation: number, customBrief?: string) => {
+    const formValues: BuilderFormValues = form.getFieldsValue(true);
+    const activeBrief = (customBrief ?? designBrief).trim();
+    const mergedMaterials = draft ? mergeFacts(draft, formValues) : undefined;
+    setArchitecting(true);
+    try {
+      const proposal = await architectSiteDesign({
+        slug: formValues.slug?.trim() || undefined,
+        brand_en: formValues.brand_en?.trim() || undefined,
+        brand_zh: formValues.brand_zh?.trim() || undefined,
+        locales: formValues.locales?.length ? formValues.locales : ["en", "zh"],
+        design_brief: activeBrief || undefined,
+        variation_index: nextVariation,
+        materials: mergedMaterials,
+      });
+      setVariationIndex(nextVariation);
+      setArchitecture(proposal);
+      setOverrides({});
+    } catch (err) {
+      messageApi.error(
+        err instanceof Error ? err.message : "网页设计师 Agent 构思失败，请稍后重试"
+      );
+    } finally {
+      setArchitecting(false);
+    }
+  };
+
   useEffect(() => {
     void loadSites();
-    if (isAdmin) {
-      fetchTemplateSites()
-        .then((res) => setTemplateSites(res.sites))
-        .catch(() => {
-          // 模板站快速选择为辅助能力，加载失败不阻断手动输入网址。
-        });
-    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
-    if (!isAdmin || !initialReferenceUrl) return;
-    if (created) {
-      form.resetFields();
-      setStep(0);
-      setCreated(null);
-      setPreview(null);
-      setFileList([]);
-      setManualText("");
-      setParsed(null);
-      setOverrides({});
-      setSubmitError("");
+    if (createOpen && step === 2 && !architecture && !architecting) {
+      void runWebDesigner(0);
     }
-    form.setFieldValue("reference_url", initialReferenceUrl);
-    setCreateOpen(true);
-    messageApi.info(`已带入模板站：${initialReferenceUrl}`);
-    onConsumeInitialReferenceUrl?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialReferenceUrl, isAdmin]);
+  }, [createOpen, step]);
 
   useEffect(() => {
     setIntakeWizardModalOpen(createOpen);
@@ -375,7 +404,9 @@ export function SitesAndBuilderView({
       form.resetFields();
       setStep(0);
       setCreated(null);
-      setPreview(null);
+      setArchitecture(null);
+      setDesignBrief("");
+      setVariationIndex(0);
       setFileList([]);
       setManualText("");
       setParsed(null);
@@ -554,11 +585,12 @@ export function SitesAndBuilderView({
       domain: formValues.domain,
       locales: formValues.locales,
       default_locale: formValues.default_locale,
-      reference_url: formValues.reference_url?.trim() || undefined,
       upload_id: activeResult.upload_id,
       ...(activeIntakeId ? { intake_id: activeIntakeId } : {}),
       materials: mergeFacts(activeResult.draft, formValues),
       design_overrides: Object.keys(design).length ? design : undefined,
+      ...(designBrief.trim() ? { design_brief: designBrief.trim() } : {}),
+      ...(architecture ? { design_architecture: architecture } : {}),
     };
     setSaving(true);
     setSubmitError("");
@@ -570,7 +602,9 @@ export function SitesAndBuilderView({
         setStep(0);
         form.resetFields();
         setParsed(null);
-        setPreview(null);
+        setArchitecture(null);
+        setDesignBrief("");
+        setVariationIndex(0);
         setFileList([]);
         setOverrides({});
         setManualText("");
@@ -618,25 +652,7 @@ export function SitesAndBuilderView({
     }
   };
 
-  /** 仅在明确请求分析时抓取模板站点，新结果会清除之前的颜色微调。 */
-  const analyze = async (url: string) => {
-    if (!/^https?:\/\//i.test(url.trim())) {
-      messageApi.warning("请填写完整的 HTTP 或 HTTPS 网址");
-      return;
-    }
-    setPreview(null);
-    setCloning(true);
-    try {
-      setPreview(await cloneReferenceBlueprint(url.trim()));
-      setOverrides({});
-    } catch (err) {
-      messageApi.error(err instanceof Error ? err.message : "模板站点读取失败");
-    } finally {
-      setCloning(false);
-    }
-  };
-
-  /** 记录管理员微调的主色或强调色，清除后恢复模板站点的颜色。 */
+  /** 记录管理员微调的主色或强调色，清除后恢复网页设计师原方案配色。 */
   const tuneColor = (key: keyof DesignOverrides, hex: string | undefined) => {
     setOverrides((prev) => {
       const next = { ...prev };
@@ -785,8 +801,8 @@ export function SitesAndBuilderView({
     },
   ];
 
-  const designTokens = wizardPreview
-    ? effectiveTokens(wizardPreview.blueprint.designTokens, overrides)
+  const designTokens = architecture
+    ? effectiveTokens(architecture.design_tokens, overrides)
     : null;
   const faqCount = draft?.products.reduce((sum, p) => sum + p.faqs.length, 0) ?? 0;
   const specCount = draft?.products.reduce((sum, p) => sum + p.specs.length, 0) ?? 0;
@@ -799,18 +815,12 @@ export function SitesAndBuilderView({
           <h1>{isAdmin ? "站点与建站工坊" : "我的网站"}</h1>
           <p>
             {isAdmin
-              ? "上传公司资料并选择一个模板站点：模板提供配色、字体和版式，网站内容全部来自公司资料。"
+              ? "上传公司资料后，由首席网页设计师 Agent 独立构思每座站点的视觉气质、真实 Web 字体、精炼导航与异构首页骨架，一键生成可交付独立站。"
               : "预览已授权的独立站前台，核对在册产品技术参数并进入 SEO / GEO 诊断工作区。"}
           </p>
         </div>
         {isAdmin && (
           <Space wrap>
-            <Button
-              icon={<BlockOutlined />}
-              onClick={() => setDrawerOpen(true)}
-            >
-              参考页逆向分析
-            </Button>
             <Button
               type="primary"
               icon={<PlusOutlined />}
@@ -913,7 +923,7 @@ export function SitesAndBuilderView({
                 <Button
                   type="primary"
                   loading={saving}
-                  disabled={parsing || cloning || (step === 1 && !parsed)}
+                  disabled={busy || (step === 1 && !parsed)}
                   onClick={advance}
                 >
                   {nextLabels[step]}
@@ -1209,129 +1219,217 @@ export function SitesAndBuilderView({
             </div>
 
             <div hidden={step !== 2}>
-              <Alert
-                className="sf-intake-alert"
-                type="info"
-                showIcon
-                message="模板站点只提供配色、字体和区块结构，网站上的文字、产品和参数全部来自公司资料。"
-              />
-              <Form.Item
-                label="模板站点网址（选填）"
-                extra={
-                  inlineUrl
-                    ? "建议先分析，确认配色和版式后再生成。"
-                    : "留空将自动唤起建站精修 Skill 按企业行业匹配 WCAG AA 视觉主题预设。"
-                }
-              >
-                <Space.Compact style={{ width: "100%" }}>
-                  <Form.Item
-                    name="reference_url"
-                    noStyle
-                    normalize={trimInput}
-                    rules={[
-                      {
-                        type: "url",
-                        pattern: /^https?:\/\//i,
-                        message: "请输入完整的 HTTP 或 HTTPS 网址",
-                      },
-                    ]}
-                  >
-                    <Input
-                      allowClear
-                      placeholder="https://reference-industrial.example.com"
-                      disabled={saving || cloning}
-                    />
-                  </Form.Item>
-                  <Button
-                    loading={cloning}
-                    disabled={!inlineUrl || saving}
-                    onClick={() => analyze(inlineUrl)}
-                  >
-                    分析模板站点
-                  </Button>
-                </Space.Compact>
-              </Form.Item>
-
-              {templateSites.length > 0 && (
-                <div className="sf-tpl-quick-pick">
-                  <div className="sf-tpl-quick-pick-head">
-                    <span>从标杆模板站库快速选择（6 大维度 Top 3）</span>
+              <div className="sf-designer-studio">
+                <div className="sf-designer-brief-box">
+                  <div className="sf-designer-brief-head">
+                    <Space size={8}>
+                      <RobotOutlined style={{ color: "#4f46e5", fontSize: 16 }} />
+                      <strong>首席网页设计师 Agent · 整站架构构思室</strong>
+                    </Space>
+                    <Tag color="purple" style={{ marginInlineEnd: 0 }}>
+                      告别固定模板 · 独立构思导航、骨架与字体
+                    </Tag>
+                  </div>
+                  <p className="muted-text" style={{ margin: "6px 0 10px", fontSize: 12.5 }}>
+                    无需套用千篇一律的模板站：告诉网页设计师你期望的品牌调性、阅读节奏或视觉方向（也可留空由设计师根据企业资料自动构思），并可随时点击「换一套架构方案」对比完全不同的站点骨架。
+                  </p>
+                  <Input.TextArea
+                    value={designBrief}
+                    disabled={saving || architecting}
+                    onChange={(event) => setDesignBrief(event.target.value)}
+                    autoSize={{ minRows: 2, maxRows: 4 }}
+                    placeholder="可选输入创意简报，例如：「暗夜硬件科技感，关闭轮播，用 Bento 拼盘呈现旗舰设备，导航只要 4 个极简入口」或「静奢杂志画册风，高对比衬线标题，隐藏工业参数表」"
+                  />
+                  <div className="sf-designer-chips">
+                    <span className="sf-designer-chips-label">灵感方向：</span>
+                    {DESIGN_BRIEF_INSPIRATIONS.map((item) => (
+                      <button
+                        key={item.label}
+                        type="button"
+                        disabled={saving || architecting}
+                        className="sf-designer-chip-btn"
+                        onClick={() => {
+                          setDesignBrief(item.brief);
+                          void runWebDesigner(0, item.brief);
+                        }}
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="sf-designer-actions">
                     <Button
-                      size="small"
-                      type="link"
-                      style={{ paddingInline: 0 }}
-                      onClick={() => {
-                        setCreateOpen(false);
-                        onNavigate("templates");
-                      }}
+                      type="primary"
+                      icon={<ThunderboltOutlined />}
+                      loading={architecting}
+                      disabled={saving}
+                      onClick={() => void runWebDesigner(0)}
                     >
-                      浏览完整模板站库
+                      由网页设计师 Agent 构思架构
+                    </Button>
+                    <Button
+                      icon={<ReloadOutlined />}
+                      loading={architecting}
+                      disabled={saving}
+                      onClick={() => void runWebDesigner((variationIndex + 1) % 6)}
+                    >
+                      换一套架构方案（当前方案 #{variationIndex + 1}）
                     </Button>
                   </div>
-                  <div className="sf-tpl-quick-list">
-                    {templateSites.map((tpl) => {
-                      const active = inlineUrl === tpl.url;
-                      return (
-                        <button
-                          key={tpl.id}
-                          type="button"
-                          disabled={saving || cloning}
-                          className={`sf-tpl-quick-btn ${active ? "is-selected" : ""}`}
-                          onClick={() => form.setFieldValue("reference_url", tpl.url)}
-                        >
-                          <span
-                            className="sf-tpl-quick-dot"
-                            style={{ background: tpl.design_tokens.primaryColor }}
-                          />
-                          <span>{tpl.name}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
                 </div>
-              )}
 
-              {wizardPreview ? (
-                <>
-                  <ReferenceStylePreview preview={wizardPreview} overrides={overrides} />
-                  <div className="sf-color-tune">
-                    <span className="sf-color-tune-label">微调颜色</span>
-                    <Space wrap size={12}>
-                      <Space size={6}>
-                        <ColorPicker
-                          disabledAlpha
-                          size="small"
-                          disabled={saving}
-                          value={overrides.primaryColor ?? wizardPreview.blueprint.designTokens.primaryColor}
-                          onChangeComplete={(color) => tuneColor("primaryColor", color.toHexString())}
+                {architecture ? (
+                  <Card size="small" className="sf-designer-proposal-card">
+                    <div className="sf-designer-proposal-head">
+                      <div>
+                        <div className="sf-designer-concept-row">
+                          <strong>{architecture.concept_name}</strong>
+                          <Tag color={architecture.engine === "llm" ? "purple" : "geekblue"} style={{ marginInlineEnd: 0 }}>
+                            {architecture.engine === "llm" ? "AI 创意总监构思" : "创意总监架构引擎"}
+                          </Tag>
+                          <span className="mono-chip">{architecture.archetype_id}</span>
+                        </div>
+                        <div className="muted-text" style={{ fontSize: 12.5, marginTop: 3 }}>
+                          {architecture.concept_tagline}
+                        </div>
+                      </div>
+                    </div>
+
+                    <p className="sf-designer-thesis">{architecture.design_thesis}</p>
+
+                    <div className="sf-designer-visual-row">
+                      <div className="sf-designer-specs-col">
+                        <div className="sf-designer-meta-group">
+                          <span className="sf-designer-meta-label">整站骨架组合</span>
+                          <Space wrap size={[6, 6]}>
+                            {architecture.design_tokens.headerLayout ? (
+                              <Tag color="blue">页头：{HEADER_LAYOUT_LABELS[architecture.design_tokens.headerLayout]}</Tag>
+                            ) : null}
+                            <Tag color="cyan">
+                              首屏：{HERO_VARIANT_LABELS[architecture.design_tokens.heroVariant] ?? architecture.design_tokens.heroVariant}
+                            </Tag>
+                            <Tag color={architecture.design_tokens.heroCarousel ? "green" : "default"}>
+                              {architecture.design_tokens.heroCarousel ? "首屏多图轮播" : "静帧建筑首屏"}
+                            </Tag>
+                            {architecture.design_tokens.footerLayout ? (
+                              <Tag>页脚：{FOOTER_LAYOUT_LABELS[architecture.design_tokens.footerLayout]}</Tag>
+                            ) : null}
+                            {architecture.design_tokens.surfaceMood ? (
+                              <Tag>气质：{MOOD_LABELS[architecture.design_tokens.surfaceMood]}</Tag>
+                            ) : null}
+                          </Space>
+                        </div>
+
+                        <div className="sf-designer-meta-group">
+                          <span className="sf-designer-meta-label">真实 Web 字体搭配</span>
+                          <div className="sf-designer-font-strip">
+                            <span>标题 <code>{architecture.typography.heading_font}</code></span>
+                            <span>正文 <code>{architecture.typography.body_font}</code></span>
+                            <span>中文 <code>{architecture.typography.cjk_font}</code></span>
+                            {architecture.typography.mono_font ? (
+                              <span>等宽 <code>{architecture.typography.mono_font}</code></span>
+                            ) : null}
+                          </div>
+                        </div>
+
+                        <div className="sf-designer-meta-group">
+                          <span className="sf-designer-meta-label">
+                            精炼顶部导航（{architecture.navigation_strategy.nav_preview.length} 项）
+                          </span>
+                          <div className="sf-designer-nav-pills">
+                            {architecture.navigation_strategy.nav_preview.map((label) => (
+                              <span key={label} className="sf-designer-nav-pill">{label}</span>
+                            ))}
+                          </div>
+                          <div className="muted-text" style={{ fontSize: 12, marginTop: 4 }}>
+                            {architecture.navigation_strategy.rationale}
+                          </div>
+                        </div>
+
+                        <div className="sf-color-tune" style={{ marginBlockStart: 8 }}>
+                          <span className="sf-color-tune-label">微调主辅色</span>
+                          <Space wrap size={12}>
+                            <Space size={6}>
+                              <ColorPicker
+                                disabledAlpha
+                                size="small"
+                                disabled={saving}
+                                value={overrides.primaryColor ?? architecture.design_tokens.primaryColor}
+                                onChangeComplete={(color) => tuneColor("primaryColor", color.toHexString())}
+                              />
+                              <span>主色</span>
+                            </Space>
+                            <Space size={6}>
+                              <ColorPicker
+                                disabledAlpha
+                                size="small"
+                                disabled={saving}
+                                value={overrides.accentColor ?? architecture.design_tokens.accentColor}
+                                onChangeComplete={(color) => tuneColor("accentColor", color.toHexString())}
+                              />
+                              <span>强调色</span>
+                            </Space>
+                            {(overrides.primaryColor || overrides.accentColor) && (
+                              <Button size="small" type="link" onClick={() => setOverrides({})}>
+                                恢复设计师原色
+                              </Button>
+                            )}
+                          </Space>
+                        </div>
+                      </div>
+
+                      <div className="sf-designer-preview-col">
+                        <MiniSitePreview
+                          tokens={effectiveTokens(architecture.design_tokens, overrides)}
                         />
-                        <span>主色</span>
-                      </Space>
-                      <Space size={6}>
-                        <ColorPicker
-                          disabledAlpha
-                          size="small"
-                          disabled={saving}
-                          value={overrides.accentColor ?? wizardPreview.blueprint.designTokens.accentColor}
-                          onChangeComplete={(color) => tuneColor("accentColor", color.toHexString())}
-                        />
-                        <span>强调色</span>
-                      </Space>
-                      {(overrides.primaryColor || overrides.accentColor) && (
-                        <Button size="small" type="link" onClick={() => setOverrides({})}>
-                          恢复模板颜色
-                        </Button>
-                      )}
-                    </Space>
-                  </div>
-                </>
-              ) : (
-                !inlineUrl && (
-                  <div className="sf-builtin-note">
-                    未填写模板站点时，建站引擎会自动唤起 <code>siteforge-site-designer</code> Skill：按行业自动注入经 WCAG AA 对比度校准的主题色与字体分层，执行双语对齐、多系列分类重组、视觉图版补齐与 100 分质量验收。
-                  </div>
-                )
-              )}
+                        <div className="muted-text" style={{ fontSize: 11.5, marginTop: 6 }}>
+                          {architecture.color_rationale}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="sf-designer-choreography">
+                      <div className="sf-designer-choreography-head">
+                        <strong>
+                          首页精选叙事编排（{architecture.home_architecture.narrative_steps.length} 屏）
+                        </strong>
+                        <span className="muted-text" style={{ fontSize: 12 }}>
+                          已自动隐藏 {architecture.home_architecture.hidden_blocks.length} 个首页冗余区（保留于二级专题页）
+                          {architecture.home_architecture.custom_blocks.length > 0
+                            ? ` · 启用 ${architecture.home_architecture.custom_blocks.length} 个组合布局容器`
+                            : ""}
+                        </span>
+                      </div>
+                      <ol className="sf-designer-steps-grid">
+                        {architecture.home_architecture.narrative_steps.map((item) => (
+                          <li key={`${item.title}-${item.block_type}`}>
+                            <div className="sf-designer-step-top">
+                              <strong>{item.title}</strong>
+                              <Tag
+                                color={
+                                  item.block_type === "SplitLayoutBlock" || item.block_type === "BentoGridBlock"
+                                    ? "purple"
+                                    : "default"
+                                }
+                                style={{ marginInlineEnd: 0, fontSize: 11 }}
+                              >
+                                {blockNames[item.block_type] ?? item.block_type}
+                              </Tag>
+                            </div>
+                            <p>{item.note}</p>
+                          </li>
+                        ))}
+                      </ol>
+                    </div>
+                  </Card>
+                ) : (
+                  <Alert
+                    type="info"
+                    showIcon
+                    message="正在等待首席网页设计师 Agent 构思整站架构..."
+                  />
+                )}
+              </div>
             </div>
 
             <div hidden={step !== 3}>
@@ -1383,10 +1481,18 @@ export function SitesAndBuilderView({
                     </span>
                   )}
                 </Descriptions.Item>
-                <Descriptions.Item label="模板站点">
-                  {values?.reference_url ? (
+                <Descriptions.Item label="网页设计师架构">
+                  {architecture ? (
                     <Space direction="vertical" size={6}>
-                      <code>{values.reference_url}</code>
+                      <Space wrap size={6}>
+                        <strong>{architecture.concept_name}</strong>
+                        <Tag color="geekblue" style={{ marginInlineEnd: 0 }}>{architecture.archetype_id}</Tag>
+                      </Space>
+                      <span className="muted-text" style={{ fontSize: 12.5 }}>
+                        导航 {architecture.navigation_strategy.nav_preview.join(" · ")} ｜ 首页{" "}
+                        {architecture.home_architecture.narrative_steps.length} 屏 ｜ 字体{" "}
+                        {architecture.typography.heading_font} / {architecture.typography.body_font}
+                      </span>
                       {designTokens ? (
                         <Space wrap size={6}>
                           {(
@@ -1394,7 +1500,6 @@ export function SitesAndBuilderView({
                               ["主色", designTokens.primaryColor],
                               ["强调色", designTokens.accentColor],
                               ["背景", designTokens.surfaceColor],
-                              ["文字", designTokens.textColor],
                             ] as const
                           ).map(([label, color]) => (
                             <span className="sf-swatch-pill" key={label}>
@@ -1403,14 +1508,10 @@ export function SitesAndBuilderView({
                             </span>
                           ))}
                         </Space>
-                      ) : (
-                        <span className="muted-text" style={{ fontSize: 12.5 }}>
-                          尚未分析，将在生成时读取模板站点。
-                        </span>
-                      )}
+                      ) : null}
                     </Space>
                   ) : (
-                    "Skill 自动匹配行业美学预设（100 分精修标准）"
+                    "建站时自动由首席网页设计师 Agent 独立构思架构"
                   )}
                 </Descriptions.Item>
               </Descriptions>
@@ -1532,50 +1633,6 @@ export function SitesAndBuilderView({
       >
         {buildRunSlug ? <BuildRunTimeline slug={buildRunSlug} key={buildRunSlug} onChange={() => { void fetchSites().then(setSites).catch(() => undefined); onSiteChanged(); }} /> : null}
       </Drawer>
-
-      {isAdmin && (
-        <Drawer
-          title="参考站蓝图逆向分析"
-          width={560}
-          open={drawerOpen}
-          onClose={() => setDrawerOpen(false)}
-        >
-          <p className="muted-text" style={{ marginTop: 0 }}>
-            输入任意公开网站页面，分析它的配色、字体、版式风格和区块结构。
-          </p>
-          <Space.Compact style={{ width: "100%", marginBottom: 18 }}>
-            <Input
-              placeholder="https://example.com"
-              value={reference}
-              disabled={cloning}
-              onChange={(event) => setReference(event.target.value)}
-            />
-            <Button
-              type="primary"
-              loading={cloning}
-              onClick={() => analyze(reference)}
-            >
-              开始分析
-            </Button>
-          </Space.Compact>
-          {preview && preview.source_url === reference.trim() && (
-            <Space direction="vertical" style={{ width: "100%" }} size={16}>
-              <ReferenceStylePreview preview={preview} />
-              <Button
-                type="primary"
-                ghost
-                onClick={() => {
-                  form.setFieldValue("reference_url", reference.trim());
-                  setDrawerOpen(false);
-                  setCreateOpen(true);
-                }}
-              >
-                带入新建站点向导
-              </Button>
-            </Space>
-          )}
-        </Drawer>
-      )}
     </div>
   );
 }

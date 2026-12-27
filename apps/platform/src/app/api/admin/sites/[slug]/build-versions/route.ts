@@ -26,7 +26,9 @@ export async function GET(req: NextRequest, context: Context) {
     assertSiteSlug(slug);
     const id = query.get("run");
     const admin = session.role === "admin";
-    return okJson(id ? inspectBuild(slug, id, admin) : await buildVersions(slug, admin));
+    const response = okJson(id ? inspectBuild(slug, id, admin) : await buildVersions(slug, admin));
+    response.headers.set("Cache-Control", "private, no-store");
+    return response;
   } catch (error) { return handleAdminApiError(error); }
 }
 
@@ -49,6 +51,14 @@ export async function POST(req: NextRequest, context: Context) {
       return response;
     }
     const { username } = requireAdminSession(req);
-    return okJson(await decideVersion(slug, username, decision));
+    const response = okJson(
+      await decideVersion(slug, username, {
+        action: decision.action,
+        run_id: decision.run_id,
+        ...(decision.target_release_id ? { target_release_id: decision.target_release_id } : {}),
+      })
+    );
+    response.headers.set("Cache-Control", "private, no-store");
+    return response;
   } catch (error) { return handleAdminApiError(error); }
 }

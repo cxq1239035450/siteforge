@@ -1,4 +1,4 @@
-import { REGISTERED_CORE_BLOCKS } from "@siteforge/blocks";
+import { DEFAULT_HOME_TEMPLATE_BLOCKS, REGISTERED_CORE_BLOCKS } from "@siteforge/blocks";
 import type { CompiledTenantSite, EnterpriseDossier, ProductEntity, SkeletonCandidate, TemplateBlueprint } from "@siteforge/contracts";
 import { enforceSkeletonRules } from "@siteforge/ingestor";
 import { AgentError, getAgentStatus } from "@siteforge/adapters/src/agent";
@@ -66,7 +66,9 @@ export function storefrontBrief(dossier: EnterpriseDossier): StorefrontBrief {
 export async function planSite(dossier: EnterpriseDossier, blueprint: TemplateBlueprint, options: DesignPlanningOptions): Promise<DesignPlan> {
   options.signal?.throwIfAborted();
   const home = blueprint.pageLayouts.find(p => p.pageType === "home");
-  const initial = home?.sections.join() === REGISTERED_CORE_BLOCKS.join();
+  const initial =
+    home?.sections.join() === DEFAULT_HOME_TEMPLATE_BLOCKS.join() ||
+    home?.sections.join() === REGISTERED_CORE_BLOCKS.join();
   const brief = storefrontBrief(dossier);
   const layoutEditable = !blueprint.sourceUrl && !blueprint.reference && (options.applyPlannedLayout ?? initial);
   const candidates = layoutEditable ? options.skeletonCandidates ?? [] : [];
@@ -115,8 +117,11 @@ export function applySkeletonCandidate(blueprint: TemplateBlueprint, candidate: 
   selection?: Pick<StorefrontSelection, "hero" | "cards">): string[] {
   const tokens = blueprint.designTokens;
   const applied: string[] = [];
+  const specializedHeroes = new Set(["industrial-spec", "editorial-fullbleed", "bento-showcase"]);
+  const nextHero = selection?.hero
+    ?? (specializedHeroes.has(tokens.heroVariant) ? tokens.heroVariant : candidate.hero);
   const visual = {
-    heroVariant: selection?.hero ?? candidate.hero,
+    heroVariant: nextHero,
     cardStyle: selection?.cards ?? candidate.cards,
     storefrontSkeleton: candidate.archetype,
   };

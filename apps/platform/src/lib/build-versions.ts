@@ -1,5 +1,5 @@
 /** 运行记录、浏览器复验与正式版本切换。候选内容始终从服务端工作区读取。 */
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
@@ -12,9 +12,21 @@ import {
 import { browserVerified, readWorkspaceBlueprint, resolveTenantWorkspacePaths } from "@siteforge/generator";
 import { AdminHttpError, requireTaskAdmin, resolveWorkspaceRoot } from "./admin-auth";
 import { buildFiles, candidateRevision, sourceRevision, fileSetHash, writeJson } from "./build-files";
-import { deployment, liveDirectory, promoteVersion, rollbackVersion } from "./release-store";
+import { deployment, listRecentReleases, liveDirectory, promoteVersion, rollbackVersion } from "./release-store";
+import {
+  CONTENT_RELEASE_META_FILE,
+  LEGACY_FAQ_RELEASE_META_FILE,
+  readContentReleaseMeta,
+} from "./content-release";
 import { describeFinding } from "./build-gates";
-import { buildFindings, BUILD_ROLES, BUILD_RUN_ARTIFACT_FILE, readSiteBuildRun } from "./site-build-orchestrator";
+import {
+  buildFindings,
+  BUILD_ROLES,
+  BUILD_RUN_ARTIFACT_FILE,
+  filterBlockingFindings,
+  readSiteBuildRun,
+} from "./site-build-orchestrator";
+import { readQualityRatchet, updateQualityRatchet } from "./quality-ratchet";
 import { evaluateSiteQuality, readStoredSkillQuality, SKILL_QUALITY_ARTIFACT_FILE } from "./site-designer-skill";
 import { assertSiteSlug, withSiteJobLock } from "./site-job-lock";
 import { activeBuild, listTasks } from "./task-store";
@@ -78,7 +90,7 @@ export function inspectBuild(slug: string, id: string, admin: boolean, revision?
     if (run.run_id !== id || run.slug !== slug || original.candidate_hash !== run.candidate_hash ||
         original.input_hash !== run.input_hash) throw new AdminHttpError(409, "验收版本不匹配");
     const status: BuildHistoryItem = {
-      run_id: id, state: run.outcome, completed: 6, started_at: run.started_at, score: run.quality.total_score,
+      run_id: id, state: run.outcome, completed: run.steps.filter((s) => s.round === 0).length || BUILD_ROLES.length, started_at: run.started_at, score: run.quality.total_score,
       parent: run.parent_run_id, stale: input !== run.input_hash, verified: validation?.browser ?? false,
       verified_at: validation?.checked_at, blockers: run.open_findings.length, mode: run.mode,
     };
@@ -102,6 +114,7 @@ export async function buildVersions(slug: string, admin: boolean): Promise<Build
   assertSiteSlug(slug);
   const paths = resolveTenantWorkspacePaths(resolveWorkspaceRoot(), slug);
   const state = deployment(paths);
+  const recentReleases = listRecentReleases(paths);
   const dir = join(paths.artifactsDir, "builds");
   const tasks = process.env.SITEFORGE_DATABASE_URL ? await listTasks(slug, 100) : [];
   const active = admin ? tasks.find(t => t.build && ["queued", "running", "paused"].includes(t.state)) ?? null : null;
@@ -114,15 +127,71 @@ export async function buildVersions(slug: string, admin: boolean): Promise<Build
       catch { history.push({ run_id: id, state: "failed", error: "运行记录异常，禁止发布", completed: 0, started_at: "" }); }
     }
   }
+  // 迁移老站产生的 legacy 发布指针没有对应 builds/<id> 目录，补充只读历史行确保后台可识别与回退。
+  const seenIds = new Set(history.map((item) => item.run_id));
+  const legacyPointers = [
+    state?.active?.legacy ? state.active : null,
+    state?.previous?.legacy ? state.previous : null,
+    ...recentReleases.filter((r) => r.legacy),
+  ];
+  for (const pointer of legacyPointers) {
+    if (!pointer || seenIds.has(pointer.id)) continue;
+    seenIds.add(pointer.id);
+    const publishedAt =
+      recentReleases.find((r) => r.id === pointer.id)?.published_at ??
+      state?.events.find((e) => e.id === pointer.id)?.at ??
+      "";
+    history.push({
+      run_id: pointer.id,
+      started_at: publishedAt,
+      state: "deliverable",
+      completed: BUILD_ROLES.length,
+      verified: true,
+      ...(publishedAt ? { verified_at: publishedAt } : {}),
+      blockers: 0,
+    });
+  }
   history.sort((a, b) => b.started_at.localeCompare(a.started_at));
-  return { history, active, can_manage: admin,
+  return {
+    history,
+    active,
+    can_manage: admin,
     live: state ? state.active?.id ?? null : existsSync(paths.siteCompiledJsonFile) ? "legacy" : null,
-    previous: state?.previous?.id ?? null };
+    previous: state?.previous?.id ?? null,
+    recent_releases: recentReleases,
+  };
 }
 
-/** 当前七步流程，以及加入行业结构设计前封存的六步流程（旧候选仍可复核）。 */
-function acceptedRoleSequences() {
-  return [BUILD_ROLES, BUILD_ROLES.filter(role => role.role !== "industry-architect-agent")];
+/** 接受现役 Stage 1.5 媒体感知 6-Agent 流水线，以及向下兼容 v2 6-Agent / 历史 7-Agent / 旧 6-Agent 封存候选。 */
+function acceptedRoleSequences(): ReadonlyArray<ReadonlyArray<string>> {
+  return [
+    BUILD_ROLES.map((r) => r.role),
+    [
+      "fact-dossier-agent",
+      "brand-copywriter-agent",
+      "media-art-director-agent",
+      "site-architect-agent",
+      "ui-forge-agent",
+      "critic-qa-agent",
+    ],
+    [
+      "fact-dossier-agent",
+      "reference-style-agent",
+      "media-curator-agent",
+      "industry-architect-agent",
+      "ia-cro-planner-agent",
+      "ui-forge-agent",
+      "critic-qa-agent",
+    ],
+    [
+      "fact-dossier-agent",
+      "reference-style-agent",
+      "media-curator-agent",
+      "ia-cro-planner-agent",
+      "ui-forge-agent",
+      "critic-qa-agent",
+    ],
+  ];
 }
 
 /** 从固化候选独立重算全部门禁，禁止用缓存的总分、通过标志或过期截图批准上线。 */
@@ -138,11 +207,19 @@ export function verifyCandidate(slug: string, runId: string) {
   if (!blueprint) throw new AdminHttpError(409, "候选缺少结构或表现文件");
   const site = CompiledTenantSiteSchema.parse(read(candidate.siteCompiledJsonFile));
   if (dossier.tenantId !== slug || site.tenantId !== slug ||
-      !acceptedRoleSequences().some(roles => roles.every((role, i) => original.steps[i]?.role === role.role && original.steps[i].round === 0)) ||
+      !acceptedRoleSequences().some(roles => roles.every((role, i) => original.steps[i]?.role === role && original.steps[i].round === 0)) ||
       original.steps.some(s => s.status === "failed" || s.contract === "failed")) throw new AdminHttpError(409, "候选契约未通过");
   const metadata = readStoredSkillQuality(candidate.artifactsDir);
+  const forgeStep = original.steps.find((s) => s.role === "ui-forge-agent" && s.round === 0);
+  const preservedPreset =
+    metadata?.applied_preset ??
+    (typeof forgeStep?.outputs?.archetype === "string"
+      ? forgeStep.outputs.archetype
+      : typeof forgeStep?.outputs?.preset === "string"
+        ? forgeStep.outputs.preset
+        : undefined);
   const score = evaluateSiteQuality({ dossier, blueprint, site, workspaceRoot: files.dir,
-    appliedPreset: metadata?.applied_preset, aiRefined: metadata?.ai_refined,
+    appliedPreset: preservedPreset, aiRefined: metadata?.ai_refined,
     realPhotosCount: metadata?.real_photos_count, generatedVisualsCount: metadata?.generated_visuals_count });
   const findings = buildFindings(score, blueprint, dossier, candidate, original.open_findings.filter(f => f.code === "photo-conflict"));
   const proof = join(candidate.artifactsDir, "storefront.json");
@@ -150,7 +227,10 @@ export function verifyCandidate(slug: string, runId: string) {
   const verification = verificationSummary(report, runId);
   const browser = !!verification && browserVerified(site, candidate) && z.object({ run_id: z.literal(runId),
     runs: z.array(z.object({ passed: z.literal(true), pages: z.array(z.object({
-      cropped: z.array(z.unknown()).length(0), wrappedCodes: z.array(z.unknown()).length(0),
+      cropped: z.array(z.unknown()).length(0),
+      wrappedCodes: z.array(z.unknown()).length(0),
+      contrastFailures: z.array(z.unknown()).length(0).optional(),
+      headerOverlaps: z.array(z.unknown()).length(0).optional(),
     })) })),
     ssr: z.object({ expected: z.literal(site.pages.length), checked: z.literal(site.pages.length),
       products: z.literal(site.pages.filter(p => p.pageType === "product-detail").length),
@@ -160,21 +240,142 @@ export function verifyCandidate(slug: string, runId: string) {
   if (!browser && !findings.some(f => f.code === "browser-check")) findings.push(describeFinding({
     code: "browser-check", owner: "critic-qa-agent", auto_fix: false, message: "缺少与本次候选对应的全站 SSR 和浏览器验收记录",
   }));
-  const deliverable = browser && score.deliverable && !findings.length && score.totalScore >= 85;
+  // 与 site-build-orchestrator.ts 共用同一套阻断过滤规则（含 0 实拍图媒体未就绪阻断策略），消除双口径分裂
+  const blockingFindings = filterBlockingFindings(findings, dossier);
+  const deliverable = browser && score.deliverable && blockingFindings.length === 0 && score.totalScore >= 85;
+  const hardGatePassed = browser && blockingFindings.filter((f) => f.code !== "quality-score").length === 0;
   const grade = !deliverable && score.deliverable ? "未放行 · 需核验" : score.grade;
-  const run = SiteBuildRunSchema.parse({ ...original, open_findings: findings, outcome: deliverable ? "deliverable" : "blocked",
-    quality: { total_score: score.totalScore, grade, deliverable } });
-  const quality = { ...score.contractSummary, grade, deliverable, delivery_blockers: findings.map(f => f.message) };
+
+  const browserDir = join(files.dir, "browser");
+  const screenshotsInspected = existsSync(browserDir)
+    ? readdirSync(browserDir).filter((name) => /\.png$/i.test(name)).length
+    : 0;
+  const browserChecked = Boolean(verification);
+
+  // 同步更新末尾 critic-qa-agent 验收结论，确保 steps[last] 始终准确反映最终 QA 裁决（绝不遗留过期的 skipped 返工步）
+  const syncedSteps = structuredClone(original.steps);
+  const qaOutputs = {
+    score: score.totalScore,
+    findings: findings.length,
+    blocking_findings: blockingFindings.length,
+    auto_fixable: findings.filter((f) => f.auto_fix).length,
+    browser_checked: browserChecked,
+    browser_passed: browser,
+    browser_verified: browser,
+    screenshots_inspected: screenshotsInspected,
+  };
+  const qaSummary = `复验质量分 ${score.totalScore}，发现 ${findings.length} 项（阻断 ${blockingFindings.length} 项，浏览器实测：${browser ? "通过" : "未通过"}）`;
+
+  if (syncedSteps.at(-1)?.role === "critic-qa-agent") {
+    const last = syncedSteps[syncedSteps.length - 1];
+    syncedSteps[syncedSteps.length - 1] = {
+      ...last,
+      status: "passed",
+      contract: "passed",
+      quality_status: deliverable ? "passed" : "blocked",
+      summary: qaSummary,
+      outputs: {
+        ...last.outputs,
+        ...qaOutputs,
+      },
+    };
+  } else {
+    const maxRound = Math.min(2, Math.max(1, ...syncedSteps.map((s) => s.round)));
+    syncedSteps.push(
+      BuildRoleStepSchema.parse({
+        role: "critic-qa-agent",
+        code: "AGT-06",
+        name: "多模态视觉与质量审稿",
+        round: maxRound,
+        status: "passed",
+        contract: "passed",
+        quality_status: deliverable ? "passed" : "blocked",
+        execution_mode_used: "deterministic",
+        llm_calls: 0,
+        started_at: new Date().toISOString(),
+        duration_ms: 0,
+        summary: qaSummary,
+        outputs: qaOutputs,
+      })
+    );
+  }
+
+  const run = SiteBuildRunSchema.parse({
+    ...original,
+    steps: syncedSteps,
+    open_findings: findings,
+    outcome: deliverable ? "deliverable" : "blocked",
+    gate_passed: hardGatePassed,
+    ...(score.dimensionScores ? { dimension_scores: score.dimensionScores } : {}),
+    ...(score.pageManifest
+      ? {
+          page_manifest: {
+            passed: score.pageManifest.passed,
+            failed: score.pageManifest.failed,
+            warnings: score.pageManifest.warnings,
+            skipped: score.pageManifest.skipped,
+            sitemap_missing: score.pageManifest.sitemap_missing,
+            sitemap_extra: score.pageManifest.sitemap_extra,
+          },
+        }
+      : {}),
+    quality: { total_score: score.totalScore, grade, deliverable },
+  });
+  const quality = { ...score.contractSummary, grade, deliverable, delivery_blockers: blockingFindings.map(f => f.message) };
   writeJson(files.validation, { run, checked_at: new Date().toISOString(), browser, verification });
   writeJson(join(candidate.artifactsDir, SKILL_QUALITY_ARTIFACT_FILE), quality);
   if (readSiteBuildRun(root, slug)?.run_id === runId) {
     writeJson(join(source.artifactsDir, BUILD_RUN_ARTIFACT_FILE), run);
     writeJson(join(source.artifactsDir, SKILL_QUALITY_ARTIFACT_FILE), quality);
+    if (score.dimensionScores) {
+      const priorRatchet = readQualityRatchet(source.artifactsDir);
+      if (!priorRatchet || score.totalScore >= priorRatchet.best_total) {
+        updateQualityRatchet(source.artifactsDir, score.dimensionScores, score.totalScore);
+      }
+    }
   }
   return run;
 }
 
-/** 导出当前正式版对应的完整工程。拒绝草稿、旧证据及已修改的目标，保留交付后的手工改动。 */
+/** 严格校验指定封存候选工程及其验收记录（不检查可变工作区 sourceRevision），确保交付源可追溯且未篡改。 */
+function verifySealedDeliverableCandidate(
+  root: string,
+  slug: string,
+  buildId: string,
+  blocked: (reason: string) => AdminHttpError
+) {
+  const files = buildFiles(root, slug, buildId);
+  const { candidate } = files;
+  if (!existsSync(files.result) || !existsSync(candidate.siteDir) || !existsSync(candidate.siteCompiledJsonFile)) {
+    throw blocked("正式版本对应候选工程缺失");
+  }
+  const original = sealedRun(files, slug, buildId);
+  if (candidateRevision(candidate) !== original.candidate_hash) throw blocked("正式版本候选文件已变化");
+  const compiledSite = CompiledTenantSiteSchema.parse(read(candidate.siteCompiledJsonFile));
+  if (compiledSite.tenantId !== slug) throw blocked("正式版本站点不匹配");
+
+  if (!existsSync(files.validation)) throw blocked("正式版本缺少验收记录");
+  let validation: z.infer<typeof Validation>;
+  try {
+    validation = Validation.parse(read(files.validation));
+  } catch {
+    throw blocked("正式版本验收记录损坏");
+  }
+  if (
+    validation.run.slug !== slug ||
+    validation.run.run_id !== buildId ||
+    validation.run.candidate_hash !== original.candidate_hash ||
+    validation.run.input_hash !== original.input_hash
+  ) {
+    throw blocked("正式版本验收记录与封存候选不匹配");
+  }
+  if (!validation.browser || !validation.run.quality.deliverable || validation.run.outcome !== "deliverable") {
+    throw blocked("正式版本未通过复验");
+  }
+  return { files, candidate, original };
+}
+
+/** 导出当前正式版对应的完整工程：仅校验不可变正式发布快照及其封存候选（含统一内容/FAQ 增量发布溯源）与验收记录，不受后续草稿或资料编辑阻断。 */
 export function exportApprovedSite(slug: string): WorkspaceSyncResult {
   assertSiteSlug(slug);
   const root = resolveWorkspaceRoot();
@@ -183,12 +384,84 @@ export function exportApprovedSite(slug: string): WorkspaceSyncResult {
   const live = liveDirectory(root, slug);
   const blocked = (reason: string) => new AdminHttpError(409, "交付被阻止，" + reason);
   if (!active || active.legacy || !live) throw blocked("请先通过验收并批准发布");
-  const run = verifyCandidate(slug, active.id);
-  if (!run.quality.deliverable) throw blocked("正式版本未通过复验");
-  const { candidate } = buildFiles(root, slug, active.id);
   const publicHash = (dir: string) => fileSetHash([join(dir, "src/data/site.json"), join(dir, "public")]);
-  if (publicHash(live) !== active.hash || publicHash(candidate.siteDir) !== active.hash) throw blocked("正式版本文件不匹配");
+  if (publicHash(live) !== active.hash) throw blocked("正式版本文件校验失败");
+
   const dir = join(root, "output-sites", slug, active.id, "site");
+  const activeFiles = buildFiles(root, slug, active.id);
+  const hasContentReleaseMeta =
+    existsSync(join(live, CONTENT_RELEASE_META_FILE)) ||
+    existsSync(join(live, LEGACY_FAQ_RELEASE_META_FILE));
+
+  if (!existsSync(activeFiles.result) && hasContentReleaseMeta) {
+    const releaseMeta = readContentReleaseMeta(live);
+    if (
+      !releaseMeta ||
+      releaseMeta.release_id !== active.id ||
+      releaseMeta.hash !== active.hash
+    ) {
+      throw blocked("正式版本来源记录损坏");
+    }
+    const { candidate: baseCandidate } = verifySealedDeliverableCandidate(
+      root,
+      slug,
+      releaseMeta.base_build_id,
+      blocked
+    );
+    let liveSite: z.infer<typeof CompiledTenantSiteSchema>;
+    try {
+      liveSite = CompiledTenantSiteSchema.parse(read(join(live, "src/data/site.json")));
+    } catch {
+      throw blocked("正式版本站点数据损坏");
+    }
+    if (liveSite.tenantId !== slug) throw blocked("正式版本站点不匹配");
+
+    const exported = existsSync(dir);
+    if (!exported) {
+      const pendingRoot = join(dirname(dir), randomUUID());
+      const pending = join(pendingRoot, basename(dir));
+      try {
+        mkdirSync(pendingRoot, { recursive: true });
+        cpSync(baseCandidate.siteDir, pending, { recursive: true, force: false, errorOnExist: true });
+        mkdirSync(join(pending, "src/data"), { recursive: true });
+        cpSync(join(live, "src/data/site.json"), join(pending, "src/data/site.json"), { force: true });
+        rmSync(join(pending, "public"), { recursive: true, force: true });
+        if (existsSync(join(live, "public"))) {
+          cpSync(join(live, "public"), join(pending, "public"), { recursive: true });
+        }
+        if (publicHash(pending) !== active.hash) throw blocked("导出校验失败");
+        renameSync(pending, dir);
+        rmdirSync(pendingRoot);
+      } catch (error) {
+        rmSync(pendingRoot, { recursive: true, force: true });
+        throw error;
+      }
+    } else {
+      if (publicHash(dir) !== active.hash) throw blocked("导出目录已有其他改动，已保留原文件");
+      let exportedSite: z.infer<typeof CompiledTenantSiteSchema>;
+      try {
+        exportedSite = CompiledTenantSiteSchema.parse(read(join(dir, "src/data/site.json")));
+      } catch {
+        throw blocked("导出目录已有其他改动，已保留原文件");
+      }
+      if (exportedSite.tenantId !== slug) throw blocked("导出目录已有其他改动，已保留原文件");
+    }
+
+    const names = readdirSync(dir, { recursive: true, withFileTypes: true }).filter(f => f.isFile())
+      .map(f => join(f.parentPath, f.name).slice(dir.length + 1));
+    return {
+      output_dir: dir,
+      dossier_dir: paths.dossierDir,
+      files_count: names.length,
+      updated_files: exported ? [] : names,
+      skipped_customized_files: [],
+      download_url: `/api/admin/sites/${slug}/eject/download`,
+    };
+  }
+
+  const { candidate } = verifySealedDeliverableCandidate(root, slug, active.id, blocked);
+  if (publicHash(candidate.siteDir) !== active.hash) throw blocked("正式版本文件不匹配");
+
   const hash = fileSetHash([candidate.siteDir]);
   const exported = existsSync(dir);
   if (!exported) {
@@ -202,8 +475,14 @@ export function exportApprovedSite(slug: string): WorkspaceSyncResult {
   if (fileSetHash([dir]) !== hash) throw blocked("导出目录已有其他改动，已保留原文件");
   const names = readdirSync(dir, { recursive: true, withFileTypes: true }).filter(f => f.isFile())
     .map(f => join(f.parentPath, f.name).slice(dir.length + 1));
-  return { output_dir: dir, dossier_dir: paths.dossierDir, files_count: names.length,
-    updated_files: exported ? [] : names, skipped_customized_files: [] };
+  return {
+    output_dir: dir,
+    dossier_dir: paths.dossierDir,
+    files_count: names.length,
+    updated_files: exported ? [] : names,
+    skipped_customized_files: [],
+    download_url: `/api/admin/sites/${slug}/eject/download`,
+  };
 }
 
 /** 在本机启动项目自带的浏览器验收，只接受配置的端口，绝不透传请求中的主机和脚本参数。 */
@@ -235,10 +514,14 @@ export async function decideVersion(slug: string, actor: string, decision: Build
     requireTaskAdmin(actor);
     if (process.env.SITEFORGE_DATABASE_URL && await activeBuild(slug))
       throw new AdminHttpError(409, "本站仍有建站任务，请先完成或取消");
-    const { action, run_id: id } = decision;
-    const files = buildFiles(resolveWorkspaceRoot(), slug, id);
-    if (action === "rollback") rollbackVersion(files.source, id, actor);
-    else if (action === "verify" || action === "publish") {
+    const { action, run_id: id, target_release_id: targetReleaseId } = decision;
+    const root = resolveWorkspaceRoot();
+    if (action === "rollback") {
+      const targetId = targetReleaseId ?? id;
+      const targetFiles = buildFiles(root, slug, targetId);
+      rollbackVersion(targetFiles.source, targetId, actor, targetReleaseId);
+    } else if (action === "verify" || action === "publish") {
+      const files = buildFiles(root, slug, id);
       if (action === "verify") await verifyInBrowser(slug, id);
       requireTaskAdmin(actor);
       const run = verifyCandidate(slug, id);

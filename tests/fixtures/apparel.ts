@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { EnterpriseDossierSchema, TemplateBlueprintSchema } from "@siteforge/contracts";
 import { resolveTenantWorkspacePaths } from "@siteforge/generator";
 
-const blueprintFile = new URL("../../workspaces/demo-industrial/dossier/blueprint.json", import.meta.url);
+const blueprintFile = new URL("./workspaces/demo-industrial/dossier/blueprint.json", import.meta.url);
 
 /** 各行业样本共用仓内演示模板，每次提供独立副本供测试编辑。 */
 export function fixtureBlueprint() {

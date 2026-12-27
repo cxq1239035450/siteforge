@@ -1,7 +1,30 @@
-import type { CompiledTenantSite, EnterpriseDossier } from "@siteforge/contracts";
+import type { CompiledBlockLeaf, CompiledTenantSite, EnterpriseDossier } from "@siteforge/contracts";
 
 type Row = Record<string, unknown>;
 type Entry = { locale: string; route: string; sku: string; rows: Row[]; specs: Row[]; faq: Row[] };
+
+/** 支持任意层级嵌套槽位的编译区块节点类型。 */
+export type SlottedBlock = CompiledBlockLeaf & {
+  slots?: Record<string, ReadonlyArray<SlottedBlock>>;
+};
+
+/** 递归展开容器区块的嵌套槽位，避免分栏或 Bento 网格内的规格表与问答区块漏检。 */
+export function flattenCompiledBlocks(blocks: ReadonlyArray<SlottedBlock>): SlottedBlock[] {
+  const flattened: SlottedBlock[] = [];
+  const visit = (list: ReadonlyArray<SlottedBlock>) => {
+    for (const block of list) {
+      flattened.push(block);
+      if (!block.slots) continue;
+      for (const children of Object.values(block.slots)) {
+        if (Array.isArray(children) && children.length > 0) {
+          visit(children);
+        }
+      }
+    }
+  };
+  visit(blocks);
+  return flattened;
+}
 
 /** 过滤空行及非标量值，避免把对象字符串化后当作正文或来源。 */
 function text(value: unknown): string {
@@ -96,12 +119,13 @@ function summarize(entries: Entry[]) {
 /** 只度量编译清单所载详情页内容，不声称已核验 PDF 或实测渲染。 */
 export function measureCatalogCoverage(site: CompiledTenantSite) {
   return summarize(site.pages.filter(page => page.pageType === "product-detail").map(page => {
-    const tables = page.blocks.filter(b => b.blockType === "ProductSpecTableBlock");
+    const blocks = flattenCompiledBlocks(page.blocks);
+    const tables = blocks.filter(b => b.blockType === "ProductSpecTableBlock");
     const specs = tables.flatMap(b => rows(b.props.specs));
     const sku = text(tables[0]?.props.sku) || text(page.jsonLdGraph.find(item => item["@type"] === "Product")?.sku);
     return { route: page.route, locale: page.locale, sku, specs,
       rows: [...specs, ...tables.flatMap(b => rows(b.props.attributes))],
-      faq: page.blocks.filter(b => b.blockType === "BuyerFaqAccordionBlock").flatMap(b => rows(b.props.items)) };
+      faq: blocks.filter(b => b.blockType === "BuyerFaqAccordionBlock").flatMap(b => rows(b.props.items)) };
   }));
 }
 

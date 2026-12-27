@@ -1,4 +1,5 @@
 import type { CompiledBlock, CompiledPage, ProductEntity } from "@siteforge/contracts";
+import { resolveBlockOverride } from "../overrides";
 import { pickLocalized, joinDistinct, toBlockImage, isBareModelCode, selectHeroMetrics, buildComparisonBlock } from "../shared";
 import type { PageCompiler } from "../registry";
 
@@ -6,7 +7,7 @@ import type { PageCompiler } from "../registry";
 export const homePage: PageCompiler = {
   pageType: "home",
   compile(ctx) {
-    const { dossier, baseDomain, industry, partnerBrands, catalogHref, categoryCounts, buildAlternates, locale, ui, brand, registeredName, orgSchema, makeRfqBlock, profileSummary, makeFactoryBlock, localHighlights, makeHighlightsBlock, makeProcessBlock, describeProductSummary, buildShowcaseBlock, deduplicateFaqEntries } = ctx;
+    const { dossier, blueprint, baseDomain, industry, partnerBrands, catalogHref, categoryCounts, buildAlternates, locale, ui, sectionSubtitle, brand, registeredName, orgSchema, makeRfqBlock, methodologyText, profileSummary, factoryGallery, makeFactoryBlock, localHighlights, makeHighlightsBlock, makeProcessBlock, makeCaseStudiesBlock, makeResourceDownloadsBlock, makeTestimonialsBlock, makeMediaStoryBlock, describeProductSummary, buildShowcaseBlock, deduplicateFaqEntries } = ctx;
     const pages: CompiledPage[] = [];
     const featuredProduct =
       dossier.products.find(
@@ -101,14 +102,151 @@ export const homePage: PageCompiler = {
       (p) => p.specs.length > 0
     );
 
+    const isVerifiedRasterImage = <T extends { src: string; alt: string; width: number; height: number }>(
+      img: T | undefined
+    ): img is T =>
+      Boolean(img && !/\.svg(?:[?#]|$)/i.test(img.src));
+
+    const badgeText =
+      dossier.trustSignals.certifications.join(" · ") ||
+      (dossier.foundedYear
+        ? (locale === "zh" ? "创立于 " : locale === "vi" ? "Thành lập " : "Est. ") +
+          dossier.foundedYear
+        : undefined);
+
+    // 当设计令牌显式关闭首屏轮播（heroCarousel === false）时不编译冗余 slides，保持 site.json 精简且避免守卫扫描幽灵轮播；
+    // 若 blockOverrides 显式启用轮播或提供单帧覆写，则开放基础帧构建供覆写引擎合并。
+    const heroBlockId = `home-${locale}-hero`;
+    const homeHeroOverride = resolveBlockOverride(
+      { blockId: heroBlockId },
+      locale,
+      blueprint.blockOverrides
+    );
+    const hasBlockOverrides = Boolean(
+      blueprint.blockOverrides && Object.keys(blueprint.blockOverrides).length > 0
+    );
+    const emitSlideKeys = Boolean(
+      homeHeroOverride ||
+        hasBlockOverrides ||
+        blueprint.designTokens.headerLayout ||
+        blueprint.designTokens.surfaceMood ||
+        blueprint.designTokens.storefrontSkeleton ||
+        blueprint.innerPageLayouts
+    );
+    const hasSlideOverrides = Boolean(homeHeroOverride?.slides?.length);
+    const allowSlides =
+      blueprint.designTokens?.heroCarousel !== false ||
+      homeHeroOverride?.carouselMode === "on" ||
+      hasSlideOverrides;
+    const candidateSlides: Array<{
+      id: string;
+      slideKey?: string;
+      eyebrow?: string;
+      headline: string;
+      subheadline?: string;
+      ctaLabel: string;
+      ctaHref: string;
+      secondaryCtaLabel?: string;
+      secondaryCtaHref?: string;
+      image: NonNullable<typeof heroImage>;
+    }> = [];
+    const usedSlideImages = new Set<string>();
+    const pushSlide = (slide: (typeof candidateSlides)[number]) => {
+      if (candidateSlides.length >= 4 || usedSlideImages.has(slide.image.src)) return;
+      usedSlideImages.add(slide.image.src);
+      candidateSlides.push(slide);
+    };
+
+    if (allowSlides) {
+      if (isVerifiedRasterImage(heroImage)) {
+        pushSlide({
+          id: `home-${locale}-slide-hero`,
+          ...(emitSlideKeys ? { slideKey: "slide-hero" } : {}),
+          ...(badgeText ? { eyebrow: badgeText } : {}),
+          headline: computedHeroHeadline,
+          subheadline: computedHeroSubheadline,
+          ctaLabel: ui.requestQuote,
+          ctaHref: `/${locale}/contact`,
+          secondaryCtaLabel: dossier.categories.length ? ui.viewCatalog : ui.about,
+          secondaryCtaHref: catalogHref(locale),
+          image: heroImage,
+        });
+      }
+
+      const factorySlidePhoto = factoryGallery.find(
+        (img) => isVerifiedRasterImage(img) && !usedSlideImages.has(img.src)
+      );
+      if (factorySlidePhoto) {
+        pushSlide({
+          id: `home-${locale}-slide-factory`,
+          ...(emitSlideKeys ? { slideKey: "slide-factory" } : {}),
+          eyebrow: ui.eyebrows.FactoryProofGalleryBlock,
+          headline: ui.factoryProofHeading,
+          subheadline:
+            methodologyText ||
+            profileSummary ||
+            dossier.trustSignals.certifications.join(" · ") ||
+            computedHeroSubheadline,
+          ctaLabel: ui.about,
+          ctaHref: `/${locale}/about`,
+          secondaryCtaLabel: ui.requestQuote,
+          secondaryCtaHref: `/${locale}/contact`,
+          image: factorySlidePhoto,
+        });
+      }
+
+      // 优先覆盖不同产品分类的实拍主图，再补充代表产品实拍图。
+      const seenSlideCategories = new Set<string>();
+      const orderedSlideProducts = [
+        ...homeFeaturedProducts.filter((p) => {
+          if (seenSlideCategories.has(p.categorySlug)) return false;
+          seenSlideCategories.add(p.categorySlug);
+          return true;
+        }),
+        ...homeFeaturedProducts,
+      ];
+      for (const prod of orderedSlideProducts) {
+        if (candidateSlides.length >= 4) break;
+        const prodName = pickLocalized(prod.names, locale, prod.slug);
+        const asset = prod.mediaAssets.find((m) => m.isHero) ?? prod.mediaAssets[0];
+        const img = toBlockImage(asset, locale, prodName);
+        if (!isVerifiedRasterImage(img) || usedSlideImages.has(img.src)) continue;
+        const cat = dossier.categories.find((c) => c.slug === prod.categorySlug);
+        const catLabel = cat ? pickLocalized(cat.names, locale, cat.slug) : "";
+        const productSlideKey = `slide-${prod.slug}`.slice(0, 80).replace(/-+$/, "");
+        pushSlide({
+          id: `home-${locale}-slide-${prod.slug}`,
+          ...(emitSlideKeys ? { slideKey: productSlideKey } : {}),
+          eyebrow:
+            joinDistinct([catLabel, prod.sku], " · ") ||
+            ui.eyebrows.ProductShowcaseGridBlock,
+          headline: prodName,
+          subheadline: describeProductSummary(prod),
+          ctaLabel: ui.showcaseCta,
+          ctaHref: `/${locale}/products/${prod.slug}`,
+          secondaryCtaLabel: ui.requestQuote,
+          secondaryCtaHref: `/${locale}/contact?product=${prod.slug}`,
+          image: img,
+        });
+      }
+    }
+
+    const compiledSlides =
+      allowSlides &&
+      (candidateSlides.length >= 2 || (hasSlideOverrides && candidateSlides.length >= 1))
+        ? candidateSlides
+        : undefined;
+
+    const brandsSubheading = sectionSubtitle(["BrandLogoWallBlock", "brands"]);
+    const categoriesSubheading = sectionSubtitle(["CategoryMatrixBlock", "categories"]);
+    const comparisonCaption = sectionSubtitle(["ComparisonMatrixBlock", "comparison"]);
+
     const homeBlocks: CompiledBlock[] = [
       {
         blockId: `home-${locale}-hero`,
         blockType: "HeroMetricsBlock",
         props: {
-          badge:
-            dossier.trustSignals.certifications.join(" · ") ||
-            (dossier.foundedYear ? (locale === "zh" ? "创立于 " : "Est. ") + dossier.foundedYear : undefined),
+          badge: badgeText,
           headline: computedHeroHeadline,
           subheadline: computedHeroSubheadline,
           primaryCtaLabel: ui.requestQuote,
@@ -123,6 +261,7 @@ export const homePage: PageCompiler = {
             })),
           } : {}),
           ...(heroImage ? { heroImage } : {}),
+          ...(compiledSlides ? { slides: compiledSlides } : {}),
           ...(heroProduct ? { featuredLink: {
             label: pickLocalized(heroProduct.names, locale, heroProduct.slug),
             sku: heroProduct.sku,
@@ -147,6 +286,7 @@ export const homePage: PageCompiler = {
               blockType: "BrandLogoWallBlock",
               props: {
                 heading: ui.brandsHeading,
+                ...(brandsSubheading ? { subheading: brandsSubheading } : {}),
                 brands: partnerBrands,
                 certifications: dossier.trustSignals.certifications,
                 regions: dossier.trustSignals.clientRegions,
@@ -163,6 +303,7 @@ export const homePage: PageCompiler = {
               blockType: "CategoryMatrixBlock",
               props: {
                 heading: ui.categoriesHeading,
+                ...(categoriesSubheading ? { subheading: categoriesSubheading } : {}),
                 unitLabel: ui.unitVerified,
                 categories: dossier.categories.map((cat) => {
                   const catProducts = dossier.products.filter(
@@ -226,12 +367,18 @@ export const homePage: PageCompiler = {
                 .filter((p) => p.specs.length > 0)
                 .slice(0, industry === "components" ? undefined : 12),
               locale,
-              ui.comparisonHeading
+              ui.comparisonHeading,
+              dossier.categories,
+              comparisonCaption
             ),
           ]
         : []),
       makeFactoryBlock(`home-${locale}`),
       ...makeProcessBlock(`home-${locale}`),
+      ...makeCaseStudiesBlock(`home-${locale}`),
+      ...makeMediaStoryBlock(`home-${locale}`),
+      ...makeResourceDownloadsBlock(`home-${locale}`),
+      ...makeTestimonialsBlock(`home-${locale}`),
       ...(homeFaqs.length > 0
         ? [
             {

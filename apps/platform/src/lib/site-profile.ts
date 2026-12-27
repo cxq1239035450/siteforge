@@ -21,6 +21,8 @@ import type { BuildControl } from "./build-journal";
 import { readSiteBuildRun, runSiteBuild } from "./site-build-orchestrator";
 import { readSiteJobLock, withSiteJobLock } from "./site-job-lock";
 import { computeCompleteness, listProfileProducts } from "./site-profile-facts";
+import { applyLongTermPreferences } from "./tenant-preferences";
+import { readPersistedWebDesignerBrief } from "./web-designer-agent";
 
 export const STOREFRONT_PLAN_FILE = "storefront-plan.json";
 
@@ -171,13 +173,17 @@ function inspectStoredTemplate(blueprint: TemplateBlueprint) {
   };
 }
 
-/** 按当前画像重新跑完整七类职责：重新提取素材、调用模型重新规划与复审，沿用现有配色。 */
+/** 按当前画像重新跑完整 6-Agent 并行流水线：保留已落盘的设计师架构与长期偏好，重新提取素材、精修文案并复审。 */
 export async function rebuildSiteFromProfile(slug: string, actor: string, control?: BuildControl): Promise<SiteBuildRun> {
   return withSiteJobLock(slug, "build", actor, async () => {
     const root = resolveWorkspaceRoot();
     const paths = resolveTenantWorkspacePaths(root, slug);
     const dossier = loadTenantDossier(slug);
     const stored = await readBlueprint(slug);
+    const persistedArchitecture = isLayoutEditable(stored)
+      ? readPersistedWebDesignerBrief(paths.artifactsDir)
+      : undefined;
+    applyLongTermPreferences(paths.dossierDir, stored.designTokens, stored);
     const { run } = await runSiteBuild({
       workspaceRoot: root,
       slug,
@@ -185,6 +191,7 @@ export async function rebuildSiteFromProfile(slug: string, actor: string, contro
       source: "admin",
       dossier,
       pendingFacts: readPendingFacts(slug),
+      ...(persistedArchitecture ? { designArchitecture: persistedArchitecture } : {}),
       designOverrides: { primaryColor: stored.designTokens.primaryColor, accentColor: stored.designTokens.accentColor },
       planning: { applyPlannedLayout: true },
       collectReference: async () => inspectStoredTemplate(stored),

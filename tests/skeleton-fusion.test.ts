@@ -91,13 +91,14 @@ describe("骨架抽取与融合", () => {
       <section class="features"><h2>Why choose us</h2><p>Fast</p></section>
       <section class="faq"><h2>FAQ</h2><details><summary>Q</summary>A</details></section>
       <section class="testimonials"><h2>Reviews</h2></section>
+      <section class="news"><h2>Company News</h2></section>
       <section class="contact"><h2>Contact</h2><form><textarea></textarea></form></section>
     </body></html>`;
     const s = extractSkeletonSample(html, [], { id: "ref", url: "https://ref.example/", source: "admin" }, "2026-01-01T00:00:00.000Z");
     expect(s.status).toBe("ok");
     expect(s.blocks[0]).toBe(HERO);
-    expect(s.blocks).toEqual(expect.arrayContaining(["CategoryMatrixBlock", "FeatureHighlightsBlock", "BuyerFaqAccordionBlock", RFQ]));
-    expect(s.unmapped).toContain("testimonials");
+    expect(s.blocks).toEqual(expect.arrayContaining(["CategoryMatrixBlock", "FeatureHighlightsBlock", "BuyerFaqAccordionBlock", "TestimonialsBlock", RFQ]));
+    expect(s.unmapped).toContain("news");
     expect(JSON.stringify(s)).not.toMatch(/Secret|Slogan|product lines/);
   });
 

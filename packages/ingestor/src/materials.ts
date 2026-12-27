@@ -621,17 +621,169 @@ function parseCsvRecords(text: string): Array<{ cells: string[]; line: number }>
 }
 
 const CSV_HEADERS = buildAliasMap({
-  sku: ["sku", "型号", "model", "产品型号"],
-  name_en: ["name_en", "英文名称", "英文名", "englishname", "name(en)"],
-  name_zh: ["name_zh", "中文名称", "中文名", "chinesename", "name(zh)"],
-  category: ["category", "分类", "产品分类"],
+  sku: ["sku", "型号", "model", "产品型号", "款号", "货号", "partno", "partnumber", "itemcode"],
+  name_en: ["name_en", "英文名称", "英文名", "englishname", "name(en)", "productname(en)"],
+  name_zh: ["name_zh", "中文名称", "中文名", "chinesename", "name(zh)", "productname(zh)"],
+  name: ["name", "产品名称", "品名", "productname", "product", "title", "名称"],
+  category: ["category", "分类", "产品分类", "系列", "series", "collection"],
+  summary: ["summary", "简介", "描述", "description", "产品简介", "说明"],
+  applications: ["applications", "应用", "应用领域", "application", "场景"],
   spec_label: ["spec_label", "参数名", "参数", "参数名称", "parameter", "label", "speclabel"],
   spec_value: ["spec_value", "数值", "参数值", "value", "specvalue"],
   spec_unit: ["spec_unit", "单位", "unit", "specunit"],
-  source: ["source", "来源", "出处"],
+  source: ["source", "来源", "出处", "ref"],
 });
 
-/** 解析产品参数长表：每行一条参数，同一型号多行合并为一个产品。 */
+const WIDE_META_FIELDS = new Set(["sku", "name_en", "name_zh", "name", "category", "summary", "applications", "source"]);
+const EMPTY_CELL_RE = /^[-—–/]+$|^(?:n\/a|na|none|null|待定|暂无)$/i;
+const SIMPLE_VALUE_UNIT_RE = /^([±<>~≤≥]?\s*\d+(?:,\d{3})*(?:\.\d+)?(?:\s*[-–~]\s*\d+(?:,\d{3})*(?:\.\d+)?)?)\s*(mm|cm|m|m²|sqm|kW|MW|W|kg|g|gsm|bar|MPa|kPa|rpm|V|Hz|°C|℃|%|inch|in|pcs|sets|L\/min|m³\/h)$/i;
+
+/** 从宽表列头拆分参数名称与括号单位（例如 `Power (kW)` 或 `工作幅面（mm）`）。 */
+function parseWideColumnHeader(rawHeader: string): { label: string; unit?: string } {
+  const trimmed = rawHeader.trim();
+  const match = trimmed.match(/^(.+?)\s*[(（\[]([^()（）\[\]]{1,16})[)）\]]\s*$/);
+  if (match) {
+    const label = match[1].trim();
+    const candidateUnit = match[2].trim();
+    if (label && !/^(?:en|zh|vi|cn|us|required|optional)$/i.test(candidateUnit)) {
+      return { label, unit: candidateUnit };
+    }
+  }
+  return { label: trimmed };
+}
+
+/** 解析宽格式产品参数表：每行一款产品，其余列按数值自动归入规格参数或定性属性。 */
+function parseWideCsvMaterial(
+  fileName: string,
+  header: { cells: string[]; line: number },
+  records: Array<{ cells: string[]; line: number }>,
+  columns: Map<string, number>,
+): StructuredParseResult {
+  const draft = createEmptyMaterialsDraft();
+  const warnings: string[] = [];
+  const metaIndexes = new Set<number>();
+  for (const field of WIDE_META_FIELDS) {
+    const idx = columns.get(field);
+    if (idx !== undefined) metaIndexes.add(idx);
+  }
+  const specColumns: Array<{ index: number; key: string; label: string; unit?: string }> = [];
+  header.cells.forEach((rawCell, index) => {
+    if (metaIndexes.has(index)) return;
+    const { label, unit } = parseWideColumnHeader(rawCell);
+    const key = specKey(label);
+    if (!label || !key) return;
+    specColumns.push({ index, key, label, unit });
+  });
+  if (!specColumns.length) {
+    warnings.push(`${fileName} 表头需包含型号或产品名称，以及至少一列规格参数`);
+    draft.warnings = warnings;
+    return { draft, recognized: false, warnings };
+  }
+
+  const read = (cells: string[], field: string) => {
+    const index = columns.get(field);
+    return index === undefined ? "" : (cells[index] ?? "").trim();
+  };
+  const byKey = new Map<string, DraftProduct>();
+  for (const { cells, line } of records) {
+    const anchor = `${fileName}#L${line}`;
+    const sku = read(cells, "sku");
+    const nameEn = read(cells, "name_en");
+    const nameZh = read(cells, "name_zh");
+    const rawName = read(cells, "name");
+    const splitName = rawName ? splitLocalizedText(rawName) : {};
+    const names: Localized = {
+      ...splitName,
+      ...(nameEn ? { en: nameEn } : {}),
+      ...(nameZh ? { zh: nameZh } : {}),
+    };
+    const identity = (sku || names.en || names.zh || rawName).toLowerCase();
+    if (!identity) {
+      warnings.push(`${anchor} 缺少型号或产品名称，已跳过`);
+      continue;
+    }
+    let product = byKey.get(identity);
+    if (!product) {
+      product = {
+        slug: productSlug(sku, names, byKey.size + 1),
+        sku: sku || undefined,
+        categorySlug: DEFAULT_CATEGORY,
+        names,
+        summaries: {},
+        specs: [],
+        applications: [],
+        mediaAssets: [],
+        faqs: [],
+      };
+      byKey.set(identity, product);
+    } else {
+      const conflicts = mergeLocalized(product.names, names);
+      if (conflicts.length) warnings.push(`${anchor} 产品名称与前文不一致，已保留首次出现的名称`);
+    }
+
+    const categoryRaw = read(cells, "category");
+    if (categoryRaw) {
+      const category = categoryFromName(categoryRaw);
+      if (product.categorySlug === DEFAULT_CATEGORY || product.categorySlug === category.slug) {
+        product.categorySlug = category.slug;
+        upsertCategory(draft.categories, category);
+      } else {
+        warnings.push(`${anchor} 产品分类与前文不一致，已保留首次出现的分类`);
+      }
+    }
+    const summaryRaw = read(cells, "summary");
+    if (summaryRaw) mergeLocalized(product.summaries, splitLocalizedText(summaryRaw));
+    const appsRaw = read(cells, "applications");
+    if (appsRaw) product.applications = uniqueStrings([...product.applications, ...splitList(appsRaw)]);
+
+    const rowSource = read(cells, "source") || anchor;
+    for (const col of specColumns) {
+      const cellVal = (cells[col.index] ?? "").trim();
+      if (!cellVal || EMPTY_CELL_RE.test(cellVal)) continue;
+      if (/[0-9]/.test(cellVal)) {
+        const existing = product.specs.find((spec) => spec.key === col.key);
+        let value = cellVal;
+        let unit = col.unit;
+        if (!unit) {
+          const splitUnit = cellVal.match(SIMPLE_VALUE_UNIT_RE);
+          if (splitUnit) {
+            value = splitUnit[1].replace(/\s+/g, " ").trim();
+            unit = splitUnit[2];
+          }
+        }
+        if (existing) {
+          if (existing.value !== value) warnings.push(`${anchor} 参数「${col.label}」与前文数值冲突，已保留第一条`);
+          continue;
+        }
+        product.specs.push({
+          key: col.key,
+          label: splitLocalizedText(col.label),
+          value,
+          ...(unit ? { unit } : {}),
+          verifiedSource: rowSource,
+        });
+      } else {
+        product.attributes ??= [];
+        const existingAttr = product.attributes.find((attr) => attr.key === col.key);
+        if (existingAttr) {
+          mergeLocalized(existingAttr.value, splitLocalizedText(cellVal));
+        } else {
+          product.attributes.push({
+            key: col.key,
+            label: splitLocalizedText(col.label),
+            value: splitLocalizedText(cellVal),
+            verifiedSource: rowSource,
+          });
+        }
+      }
+    }
+  }
+  draft.products = Array.from(byKey.values());
+  draft.warnings = warnings;
+  return { draft, recognized: draft.products.length > 0, warnings };
+}
+
+/** 解析产品参数表：同时兼容长格式（每行一条参数）与宽格式 B2B 规格矩阵（每行一款型号、按列展开参数）。 */
 function parseCsvMaterial(fileName: string, text: string): StructuredParseResult {
   const draft = createEmptyMaterialsDraft();
   const warnings: string[] = [];
@@ -646,11 +798,14 @@ function parseCsvMaterial(fileName: string, text: string): StructuredParseResult
     const field = CSV_HEADERS.get(normalizeKey(cell));
     if (field && !columns.has(field)) columns.set(field, index);
   });
-  const hasIdentity = columns.has("sku") || columns.has("name_en") || columns.has("name_zh");
-  if (!hasIdentity || !columns.has("spec_label") || !columns.has("spec_value")) {
+  const hasIdentity = columns.has("sku") || columns.has("name_en") || columns.has("name_zh") || columns.has("name");
+  if (!hasIdentity) {
     warnings.push(`${fileName} 表头需包含型号或产品名称、参数名和数值列`);
     draft.warnings = warnings;
     return { draft, recognized: false, warnings };
+  }
+  if (!columns.has("spec_label") || !columns.has("spec_value")) {
+    return parseWideCsvMaterial(fileName, header, records, columns);
   }
   const read = (cells: string[], field: string) => {
     const index = columns.get(field);
@@ -662,16 +817,20 @@ function parseCsvMaterial(fileName: string, text: string): StructuredParseResult
     const sku = read(cells, "sku");
     const nameEn = read(cells, "name_en");
     const nameZh = read(cells, "name_zh");
-    const identity = (sku || nameEn || nameZh).toLowerCase();
+    const rawName = read(cells, "name");
+    const splitName = rawName ? splitLocalizedText(rawName) : {};
+    const names: Localized = {
+      ...splitName,
+      ...(nameEn ? { en: nameEn } : {}),
+      ...(nameZh ? { zh: nameZh } : {}),
+    };
+    const identity = (sku || names.en || names.zh || rawName).toLowerCase();
     if (!identity) {
       warnings.push(`${anchor} 缺少型号或产品名称，已跳过`);
       continue;
     }
     let product = byKey.get(identity);
     if (!product) {
-      const names: Localized = {};
-      if (nameEn) names.en = nameEn;
-      if (nameZh) names.zh = nameZh;
       product = {
         slug: productSlug(sku, names, byKey.size + 1),
         sku: sku || undefined,
@@ -685,7 +844,7 @@ function parseCsvMaterial(fileName: string, text: string): StructuredParseResult
       };
       byKey.set(identity, product);
     } else {
-      const conflicts = mergeLocalized(product.names, { ...(nameEn ? { en: nameEn } : {}), ...(nameZh ? { zh: nameZh } : {}) });
+      const conflicts = mergeLocalized(product.names, names);
       if (conflicts.length) warnings.push(`${anchor} 产品名称与前文不一致，已保留首次出现的名称`);
     }
     const categoryRaw = read(cells, "category");

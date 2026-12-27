@@ -12,6 +12,7 @@ import {
   Segmented,
   Skeleton,
   Space,
+  Table,
   Tag,
   message,
 } from "antd";
@@ -22,6 +23,7 @@ import {
   ClusterOutlined,
   CodeOutlined,
   ControlOutlined,
+  ExperimentOutlined,
   EyeOutlined,
   ReloadOutlined,
   RobotOutlined,
@@ -35,12 +37,21 @@ import type {
   AgentRoleSpec,
   AgentRuntimeState,
   AgentStageKey,
+  ApiResponse,
   SessionProfile,
 } from "@siteforge/contracts";
-import { fetchAgentArchitecture } from "../api";
+import type {
+  AgentCapabilityMatrixRow,
+  AgentReadinessDiagnostics,
+} from "../../lib/agent-architecture";
+import { fetchAgentArchitecture, getStoredToken } from "../api";
 import "./intake.css";
 import "./templates.css";
 import "./agents.css";
+
+type AgentArchitectureWithDiagnostics = AgentArchitecturePayload & {
+  diagnostics?: AgentReadinessDiagnostics;
+};
 
 interface AgentArchitectureViewProps {
   session: SessionProfile;
@@ -69,7 +80,7 @@ const MODE_TAG_COLOR: Record<AgentRoleSpec["execution_mode"], string> = {
 
 const VIEW_LABELS: Record<NonNullable<AgentRoleSpec["related_view"]>, string> = {
   sites: "站点与建站工坊",
-  templates: "模板站库",
+  studio: "可视化设计台",
   products: "产品与事实档案",
   "seo-geo": "SEO & GEO 审计",
   maintain: "自动化运维飞轮",
@@ -84,20 +95,21 @@ export function AgentArchitectureView({
 }: AgentArchitectureViewProps) {
   const isAdmin = session.role === "admin";
   const [messageApi, contextHolder] = message.useMessage();
-  const [data, setData] = useState<AgentArchitecturePayload | null>(null);
+  const [data, setData] = useState<AgentArchitectureWithDiagnostics | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [probing, setProbing] = useState(false);
   const [activeStage, setActiveStage] = useState<AgentStageKey | "all">("all");
   const [modeFilter, setModeFilter] = useState<AgentRoleSpec["execution_mode"] | "all">("all");
   const [keyword, setKeyword] = useState("");
   const [selectedAgent, setSelectedAgent] = useState<AgentRoleSpec | null>(null);
 
-  /** 加载服务端脱敏的多 Agent 架构定义与实时接入状态。 */
+  /** 加载服务端脱敏的多 Agent 架构定义、自检诊断与实时接入状态。 */
   const loadArchitecture = async (isManual = false) => {
     try {
       if (isManual) setRefreshing(true);
       else setLoading(true);
-      const snapshot = await fetchAgentArchitecture();
+      const snapshot = (await fetchAgentArchitecture()) as AgentArchitectureWithDiagnostics;
       setData(snapshot);
       if (isManual) messageApi.success("已刷新 Agent 实时接入状态");
     } catch (err) {
@@ -110,6 +122,36 @@ export function AgentArchitectureView({
     }
   };
 
+  /** 管理员按需触发只读 LLM / 视觉连通性自检（不发起模型推理调用）。 */
+  const runSelfCheck = async () => {
+    try {
+      setProbing(true);
+      const token = getStoredToken();
+      const res = await fetch("/api/admin/agents", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+      });
+      const body = (await res.json().catch(() => null)) as ApiResponse<{
+        diagnostics: AgentReadinessDiagnostics;
+      }> | null;
+      if (!res.ok || !body || body.code !== 0) {
+        throw new Error(body?.message || `自检请求失败 (${res.status})`);
+      }
+      setData((prev) => (prev ? { ...prev, diagnostics: body.data.diagnostics } : prev));
+      const probe = body.data.diagnostics.probe;
+      if (probe?.status === "ok") messageApi.success(probe.detail);
+      else if (probe?.status === "error") messageApi.warning(probe.detail);
+      else messageApi.info(probe?.detail || "已完成配置自检");
+    } catch (err) {
+      messageApi.error(err instanceof Error ? err.message : "模型连通性自检失败");
+    } finally {
+      setProbing(false);
+    }
+  };
+
   useEffect(() => {
     void loadArchitecture(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -118,6 +160,7 @@ export function AgentArchitectureView({
   const stages = data?.stages ?? [];
   const allAgents = data?.agents ?? [];
   const runtime = data?.runtime ?? null;
+  const diagnostics = data?.diagnostics ?? null;
 
   const filteredAgents = useMemo(() => {
     const q = keyword.trim().toLowerCase();
@@ -166,9 +209,9 @@ export function AgentArchitectureView({
       {contextHolder}
       <div className="page-heading">
         <div>
-          <h1>多 Agent 协作架构</h1>
+          <h1>多 Agent 协作架构（6-Agent 媒体感知并行 DAG）</h1>
           <p>
-            采用「1 个确定性编排总控 + 6 个专业协作 Agent」架构，将事实解析、参考站视觉 DNA、媒体资产、架构规划、双态锻造与独立复核彻底解耦，通过强类型契约与最多 2 轮返工熔断保障建站美观度与事实零幻觉。
+            采用「1 个确定性编排总控 + 6 个单写入者专业 Agent」媒体感知并行 DAG 架构：阶段 1 抽取全量可溯源事实，阶段 1.5 由 AGT-03 毫秒级探测实拍画幅与撞图并输出 MediaProfile，阶段 2 通过 Promise.all 真并行调度品牌文案与可组合设计语法架构师，阶段 3 编译并暂存预览（preview-ready.json），阶段 4 并行执行静态门禁与闭环内 Playwright/多模态视觉审稿，经质量棘轮与最多 2 轮定向返工保障交付质感。
           </p>
         </div>
         <Space wrap>
@@ -179,6 +222,15 @@ export function AgentArchitectureView({
           >
             刷新接入状态
           </Button>
+          {isAdmin ? (
+            <Button
+              icon={<ExperimentOutlined />}
+              loading={probing}
+              onClick={() => void runSelfCheck()}
+            >
+              LLM / 视觉自检
+            </Button>
+          ) : null}
           {isAdmin ? (
             <Button
               type="primary"
@@ -201,7 +253,7 @@ export function AgentArchitectureView({
           </div>
           <div className="dashboard-kpi-value">1 总控 + 6 Agent</div>
           <div className="dashboard-kpi-foot">
-            完全就绪 {readyCount} / {allAgents.length || 7} · 事实与风格物理隔离
+            完全就绪 {readyCount} / {allAgents.length || 7} · 单写入者零冲突并行
           </div>
         </div>
 
@@ -243,7 +295,7 @@ export function AgentArchitectureView({
 
         <div className="dashboard-kpi-card">
           <div className="dashboard-kpi-top">
-            <span className="dashboard-kpi-label">任务编排与熔断护栏</span>
+            <span className="dashboard-kpi-label">任务编排与队列护栏</span>
             <span className="dashboard-kpi-icon is-amber">
               <ControlOutlined />
             </span>
@@ -252,12 +304,126 @@ export function AgentArchitectureView({
             ≤ {runtime?.max_rework_rounds ?? 2} 轮返工
           </div>
           <div className="dashboard-kpi-foot">
-            {runtime?.queue_configured
-              ? "BullMQ + Redis 异步队列已启用"
-              : "本地同步执行 · 未配置 Redis 队列"}
+            {diagnostics?.queue.mode === "bullmq-redis" || runtime?.queue_configured
+              ? "BullMQ + Redis 分布式异步队列已启用"
+              : diagnostics?.queue
+                ? `本地轻量异步队列就绪（并发 ${diagnostics.queue.concurrency} · 运行中 ${diagnostics.queue.running} · 已完成 ${diagnostics.queue.completed}）`
+                : "本地轻量异步队列就绪"}
           </div>
         </div>
       </div>
+
+      {diagnostics ? (
+        <Card
+          className="panel-card"
+          title={
+            <Space size={8}>
+              <ExperimentOutlined style={{ color: "#4f46e5" }} />
+              <span>LLM / 多模态视觉就绪自检与「确定性 vs LLM」能力矩阵</span>
+            </Space>
+          }
+          extra={
+            <Space size={6} wrap>
+              <Tag color={diagnostics.llm.configured ? "success" : "default"} style={{ marginInlineEnd: 0 }}>
+                LLM: {diagnostics.llm.configured ? `${diagnostics.llm.provider}/${diagnostics.llm.engine}` : "确定性离线模式"}
+              </Tag>
+              <Tag color={diagnostics.llm.vision_supported ? "purple" : "warning"} style={{ marginInlineEnd: 0 }}>
+                视觉审稿: {diagnostics.llm.vision_supported ? "多模态读图就绪" : "仅 DOM 实测"}
+              </Tag>
+              <Tag color={diagnostics.queue.mode === "bullmq-redis" ? "geekblue" : "cyan"} style={{ marginInlineEnd: 0 }}>
+                队列: {diagnostics.queue.mode === "bullmq-redis" ? "BullMQ + Redis" : `本地并发 ${diagnostics.queue.concurrency}`}
+              </Tag>
+            </Space>
+          }
+        >
+          {diagnostics.probe ? (
+            <Alert
+              style={{ marginBlockEnd: 12 }}
+              showIcon
+              type={
+                diagnostics.probe.status === "ok"
+                  ? "success"
+                  : diagnostics.probe.status === "error"
+                    ? "error"
+                    : "info"
+              }
+              message={`连通性自检（${new Date(diagnostics.probe.checked_at).toLocaleTimeString()}）`}
+              description={diagnostics.probe.detail}
+            />
+          ) : null}
+
+          <Space wrap size={[8, 8]} style={{ marginBlockEnd: 14 }}>
+            {diagnostics.llm.checklist.map((item) => (
+              <Tag
+                key={item.key}
+                color={item.ready ? "success" : "warning"}
+                style={{ marginInlineEnd: 0 }}
+              >
+                {item.label}：{item.hint}
+              </Tag>
+            ))}
+          </Space>
+
+          <Table<AgentCapabilityMatrixRow>
+            size="small"
+            pagination={false}
+            rowKey="role"
+            dataSource={diagnostics.capability_matrix}
+            scroll={{ x: 760 }}
+            columns={[
+              {
+                title: "Agent",
+                dataIndex: "code",
+                width: 170,
+                render: (_code: string, row: AgentCapabilityMatrixRow) => (
+                  <Space size={6}>
+                    <span className="mono-chip">{row.code}</span>
+                    <span>{row.name}</span>
+                  </Space>
+                ),
+              },
+              {
+                title: "当前运行态",
+                dataIndex: "current_mode",
+                width: 145,
+                render: (mode: AgentCapabilityMatrixRow["current_mode"]) => (
+                  <Tag
+                    color={
+                      mode === "vision+deterministic"
+                        ? "purple"
+                        : mode === "llm+deterministic"
+                          ? "success"
+                          : "geekblue"
+                    }
+                    style={{ marginInlineEnd: 0 }}
+                  >
+                    {mode === "vision+deterministic"
+                      ? "多模态 + 确定性"
+                      : mode === "llm+deterministic"
+                        ? "LLM + 确定性"
+                        : "确定性离线基线"}
+                  </Tag>
+                ),
+              },
+              {
+                title: "零模型确定性基线（随时可用）",
+                dataIndex: "deterministic_capability",
+              },
+              {
+                title: "接入 LLM / 视觉后的增效能力",
+                dataIndex: "llm_upgrade",
+              },
+              {
+                title: "近期调用",
+                dataIndex: "recent_llm_calls",
+                width: 90,
+                align: "right",
+                render: (calls: number) => <span className="mono-chip">{calls} 次</span>,
+              },
+            ]}
+          />
+        </Card>
+      ) : null}
 
       <Card
         className="panel-card"
@@ -270,7 +436,9 @@ export function AgentArchitectureView({
         extra={
           buildStats && buildStats.runs_total > 0 ? (
             <span className="muted-text" style={{ fontSize: 12 }}>
-              共 {buildStats.runs_total} 次 · 可交付 {buildStats.deliverable} · 未放行 {buildStats.blocked} · 返工 {buildStats.rework_rounds_total} 轮
+              共 {buildStats.runs_total} 次 · 可交付 {buildStats.deliverable} · 未放行 {buildStats.blocked} · 均活跃{" "}
+              {buildStats.active_agent_avg ?? 0} Agent · 真实 LLM 调用 {buildStats.total_llm_calls ?? 0} 次 · 返工{" "}
+              {buildStats.rework_rounds_total} 轮
             </span>
           ) : null
         }
@@ -287,7 +455,10 @@ export function AgentArchitectureView({
                 color={r.outcome === "deliverable" ? "success" : "warning"}
                 style={{ marginInlineEnd: 0 }}
               >
-                {r.slug} · {r.outcome === "deliverable" ? "可交付" : "未放行"} · 返工 {r.rework_rounds} 轮 · 遗留 {r.open_findings} 项
+                {r.slug} · {r.outcome === "deliverable" ? "可交付" : "未放行"} · 活跃 {r.active_agent_count ?? 0} / 跳过{" "}
+                {r.skipped_agent_count ?? 0} · LLM {r.total_llm_calls ?? 0} 次
+                {r.parallel_groups?.length ? ` · 并行组 ${r.parallel_groups.length}` : ""} · 返工 {r.rework_rounds} 轮 · 遗留{" "}
+                {r.open_findings} 项
               </Tag>
             ))}
           </Space>
@@ -505,9 +676,11 @@ export function AgentArchitectureView({
                     </div>
                     {roleStats.get(agent.id)?.runs ? (
                       <div className="muted-text" style={{ fontSize: 12, marginTop: 6 }}>
-                        近期建站 {roleStats.get(agent.id)!.runs} 次 · 跳过 {roleStats.get(agent.id)!.skipped} ·
-                        失败 {roleStats.get(agent.id)!.failed} · 返工派单 {roleStats.get(agent.id)!.rework_dispatches} ·
-                        遗留 {roleStats.get(agent.id)!.open_findings} 项 · 平均 {roleStats.get(agent.id)!.average_ms} ms
+                        近期建站 {roleStats.get(agent.id)!.runs} 次 · 活跃 {roleStats.get(agent.id)!.passed} · 跳过{" "}
+                        {roleStats.get(agent.id)!.skipped} · 失败 {roleStats.get(agent.id)!.failed} · LLM{" "}
+                        {roleStats.get(agent.id)!.llm_calls ?? 0} 次 · 返工派单{" "}
+                        {roleStats.get(agent.id)!.rework_dispatches} · 遗留 {roleStats.get(agent.id)!.open_findings} 项 ·
+                        平均 {roleStats.get(agent.id)!.average_ms} ms
                       </div>
                     ) : null}
                   </div>

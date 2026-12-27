@@ -1,8 +1,10 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import {
   EnterpriseDossierSchema,
+  InquiryStatusEnum,
   MaterialsDraftSchema,
   type AdminDashboardSummary,
   type BlueprintClonePreview,
@@ -10,13 +12,24 @@ import {
   type CreateSiteFromMaterialsInput,
   type EnterpriseDossier,
   type FaqDraftProposalItem,
+  type InquiryCrmCounts,
+  type InquiryLineItem,
+  type InquiryProductContext,
+  type InquiryStatus,
+  type InquiryToFaqRequest,
+  type InquiryUpdateRequest,
+  type MaintenanceAction,
+  type MaintenanceBrokenLinkItem,
   type MaintenanceExecutionSummary,
+  type MaintenanceHreflangItem,
+  type MaintenanceRedirectItem,
   type SessionProfile,
   type SiteInquiryCollection,
   type SiteInquiryItem,
   type SiteProductsPayload,
   type SiteSupplementPayload,
   type TenantSiteItem,
+  type WebDesignArchitecture,
   type WorkspaceSyncResult,
 } from "@siteforge/contracts";
 import { meteredCrawl, type CrawlAccess } from "./metered-crawl";
@@ -31,6 +44,7 @@ import {
 import {
   SiteGeneratorEngine,
   inspectCustomizedSiteFiles,
+  readWorkspaceArticles,
   resolveTenantWorkspacePaths,
   readWorkspaceBlueprint,
   type TenantWorkspacePaths,
@@ -43,9 +57,55 @@ import { claimMaterialUpload, inspectMaterialUpload, inspectQueuedUpload } from 
 import { archiveMaterialIntakeToWorkspace } from "./material-intake-workspace";
 import { enrichDossierWithMaterialMedia } from "./material-media";
 import { readStoredSkillQuality } from "./site-designer-skill";
+import { writeJson } from "./build-files";
 import type { BuildControl } from "./build-journal";
+import { republishLiveContentRelease } from "./content-release";
 import { deployment, pinLiveVersion } from "./release-store";
+import { countSiteSeoFixableProposals } from "./seo-self-optimizer";
 import { readSiteBuildRun, runSiteBuild } from "./site-build-orchestrator";
+import { assertSiteSlug, withSiteJobLock } from "./site-job-lock";
+import { architectWebDesignWithTelemetry } from "./web-designer-agent";
+
+const maintenanceActorStorage = new AsyncLocalStorage<string>();
+
+/** 在异步调用链内传递当前维护操作者账号，保持旧版函数参数签名向后兼容。 */
+export function runWithMaintenanceActor<T>(
+  actor: string,
+  fn: () => Promise<T>
+): Promise<T> {
+  return maintenanceActorStorage.run(actor, fn);
+}
+
+/** 获取当前维护操作者标识（优先显式参数，其次异步上下文，最后回退 system）。 */
+function resolveMaintenanceActor(actor?: string): string {
+  return actor?.trim() || maintenanceActorStorage.getStore() || "system";
+}
+
+interface InquiryCrmEntry {
+  status: InquiryStatus;
+  notes?: string;
+  owner?: string;
+  updated_at: string;
+  updated_by: string;
+  linked_faq_draft_id?: string;
+}
+
+type InquiryCrmStateMap = Record<string, InquiryCrmEntry>;
+
+interface StoredFaqProposalRecord {
+  productSlug: string;
+  status: FaqDraftProposalItem["status"];
+  groundedSourceRefs: string[];
+  proposedFaq: {
+    question: Record<string, string>;
+    answer: Record<string, string>;
+  };
+  source?: FaqDraftProposalItem["source"];
+  inquiry_id?: string;
+  edited?: boolean;
+  rejected_at?: string;
+  rejected_reason?: string;
+}
 
 /** 读取指定站点工作区 dossier/dossier.json 中的企业单一事实源档案。 */
 export function loadTenantDossier(slug: string): EnterpriseDossier {
@@ -59,38 +119,260 @@ export function loadTenantDossier(slug: string): EnterpriseDossier {
   );
 }
 
-/** 读取指定站点工作区 dossier/inquiries/inquiries.jsonl 中的全部询盘记录。 */
+/** 安全读取非空修剪字符串字段。 */
+function readTrimmedString(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+/** 解析单条询盘记录中的多型号 BOM 询价篮明细数组。 */
+function parseInquiryLineItems(raw: unknown): InquiryLineItem[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const items: InquiryLineItem[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+    const obj = entry as Record<string, unknown>;
+    const productName =
+      readTrimmedString(obj.productName) || readTrimmedString(obj.product_name);
+    if (!productName) continue;
+    const slug = readTrimmedString(obj.slug);
+    const sku = readTrimmedString(obj.sku);
+    const quantity =
+      typeof obj.quantity === "number" && Number.isFinite(obj.quantity)
+        ? String(obj.quantity)
+        : readTrimmedString(obj.quantity);
+    const specifications = readTrimmedString(obj.specifications);
+    const sourcePage =
+      readTrimmedString(obj.sourcePage) || readTrimmedString(obj.source_page);
+    items.push({
+      product_name: productName,
+      ...(slug ? { slug } : {}),
+      ...(sku ? { sku } : {}),
+      ...(quantity ? { quantity } : {}),
+      ...(specifications ? { specifications } : {}),
+      ...(sourcePage ? { source_page: sourcePage } : {}),
+    });
+  }
+  return items.length > 0 ? items : undefined;
+}
+
+/** 为无显式 ID 的历史询盘行计算确定性去重标识。 */
+function buildLegacyInquiryId(slug: string, obj: Record<string, unknown>): string {
+  const digestHex = createHash("sha256")
+    .update(
+      JSON.stringify([
+        slug,
+        obj.receivedAt ?? "",
+        obj.email ?? "",
+        obj.fullName ?? "",
+        obj.phone ?? "",
+        obj.requirements ?? "",
+        obj.productName ?? "",
+        obj.sku ?? "",
+        obj.specifications ?? "",
+        obj.sourcePage ?? "",
+        obj.requestType ?? "",
+        obj.quantity ?? "",
+        obj.lineItems ?? null,
+      ])
+    )
+    .digest("hex")
+    .slice(0, 16);
+  return `${slug}-inq-${digestHex}`;
+}
+
+/** 获取指定站点的询盘 CRM 侧栏状态文件路径。 */
+function inquiryCrmStatePath(slug: string): string {
+  const paths = resolveTenantWorkspacePaths(resolveWorkspaceRoot(), slug);
+  return join(paths.inquiriesDir, "crm-state.json");
+}
+
+/** 安全读取站点询盘 CRM 跟进状态映射，文件缺失或损坏时平稳降级为空对象。 */
+function readInquiryCrmState(slug: string): InquiryCrmStateMap {
+  const file = inquiryCrmStatePath(slug);
+  if (!existsSync(file)) return {};
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(file, "utf-8"));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return {};
+    }
+    const result: InquiryCrmStateMap = {};
+    for (const [id, rawEntry] of Object.entries(
+      parsed as Record<string, unknown>
+    )) {
+      if (!rawEntry || typeof rawEntry !== "object" || Array.isArray(rawEntry)) {
+        continue;
+      }
+      const entry = rawEntry as Record<string, unknown>;
+      const parsedStatus = InquiryStatusEnum.safeParse(entry.status);
+      const status: InquiryStatus = parsedStatus.success
+        ? parsedStatus.data
+        : "new";
+      const notes = readTrimmedString(entry.notes);
+      const owner = readTrimmedString(entry.owner);
+      const updatedAt = readTrimmedString(entry.updated_at);
+      const updatedBy = readTrimmedString(entry.updated_by);
+      const linkedFaqDraftId = readTrimmedString(entry.linked_faq_draft_id);
+      result[id] = {
+        status,
+        ...(notes ? { notes } : {}),
+        ...(owner ? { owner } : {}),
+        updated_at: updatedAt || new Date(0).toISOString(),
+        updated_by: updatedBy || "system",
+        ...(linkedFaqDraftId ? { linked_faq_draft_id: linkedFaqDraftId } : {}),
+      };
+    }
+    return result;
+  } catch (error) {
+    console.warn(
+      `[admin-service] 站点 "${slug}" 询盘 crm-state.json 解析异常，已降级为空:`,
+      error instanceof Error ? error.message : String(error)
+    );
+    return {};
+  }
+}
+
+/** 原子持久化站点询盘 CRM 跟进状态映射。 */
+function writeInquiryCrmState(slug: string, state: InquiryCrmStateMap): void {
+  writeJson(inquiryCrmStatePath(slug), state);
+}
+
+/** 读取并合并工作区与历史数据目录下的全部询盘 JSONL 记录，自动去重并跳过损坏行。 */
 function readRawInquiries(slug: string): SiteInquiryItem[] {
   const root = resolveWorkspaceRoot();
   const paths = resolveTenantWorkspacePaths(root, slug);
-  const candidates = [
+  const rawCandidates = [
     paths.inquiriesFile,
     join(root, "apps", "platform", "data", "inquiries", `${slug}.jsonl`),
     join(process.cwd(), "data", "inquiries", `${slug}.jsonl`),
   ];
-  for (const file of candidates) {
-    if (!existsSync(file)) continue;
-    const lines = readFileSync(file, "utf-8")
+  const seenFiles = new Set<string>();
+  const uniqueFiles: string[] = [];
+  for (const file of rawCandidates) {
+    const resolved = resolve(file);
+    if (seenFiles.has(resolved)) continue;
+    seenFiles.add(resolved);
+    if (existsSync(resolved)) uniqueFiles.push(resolved);
+  }
+
+  const byId = new Map<string, SiteInquiryItem>();
+  for (const file of uniqueFiles) {
+    let content: string;
+    try {
+      content = readFileSync(file, "utf-8");
+    } catch {
+      continue;
+    }
+    const lines = content
       .split(/\r?\n/)
       .map((l) => l.trim())
       .filter(Boolean);
-    return lines
-      .map((line, index) => {
-        const parsed = JSON.parse(line) as Record<string, string>;
-        return {
-          id: `${slug}-inq-${index + 1}`,
-          tenant_id: parsed.tenantId || slug,
-          locale: parsed.locale || "en",
-          full_name: parsed.fullName || "-",
-          email: parsed.email || "",
-          phone: parsed.phone || "",
-          requirements: [parsed.productName, parsed.sku, parsed.specifications, parsed.sourcePage, parsed.requirements].filter(Boolean).join("\n"),
-          received_at: parsed.receivedAt || new Date(0).toISOString(),
-        };
-      })
-      .reverse();
+    let malformedCount = 0;
+
+    for (const line of lines) {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(line);
+      } catch {
+        malformedCount += 1;
+        continue;
+      }
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        malformedCount += 1;
+        continue;
+      }
+      const obj = parsed as Record<string, unknown>;
+      const explicitId = readTrimmedString(obj.id);
+      const id = explicitId || buildLegacyInquiryId(slug, obj);
+      if (byId.has(id)) continue;
+
+      const productName = readTrimmedString(obj.productName);
+      const sku = readTrimmedString(obj.sku);
+      const specifications = readTrimmedString(obj.specifications);
+      const sourcePage = readTrimmedString(obj.sourcePage);
+      const productContext: InquiryProductContext | undefined =
+        productName || sku || specifications || sourcePage
+          ? {
+              ...(productName ? { product_name: productName } : {}),
+              ...(sku ? { sku } : {}),
+              ...(specifications ? { specifications } : {}),
+              ...(sourcePage ? { source_page: sourcePage } : {}),
+            }
+          : undefined;
+
+      const lineItems = parseInquiryLineItems(obj.lineItems);
+      const requestType = readTrimmedString(obj.requestType);
+      const quantity =
+        typeof obj.quantity === "number" && Number.isFinite(obj.quantity)
+          ? String(obj.quantity)
+          : readTrimmedString(obj.quantity);
+      const rawRequirements = readTrimmedString(obj.requirements);
+      const fallbackRequirements =
+        rawRequirements ||
+        [
+          productName,
+          sku ? `SKU: ${sku}` : "",
+          specifications,
+          lineItems
+            ?.map((item) =>
+              [item.product_name, item.sku, item.quantity ? `x${item.quantity}` : ""]
+                .filter(Boolean)
+                .join(" ")
+            )
+            .join("; "),
+        ]
+          .filter(Boolean)
+          .join("\n");
+
+      byId.set(id, {
+        id,
+        tenant_id: readTrimmedString(obj.tenantId) || slug,
+        locale: readTrimmedString(obj.locale) || "en",
+        full_name: readTrimmedString(obj.fullName) || "-",
+        email: readTrimmedString(obj.email),
+        phone: readTrimmedString(obj.phone),
+        requirements: fallbackRequirements,
+        received_at: readTrimmedString(obj.receivedAt) || new Date(0).toISOString(),
+        ...(productContext ? { product_context: productContext } : {}),
+        ...(lineItems ? { line_items: lineItems } : {}),
+        ...(requestType ? { request_type: requestType } : {}),
+        ...(quantity ? { quantity } : {}),
+      });
+    }
+
+    if (malformedCount > 0) {
+      console.warn(
+        `[admin-service] 站点 "${slug}" 询盘日志跳过 ${malformedCount} 条格式损坏记录`
+      );
+    }
   }
-  return [];
+
+  return Array.from(byId.values()).sort((a, b) => {
+    const timeA = Date.parse(a.received_at);
+    const timeB = Date.parse(b.received_at);
+    const validA = Number.isFinite(timeA) ? timeA : 0;
+    const validB = Number.isFinite(timeB) ? timeB : 0;
+    return validB - validA;
+  });
+}
+
+/** 读取合并 CRM 侧栏状态后的站点询盘完整列表。 */
+function readSiteInquiriesWithCrm(slug: string): SiteInquiryItem[] {
+  const raw = readRawInquiries(slug);
+  const crm = readInquiryCrmState(slug);
+  return raw.map((item) => {
+    const state = crm[item.id];
+    return {
+      ...item,
+      status: state?.status ?? "new",
+      ...(state?.notes ? { notes: state.notes } : {}),
+      ...(state?.owner ? { owner: state.owner } : {}),
+      ...(state?.updated_at ? { updated_at: state.updated_at } : {}),
+      ...(state?.updated_by ? { updated_by: state.updated_by } : {}),
+      ...(state?.linked_faq_draft_id
+        ? { linked_faq_draft_id: state.linked_faq_draft_id }
+        : {}),
+    };
+  });
 }
 
 const SUPPLEMENT_JSON = "supplement.json";
@@ -173,32 +455,111 @@ export async function readBlueprint(slug: string) {
   });
 }
 
-/** 读取草稿并兼容历史上未保存 ID 的文件。 */
-function readFaqDraftProposals(slug: string): FaqDraftProposalItem[] {
-  const root = resolveWorkspaceRoot();
-  const draftPath = resolveTenantWorkspacePaths(root, slug).draftProposalsFile;
+/** 校验磁盘中的单条 FAQ 草案记录是否结构完整。 */
+function isStoredFaqProposalRecord(
+  value: unknown
+): value is StoredFaqProposalRecord {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const item = value as Record<string, unknown>;
+  if (typeof item.productSlug !== "string" || !item.productSlug.trim()) {
+    return false;
+  }
+  if (
+    item.status !== "draft_pending_review" &&
+    item.status !== "approved" &&
+    item.status !== "rejected"
+  ) {
+    return false;
+  }
+  if (!Array.isArray(item.groundedSourceRefs)) return false;
+  const faq = item.proposedFaq;
+  if (!faq || typeof faq !== "object" || Array.isArray(faq)) return false;
+  const faqObj = faq as Record<string, unknown>;
+  if (
+    !faqObj.question ||
+    typeof faqObj.question !== "object" ||
+    Array.isArray(faqObj.question) ||
+    !faqObj.answer ||
+    typeof faqObj.answer !== "object" ||
+    Array.isArray(faqObj.answer)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/** 安全读取磁盘中原始 FAQ 草案数组，文件损坏时平稳降级为空数组。 */
+function readRawFaqProposals(slug: string): StoredFaqProposalRecord[] {
+  const draftPath = resolveTenantWorkspacePaths(
+    resolveWorkspaceRoot(),
+    slug
+  ).draftProposalsFile;
   if (!existsSync(draftPath)) return [];
   try {
-    const parsed = JSON.parse(readFileSync(draftPath, "utf-8")) as {
-      proposals?: FaqDraftProposalItem[];
-    };
-    const dossier = loadTenantDossier(slug);
-    return (parsed.proposals ?? []).map((item) => ({
+    const parsed: unknown = JSON.parse(readFileSync(draftPath, "utf-8"));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return [];
+    }
+    const raw = (parsed as { proposals?: unknown }).proposals;
+    if (!Array.isArray(raw)) return [];
+    return raw.filter(isStoredFaqProposalRecord);
+  } catch (error) {
+    console.warn(
+      `[admin-service] 站点 "${slug}" flywheel-faq-proposals.json 解析异常，已降级为空:`,
+      error instanceof Error ? error.message : String(error)
+    );
+    return [];
+  }
+}
+
+/** 原子持久化 FAQ 草案文件。 */
+function writeRawFaqProposals(
+  slug: string,
+  proposals: StoredFaqProposalRecord[]
+): void {
+  const paths = resolveTenantWorkspacePaths(resolveWorkspaceRoot(), slug);
+  mkdirSync(paths.draftsDir, { recursive: true });
+  writeJson(paths.draftProposalsFile, {
+    generatedAt: new Date().toISOString(),
+    policy: "draft-pr-review",
+    proposals,
+  });
+}
+
+/** 计算单条 FAQ 草案与当前站点档案绑定的确定性标识。 */
+function computeFaqProposalId(
+  slug: string,
+  item: StoredFaqProposalRecord,
+  dossier: EnterpriseDossier
+): string {
+  return revision([
+    slug,
+    item.productSlug,
+    item.proposedFaq,
+    item.groundedSourceRefs,
+    dossier,
+  ]);
+}
+
+/** 读取草稿并兼容历史上未保存 ID 的文件。 */
+function readFaqDraftProposals(
+  slug: string,
+  preloadedDossier?: EnterpriseDossier
+): FaqDraftProposalItem[] {
+  const raw = readRawFaqProposals(slug);
+  if (raw.length === 0) return [];
+  try {
+    const dossier = preloadedDossier ?? loadTenantDossier(slug);
+    return raw.map((item) => ({
       ...item,
-      id: revision([
-        slug,
-        item.productSlug,
-        item.proposedFaq,
-        item.groundedSourceRefs,
-        dossier,
-      ]),
+      id: computeFaqProposalId(slug, item, dossier),
     }));
   } catch {
     return [];
   }
 }
 
-/** 按当前登录账号的租户授权过滤可见站点列表并汇总双分区工作区状态。 */
+/** 按当前登录账号的租户授权过滤可见站点列表，单站数据损坏时自动故障隔离降级展示。 */
 export async function listAuthorizedSites(
   session: SessionProfile
 ): Promise<TenantSiteItem[]> {
@@ -212,75 +573,160 @@ export async function listAuthorizedSites(
 
   const items: TenantSiteItem[] = [];
   for (const slug of allowedIds) {
-    const site = await loadCompiledTenantSite(slug);
-    if (!site) continue;
-    const dossier = loadTenantDossier(slug);
     const paths = resolveTenantWorkspacePaths(root, slug);
-    const audit = auditor.auditCompiledSite(site);
-    const inquiries = readRawInquiries(slug);
-    const standaloneReady = existsSync(join(paths.siteDir, "package.json"));
-    const customizedCount = standaloneReady
-      ? inspectCustomizedSiteFiles(paths.siteDir).length
-      : 0;
-    const supplement = readStoredSupplement(paths);
-    const skillQuality = readStoredSkillQuality(paths.artifactsDir);
-    const buildRun = readSiteBuildRun(root, slug);
-    const published = deployment(paths);
+    try {
+      const site = await loadCompiledTenantSite(slug);
+      if (!site) {
+        if (!existsSync(paths.dossierFile)) continue;
+        throw new Error("编译站点清单缺失");
+      }
+      const dossier = loadTenantDossier(slug);
+      const audit = auditor.auditCompiledSite(site);
+      const inquiries = readSiteInquiriesWithCrm(slug);
+      const newInquiriesCount = inquiries.filter(
+        (item) => (item.status ?? "new") === "new"
+      ).length;
+      const pendingFaqDraftsCount = readFaqDraftProposals(slug, dossier).filter(
+        (d) => d.status === "draft_pending_review"
+      ).length;
+      const seoBlockersCount = audit.confirmedBlockers.length;
+      const articles = readWorkspaceArticles(root, slug);
+      const publishedArticlesCount = articles.filter(
+        (article) => article.status === "published"
+      ).length;
+      const seoFixableCount = countSiteSeoFixableProposals(slug, {
+        root,
+        site,
+        dossier,
+        audit,
+        articles,
+      });
+      const standaloneReady = existsSync(join(paths.siteDir, "package.json"));
+      const customizedCount = standaloneReady
+        ? inspectCustomizedSiteFiles(paths.siteDir).length
+        : 0;
+      const supplement = readStoredSupplement(paths);
+      const skillQuality = readStoredSkillQuality(paths.artifactsDir);
+      const buildRun = readSiteBuildRun(root, slug);
+      const published = deployment(paths);
 
-    items.push({
-      slug,
-      name:
-        site.brandName.zh ??
-        site.brandName[site.defaultLocale] ??
-        dossier.legalName,
-      legal_name: dossier.legalName,
-      domain: site.domain,
-      preview_url: `/sites/${slug}/${site.defaultLocale}`,
-      locales: site.locales,
-      default_locale: site.defaultLocale,
-      status: existsSync(paths.siteCompiledJsonFile) ? "compiled" : "draft",
-      delivery_mode: standaloneReady ? "dual-ready" : "fleet-hosted",
-      workspace_dir: `workspaces/${slug}`,
-      customized_files_count: customizedCount,
-      pages_count: site.pages.length,
-      products_count: dossier.products.length,
-      inquiries_count: inquiries.length,
-      geo_score: audit.overallScore,
-      updated_at: site.generatedAt,
-      ...(supplement
-        ? { pending_facts: supplement.gaps.map((gap) => gap.label) }
-        : {}),
-      ...(skillQuality ? { skill_quality: skillQuality } : {}),
-      published: published ? !!published.active : existsSync(paths.siteCompiledJsonFile),
-      ...(buildRun?.candidate_hash && buildRun.run_id !== published?.active?.id ? { candidate_id: buildRun.run_id } : {}),
-      ...(buildRun ? { build_outcome: buildRun.outcome } : {}),
-    });
+      items.push({
+        slug,
+        name:
+          site.brandName.zh ??
+          site.brandName[site.defaultLocale] ??
+          dossier.legalName,
+        legal_name: dossier.legalName,
+        domain: site.domain,
+        preview_url: `/sites/${slug}/${site.defaultLocale}`,
+        locales: site.locales,
+        default_locale: site.defaultLocale,
+        status: existsSync(paths.siteCompiledJsonFile) ? "compiled" : "draft",
+        delivery_mode: standaloneReady ? "dual-ready" : "fleet-hosted",
+        workspace_dir: `workspaces/${slug}`,
+        customized_files_count: customizedCount,
+        pages_count: site.pages.length,
+        products_count: dossier.products.length,
+        inquiries_count: inquiries.length,
+        geo_score: audit.overallScore,
+        updated_at: site.generatedAt,
+        new_inquiries_count: newInquiriesCount,
+        pending_faq_drafts_count: pendingFaqDraftsCount,
+        seo_blockers_count: seoBlockersCount,
+        published_articles_count: publishedArticlesCount,
+        seo_fixable_count: seoFixableCount,
+        ...(supplement
+          ? { pending_facts: supplement.gaps.map((gap) => gap.label) }
+          : {}),
+        ...(skillQuality ? { skill_quality: skillQuality } : {}),
+        published: published
+          ? !!published.active
+          : existsSync(paths.siteCompiledJsonFile),
+        ...(buildRun?.candidate_hash &&
+        buildRun.run_id !== published?.active?.id &&
+        !published?.events.some(
+          (ev) => ev.action === "publish" && ev.id === buildRun.run_id
+        )
+          ? { candidate_id: buildRun.run_id }
+          : {}),
+        ...(buildRun ? { build_outcome: buildRun.outcome } : {}),
+      });
+    } catch (error) {
+      console.error(
+        `[admin-service] 站点 "${slug}" 汇总加载异常，已触发单站降级:`,
+        error instanceof Error ? error.message : String(error)
+      );
+      items.push({
+        slug,
+        name: slug,
+        legal_name: slug,
+        domain: "",
+        preview_url: `/sites/${slug}`,
+        locales: [],
+        default_locale: "en",
+        status: "draft",
+        delivery_mode: "fleet-hosted",
+        workspace_dir: `workspaces/${slug}`,
+        customized_files_count: 0,
+        pages_count: 0,
+        products_count: 0,
+        inquiries_count: 0,
+        geo_score: 0,
+        updated_at: new Date(0).toISOString(),
+        published: false,
+        new_inquiries_count: 0,
+        pending_faq_drafts_count: 0,
+        seo_blockers_count: 0,
+        published_articles_count: 0,
+        seo_fixable_count: 0,
+        degraded: true,
+        degraded_reason: "站点工作区数据损坏或发布记录异常，请前往排查",
+      });
+    }
   }
   return items;
 }
 
-/** 构建当前账号授权范围内的管理总览统计数据。 */
+/** 构建当前账号授权范围内的管理总览统计数据与待办聚合指标。 */
 export async function buildAdminDashboard(
   session: SessionProfile
 ): Promise<AdminDashboardSummary> {
   const sites = await listAuthorizedSites(session);
+  const healthySites = sites.filter((s) => !s.degraded);
   const pagesTotal = sites.reduce((sum, s) => sum + s.pages_count, 0);
   const productsTotal = sites.reduce((sum, s) => sum + s.products_count, 0);
   const inquiriesTotal = sites.reduce((sum, s) => sum + s.inquiries_count, 0);
-  const avgGeo =
-    sites.length > 0
-      ? Math.round(
-          sites.reduce((sum, s) => sum + s.geo_score, 0) / sites.length
-        )
-      : 0;
-  const pendingDrafts = sites.reduce(
-    (sum, s) =>
-      sum +
-      readFaqDraftProposals(s.slug).filter(
-        (d) => d.status === "draft_pending_review"
-      ).length,
+  const newInquiriesTotal = sites.reduce(
+    (sum, s) => sum + (s.new_inquiries_count ?? 0),
     0
   );
+  const pendingDraftsTotal = sites.reduce(
+    (sum, s) => sum + (s.pending_faq_drafts_count ?? 0),
+    0
+  );
+  const seoBlockersTotal = sites.reduce(
+    (sum, s) => sum + (s.seo_blockers_count ?? 0),
+    0
+  );
+  const publishedArticlesTotal = sites.reduce(
+    (sum, s) => sum + (s.published_articles_count ?? 0),
+    0
+  );
+  const seoFixableTotal = sites.reduce(
+    (sum, s) => sum + (s.seo_fixable_count ?? 0),
+    0
+  );
+  const unpublishedCandidatesTotal = healthySites.filter((s) =>
+    Boolean(s.candidate_id)
+  ).length;
+  const degradedSites = sites.filter((s) => s.degraded).map((s) => s.slug);
+  const avgGeo =
+    healthySites.length > 0
+      ? Math.round(
+          healthySites.reduce((sum, s) => sum + s.geo_score, 0) /
+            healthySites.length
+        )
+      : 0;
 
   return {
     sites_total: sites.length,
@@ -288,10 +734,20 @@ export async function buildAdminDashboard(
     products_total: productsTotal,
     inquiries_total: inquiriesTotal,
     average_geo_score: avgGeo,
-    pending_faq_drafts: pendingDrafts,
+    pending_faq_drafts: pendingDraftsTotal,
+    new_inquiries_total: newInquiriesTotal,
+    pending_faq_drafts_total: pendingDraftsTotal,
+    seo_blockers_total: seoBlockersTotal,
+    published_articles_total: publishedArticlesTotal,
+    seo_fixable_total: seoFixableTotal,
+    unpublished_candidates_total: unpublishedCandidatesTotal,
+    degraded_sites: degradedSites,
     sites,
   };
 }
+
+/** 管理总览聚合查询别名。 */
+export const getAdminDashboardSummary = buildAdminDashboard;
 
 /** 参考页记录仅保留公开路径，避免查询参数或片段写入租户档案。 */
 function referencePath(url: string): string {
@@ -423,19 +879,23 @@ export async function createAndProvisionSite(
     dossier,
     access, control,
     referenceUrl: input.reference_url || undefined,
+    designBrief: input.design_brief,
+    designArchitecture: input.design_architecture,
     afterProvision: (paths) => {
       writeFileSync(paths.intakeFile, input.initial_specs_markdown, "utf8");
     },
   });
 }
 
-/** 抓取参考页（可选）、生成蓝图并交由建站总控按七类职责开通工作区，两种建站入口共用此流程。 */
+/** 呼叫首席网页设计师 Agent 构思异构蓝图（或采集参考页），并交由建站总控按七类职责开通工作区。 */
 async function provisionTenantSite(options: {
   control?: BuildControl;
   slug: string;
   dossier: EnterpriseDossier;
   access?: CrawlAccess;
   referenceUrl?: string;
+  designBrief?: string;
+  designArchitecture?: WebDesignArchitecture;
   designOverrides?: { primaryColor?: string; accentColor?: string };
   recordStylesheets?: boolean;
   pendingFacts?: string[];
@@ -462,7 +922,9 @@ async function provisionTenantSite(options: {
     dossier,
     pendingFacts: options.pendingFacts,
     designOverrides: options.designOverrides,
-    collectReference: async () => {
+    designBrief: options.designBrief,
+    designArchitecture: options.designArchitecture,
+    collectReference: async (ctx) => {
       let referenceHtml = "";
       let referenceCss: string[] = [];
       if (options.referenceUrl) {
@@ -491,16 +953,53 @@ async function provisionTenantSite(options: {
         baseTemplateId: "b2b-industrial-payload-v2",
         referenceCss: referenceCss.length ? referenceCss : undefined,
       });
+
+      if (!origin) {
+        if (options.designArchitecture) {
+          return {
+            blueprint,
+            architecture: options.designArchitecture,
+            skipped: false,
+            summary: `采纳设计师构思「${options.designArchitecture.concept_name}」（${options.designArchitecture.design_tokens.headerLayout ?? "default"} / ${options.designArchitecture.design_tokens.heroVariant}）`,
+            outputs: {
+              archetype: options.designArchitecture.archetype_id,
+              designer_engine: options.designArchitecture.engine,
+            },
+          };
+        }
+        const archResult = await architectWebDesignWithTelemetry({
+          dossier: ctx?.dossier ?? dossier,
+          mediaProfile: ctx?.mediaProfile,
+          slug,
+          design_brief: options.designBrief,
+          variation_index: 0,
+          primary_color: options.designOverrides?.primaryColor,
+          accent_color: options.designOverrides?.accentColor,
+        });
+        const architecture = archResult.architecture;
+        return {
+          blueprint,
+          architecture,
+          llmCalls: archResult.llmCalls,
+          llmEngine: archResult.engine,
+          llmRunId: archResult.runId,
+          skipped: false,
+          summary: `全站架构师构思「${architecture.concept_name}」（${architecture.design_tokens.headerLayout ?? "default"} / ${architecture.design_tokens.heroVariant}）`,
+          outputs: {
+            archetype: architecture.archetype_id,
+            designer_engine: architecture.engine,
+          },
+        };
+      }
+
       const overrides = options.designOverrides;
       if (overrides?.primaryColor) blueprint.designTokens.primaryColor = overrides.primaryColor;
       if (overrides?.accentColor) blueprint.designTokens.accentColor = overrides.accentColor;
       return {
         blueprint,
-        record: origin, skipped: !origin,
-        summary: origin
-          ? `采集参考页 ${origin.url}（${origin.engine ?? origin.mode}），外链样式 ${referenceCss.length} 份`
-          : "未提供参考页，使用平台基础模板",
-        outputs: origin ? { reference_mode: origin.mode, stylesheets: referenceCss.length } : {},
+        record: origin, skipped: false,
+        summary: `采集参考页 ${origin.url}（${origin.engine ?? origin.mode}），外链样式 ${referenceCss.length} 份`,
+        outputs: { reference_mode: origin.mode, stylesheets: referenceCss.length },
       };
     },
     preflight: () => {
@@ -591,6 +1090,8 @@ export async function createSiteFromMaterials(
     dossier,
     access, control,
     referenceUrl: input.reference_url || undefined,
+    designBrief: input.design_brief,
+    designArchitecture: input.design_architecture,
     designOverrides: input.design_overrides,
     recordStylesheets: true,
     pendingFacts: gaps.map((gap) => gap.label),
@@ -692,34 +1193,118 @@ export async function previewReferenceBlueprint(
   };
 }
 
-/** 查询指定租户站点的核验产品与量化技术规格。 */
+/** 查询指定租户站点的核验产品、目录分类与量化技术规格。 */
 export function getTenantProductsPayload(slug: string): SiteProductsPayload {
   const dossier = loadTenantDossier(slug);
   return {
     site_slug: dossier.tenantId,
     locales: dossier.locales,
+    default_locale: dossier.defaultLocale,
     certifications: dossier.trustSignals.certifications,
+    categories: dossier.categories.map((category) => ({
+      slug: category.slug,
+      names: category.names,
+    })),
     products: dossier.products,
   };
 }
 
-/** 分页与关键词检索指定站点的精确询盘记录。 */
-export function queryTenantInquiries(
-  slug: string,
-  params: { keyword?: string; page?: number; page_size?: number }
-): SiteInquiryCollection {
-  const all = readRawInquiries(slug);
-  const kw = (params.keyword ?? "").trim().toLowerCase();
-  const filtered = kw
-    ? all.filter((item) =>
-        `${item.full_name} ${item.email} ${item.phone} ${item.requirements}`
-          .toLowerCase()
-          .includes(kw)
-      )
-    : all;
+export interface SiteInquiriesFilterParams {
+  keyword?: string;
+  status?: string;
+  locale?: string;
+  page?: number;
+  page_size?: number;
+}
 
-  const page = Math.max(1, params.page ?? 1);
-  const pageSize = Math.min(100, Math.max(1, params.page_size ?? 15));
+/** 汇总全站询盘按 CRM 状态分布的计数。 */
+function summarizeInquiryCounts(items: SiteInquiryItem[]): InquiryCrmCounts {
+  const counts: InquiryCrmCounts = {
+    total: items.length,
+    new: 0,
+    contacted: 0,
+    quoted: 0,
+    won: 0,
+    archived: 0,
+    spam: 0,
+  };
+  for (const item of items) {
+    const status = item.status ?? "new";
+    counts[status] += 1;
+  }
+  return counts;
+}
+
+/** 按状态、语种与全文关键词过滤询盘列表，供列表分页与 CSV 导出共用。 */
+function filterSiteInquiries(
+  all: SiteInquiryItem[],
+  params: Omit<SiteInquiriesFilterParams, "page" | "page_size">
+): SiteInquiryItem[] {
+  const statusFilter = (params.status ?? "").trim();
+  const validStatus =
+    statusFilter && statusFilter !== "all"
+      ? InquiryStatusEnum.safeParse(statusFilter)
+      : null;
+  const localeFilter = (params.locale ?? "").trim();
+  const kw = (params.keyword ?? "").trim().toLowerCase();
+
+  return all.filter((item) => {
+    if (validStatus?.success && (item.status ?? "new") !== validStatus.data) {
+      return false;
+    }
+    if (localeFilter && localeFilter !== "all" && item.locale !== localeFilter) {
+      return false;
+    }
+    if (!kw) return true;
+    const bomText = (item.line_items ?? [])
+      .map((line) =>
+        [line.product_name, line.sku, line.specifications, line.quantity]
+          .filter(Boolean)
+          .join(" ")
+      )
+      .join(" ");
+    const haystack = [
+      item.full_name,
+      item.email,
+      item.phone,
+      item.requirements,
+      item.notes,
+      item.owner,
+      item.request_type,
+      item.quantity,
+      item.product_context?.product_name,
+      item.product_context?.sku,
+      item.product_context?.specifications,
+      item.product_context?.source_page,
+      bomText,
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+    return haystack.includes(kw);
+  });
+}
+
+/** 分页、多维筛选与 CRM 状态汇总查询指定站点的精确询盘记录。 */
+export function listSiteInquiries(
+  slug: string,
+  params: SiteInquiriesFilterParams = {}
+): SiteInquiryCollection {
+  const all = readSiteInquiriesWithCrm(slug);
+  const statusCounts = summarizeInquiryCounts(all);
+  const locales = Array.from(
+    new Set(all.map((item) => item.locale).filter(Boolean))
+  ).sort();
+  const filtered = filterSiteInquiries(all, params);
+
+  const page =
+    typeof params.page === "number" && Number.isFinite(params.page)
+      ? Math.max(1, Math.trunc(params.page))
+      : 1;
+  const pageSize =
+    typeof params.page_size === "number" && Number.isFinite(params.page_size)
+      ? Math.min(100, Math.max(1, Math.trunc(params.page_size)))
+      : 15;
   const start = (page - 1) * pageSize;
 
   return {
@@ -727,13 +1312,411 @@ export function queryTenantInquiries(
     total: filtered.length,
     page,
     page_size: pageSize,
+    status_counts: statusCounts,
+    locales,
   };
+}
+
+/** 兼容旧版调用名称的询盘查询入口。 */
+export const queryTenantInquiries = listSiteInquiries;
+
+/** 更新单条询盘的 CRM 跟进状态、备注或负责人并原子持久化至侧栏文件。 */
+export function updateSiteInquiryCrm(
+  slug: string,
+  session: SessionProfile,
+  input: InquiryUpdateRequest
+): SiteInquiryItem {
+  assertSiteSlug(slug);
+  const existingItem = readRawInquiries(slug).find((item) => item.id === input.id);
+  if (!existingItem) {
+    throw new AdminHttpError(404, "未找到对应的询盘记录");
+  }
+
+  const state = readInquiryCrmState(slug);
+  const prev = state[input.id];
+  const nextNotes =
+    input.notes !== undefined ? input.notes.trim() : prev?.notes;
+  const nextOwner =
+    input.owner !== undefined ? input.owner.trim() : prev?.owner;
+
+  const updatedEntry: InquiryCrmEntry = {
+    status: input.status ?? prev?.status ?? "new",
+    ...(nextNotes ? { notes: nextNotes } : {}),
+    ...(nextOwner ? { owner: nextOwner } : {}),
+    updated_at: new Date().toISOString(),
+    updated_by: session.username,
+    ...(prev?.linked_faq_draft_id
+      ? { linked_faq_draft_id: prev.linked_faq_draft_id }
+      : {}),
+  };
+  state[input.id] = updatedEntry;
+  writeInquiryCrmState(slug, state);
+
+  return {
+    ...existingItem,
+    status: updatedEntry.status,
+    ...(updatedEntry.notes ? { notes: updatedEntry.notes } : {}),
+    ...(updatedEntry.owner ? { owner: updatedEntry.owner } : {}),
+    updated_at: updatedEntry.updated_at,
+    updated_by: updatedEntry.updated_by,
+    ...(updatedEntry.linked_faq_draft_id
+      ? { linked_faq_draft_id: updatedEntry.linked_faq_draft_id }
+      : {}),
+  };
+}
+
+/** 根据询盘上下文自动匹配或显式定位要关联的产品档案条目。 */
+function resolveTargetProductForInquiry(
+  dossier: EnterpriseDossier,
+  inquiry: SiteInquiryItem,
+  requestedSlug?: string
+): EnterpriseDossier["products"][number] {
+  if (dossier.products.length === 0) {
+    throw new AdminHttpError(422, "该站点尚未录入产品档案，无法生成产品 FAQ 草稿");
+  }
+  if (requestedSlug) {
+    const matched = dossier.products.find((p) => p.slug === requestedSlug);
+    if (!matched) {
+      throw new AdminHttpError(404, `未找到目标产品 "${requestedSlug}"`);
+    }
+    return matched;
+  }
+
+  const candidateSlugs = new Set<string>();
+  const candidateSkus = new Set<string>();
+  if (inquiry.product_context?.sku) {
+    candidateSkus.add(inquiry.product_context.sku.trim().toLowerCase());
+  }
+  const sourcePage = inquiry.product_context?.source_page;
+  if (sourcePage) {
+    const seg = sourcePage.split("/").filter(Boolean).pop();
+    if (seg) candidateSlugs.add(seg.toLowerCase());
+  }
+  for (const line of inquiry.line_items ?? []) {
+    if (line.slug) candidateSlugs.add(line.slug.trim().toLowerCase());
+    if (line.sku) candidateSkus.add(line.sku.trim().toLowerCase());
+  }
+
+  const byMatch = dossier.products.find(
+    (p) =>
+      candidateSlugs.has(p.slug.toLowerCase()) ||
+      (p.sku ? candidateSkus.has(p.sku.trim().toLowerCase()) : false)
+  );
+  return byMatch ?? dossier.products[0];
+}
+
+/** 结合买家询盘内容与产品核验事实，生成覆盖站点全部语种的待审 FAQ 草案并关联至询盘记录。 */
+export function convertInquiryToFaqDraft(
+  slug: string,
+  session: SessionProfile,
+  input: InquiryToFaqRequest
+): {
+  draft_id: string;
+  inquiry: SiteInquiryItem;
+  proposal: FaqDraftProposalItem;
+} {
+  assertSiteSlug(slug);
+  const dossier = loadTenantDossier(slug);
+  const inquiry = readSiteInquiriesWithCrm(slug).find(
+    (item) => item.id === input.id
+  );
+  if (!inquiry) {
+    throw new AdminHttpError(404, "未找到对应的询盘记录");
+  }
+
+  const product = resolveTargetProductForInquiry(
+    dossier,
+    inquiry,
+    input.product_slug
+  );
+  const buyerSnippet = inquiry.requirements
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120);
+
+  const productNameFor = (lang: string): string =>
+    product.names[lang]?.trim() ||
+    product.names[dossier.defaultLocale]?.trim() ||
+    product.names.en?.trim() ||
+    Object.values(product.names).find((v) => v.trim())?.trim() ||
+    product.slug;
+
+  const specSummaryFor = (lang: string): string => {
+    const isZh = lang === "zh" || lang.startsWith("zh-");
+    return product.specs
+      .slice(0, 6)
+      .map((spec) => {
+        const label =
+          spec.label[lang]?.trim() ||
+          spec.label[dossier.defaultLocale]?.trim() ||
+          spec.label.en?.trim() ||
+          spec.key;
+        return `${label}${isZh ? "：" : ": "}${spec.value}${spec.unit ? ` ${spec.unit}` : ""}`;
+      })
+      .join(isZh ? "；" : ", ");
+  };
+
+  const question: Record<string, string> = {};
+  const answer: Record<string, string> = {};
+  for (const lang of dossier.locales) {
+    const prodName = productNameFor(lang);
+    const specsText = specSummaryFor(lang);
+    const isZh = lang === "zh" || lang.startsWith("zh-");
+    const isVi = lang === "vi" || lang.startsWith("vi-");
+
+    const customQ = input.question?.[lang]?.trim();
+    const customA = input.answer?.[lang]?.trim();
+
+    if (customQ) {
+      question[lang] = customQ;
+    } else if (isZh) {
+      question[lang] = buyerSnippet
+        ? `关于 ${prodName} 的采购与技术咨询：${buyerSnippet}`
+        : `如何确认 ${prodName} 的适用规格与工程报价？`;
+    } else if (isVi) {
+      question[lang] = buyerSnippet
+        ? `Câu hỏi mua hàng về ${prodName}: ${buyerSnippet}`
+        : `Làm thế nào để xác nhận thông số và báo giá cho ${prodName}?`;
+    } else {
+      question[lang] = buyerSnippet
+        ? `Buyer question on ${prodName}: ${buyerSnippet}`
+        : `How can buyers confirm specifications and quotation details for ${prodName}?`;
+    }
+
+    if (customA) {
+      answer[lang] = customA;
+    } else if (isZh) {
+      answer[lang] = specsText
+        ? `${prodName} 核验参数包括：${specsText}。如需结合具体工况获取方案或报价，请联系 ${dossier.contact.email}。`
+        : `如需确认 ${prodName} 的详细规格与交付周期，请联系工程团队邮箱 ${dossier.contact.email}。`;
+    } else if (isVi) {
+      answer[lang] = specsText
+        ? `Thông số xác thực của ${prodName}: ${specsText}. Vui lòng liên hệ ${dossier.contact.email} để nhận báo giá chi tiết.`
+        : `Vui lòng liên hệ đội ngũ kỹ thuật qua ${dossier.contact.email} để xác nhận thông số và báo giá cho ${prodName}.`;
+    } else {
+      answer[lang] = specsText
+        ? `Verified specifications for ${prodName}: ${specsText}. Contact ${dossier.contact.email} with your project requirements for an engineering quotation.`
+        : `Please contact our engineering team at ${dossier.contact.email} to confirm specifications and quotation terms for ${prodName}.`;
+    }
+  }
+
+  const sourceRefs = Array.from(
+    new Set([
+      ...product.specs
+        .map((spec) => spec.verifiedSource.trim())
+        .filter(Boolean),
+      `inquiry:${inquiry.id}`,
+      "dossier.json#contact.email",
+    ])
+  );
+
+  const newRecord: StoredFaqProposalRecord = {
+    productSlug: product.slug,
+    status: "draft_pending_review",
+    source: "inquiry",
+    inquiry_id: inquiry.id,
+    groundedSourceRefs: sourceRefs,
+    proposedFaq: { question, answer },
+  };
+
+  const existing = readRawFaqProposals(slug);
+  const existingIdx = existing.findIndex(
+    (entry) =>
+      entry.status === "draft_pending_review" &&
+      entry.source === "inquiry" &&
+      entry.inquiry_id === inquiry.id &&
+      entry.productSlug === product.slug
+  );
+  if (existingIdx >= 0) {
+    existing[existingIdx] = newRecord;
+  } else {
+    existing.unshift(newRecord);
+  }
+  writeRawFaqProposals(slug, existing);
+
+  const draftId = computeFaqProposalId(slug, newRecord, dossier);
+  const crmState = readInquiryCrmState(slug);
+  const prev = crmState[inquiry.id];
+  const updatedEntry: InquiryCrmEntry = {
+    status: prev?.status ?? "new",
+    ...(prev?.notes ? { notes: prev.notes } : {}),
+    ...(prev?.owner ? { owner: prev.owner } : {}),
+    updated_at: new Date().toISOString(),
+    updated_by: session.username,
+    linked_faq_draft_id: draftId,
+  };
+  crmState[inquiry.id] = updatedEntry;
+  writeInquiryCrmState(slug, crmState);
+
+  return {
+    draft_id: draftId,
+    inquiry: {
+      ...inquiry,
+      status: updatedEntry.status,
+      updated_at: updatedEntry.updated_at,
+      updated_by: updatedEntry.updated_by,
+      linked_faq_draft_id: draftId,
+    },
+    proposal: {
+      ...newRecord,
+      id: draftId,
+    },
+  };
+}
+
+/** 对 CSV 单元格执行公式注入中和与标准转义，防止表格软件执行恶意公式。 */
+function escapeCsvCell(raw: string): string {
+  let value = raw.replace(/\r\n/g, "\n");
+  if (/^[=+\-@\t\r]/.test(value)) {
+    value = `'${value}`;
+  }
+  if (/[",\n\r]/.test(value)) {
+    return `"${value.replace(/"/g, '""')}"`;
+  }
+  return value;
+}
+
+/** 按筛选条件导出带 UTF-8 BOM 的站点询盘 CSV 文本。 */
+export function exportSiteInquiriesCsv(
+  slug: string,
+  params: Omit<SiteInquiriesFilterParams, "page" | "page_size"> = {}
+): string {
+  const rows = filterSiteInquiries(readSiteInquiriesWithCrm(slug), params);
+  const headers = [
+    "询盘ID",
+    "提交时间",
+    "状态",
+    "语种",
+    "联系人",
+    "邮箱",
+    "电话",
+    "询价类型",
+    "数量",
+    "关联产品",
+    "SKU",
+    "多型号BOM清单",
+    "采购需求说明",
+    "跟进负责人",
+    "跟进备注",
+    "关联FAQ草稿ID",
+  ];
+  const lines = [headers.map(escapeCsvCell).join(",")];
+  for (const item of rows) {
+    const bomSummary = (item.line_items ?? [])
+      .map((line) =>
+        [
+          line.product_name,
+          line.sku ? `SKU:${line.sku}` : "",
+          line.quantity ? `Qty:${line.quantity}` : "",
+          line.specifications ?? "",
+        ]
+          .filter(Boolean)
+          .join(" | ")
+      )
+      .join(" ; ");
+    const values = [
+      item.id,
+      item.received_at,
+      item.status ?? "new",
+      item.locale,
+      item.full_name,
+      item.email,
+      item.phone,
+      item.request_type ?? "",
+      item.quantity ?? "",
+      item.product_context?.product_name ?? "",
+      item.product_context?.sku ?? "",
+      bomSummary,
+      item.requirements,
+      item.owner ?? "",
+      item.notes ?? "",
+      item.linked_faq_draft_id ?? "",
+    ];
+    lines.push(values.map(escapeCsvCell).join(","));
+  }
+  return `\uFEFF${lines.join("\r\n")}\r\n`;
 }
 
 /** 保存的巡检仅代表运行时的档案与页面版本，不用于预测在线可用性。 */
 function snapshotPath(slug: string) {
   return resolveTenantWorkspacePaths(resolveWorkspaceRoot(), slug)
     .maintenanceSnapshotFile;
+}
+
+/** 将 SiteOne 输出的 Hreflang 异常字符串解析为结构化诊断明细。 */
+function parseBrokenHreflangItems(
+  entries: ReadonlyArray<string>
+): MaintenanceHreflangItem[] {
+  return entries.map((raw) => {
+    const arrowMatch = raw.match(
+      /^(\/\S*)\s+->\s+([^:\s]+):(\S+)\s+\((.+)\)$/
+    );
+    if (arrowMatch) {
+      return {
+        route: arrowMatch[1],
+        locale: arrowMatch[2],
+        target: arrowMatch[3],
+        detail: arrowMatch[4],
+      };
+    }
+    const biMatch = raw.match(/^(\/\S*)\s+<->\s+(\/\S*)\s+\((.+)\)$/);
+    if (biMatch) {
+      return {
+        route: biMatch[1],
+        target: biMatch[2],
+        detail: biMatch[3],
+      };
+    }
+    const singleMatch = raw.match(/^(\/\S*)\s+\((.+)\)$/);
+    if (singleMatch) {
+      return {
+        route: singleMatch[1],
+        detail: singleMatch[2],
+      };
+    }
+    return {
+      route: raw.split(/\s+/)[0] || "/",
+      detail: raw,
+    };
+  });
+}
+
+interface StoredMaintenanceSnapshot {
+  revision: string;
+  summary: Omit<MaintenanceExecutionSummary, "proposals">;
+}
+
+/** 安全读取上次保存的巡检快照文件，损坏时平稳返回 null 并提示重新巡检。 */
+function readSavedMaintenanceSnapshot(
+  slug: string
+): StoredMaintenanceSnapshot | null {
+  const file = snapshotPath(slug);
+  if (!existsSync(file)) return null;
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(file, "utf-8"));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return null;
+    }
+    const obj = parsed as Record<string, unknown>;
+    if (
+      typeof obj.revision !== "string" ||
+      !obj.summary ||
+      typeof obj.summary !== "object" ||
+      Array.isArray(obj.summary)
+    ) {
+      return null;
+    }
+    return {
+      revision: obj.revision,
+      summary: obj.summary as Omit<MaintenanceExecutionSummary, "proposals">,
+    };
+  } catch (error) {
+    console.warn(
+      `[admin-service] 站点 "${slug}" maintenance.json 解析异常，已按过期快照降级:`,
+      error instanceof Error ? error.message : String(error)
+    );
+    return null;
+  }
 }
 
 /** 查看巡检与待审草稿，无运行记录时仍可查看历史草稿。 */
@@ -745,12 +1728,7 @@ export async function getMaintenanceSnapshot(
   if (!existsSync(path) && !proposals.length) return null;
   const dossier = loadTenantDossier(slug);
   const site = await loadCompiledTenantSite(slug);
-  const saved = existsSync(path)
-    ? (JSON.parse(readFileSync(path, "utf8")) as {
-        revision: string;
-        summary: Omit<MaintenanceExecutionSummary, "proposals">;
-      })
-    : null;
+  const saved = readSavedMaintenanceSnapshot(slug);
   return {
     tenant_id: slug,
     executed_at: null,
@@ -772,9 +1750,10 @@ export async function getMaintenanceSnapshot(
   };
 }
 
-/** 执行站点清单巡检并保存当前版本的结果到 dossier/artifacts/。 */
-export async function executeSiteMaintenance(
-  slug: string
+/** 在已持锁或内部流程中执行站点巡检并保存可操作诊断明细至 dossier/artifacts/。 */
+async function runSiteMaintenanceUnlocked(
+  slug: string,
+  publishInfo?: { live_updated?: boolean; published_release_id?: string }
 ): Promise<MaintenanceExecutionSummary> {
   const root = resolveWorkspaceRoot();
   const dossier = loadTenantDossier(slug);
@@ -789,97 +1768,468 @@ export async function executeSiteMaintenance(
     tenantWorkspaceDir: paths.dossierDir,
   });
 
-  const summary = {
+  const brokenLinkItems: MaintenanceBrokenLinkItem[] = sweep.brokenLinks;
+  const brokenHreflangItems: MaintenanceHreflangItem[] = parseBrokenHreflangItems(
+    sweep.brokenHreflangPairs
+  );
+  const missingCanonicals: string[] = sweep.missingCanonicals;
+  const redirectSuggestions: MaintenanceRedirectItem[] =
+    sweep.autoGeneratedRedirects;
+
+  const summary: Omit<MaintenanceExecutionSummary, "proposals"> = {
     tenant_id: sweep.tenantId,
     executed_at: sweep.executedAt,
     scanned_pages: sweep.crawlSummary.scannedPages,
-    broken_links: sweep.crawlSummary.brokenLinks.length,
-    broken_hreflang_pairs: sweep.crawlSummary.brokenHreflangPairs.length,
+    broken_links: brokenLinkItems.length,
+    broken_hreflang_pairs: brokenHreflangItems.length,
     geo_score: sweep.geoAudit.overallScore,
     blockers_count: sweep.geoAudit.confirmedBlockers.length,
     drafted_faq_count: sweep.draftedFaqCount,
+    broken_link_items: brokenLinkItems,
+    broken_hreflang_items: brokenHreflangItems,
+    missing_canonicals: missingCanonicals,
+    redirect_suggestions: redirectSuggestions,
+    ...(publishInfo?.live_updated !== undefined
+      ? { live_updated: publishInfo.live_updated }
+      : {}),
+    ...(publishInfo?.published_release_id
+      ? { published_release_id: publishInfo.published_release_id }
+      : {}),
   };
+
   mkdirSync(paths.artifactsDir, { recursive: true });
-  writeFileSync(
-    snapshotPath(slug),
-    JSON.stringify({
-      revision: revision([dossier, { ...site, generatedAt: undefined }]),
-      summary,
-    }),
-    "utf8"
-  );
+  writeJson(snapshotPath(slug), {
+    revision: revision([dossier, { ...site, generatedAt: undefined }]),
+    summary,
+  });
+
   return {
     ...summary,
     locales: dossier.locales,
-    proposals: readFaqDraftProposals(slug),
+    snapshot_stale: false,
+    proposals: readFaqDraftProposals(slug, dossier),
   };
 }
 
-/** 审核通过单条 FAQ 草案，写回 dossier/dossier.json 并按受管哈希安全刷新工作区 site/。 */
+/** 持站点写锁执行清单巡检、死链/Hreflang 诊断并刷新待审 FAQ 草案。 */
+export async function executeSiteMaintenance(
+  slug: string,
+  actor?: string
+): Promise<MaintenanceExecutionSummary> {
+  return withSiteJobLock(
+    slug,
+    "facts",
+    resolveMaintenanceActor(actor),
+    () => runSiteMaintenanceUnlocked(slug)
+  );
+}
+
+/** 规范化单条 FAQ 问句以便跨语种去重比对。 */
+function normalizeFaqQuestion(value: unknown): string {
+  return typeof value === "string"
+    ? value.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ")
+    : "";
+}
+
+/** 按默认语种与全部启用语种检查问题是否重复，避免非英文站点出现 undefined === undefined 误判。 */
+function isDuplicateProductFaq(
+  existingFaqs: EnterpriseDossier["products"][number]["faqs"],
+  candidateQuestion: Record<string, string>,
+  defaultLocale: string,
+  locales: string[]
+): boolean {
+  const checkLocales = Array.from(new Set([defaultLocale, ...locales]));
+  return existingFaqs.some((faq) =>
+    checkLocales.some((lang) => {
+      const existingText = normalizeFaqQuestion(faq.question[lang]);
+      const candidateText = normalizeFaqQuestion(candidateQuestion[lang]);
+      return Boolean(
+        existingText && candidateText && existingText === candidateText
+      );
+    })
+  );
+}
+
+/** 写回更新后的企业档案并经统一内容热发布管线重编上线，保留已发布文章、基础构建血缘与回滚链路。 */
+async function applyApprovedFaqsAndRepublish(
+  slug: string,
+  dossier: EnterpriseDossier,
+  actor: string
+): Promise<{ live_updated: boolean; published_release_id?: string }> {
+  const root = resolveWorkspaceRoot();
+  const paths = resolveTenantWorkspacePaths(root, slug);
+  writeJson(paths.dossierFile, dossier);
+  const result = await republishLiveContentRelease(root, slug, {
+    kind: "faq",
+    actor,
+    summary: "审核通过 FAQ 飞轮草案并同步上线",
+  });
+  return {
+    live_updated: result.live_updated,
+    ...(result.published_release_id
+      ? { published_release_id: result.published_release_id }
+      : {}),
+  };
+}
+
+/** 合并人工编辑后的多语种问答与来源字段，返回待写入的草案快照。 */
+function applyFaqEdits(
+  target: StoredFaqProposalRecord,
+  options?: ApproveFaqProposalOptions
+): {
+  question: Record<string, string>;
+  answer: Record<string, string>;
+  groundedSourceRefs: string[];
+  edited: boolean;
+} {
+  const question: Record<string, string> = { ...target.proposedFaq.question };
+  const answer: Record<string, string> = { ...target.proposedFaq.answer };
+  let edited = Boolean(target.edited);
+
+  if (options?.question) {
+    for (const [lang, text] of Object.entries(options.question)) {
+      const trimmed = text.trim();
+      if (trimmed) {
+        if (question[lang]?.trim() !== trimmed) edited = true;
+        question[lang] = trimmed;
+      }
+    }
+  }
+  if (options?.answer) {
+    for (const [lang, text] of Object.entries(options.answer)) {
+      const trimmed = text.trim();
+      if (trimmed) {
+        if (answer[lang]?.trim() !== trimmed) edited = true;
+        answer[lang] = trimmed;
+      }
+    }
+  }
+  let groundedSourceRefs = [...target.groundedSourceRefs];
+  if (options?.source_ref !== undefined) {
+    const trimmedRef = options.source_ref.trim();
+    if (trimmedRef) {
+      if (groundedSourceRefs.join(", ") !== trimmedRef) edited = true;
+      groundedSourceRefs = [trimmedRef];
+    }
+  }
+
+  return { question, answer, groundedSourceRefs, edited };
+}
+
+export interface ApproveFaqProposalOptions {
+  question?: Record<string, string>;
+  answer?: Record<string, string>;
+  source_ref?: string;
+  actor?: string;
+}
+
+/** 审核通过单条 FAQ 草案（支持审批前编辑），写回档案、同步上线已发布站点并刷新巡检得分。 */
 export async function approveFaqProposal(
   slug: string,
-  draftId: string
+  draftId: string,
+  options?: ApproveFaqProposalOptions
 ): Promise<MaintenanceExecutionSummary> {
-  const root = resolveWorkspaceRoot();
-  const blueprint = await readBlueprint(slug);
-  const snapshot = await getMaintenanceSnapshot(slug);
-  if (!snapshot || snapshot.snapshot_stale)
-    throw new AdminHttpError(409, "请先重新巡检并核对最新草稿");
-  const proposals = readFaqDraftProposals(slug);
-  const index = proposals.findIndex((p) => p.id === draftId);
-  const target = proposals[index];
-  if (!target) {
-    throw new AdminHttpError(404, "未找到对应的 FAQ 草案条目");
-  }
+  const actor = resolveMaintenanceActor(options?.actor);
+  return withSiteJobLock(slug, "facts", actor, async () => {
+    const dossier = loadTenantDossier(slug);
+    const rawProposals = readRawFaqProposals(slug);
+    const index = rawProposals.findIndex(
+      (item) => computeFaqProposalId(slug, item, dossier) === draftId
+    );
+    const target = index >= 0 ? rawProposals[index] : undefined;
 
-  const dossier = loadTenantDossier(slug);
-  const product = dossier.products.find((p) => p.slug === target.productSlug);
-  if (!product || target.status !== "draft_pending_review") {
-    throw new AdminHttpError(409, "产品或草稿状态已变更");
-  }
-  if (
-    !target.groundedSourceRefs.some((ref) => ref.trim()) ||
-    dossier.locales.some(
-      (lang) =>
-        !target.proposedFaq.question[lang]?.trim() ||
-        !target.proposedFaq.answer[lang]?.trim()
-    )
-  ) {
-    throw new AdminHttpError(422, "缺少问答来源或必要的语言版本");
-  }
-  if (
-    product.faqs.some((f) => f.question.en === target.proposedFaq.question.en)
-  ) {
-    throw new AdminHttpError(409, "该问题已存在，请重新巡检");
-  }
-  product.faqs.push({
-    question: target.proposedFaq.question,
-    answer: target.proposedFaq.answer,
-    verifiedSource: target.groundedSourceRefs.join(", "),
-  });
+    if (!target || target.source !== "inquiry") {
+      const snapshot = await getMaintenanceSnapshot(slug);
+      if (!snapshot || snapshot.snapshot_stale) {
+        throw new AdminHttpError(409, "请先重新巡检并核对最新草稿");
+      }
+    }
+    if (!target) {
+      throw new AdminHttpError(404, "未找到对应的 FAQ 草案条目");
+    }
 
-  pinLiveVersion(resolveTenantWorkspacePaths(root, slug));
-  const { paths } = new SiteGeneratorEngine().provisionWorkspace({
-    workspaceRoot: root,
-    dossier,
-    blueprint,
-  });
+    const product = dossier.products.find((p) => p.slug === target.productSlug);
+    if (!product || target.status !== "draft_pending_review") {
+      throw new AdminHttpError(409, "产品或草稿状态已变更");
+    }
 
-  proposals[index] = { ...target, status: "approved" };
-  mkdirSync(paths.draftsDir, { recursive: true });
-  writeFileSync(
-    paths.draftProposalsFile,
-    JSON.stringify(
-      {
-        generatedAt: new Date().toISOString(),
-        policy: "draft-pr-review",
-        proposals,
+    const merged = applyFaqEdits(target, options);
+    if (
+      !merged.groundedSourceRefs.some((ref) => ref.trim()) ||
+      dossier.locales.some(
+        (lang) =>
+          !merged.question[lang]?.trim() || !merged.answer[lang]?.trim()
+      )
+    ) {
+      throw new AdminHttpError(422, "缺少问答来源或必要的语言版本");
+    }
+    if (
+      isDuplicateProductFaq(
+        product.faqs,
+        merged.question,
+        dossier.defaultLocale,
+        dossier.locales
+      )
+    ) {
+      throw new AdminHttpError(409, "该问题已存在，请重新巡检");
+    }
+
+    product.faqs.push({
+      question: merged.question,
+      answer: merged.answer,
+      verifiedSource: merged.groundedSourceRefs.join(", "),
+    });
+
+    rawProposals[index] = {
+      ...target,
+      status: "approved",
+      groundedSourceRefs: merged.groundedSourceRefs,
+      proposedFaq: {
+        question: merged.question,
+        answer: merged.answer,
       },
-      null,
-      2
-    ),
-    "utf-8"
-  );
+      ...(merged.edited ? { edited: true } : {}),
+    };
 
-  return executeSiteMaintenance(slug);
+    const publishInfo = await applyApprovedFaqsAndRepublish(
+      slug,
+      dossier,
+      actor
+    );
+    writeRawFaqProposals(slug, rawProposals);
+    return runSiteMaintenanceUnlocked(slug, publishInfo);
+  });
+}
+
+/** 驳回单条待审 FAQ 草案并持久化驳回时间与原因（后续巡检不会重复起草）。 */
+export async function rejectFaqProposal(
+  slug: string,
+  draftId: string,
+  reason?: string,
+  actor?: string
+): Promise<MaintenanceExecutionSummary> {
+  const resolvedActor = resolveMaintenanceActor(actor);
+  return withSiteJobLock(slug, "facts", resolvedActor, async () => {
+    const dossier = loadTenantDossier(slug);
+    const rawProposals = readRawFaqProposals(slug);
+    const index = rawProposals.findIndex(
+      (item) => computeFaqProposalId(slug, item, dossier) === draftId
+    );
+    const target = index >= 0 ? rawProposals[index] : undefined;
+    if (!target) {
+      throw new AdminHttpError(404, "未找到对应的 FAQ 草案条目");
+    }
+    if (target.status !== "draft_pending_review") {
+      throw new AdminHttpError(409, "该草稿当前不是待审状态，无法驳回");
+    }
+
+    const trimmedReason = reason?.trim();
+    rawProposals[index] = {
+      ...target,
+      status: "rejected",
+      rejected_at: new Date().toISOString(),
+      ...(trimmedReason ? { rejected_reason: trimmedReason } : {}),
+    };
+    writeRawFaqProposals(slug, rawProposals);
+
+    const snapshot = await getMaintenanceSnapshot(slug);
+    if (snapshot) return snapshot;
+    return {
+      tenant_id: slug,
+      executed_at: null,
+      locales: dossier.locales,
+      snapshot_stale: true,
+      scanned_pages: 0,
+      broken_links: 0,
+      broken_hreflang_pairs: 0,
+      geo_score: 0,
+      blockers_count: 0,
+      drafted_faq_count: rawProposals.filter(
+        (p) => p.status === "draft_pending_review"
+      ).length,
+      proposals: readFaqDraftProposals(slug, dossier),
+    };
+  });
+}
+
+/** 批量审批或批量驳回 FAQ 草案；批量审批仅在全部校验通过后执行一次站点重编与上线。 */
+export async function batchFaqProposals(
+  slug: string,
+  action: "batch_approve" | "batch_reject",
+  proposalIds: string[],
+  reason?: string,
+  actor?: string
+): Promise<MaintenanceExecutionSummary> {
+  const resolvedActor = resolveMaintenanceActor(actor);
+  const uniqueIds = Array.from(
+    new Set(proposalIds.map((id) => id.trim()).filter(Boolean))
+  );
+  if (uniqueIds.length === 0) {
+    throw new AdminHttpError(400, "请至少选择一条草稿");
+  }
+
+  return withSiteJobLock(slug, "facts", resolvedActor, async () => {
+    const dossier = loadTenantDossier(slug);
+    const rawProposals = readRawFaqProposals(slug);
+    const idToIndex = new Map<string, number>();
+    rawProposals.forEach((item, idx) => {
+      idToIndex.set(computeFaqProposalId(slug, item, dossier), idx);
+    });
+
+    const indices: number[] = [];
+    for (const id of uniqueIds) {
+      const idx = idToIndex.get(id);
+      if (idx === undefined) {
+        throw new AdminHttpError(404, "存在未找到或已过期的 FAQ 草案条目，请刷新后重试");
+      }
+      if (rawProposals[idx].status !== "draft_pending_review") {
+        throw new AdminHttpError(409, "所选草稿包含已处理条目，请刷新后重试");
+      }
+      indices.push(idx);
+    }
+
+    if (action === "batch_reject") {
+      const nowIso = new Date().toISOString();
+      const trimmedReason = reason?.trim();
+      for (const idx of indices) {
+        rawProposals[idx] = {
+          ...rawProposals[idx],
+          status: "rejected",
+          rejected_at: nowIso,
+          ...(trimmedReason ? { rejected_reason: trimmedReason } : {}),
+        };
+      }
+      writeRawFaqProposals(slug, rawProposals);
+      const snapshot = await getMaintenanceSnapshot(slug);
+      if (snapshot) return snapshot;
+      return {
+        tenant_id: slug,
+        executed_at: null,
+        locales: dossier.locales,
+        snapshot_stale: true,
+        scanned_pages: 0,
+        broken_links: 0,
+        broken_hreflang_pairs: 0,
+        geo_score: 0,
+        blockers_count: 0,
+        drafted_faq_count: rawProposals.filter(
+          (p) => p.status === "draft_pending_review"
+        ).length,
+        proposals: readFaqDraftProposals(slug, dossier),
+      };
+    }
+
+    // batch_approve: 若包含自动巡检草稿，需确保巡检快照未过期
+    if (indices.some((idx) => rawProposals[idx].source !== "inquiry")) {
+      const snapshot = await getMaintenanceSnapshot(slug);
+      if (!snapshot || snapshot.snapshot_stale) {
+        throw new AdminHttpError(409, "请先重新巡检并核对最新草稿");
+      }
+    }
+
+    // 预校验全部选中条目，任一不合法时整体中止不产生半写入
+    const plannedAdditions: Array<{
+      index: number;
+      product: EnterpriseDossier["products"][number];
+      target: StoredFaqProposalRecord;
+    }> = [];
+    const stagedQuestionsByProduct = new Map<
+      string,
+      EnterpriseDossier["products"][number]["faqs"]
+    >();
+
+    for (const idx of indices) {
+      const target = rawProposals[idx];
+      const product = dossier.products.find(
+        (p) => p.slug === target.productSlug
+      );
+      if (!product) {
+        throw new AdminHttpError(409, `草稿关联产品 "${target.productSlug}" 不存在`);
+      }
+      if (
+        !target.groundedSourceRefs.some((ref) => ref.trim()) ||
+        dossier.locales.some(
+          (lang) =>
+            !target.proposedFaq.question[lang]?.trim() ||
+            !target.proposedFaq.answer[lang]?.trim()
+        )
+      ) {
+        throw new AdminHttpError(422, "所选草稿缺少问答来源或必要的语言版本");
+      }
+
+      const combinedFaqs = [
+        ...product.faqs,
+        ...(stagedQuestionsByProduct.get(product.slug) ?? []),
+      ];
+      if (
+        isDuplicateProductFaq(
+          combinedFaqs,
+          target.proposedFaq.question,
+          dossier.defaultLocale,
+          dossier.locales
+        )
+      ) {
+        throw new AdminHttpError(409, "所选草稿存在重复问题，请刷新后核对");
+      }
+
+      const entry = {
+        question: target.proposedFaq.question,
+        answer: target.proposedFaq.answer,
+        verifiedSource: target.groundedSourceRefs.join(", "),
+      };
+      stagedQuestionsByProduct.set(product.slug, [
+        ...(stagedQuestionsByProduct.get(product.slug) ?? []),
+        entry,
+      ]);
+      plannedAdditions.push({ index: idx, product, target });
+    }
+
+    for (const item of plannedAdditions) {
+      item.product.faqs.push({
+        question: item.target.proposedFaq.question,
+        answer: item.target.proposedFaq.answer,
+        verifiedSource: item.target.groundedSourceRefs.join(", "),
+      });
+      rawProposals[item.index] = {
+        ...item.target,
+        status: "approved",
+      };
+    }
+
+    const publishInfo = await applyApprovedFaqsAndRepublish(
+      slug,
+      dossier,
+      resolvedActor
+    );
+    writeRawFaqProposals(slug, rawProposals);
+    return runSiteMaintenanceUnlocked(slug, publishInfo);
+  });
+}
+
+/** 统一分发维护飞轮 FAQ 草案变更操作（单条审批/编辑、驳回、批量审批/驳回）。 */
+export async function handleMaintenanceAction(
+  slug: string,
+  action: MaintenanceAction,
+  actor?: string
+): Promise<MaintenanceExecutionSummary> {
+  if ("proposal_ids" in action) {
+    return batchFaqProposals(
+      slug,
+      action.action,
+      action.proposal_ids,
+      action.reason,
+      actor
+    );
+  }
+  if (action.action === "reject") {
+    const draftId = (action.proposal_id ?? action.draft_id)!.trim();
+    return rejectFaqProposal(slug, draftId, action.reason, actor);
+  }
+  const draftId = (action.proposal_id ?? action.draft_id)!.trim();
+  return approveFaqProposal(slug, draftId, {
+    question: action.question,
+    answer: action.answer,
+    source_ref: action.source_ref,
+    actor,
+  });
 }

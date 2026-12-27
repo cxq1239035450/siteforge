@@ -18,12 +18,12 @@ export async function GET(req: NextRequest) {
   }
 }
 
-/** 创建租户子账号并绑定授权站点（仅管理员可调用）。 */
+/** 创建租户子账号并绑定已注册的授权站点（仅管理员可调用）。 */
 export async function POST(req: NextRequest) {
   try {
     requireAdminSession(req);
     const input = CreateTenantAccountInputSchema.parse(await req.json());
-    const created = createTenantSubAccount(input);
+    const created = createTenantSubAccount(input, { validateSites: true });
     return okJson(created, 201);
   } catch (error) {
     return handleAdminApiError(error);

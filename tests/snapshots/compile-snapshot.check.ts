@@ -31,7 +31,7 @@ interface SiteSnapshot {
 
 /** 已跟踪的工作区样本：直接读取仓库中的档案与蓝图。 */
 function trackedWorkspace(slug: string) {
-  const dir = join(root, "workspaces", slug, "dossier");
+  const dir = join(root, "tests", "fixtures", "workspaces", slug, "dossier");
   return {
     dossier: EnterpriseDossierSchema.parse(JSON.parse(readFileSync(join(dir, "dossier.json"), "utf8"))),
     blueprint: TemplateBlueprintSchema.parse(JSON.parse(readFileSync(join(dir, "blueprint.json"), "utf8"))),

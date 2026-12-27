@@ -69,6 +69,47 @@
   margin-block-end: 12px;
 }
 
+.task-offline-desc {
+  display: grid;
+  gap: 8px;
+}
+
+.task-dev-details {
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px dashed var(--adm-border-strong);
+  background: var(--adm-surface);
+  font-size: 12.5px;
+}
+
+.task-dev-details summary {
+  cursor: pointer;
+  color: var(--adm-muted);
+  font-weight: 500;
+}
+
+.task-dev-details p {
+  margin: 6px 0 0;
+}
+
+.task-dev-details code {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--adm-canvas);
+  border: 1px solid var(--adm-border);
+  font-family: var(--adm-mono);
+}
+
+.task-truncation-hint {
+  margin-block-end: 10px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--adm-canvas);
+  border: 1px solid var(--adm-border);
+  font-size: 12.5px;
+  color: var(--adm-muted);
+}
+
 .task-list,
 .task-events {
   list-style: none;
@@ -78,7 +119,7 @@
 .task-row,
 .task-service {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(100px, 0.25fr) 144px;
+  grid-template-columns: minmax(0, 1fr) minmax(100px, 0.25fr) 154px;
   align-items: center;
   border-block-start: 1px solid var(--adm-border);
   padding-block: 16px;
@@ -91,7 +132,7 @@
 }
 
 .task-service {
-  grid-template-columns: minmax(84px, 0.3fr) minmax(0, 1fr);
+  grid-template-columns: minmax(112px, 0.36fr) minmax(0, 1fr);
   align-items: baseline;
   font-size: 13px;
   padding-block: 10px;
@@ -100,6 +141,13 @@
 .task-detail {
   display: grid;
   gap: 16px;
+}
+
+.task-detail-actions {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--adm-canvas);
+  border: 1px solid var(--adm-border);
 }
 
 .task-detail dl {
@@ -117,6 +165,182 @@
 
 .task-detail dd {
   margin: 0;
+}
+
+.task-code-cell {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.task-copy-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.task-copy-btn {
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: 26px;
+  min-block-size: 26px;
+  padding: 4px;
+  border-radius: 6px;
+  border: 1px solid var(--adm-border);
+  background: var(--adm-surface);
+  color: var(--adm-text-secondary);
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.task-copy-btn:hover {
+  border-color: var(--adm-primary-border);
+  color: var(--adm-primary);
+  background: var(--adm-primary-soft);
+}
+
+.task-copy-btn:focus-visible {
+  outline: 2px solid var(--adm-primary);
+  outline-offset: 2px;
+}
+
+.task-copy-btn[data-copied] {
+  border-color: var(--adm-success);
+  color: var(--adm-success);
+  background: var(--adm-success-soft);
+}
+
+.task-copy-btn[data-failed] {
+  border-color: var(--adm-danger);
+  color: var(--adm-danger);
+  background: var(--adm-danger-soft);
+}
+
+.task-copy-tip {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--adm-success);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+  pointer-events: none;
+}
+
+.task-copy-tip[data-visible="true"] {
+  opacity: 1;
+}
+
+.task-copy-btn[data-failed] + .task-copy-tip {
+  color: var(--adm-danger);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .task-copy-btn,
+  .task-copy-tip {
+    transition: none;
+  }
+}
+
+.task-evidence-details {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--adm-border);
+  background: var(--adm-canvas);
+}
+
+.task-evidence-details summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--adm-text);
+}
+
+.task-evidence-list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.task-evidence-list li {
+  display: grid;
+  gap: 2px;
+  font-size: 12.5px;
+  color: var(--adm-text-secondary);
+}
+
+.task-evidence-list strong {
+  color: var(--adm-text);
+}
+
+/* ==================== Review Results Structured Cards ==================== */
+.sf-review-results {
+  display: grid;
+  gap: 14px;
+}
+
+.sf-review-result-card {
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: var(--adm-canvas);
+  border: 1px solid var(--adm-border);
+  display: grid;
+  gap: 10px;
+}
+
+.sf-review-result-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sf-review-result-head h3 {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--adm-text);
+}
+
+.sf-review-summary {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--adm-text-secondary);
+}
+
+.sf-review-suggestion-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.sf-review-suggestion-card {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--adm-surface);
+  border: 1px solid var(--adm-border);
+  display: grid;
+  gap: 6px;
+}
+
+.sf-review-suggestion-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sf-review-suggestion-body {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--adm-text);
 }
 
 .task-events {

@@ -133,7 +133,7 @@ describe("建站候选与发布", () => {
     const detail = (await (await GET(request(tenant, undefined, "?run=" + run.run_id), context())).json()).data as BuildInspection;
     expect(detail.run?.actor).toBeUndefined();
     expect(detail.run?.engines).toBeUndefined();
-    expect(detail.steps).toHaveLength(7);
+    expect(detail.steps).toHaveLength(6);
     for (const action of ["publish", "rollback", "verify"]) {
       expect((await POST(request(tenant, { action, run_id: run.run_id }), context())).status).toBe(403);
     }
@@ -174,10 +174,22 @@ describe("建站候选与发布", () => {
     await expect(retry()).rejects.toThrow("历史候选已变化");
   });
 
-  it("加入行业结构前封存的六步候选仍可复核，但不能作为续跑父版本", async () => {
+  it("历史旧流程封存的六步候选仍可复核，但不能作为续跑父版本", async () => {
     const run = await build();
     const { result } = files(run.run_id);
-    writeJson(result, { ...run, steps: run.steps.filter(s => s.role !== "industry-architect-agent") });
+    const legacyRoles = [
+      "fact-dossier-agent",
+      "reference-style-agent",
+      "media-curator-agent",
+      "ia-cro-planner-agent",
+      "ui-forge-agent",
+      "critic-qa-agent",
+    ] as const;
+    const legacySteps = run.steps.map((step, i) => ({
+      ...step,
+      role: legacyRoles[i] ?? step.role,
+    }));
+    writeJson(result, { ...run, steps: legacySteps });
     browserFixture(run);
     expect(() => verifyCandidate(slug, run.run_id)).not.toThrow();
     await expect(build({ parent: run.run_id, from: "critic-qa-agent" })).rejects.toThrow("旧建站流程");

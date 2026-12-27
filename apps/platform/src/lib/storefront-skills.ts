@@ -34,11 +34,87 @@ export function inspectStorefrontSkills(dossier: EnterpriseDossier, site: Compil
     for (const page of site.pages) {
       if (page.pageType !== "category-index" && page.pageType !== "home") continue;
       const category = page.pageType === "category-index";
-      const grid = page.blocks.find(b => b.blockType === (category ? "ProductShowcaseGridBlock" : "CategoryMatrixBlock"));
-      const entries = category ? grid?.props.products : grid?.props.categories;
+      const allBlocks = page.blocks.flatMap((b) => [b, ...Object.values(b.slots ?? {}).flat()]);
       const links = new Set<string>();
-      if (Array.isArray(entries)) for (const row of entries) {
-        if (row && typeof row === "object" && typeof row.href === "string") links.add(row.href);
+      const addHref = (value: unknown) => {
+        if (typeof value === "string" && value.startsWith("/")) links.add(value);
+      };
+      if (category) {
+        const grid = allBlocks.find((b) => b.blockType === "ProductShowcaseGridBlock");
+        const entries = grid?.props.products;
+        if (Array.isArray(entries)) {
+          for (const row of entries) {
+            if (row && typeof row === "object" && "href" in row) addHref(row.href);
+          }
+        }
+      } else {
+        const catPrefix = "/" + page.locale + "/categories/";
+        const catMatrix = allBlocks.find((b) => b.blockType === "CategoryMatrixBlock");
+        if (catMatrix) {
+          // 当首页显式渲染 CategoryMatrixBlock 时，以该分类矩阵本身为真源（若矩阵被清空则应检出单向断链）
+          if (Array.isArray(catMatrix.props.categories)) {
+            for (const row of catMatrix.props.categories) {
+              if (row && typeof row === "object" && "href" in row) addHref(row.href);
+            }
+          }
+        } else {
+          // 当设计师架构隐藏了 CategoryMatrixBlock 时，识别 Hero collectionLinks / BentoGrid / siblingCategories / 页头分类导航为合法首页→分类入口（修复 P0-3 误杀）
+          let hasBodyCategoryPathway = false;
+          for (const block of allBlocks) {
+            if (block.blockType === "HeroMetricsBlock" && Array.isArray(block.props.collectionLinks)) {
+              for (const row of block.props.collectionLinks) {
+                if (row && typeof row === "object" && "href" in row) {
+                  addHref(row.href);
+                  hasBodyCategoryPathway = true;
+                }
+              }
+            }
+            if (block.blockType === "BentoGridBlock" && Array.isArray(block.props.items)) {
+              for (const row of block.props.items) {
+                if (
+                  row &&
+                  typeof row === "object" &&
+                  "href" in row &&
+                  typeof row.href === "string" &&
+                  row.href.startsWith(catPrefix)
+                ) {
+                  addHref(row.href);
+                  hasBodyCategoryPathway = true;
+                }
+              }
+            }
+            if (block.blockType === "ProductShowcaseGridBlock" && Array.isArray(block.props.siblingCategories)) {
+              for (const row of block.props.siblingCategories) {
+                if (
+                  row &&
+                  typeof row === "object" &&
+                  "href" in row &&
+                  typeof row.href === "string" &&
+                  row.href.startsWith(catPrefix)
+                ) {
+                  addHref(row.href);
+                  hasBodyCategoryPathway = true;
+                }
+              }
+            }
+          }
+          const navItems = site.navigation[page.locale] ?? [];
+          for (const nav of navItems) {
+            if (nav.href.startsWith(catPrefix)) addHref(nav.href);
+          }
+          // 当页头已开启多系列下拉菜单且首页具备至少一处正文分类入口时，页头下拉可直达全部系列（含超过 4 个系列的长尾分类）。
+          const hasHeaderCatalogMenu = navItems.some(
+            (nav) => nav.href.includes("/categories/") || nav.href.endsWith("#catalog")
+          );
+          if (hasHeaderCatalogMenu && hasBodyCategoryPathway) {
+            const localeCategories = site.pages.filter(
+              (entry) => entry.locale === page.locale && entry.pageType === "category-index"
+            );
+            if (localeCategories.length >= 2) {
+              for (const entry of localeCategories) links.add(entry.route);
+            }
+          }
+        }
       }
       childLinks.set(page.route, links);
     }
@@ -112,7 +188,7 @@ export function inspectStorefrontSkills(dossier: EnterpriseDossier, site: Compil
     const image = first?.blockType === "HeroMetricsBlock" ? first.props.heroImage
       : card && typeof card === "object" && "image" in card ? card.image : undefined;
     const images: unknown[] = image ? [image] : [];
-    if (deep) for (const block of blocks) {
+    if (deep) for (const block of blocks.flatMap((b) => [b, ...Object.values(b.slots ?? {}).flat()])) {
       const { gallery, categories, products } = block.props;
       if (Array.isArray(gallery)) images.push(...gallery);
       for (const rows of [categories, products]) if (Array.isArray(rows)) {

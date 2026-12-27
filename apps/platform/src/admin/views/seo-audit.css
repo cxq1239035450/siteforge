@@ -44,13 +44,54 @@
   margin-block-start: 3px;
 }
 
-.sf-audit-bar form + .sf-audit-note {
+.sf-audit-bar form + .sf-audit-note,
+.sf-audit-quick-picks + .sf-audit-note {
   margin-block-start: 10px;
+}
+
+.sf-audit-quick-picks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-block-start: 12px;
+}
+
+.sf-audit-quick-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--adm-muted);
+}
+
+.sf-audit-quick-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--adm-border);
+  background: var(--adm-canvas);
+  color: var(--adm-text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.sf-audit-quick-chip:hover,
+.sf-audit-quick-chip[data-active="true"] {
+  border-color: var(--adm-primary-border);
+  background: var(--adm-primary-soft);
+  color: var(--adm-primary);
+}
+
+.sf-audit-quick-chip:focus-visible {
+  outline: 2px solid var(--adm-primary);
+  outline-offset: 2px;
 }
 
 .sf-audit-summary-grid {
   display: grid;
-  grid-template-columns: 1.25fr repeat(3, minmax(0, 1fr));
+  grid-template-columns: 1.4fr repeat(3, minmax(0, 1fr));
   gap: 14px;
 }
 
@@ -90,6 +131,23 @@
 .sf-audit-summary-sub {
   font-size: 12px;
   color: var(--adm-muted);
+  margin-block-start: 3px;
+}
+
+.sf-audit-target-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-block-start: 8px;
+}
+
+.sf-audit-target-chip {
+  max-inline-size: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: inline-block;
 }
 
 .sf-audit-groups {
@@ -120,11 +178,11 @@
 
 .sf-audit-check {
   inline-size: 100%;
-  padding: 11px 12px;
-  margin-block-top: 6px;
+  padding: 12px 13px;
+  margin-block-start: 6px;
   background: var(--adm-canvas);
   border: 1px solid var(--adm-border);
-  border-radius: 9px;
+  border-radius: 10px;
   color: var(--adm-text);
   font: inherit;
   text-align: start;
@@ -159,11 +217,77 @@
   outline-offset: 2px;
 }
 
+.sf-audit-check-main {
+  min-inline-size: 0;
+  flex: 1;
+}
+
+.sf-audit-layer-bar {
+  display: block;
+  inline-size: 100%;
+  max-inline-size: 180px;
+  block-size: 4px;
+  margin-block-start: 7px;
+  border-radius: 999px;
+  background: var(--adm-border);
+  overflow: hidden;
+}
+
+.sf-audit-layer-fill {
+  display: block;
+  block-size: 100%;
+  border-radius: 999px;
+  transition: width 0.2s ease;
+}
+
+.sf-audit-layer-fill.is-ok {
+  background: var(--adm-success);
+}
+
+.sf-audit-layer-fill.is-warn {
+  background: var(--adm-warning);
+}
+
+.sf-audit-layer-fill.is-danger {
+  background: var(--adm-danger);
+}
+
+.sf-audit-check-metrics {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.sf-audit-score-pill {
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.sf-audit-score-pill.is-ok {
+  color: var(--adm-success);
+}
+
+.sf-audit-score-pill.is-warn {
+  color: var(--adm-warning);
+}
+
+.sf-audit-score-pill.is-danger {
+  color: var(--adm-danger);
+}
+
+.sf-audit-score-pill.is-muted {
+  color: var(--adm-muted);
+}
+
 .sf-audit-badge {
   flex-shrink: 0;
   padding: 2px 9px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -178,6 +302,11 @@
   background: var(--adm-warning-soft);
 }
 
+.sf-audit-badge.is-danger {
+  color: var(--adm-danger);
+  background: var(--adm-danger-soft);
+}
+
 .sf-audit-badge.is-muted {
   color: var(--adm-muted);
   background: var(--adm-subtle);
@@ -185,6 +314,17 @@
 
 .sf-audit-findings .sf-audit-meta {
   margin-block-end: 12px;
+}
+
+.sf-audit-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 12px;
+  margin-block-end: 14px;
+  padding-block-end: 12px;
+  border-block-end: 1px solid var(--adm-border);
 }
 
 .sf-audit-item {
@@ -199,7 +339,21 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.sf-audit-item-title-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
+  min-inline-size: 0;
+}
+
+.sf-audit-fix-btn {
+  padding-inline: 4px;
+  font-weight: 600;
 }
 
 .sf-audit-item-layer {

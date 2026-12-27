@@ -25,7 +25,7 @@ import { MaintainerEngine } from "@siteforge/maintainer";
 const demoDossier = EnterpriseDossierSchema.parse(
   JSON.parse(
     readFileSync(
-      resolve(process.cwd(), "workspaces", "demo-industrial", "dossier", "dossier.json"),
+      resolve(process.cwd(), "tests", "fixtures", "workspaces", "demo-industrial", "dossier", "dossier.json"),
       "utf-8"
     )
   )
@@ -236,7 +236,7 @@ describe("参考站风格变体、核心优势区块与 FAQ 页", () => {
     for (const tenant of ["demo-industrial", "huachen-laser"]) {
       const raw = JSON.parse(
         readFileSync(
-          resolve(process.cwd(), "workspaces", tenant, "site", "src", "data", "site.json"),
+          resolve(process.cwd(), "tests", "fixtures", "workspaces", tenant, "site", "src", "data", "site.json"),
           "utf-8"
         )
       );
@@ -295,7 +295,8 @@ describe("参考站风格变体、核心优势区块与 FAQ 页", () => {
     expect(theme).not.toContain("@siteforge/");
 
     const page = byPath.get("src/app/[locale]/[[...slug]]/page.tsx") ?? "";
-    expect(page).toContain("{...theme.dataAttributes}");
+    const shell = byPath.get("src/components/StorefrontShell.tsx");
+    expect(shell ?? page).toContain("{...theme.dataAttributes}");
     expect(page).toContain('from "../../../lib/storefront-theme"');
 
     const siteJson = JSON.parse(byPath.get("src/data/site.json") ?? "{}");

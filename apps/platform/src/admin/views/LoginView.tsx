@@ -4,7 +4,7 @@ import React from "react";
 import { Button, Checkbox, Form, Input, message } from "antd";
 import { LockOutlined, UserOutlined } from "@ant-design/icons";
 import type { LoginParams, LoginResult } from "@siteforge/contracts";
-import { loginAdmin, setStoredToken } from "../api";
+import { loginAdmin } from "../api";
 
 interface LoginFormValues extends LoginParams {
   remember: boolean;
@@ -14,21 +14,23 @@ interface LoginViewProps {
   onSuccess: (result: LoginResult) => void;
 }
 
+const SHOW_DEMO_CREDENTIALS = process.env.NODE_ENV !== "production";
+
 /** 渲染通透浅色企业 SaaS 风格的分屏管理控制台登录页。 */
 export function LoginView({ onSuccess }: LoginViewProps) {
   const [form] = Form.useForm<LoginFormValues>();
   const [messageApi, contextHolder] = message.useMessage();
   const [submitting, setSubmitting] = React.useState(false);
 
-  /** 提交账号凭据并在验证通过后建立后台管理会话。 */
+  /** 提交账号凭据并在验证通过后按勾选策略持久化登录会话。 */
   const handleFinish = async (values: LoginFormValues) => {
     try {
       setSubmitting(true);
       const result = await loginAdmin({
-        username: values.username,
+        username: values.username.trim(),
         password: values.password,
+        remember: Boolean(values.remember),
       });
-      setStoredToken(result.access_token);
       messageApi.success("登录成功");
       onSuccess(result);
     } catch (error) {
@@ -42,7 +44,7 @@ export function LoginView({ onSuccess }: LoginViewProps) {
     }
   };
 
-  /** 快速填入本地演示管理员或租户子账号凭据以方便验证权限隔离。 */
+  /** 仅在本地开发环境填入初始化验证账号，方便快速体验双角色权限隔离。 */
   const fillDemoAccount = (username: string, password: string) => {
     form.setFieldsValue({ username, password });
   };
@@ -59,25 +61,25 @@ export function LoginView({ onSuccess }: LoginViewProps) {
 
           <h1>一个工作台，构建并运维全部企业多语种独立站。</h1>
           <p className="login-summary">
-            基于参考站蓝图与企业单一事实档案自动编译 SSR 多语言独立站，内置 6 层 SEO &amp;
-            GEO 审计、无人值守死链/互链巡检与请求级租户权限隔离。
+            统一管理企业多语种独立站、客户询盘跟进、产品资料核验、搜索与 AI
+            引用体检以及自动问答维护，按账号角色严格隔离各企业数据。
           </p>
 
           <div className="login-showcase-stack">
             <div className="login-showcase-card">
-              <span className="login-showcase-tag">SSOT DOSSIER</span>
-              <strong>防幻觉事实库</strong>
-              <span>每项技术参数均绑定原始手册页码或录入行号锚点</span>
+              <span className="login-showcase-tag">企业事实库</span>
+              <strong>参数溯源可核对</strong>
+              <span>每项产品参数与企业资质均保留原始资料出处</span>
             </div>
             <div className="login-showcase-card">
-              <span className="login-showcase-tag">6-LAYER GEO</span>
-              <strong>搜索与 AI 引用审计</strong>
-              <span>交叉核对 Hreflang、片段抽取度与 JSON-LD 一致性</span>
+              <span className="login-showcase-tag">搜索与 AI 体检</span>
+              <strong>6 层 SEO/GEO 诊断</strong>
+              <span>一键核查多语种互链、页面结构与引用友好度</span>
             </div>
             <div className="login-showcase-card">
-              <span className="login-showcase-tag">DUAL DELIVERY</span>
-              <strong>集群托管 + 单站导出</strong>
-              <span>支持多租户动态路由托管及一键剥离独立工程仓库</span>
+              <span className="login-showcase-tag">运营闭环</span>
+              <strong>询盘到内容持续增长</strong>
+              <span>买家询盘可一键转为待审 FAQ，审核后同步上线</span>
             </div>
           </div>
         </div>
@@ -97,30 +99,38 @@ export function LoginView({ onSuccess }: LoginViewProps) {
             layout="vertical"
             initialValues={{ username: "", password: "", remember: true }}
             onFinish={handleFinish}
-            autoComplete="off"
             size="large"
             requiredMark={false}
           >
             <Form.Item
               label="登录账号"
               name="username"
-              rules={[{ required: true, message: "请输入登录账号" }]}
+              rules={[
+                { required: true, message: "请输入登录账号" },
+                { min: 2, message: "登录账号至少 2 个字符" },
+              ]}
             >
               <Input
                 prefix={<UserOutlined style={{ color: "#94a3b8" }} />}
-                placeholder="管理员或租户子账号"
+                placeholder="管理员或租户运营账号"
                 autoComplete="username"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
               />
             </Form.Item>
 
             <Form.Item
               label="登录密码"
               name="password"
-              rules={[{ required: true, message: "请输入登录密码" }]}
+              rules={[
+                { required: true, message: "请输入登录密码" },
+                { min: 6, message: "登录密码至少 6 位" },
+              ]}
             >
               <Input.Password
                 prefix={<LockOutlined style={{ color: "#94a3b8" }} />}
-                placeholder="输入账号密码"
+                placeholder="请输入账号密码"
                 autoComplete="current-password"
               />
             </Form.Item>
@@ -130,7 +140,7 @@ export function LoginView({ onSuccess }: LoginViewProps) {
               valuePropName="checked"
               style={{ marginBottom: 18 }}
             >
-              <Checkbox>保持当前浏览器会话</Checkbox>
+              <Checkbox>保持登录状态（取消勾选则仅限当前浏览器会话）</Checkbox>
             </Form.Item>
 
             <Button
@@ -143,38 +153,40 @@ export function LoginView({ onSuccess }: LoginViewProps) {
             </Button>
           </Form>
 
-          <div className="login-demo-box">
-            <div className="login-demo-title">
-              本地初始化验证账号（点击填入 · 服务端实时校验边界）
+          {SHOW_DEMO_CREDENTIALS ? (
+            <div className="login-demo-box">
+              <div className="login-demo-title">
+                开发环境快捷演示账号（仅非生产环境显示）
+              </div>
+              <div className="login-demo-grid">
+                <button
+                  type="button"
+                  className="login-demo-btn"
+                  style={{ gridColumn: "1 / -1" }}
+                  onClick={() => fillDemoAccount("admin", "SiteForge@2026")}
+                >
+                  <strong>超级管理员</strong>
+                  <span>admin · 全局管理全部企业站点</span>
+                </button>
+                <button
+                  type="button"
+                  className="login-demo-btn"
+                  onClick={() => fillDemoAccount("demo_operator", "Tenant@2026")}
+                >
+                  <strong>艾派克子账号</strong>
+                  <span>demo_operator · 仅艾派克</span>
+                </button>
+                <button
+                  type="button"
+                  className="login-demo-btn"
+                  onClick={() => fillDemoAccount("huachen_ops", "Huachen@2026")}
+                >
+                  <strong>华辰激光子账号</strong>
+                  <span>huachen_ops · 仅华辰激光</span>
+                </button>
+              </div>
             </div>
-            <div className="login-demo-grid">
-              <button
-                type="button"
-                className="login-demo-btn"
-                style={{ gridColumn: "1 / -1" }}
-                onClick={() => fillDemoAccount("admin", "SiteForge@2026")}
-              >
-                <strong>超级管理员</strong>
-                <span>admin · 全局管理全部企业工作区</span>
-              </button>
-              <button
-                type="button"
-                className="login-demo-btn"
-                onClick={() => fillDemoAccount("demo_operator", "Tenant@2026")}
-              >
-                <strong>艾派克子账号</strong>
-                <span>demo_operator · 仅艾派克</span>
-              </button>
-              <button
-                type="button"
-                className="login-demo-btn"
-                onClick={() => fillDemoAccount("huachen_ops", "Huachen@2026")}
-              >
-                <strong>华辰激光子账号</strong>
-                <span>huachen_ops · 仅华辰激光</span>
-              </button>
-            </div>
-          </div>
+          ) : null}
         </div>
       </section>
     </div>

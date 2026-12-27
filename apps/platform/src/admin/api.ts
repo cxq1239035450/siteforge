@@ -2,19 +2,33 @@ import type {
   AdminDashboardSummary,
   AgentArchitecturePayload,
   ApiResponse,
-  BlueprintClonePreview,
+  ArticleCreateRequest,
+  ArticleGenerateRequest,
+  ArticleMutationResponse,
+  ArticlePublishAction,
+  ArticleTopicSuggestion,
+  ArticleUpdateRequest,
+  BuildReadiness,
+  ChangeOwnPasswordRequest,
   CreateSiteFromDossierInput,
   CreateSiteFromMaterialsInput,
   CreateTenantAccountInput,
   DesignStudioSaveRequest,
   DesignStudioState,
   EnterpriseProfile,
+  FaqDraftProposalItem,
+  ForgeEditRequest,
+  ForgeTargetScope,
+  InquiryStatus,
+  InquiryToFaqRequest,
+  InquiryUpdateRequest,
   LoginParams,
   ProfileFactSaveRequest,
   ProfileFactSaveResult,
   ProfileExtractScope,
   ProfileFactSuggestions,
   LoginResult,
+  MaintenanceAction,
   MaintenanceExecutionSummary,
   CreateMaterialIntakeInput,
   MaterialIntakeAction,
@@ -22,18 +36,28 @@ import type {
   MaterialIntakeJob,
   MaterialIntakePreviewPayload,
   MaterialsParseResult,
+  SeoFixApplyResult,
+  SeoFixOverride,
+  SeoFixWorkspaceResponse,
   SessionProfile,
+  SiteArticle,
+  SiteArticlesWorkspaceResponse,
   SiteAuditPayload,
   SiteBuildRun, BuildDecision, BuildInspection, BuildJobReceipt, BuildPreview, BuildSubmit, BuildVersions, TaskItem,
   SiteInquiryCollection,
+  SiteInquiryItem,
+  SiteMediaPoolResponse,
   SiteOptimizeHistory,
   SiteOptimizeRequest,
+  SiteOptimizeResult,
   SiteOptimizeTurn,
   SiteProductsPayload,
   SiteSupplementPayload,
-  TemplateSiteCatalog,
   TenantAccountItem,
   TenantSiteItem,
+  UpdateAccountRequest,
+  WebDesignArchitectRequest,
+  WebDesignArchitecture,
   WorkspaceSnapshot,
   WorkspaceSyncResult, WorkspaceOperation,
   ReviewRequest,
@@ -42,35 +66,158 @@ import type {
   TaskCenter,
 } from "@siteforge/contracts";
 
-const TOKEN_STORAGE_KEY = "siteforge_admin_token";
-const SELECTED_SITE_KEY = "siteforge_selected_site_slug";
+/** 浏览器保存后台访问令牌的存储键名。 */
+export const TOKEN_STORAGE_KEY = "siteforge_admin_token";
 
-/** 读取浏览器当前会话保存的后台访问令牌。 */
-export function getStoredToken(): string {
-  if (typeof window === "undefined") return "";
-  return sessionStorage.getItem(TOKEN_STORAGE_KEY) ?? "";
+/** 浏览器保存当前工作区选中站点标识的存储键名。 */
+export const SELECTED_SITE_STORAGE_KEY = "siteforge_selected_site_slug";
+
+/** 后台登录参数：支持在账号密码对象中附带持久化选项。 */
+export interface LoginAdminParams extends LoginParams {
+  remember?: boolean;
 }
 
-/** 写入或清空后台访问令牌。 */
-export function setStoredToken(token: string): void {
+/** 当前登录账号自助修改个人密码的响应结果。 */
+export interface ChangeOwnPasswordResult {
+  updated: boolean;
+  revoked_other_sessions: number;
+}
+
+/** 站点询盘列表的多维筛选与分页查询参数。 */
+export interface SiteInquiriesQueryParams {
+  keyword?: string;
+  status?: InquiryStatus | "";
+  locale?: string;
+  page?: number;
+  page_size?: number;
+}
+
+/** 站点询盘导出 CSV 的筛选参数。 */
+export interface SiteInquiriesExportParams {
+  keyword?: string;
+  status?: InquiryStatus | string;
+  locale?: string;
+}
+
+/** 将买家询盘转化为维护飞轮待审 FAQ 草案的响应结果。 */
+export interface ConvertInquiryToFaqResult {
+  draft_id: string;
+  proposal: FaqDraftProposalItem;
+  inquiry: SiteInquiryItem;
+}
+
+/** 发起智能复核的请求参数，支持可选强制重启旧版进行中复核任务。 */
+export interface StartReviewParams extends ReviewRequest {
+  force_restart?: boolean;
+}
+
+/** 删除指定独立站文章后的响应结果。 */
+export interface DeleteSiteArticleResult {
+  deleted: boolean;
+  id: string;
+  live_updated: boolean;
+  published_release_id?: string;
+}
+
+/** 读取浏览器保存的后台访问令牌（优先当前会话，再回退持久化存储）。 */
+export function getStoredToken(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    const sessionToken = sessionStorage.getItem(TOKEN_STORAGE_KEY);
+    if (sessionToken) return sessionToken;
+  } catch {
+    // 忽略受限环境下的存储读取异常
+  }
+  try {
+    return localStorage.getItem(TOKEN_STORAGE_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/** 写入或清空后台访问令牌；remember 为真时持久化到 localStorage，否则仅保存在当前会话。 */
+export function setStoredToken(token: string, remember = false): void {
   if (typeof window === "undefined") return;
-  if (token) {
+  if (!token) {
+    try {
+      sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+    } catch {
+      // 忽略受限环境下的存储清理异常
+    }
+    try {
+      localStorage.removeItem(TOKEN_STORAGE_KEY);
+    } catch {
+      // 忽略受限环境下的存储清理异常
+    }
+    return;
+  }
+  if (remember) {
+    try {
+      sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+    } catch {
+      // 忽略受限环境下的存储清理异常
+    }
+    try {
+      localStorage.setItem(TOKEN_STORAGE_KEY, token);
+    } catch {
+      try {
+        sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
+      } catch {
+        // 忽略受限环境下的存储写入异常
+      }
+    }
+    return;
+  }
+  try {
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
+  } catch {
+    // 忽略受限环境下的存储清理异常
+  }
+  try {
     sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
-  } else {
-    sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+  } catch {
+    // 忽略受限环境下的存储写入异常
   }
 }
 
 /** 读取当前选中的租户站点标识。 */
 export function getSelectedSiteSlug(): string {
   if (typeof window === "undefined") return "";
-  return sessionStorage.getItem(SELECTED_SITE_KEY) || "";
+  try {
+    return sessionStorage.getItem(SELECTED_SITE_STORAGE_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+/** 清空浏览器保存的当前工作区站点选择记录并通知界面同步。 */
+export function clearSelectedSiteStorage(): void {
+  if (typeof window === "undefined") return;
+  try {
+    sessionStorage.removeItem(SELECTED_SITE_STORAGE_KEY);
+  } catch {
+    // 忽略受限环境下的存储清理异常
+  }
+  try {
+    localStorage.removeItem(SELECTED_SITE_STORAGE_KEY);
+  } catch {
+    // 忽略受限环境下的存储清理异常
+  }
+  window.dispatchEvent(new Event("siteforge-selected-site-changed"));
 }
 
 /** 切换当前工作台选中的租户站点并通知侧栏菜单同步。 */
 export function setSelectedSiteSlug(slug: string): void {
   if (typeof window === "undefined") return;
-  sessionStorage.setItem(SELECTED_SITE_KEY, slug);
+  try {
+    if (slug) {
+      sessionStorage.setItem(SELECTED_SITE_STORAGE_KEY, slug);
+    } else {
+      sessionStorage.removeItem(SELECTED_SITE_STORAGE_KEY);
+    }
+  } catch {
+    // 忽略受限环境下的存储写入异常
+  }
   window.dispatchEvent(new Event("siteforge-selected-site-changed"));
 }
 
@@ -78,6 +225,74 @@ export function setSelectedSiteSlug(slug: string): void {
 export class AdminRequestError extends Error {
   constructor(message: string, readonly status: number) {
     super(message);
+  }
+}
+
+/** 令牌失效时统一清空本地凭证与站点选择，并通知控制台退出当前工作区。 */
+function handleUnauthorizedSession(): void {
+  setStoredToken("");
+  clearSelectedSiteStorage();
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("siteforge-session-ended"));
+  }
+}
+
+/** 从响应头解析安全的文件名，缺失或非法时回退至默认文件名。 */
+function resolveDownloadFilename(
+  contentDisposition: string | null,
+  fallbackFilename: string
+): string {
+  if (!contentDisposition) return fallbackFilename;
+  const match = contentDisposition.match(/filename="([^"]+)"/i);
+  const candidate = match?.[1]?.trim();
+  if (!candidate || /[/\\]/.test(candidate)) return fallbackFilename;
+  return candidate;
+}
+
+/** 携带 Bearer 令牌请求二进制或 CSV 文件响应并触发浏览器本地保存。 */
+async function downloadAuthenticatedFile(
+  path: string,
+  fallbackFilename: string
+): Promise<void> {
+  const token = getStoredToken();
+  const headers = new Headers();
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+  const res = await fetch(path, {
+    method: "GET",
+    headers,
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    const payload = (await res.json().catch(() => null)) as
+      | Partial<ApiResponse<unknown>>
+      | null;
+    if (res.status === 401 && token && token === getStoredToken()) {
+      handleUnauthorizedSession();
+    }
+    throw new AdminRequestError(
+      payload?.message || `下载失败 (${res.status})`,
+      res.status
+    );
+  }
+  const blob = await res.blob();
+  if (typeof window === "undefined" || typeof document === "undefined") return;
+  const filename = resolveDownloadFilename(
+    res.headers.get("Content-Disposition"),
+    fallbackFilename
+  );
+  const objectUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = objectUrl;
+  anchor.download = filename;
+  anchor.style.display = "none";
+  document.body.appendChild(anchor);
+  try {
+    anchor.click();
+  } finally {
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
   }
 }
 
@@ -105,33 +320,83 @@ async function requestAdmin<T>(
   }))) as ApiResponse<T>;
   if (!res.ok || payload.code !== 0) {
     if (res.status === 401 && token && token === getStoredToken()) {
-      setStoredToken("");
-      window.dispatchEvent(new Event("siteforge-session-ended"));
+      handleUnauthorizedSession();
     }
     throw new AdminRequestError(payload.message || `请求失败 (${res.status})`, res.status);
   }
   return payload.data;
 }
 
-/** 提交账号密码登录后台控制台。 */
-export function loginAdmin(params: LoginParams): Promise<LoginResult> {
-  return requestAdmin<LoginResult>("/api/admin/auth/login", {
+/** 提交账号密码登录后台控制台，并按 remember 选项将访问令牌写入会话或持久化存储。 */
+export function loginAdmin(
+  params: LoginAdminParams,
+  remember?: boolean
+): Promise<LoginResult>;
+export function loginAdmin(
+  username: string,
+  password: string,
+  remember?: boolean
+): Promise<LoginResult>;
+export async function loginAdmin(
+  paramsOrUsername: LoginAdminParams | string,
+  passwordOrRemember?: string | boolean,
+  rememberArg?: boolean
+): Promise<LoginResult> {
+  const username =
+    typeof paramsOrUsername === "string"
+      ? paramsOrUsername
+      : paramsOrUsername.username;
+  const password =
+    typeof paramsOrUsername === "string"
+      ? typeof passwordOrRemember === "string"
+        ? passwordOrRemember
+        : ""
+      : paramsOrUsername.password;
+  const remember =
+    typeof paramsOrUsername === "string"
+      ? Boolean(rememberArg)
+      : Boolean(
+          typeof passwordOrRemember === "boolean"
+            ? passwordOrRemember
+            : paramsOrUsername.remember
+        );
+
+  const result = await requestAdmin<LoginResult>("/api/admin/auth/login", {
     method: "POST",
-    body: JSON.stringify(params),
+    body: JSON.stringify({ username, password }),
   });
+  if (result.access_token) {
+    setStoredToken(result.access_token, remember);
+  }
+  return result;
 }
 
 /** 获取当前令牌的实时账号与站点授权信息。 */
 export function fetchCurrentSession(): Promise<SessionProfile> {
-  return requestAdmin<SessionProfile>("/api/admin/auth/me");
+  return requestAdmin<SessionProfile>("/api/admin/auth/me", {
+    cache: "no-store",
+  });
 }
 
-/** 退出登录并通知服务端销毁当前会话。 */
+/** 当前登录账号自助修改个人密码，保留当前会话并撤销本人其他设备会话。 */
+export function changeOwnPassword(
+  payload: ChangeOwnPasswordRequest
+): Promise<ChangeOwnPasswordResult> {
+  return requestAdmin<ChangeOwnPasswordResult>("/api/admin/auth/password", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+/** 退出登录并通知服务端销毁当前会话，即使网络异常也必定清理本地凭证与站点选择。 */
 export async function logoutAdmin(): Promise<void> {
   try {
     await requestAdmin("/api/admin/auth/logout", { method: "POST" });
+  } catch {
+    // 忽略网络或服务端异常，确保前端退出流程不会阻塞用户
   } finally {
     setStoredToken("");
+    clearSelectedSiteStorage();
   }
 }
 
@@ -140,10 +405,14 @@ export function fetchReview(slug: string): Promise<ReviewWorkspace> {
   return requestAdmin<ReviewWorkspace>("/api/admin/sites/" + encodeURIComponent(slug) + "/review", { cache: "no-store" });
 }
 
-/** 按指定版本发起管理员已确认的任务。 */
-export function startReview(slug: string, params: ReviewRequest): Promise<ReviewWorkspace> {
+/** 按指定版本发起管理员已确认的复核任务，可选强制取消并重启旧版复核。 */
+export function startReview(
+  slug: string,
+  params: StartReviewParams
+): Promise<ReviewWorkspace> {
   return requestAdmin<ReviewWorkspace>("/api/admin/sites/" + encodeURIComponent(slug) + "/review", {
-    method: "POST", body: JSON.stringify(params),
+    method: "POST",
+    body: JSON.stringify(params),
   });
 }
 
@@ -161,17 +430,24 @@ export function applyTaskAction(slug: string, input: TaskAction): Promise<TaskCe
 
 /** 读取本站三项工作的校验快照，不启动任务。 */
 export function fetchWorkspace(slug: string): Promise<WorkspaceSnapshot> {
-  return requestAdmin<WorkspaceSnapshot>(`/api/admin/sites/${encodeURIComponent(slug)}/workspace`);
+  return requestAdmin<WorkspaceSnapshot>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/workspace`,
+    { cache: "no-store" }
+  );
 }
 
 /** 获取管理总览统计与授权站点汇总。 */
 export function fetchDashboard(): Promise<AdminDashboardSummary> {
-  return requestAdmin<AdminDashboardSummary>("/api/admin/dashboard");
+  return requestAdmin<AdminDashboardSummary>("/api/admin/dashboard", {
+    cache: "no-store",
+  });
 }
 
 /** 获取当前账号可访问的站点列表。 */
 export function fetchSites(): Promise<TenantSiteItem[]> {
-  return requestAdmin<TenantSiteItem[]>("/api/admin/sites");
+  return requestAdmin<TenantSiteItem[]>("/api/admin/sites", {
+    cache: "no-store",
+  });
 }
 
 /** 根据模板与企业资料自动化生成并开通新独立站。 */
@@ -222,18 +498,22 @@ export function ejectSiteRepo(
   );
 }
 
-/** 获取按六大维度整理并排名的标杆模板站库。 */
-export function fetchTemplateSites(params?: {
-  dimension?: string;
-  keyword?: string;
-}): Promise<TemplateSiteCatalog> {
-  const qs = new URLSearchParams();
-  if (params?.dimension) qs.set("dimension", params.dimension);
-  if (params?.keyword) qs.set("q", params.keyword);
-  const query = qs.toString();
-  return requestAdmin<TemplateSiteCatalog>(
-    `/api/admin/templates${query ? `?${query}` : ""}`
+/** 下载当前已审核发布正式版本的独立部署工程 ZIP 压缩包。 */
+export function downloadEjectZip(slug: string): Promise<void> {
+  return downloadAuthenticatedFile(
+    `/api/admin/sites/${encodeURIComponent(slug)}/eject/download`,
+    `${slug}-standalone.zip`
   );
+}
+
+/** 呼叫首席网页设计师 Agent 实时构思整站视觉方向、精简导航与异构首页区块编排。 */
+export function architectSiteDesign(
+  input: WebDesignArchitectRequest
+): Promise<WebDesignArchitecture> {
+  return requestAdmin<WebDesignArchitecture>("/api/admin/designer/architect", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
 }
 
 /** 获取当前多 Agent 协作架构清单与脱敏实时接入状态。 */
@@ -243,20 +523,33 @@ export function fetchAgentArchitecture(): Promise<AgentArchitecturePayload> {
   });
 }
 
-/** 逆向抓取参考网站蓝图与区块映射关系。 */
-export function cloneReferenceBlueprint(
-  referenceUrl: string
-): Promise<BlueprintClonePreview> {
-  return requestAdmin<BlueprintClonePreview>("/api/admin/blueprint/clone", {
+/** 获取站点建站前就绪度评估、三档产品分层与客户补料清单。 */
+export function fetchSiteReadiness(slug: string): Promise<BuildReadiness> {
+  return requestAdmin<BuildReadiness>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/readiness`,
+    { cache: "no-store" }
+  );
+}
+
+/** 管理员在新建站前对资料草稿执行就绪度预检。 */
+export function assessDraftReadiness(input: {
+  slug: string;
+  domain: string;
+  locales: Array<"en" | "zh" | "vi">;
+  default_locale: "en" | "zh" | "vi";
+  materials: CreateSiteFromMaterialsInput["materials"];
+}): Promise<BuildReadiness> {
+  return requestAdmin<BuildReadiness>("/api/admin/sites/readiness", {
     method: "POST",
-    body: JSON.stringify({ reference_url: referenceUrl }),
+    body: JSON.stringify(input),
   });
 }
 
 /** 获取站点建站时生成的待补充资料。 */
 export function fetchSiteSupplement(slug: string): Promise<SiteSupplementPayload> {
   return requestAdmin<SiteSupplementPayload>(
-    `/api/admin/sites/${encodeURIComponent(slug)}/supplement`
+    `/api/admin/sites/${encodeURIComponent(slug)}/supplement`,
+    { cache: "no-store" }
   );
 }
 
@@ -311,9 +604,20 @@ export function authorizePreview(slug: string, id: string) {
   });
 }
 
-/** 提交经过二次确认的审批操作，或启动浏览器复验。 */
-export function decideBuildVersion(slug: string, action: Exclude<BuildDecision["action"], "preview">, run_id: string) {
-  return requestAdmin<BuildVersions>(versionsPath(slug), { method: "POST", body: JSON.stringify({ action, run_id }) });
+/** 提交经过二次确认的审批、浏览器复验或指定历史版本回退操作。 */
+export function decideBuildVersion(
+  slug: string,
+  action: Exclude<BuildDecision["action"], "preview">,
+  run_id: string,
+  target_release_id?: string
+): Promise<BuildVersions> {
+  const payload = target_release_id
+    ? { action, run_id, target_release_id }
+    : { action, run_id };
+  return requestAdmin<BuildVersions>(versionsPath(slug), {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
 }
 
 /** 获取站点对话优化记录。 */
@@ -324,31 +628,57 @@ export function fetchOptimizeHistory(slug: string): Promise<SiteOptimizeHistory>
   );
 }
 
-/** 发送一句话调整站点版式与配色。 */
-export function sendOptimizeMessage(slug: string, input: SiteOptimizeRequest): Promise<{ turn: SiteOptimizeTurn; history: SiteOptimizeHistory }> {
-  return requestAdmin<{ turn: SiteOptimizeTurn; history: SiteOptimizeHistory }>(
+/** 发送一句话调整站点版式与配色，支持传入结构化选区 target、多语种作用域与可选视觉参考图。 */
+export function sendOptimizeMessage(
+  slug: string,
+  input: SiteOptimizeRequest
+): Promise<SiteOptimizeResult> {
+  return requestAdmin<SiteOptimizeResult>(
     `/api/admin/sites/${encodeURIComponent(slug)}/optimize`,
     { method: "POST", body: JSON.stringify(input) }
   );
 }
 
+/** 面向可视化设计台的选区局部 AI 改版入口（与 sendOptimizeMessage 共用强类型契约）。 */
+export function optimizeSiteDesign(
+  slug: string,
+  input: SiteOptimizeRequest
+): Promise<SiteOptimizeResult> {
+  return sendOptimizeMessage(slug, input);
+}
+
 /** 撤销最近一次对话改动。 */
-export function undoOptimizeChange(slug: string): Promise<{ turn: SiteOptimizeTurn; history: SiteOptimizeHistory }> {
+export function undoOptimizeChange(
+  slug: string
+): Promise<{ turn: SiteOptimizeTurn; history: SiteOptimizeHistory }> {
   return requestAdmin<{ turn: SiteOptimizeTurn; history: SiteOptimizeHistory }>(
     `/api/admin/sites/${encodeURIComponent(slug)}/optimize/undo`,
     { method: "POST" }
   );
 }
 
-/** 读取可视化设计台状态并续签当前隔离候选预览凭证。 */
-export function fetchDesignStudio(slug: string): Promise<DesignStudioState> {
+/** 读取可视化设计台状态并续签当前预览凭证，支持通过可选 route 加载指定具体页面大纲。 */
+export function fetchDesignStudio(slug: string, route?: string): Promise<DesignStudioState> {
+  const qs = route ? `?route=${encodeURIComponent(route)}` : "";
   return requestAdmin<DesignStudioState>(
-    `/api/admin/sites/${encodeURIComponent(slug)}/design-studio`,
+    `/api/admin/sites/${encodeURIComponent(slug)}/design-studio${qs}`,
     { cache: "no-store" }
   );
 }
 
-/** 保存可视化设计台草稿并生成新的隔离候选。 */
+/** 获取指定站点已核验 `/media/*` 实拍图资产池（管理员与授权租户只读可见）。 */
+export function fetchSiteMediaPool(
+  slug: string,
+  previewRef?: string | null
+): Promise<SiteMediaPoolResponse> {
+  const qs = previewRef ? `?preview_ref=${encodeURIComponent(previewRef)}` : "";
+  return requestAdmin<SiteMediaPoolResponse>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/media${qs}`,
+    { cache: "no-store" }
+  );
+}
+
+/** 保存可视化设计台草稿（含 block_overrides / chrome_overrides / locale_scope）并生成新的隔离候选。 */
 export function saveDesignStudio(
   slug: string,
   input: DesignStudioSaveRequest
@@ -371,6 +701,26 @@ export function undoDesignStudio(
   return requestAdmin(
     `/api/admin/sites/${encodeURIComponent(slug)}/design-studio`,
     { method: "POST", body: JSON.stringify({ action: "undo" }) }
+  );
+}
+
+/** Track B 自由代码站选区局部改码返回结果（P2 预留）。 */
+export interface ForgeEditResponse {
+  run_id: string;
+  preview_url: string;
+  changed_files: string[];
+  target_scope: ForgeTargetScope;
+  warnings: string[];
+}
+
+/** 触发 Track B 自由代码站按选区源码作用域执行受控改码（P2 预留）。 */
+export function triggerForgeEdit(
+  slug: string,
+  payload: ForgeEditRequest
+): Promise<ForgeEditResponse> {
+  return requestAdmin<ForgeEditResponse>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/forge-edit`,
+    { method: "POST", body: JSON.stringify(payload) }
   );
 }
 
@@ -398,24 +748,72 @@ export function saveProfileFacts(slug: string, input: ProfileFactSaveRequest): P
   );
 }
 
-/** 获取指定站点的核验产品列表与量化规格参数。 */
+/** 获取指定站点的核验产品列表、目录分类与量化规格参数。 */
 export function fetchSiteProducts(slug: string): Promise<SiteProductsPayload> {
   return requestAdmin<SiteProductsPayload>(
-    `/api/admin/sites/${encodeURIComponent(slug)}/products`
+    `/api/admin/sites/${encodeURIComponent(slug)}/products`,
+    { cache: "no-store" }
   );
 }
 
-/** 分页获取指定站点的精确询盘列表。 */
+/** 分页并按状态、语种或关键词筛选获取指定站点的精确询盘列表。 */
 export function fetchSiteInquiries(
   slug: string,
-  params: { keyword?: string; page?: number; page_size?: number }
+  params: SiteInquiriesQueryParams = {}
 ): Promise<SiteInquiryCollection> {
   const qs = new URLSearchParams();
-  if (params.keyword) qs.set("keyword", params.keyword);
+  if (params.keyword?.trim()) qs.set("keyword", params.keyword.trim());
+  if (params.status) qs.set("status", params.status);
+  if (params.locale?.trim()) qs.set("locale", params.locale.trim());
   if (params.page) qs.set("page", String(params.page));
   if (params.page_size) qs.set("page_size", String(params.page_size));
+  const query = qs.toString();
   return requestAdmin<SiteInquiryCollection>(
-    `/api/admin/sites/${encodeURIComponent(slug)}/inquiries?${qs.toString()}`
+    `/api/admin/sites/${encodeURIComponent(slug)}/inquiries${query ? `?${query}` : ""}`,
+    { cache: "no-store" }
+  );
+}
+
+/** 更新指定询盘的 CRM 跟进状态、备注或负责人。 */
+export function updateSiteInquiryCrm(
+  slug: string,
+  payload: InquiryUpdateRequest
+): Promise<SiteInquiryItem> {
+  return requestAdmin<SiteInquiryItem>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/inquiries`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+/** 将买家询盘转化为维护飞轮待审 FAQ 草案并回写关联标识。 */
+export function convertInquiryToFaq(
+  slug: string,
+  payload: InquiryToFaqRequest
+): Promise<ConvertInquiryToFaqResult> {
+  return requestAdmin<ConvertInquiryToFaqResult>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/inquiries`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+/** 按筛选条件导出带 UTF-8 BOM 的站点询盘 CSV 文件并触发浏览器下载。 */
+export function downloadSiteInquiriesCsv(
+  slug: string,
+  params?: SiteInquiriesExportParams
+): Promise<void> {
+  const qs = new URLSearchParams({ format: "csv" });
+  if (params?.keyword?.trim()) qs.set("keyword", params.keyword.trim());
+  if (params?.status?.trim()) qs.set("status", params.status.trim());
+  if (params?.locale?.trim()) qs.set("locale", params.locale.trim());
+  return downloadAuthenticatedFile(
+    `/api/admin/sites/${encodeURIComponent(slug)}/inquiries?${qs.toString()}`,
+    `${slug}-inquiries.csv`
   );
 }
 
@@ -436,7 +834,8 @@ export function runSiteAudit(
 /** 只读上次巡检结果，进入页面时不触发写操作。 */
 export function fetchMaintenanceSnapshot(slug: string): Promise<MaintenanceExecutionSummary | null> {
   return requestAdmin<MaintenanceExecutionSummary | null>(
-    `/api/admin/sites/${encodeURIComponent(slug)}/maintain`
+    `/api/admin/sites/${encodeURIComponent(slug)}/maintain`,
+    { cache: "no-store" }
   );
 }
 
@@ -450,23 +849,204 @@ export function runSiteMaintenance(
   );
 }
 
-/** 审核通过单条 FAQ 草案并同步发布到站点。 */
-export function approveSiteFaqDraft(
+/** 执行 FAQ 飞轮草案单条审批（支持编辑后发布）、驳回或批量审批/驳回。 */
+export function runMaintenanceAction(
   slug: string,
-  draftId: string
+  payload: MaintenanceAction
 ): Promise<MaintenanceExecutionSummary> {
   return requestAdmin<MaintenanceExecutionSummary>(
     `/api/admin/sites/${encodeURIComponent(slug)}/maintain`,
     {
       method: "PUT",
-      body: JSON.stringify({ draft_id: draftId }),
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+/** 审核通过单条 FAQ 草案并同步发布到站点（向下兼容旧调用）。 */
+export function approveSiteFaqDraft(
+  slug: string,
+  draftId: string
+): Promise<MaintenanceExecutionSummary> {
+  return runMaintenanceAction(slug, { draft_id: draftId });
+}
+
+/** 兼容别名：审核通过单条 FAQ 草案并同步发布到站点。 */
+export const approveFaqProposal = approveSiteFaqDraft;
+
+/** 获取指定站点的独立站文章列表、统计计数与缓存选题建议（不触发写操作）。 */
+export function fetchSiteArticles(
+  slug: string
+): Promise<SiteArticlesWorkspaceResponse> {
+  return requestAdmin<SiteArticlesWorkspaceResponse>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/articles`,
+    { cache: "no-store" }
+  );
+}
+
+/** 获取指定站点单篇文章详情（管理员与授权租户只读可见）。 */
+export function fetchSiteArticle(
+  slug: string,
+  articleId: string
+): Promise<{ article: SiteArticle }> {
+  return requestAdmin<{ article: SiteArticle }>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/articles/${encodeURIComponent(articleId)}`,
+    { cache: "no-store" }
+  );
+}
+
+/** 调用 AI 结合企业档案、产品目录、买家询盘与 SEO 缺口推荐文章选题。 */
+export function suggestSiteArticleTopics(
+  slug: string,
+  focus?: string
+): Promise<{ topics: ArticleTopicSuggestion[] }> {
+  const trimmedFocus = focus?.trim();
+  return requestAdmin<{ topics: ArticleTopicSuggestion[] }>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/articles`,
+    {
+      method: "POST",
+      body: JSON.stringify(
+        trimmedFocus
+          ? { action: "suggest_topics", focus: trimmedFocus }
+          : { action: "suggest_topics" }
+      ),
+    }
+  );
+}
+
+/** 触发 AI 按站内核验事实与媒体池自主生成并排版多语种文章草稿。 */
+export function generateSiteArticle(
+  slug: string,
+  payload: Omit<ArticleGenerateRequest, "action">
+): Promise<ArticleMutationResponse> {
+  return requestAdmin<ArticleMutationResponse>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/articles`,
+    {
+      method: "POST",
+      body: JSON.stringify({ ...payload, action: "generate" }),
+    }
+  );
+}
+
+/** 手工创建单篇独立站文章草稿（支持完整 SiteArticle 或服务端补齐默认字段的草稿输入）。 */
+export function createSiteArticle(
+  slug: string,
+  article: ArticleCreateRequest["article"]
+): Promise<ArticleMutationResponse> {
+  return requestAdmin<ArticleMutationResponse>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/articles`,
+    {
+      method: "POST",
+      body: JSON.stringify({ action: "create", article }),
+    }
+  );
+}
+
+/** 编辑单篇文章内容、SEO 元信息与自主排版，已发布文章将自动热发布同步线上版本。 */
+export function updateSiteArticle(
+  slug: string,
+  articleId: string,
+  patch: ArticleUpdateRequest
+): Promise<ArticleMutationResponse> {
+  return requestAdmin<ArticleMutationResponse>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/articles/${encodeURIComponent(articleId)}`,
+    {
+      method: "PUT",
+      body: JSON.stringify(patch),
+    }
+  );
+}
+
+/** 切换单篇文章发布状态（publish / unpublish / archive），涉及线上可见性变更时自动热发布。 */
+export function transitionSiteArticle(
+  slug: string,
+  articleId: string,
+  action: ArticlePublishAction["action"]
+): Promise<ArticleMutationResponse> {
+  return requestAdmin<ArticleMutationResponse>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/articles/${encodeURIComponent(articleId)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ action }),
+    }
+  );
+}
+
+/** 删除指定独立站文章，若删除已发布文章则自动重编更新线上版本。 */
+export function deleteSiteArticle(
+  slug: string,
+  articleId: string
+): Promise<DeleteSiteArticleResult> {
+  return requestAdmin<DeleteSiteArticleResult>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/articles/${encodeURIComponent(articleId)}`,
+    { method: "DELETE" }
+  );
+}
+
+/** 获取指定站点的 SEO/GEO 实时得分与自主修复建议工作台数据（不触发写操作）。 */
+export function fetchSeoFixWorkspace(
+  slug: string
+): Promise<SeoFixWorkspaceResponse> {
+  return requestAdmin<SeoFixWorkspaceResponse>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/seo-fix`,
+    { cache: "no-store" }
+  );
+}
+
+/** 管理员触发重新诊断并生成最新一批可执行 SEO/GEO 修复建议。 */
+export function generateSeoFixProposals(
+  slug: string
+): Promise<SeoFixWorkspaceResponse> {
+  return requestAdmin<SeoFixWorkspaceResponse>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/seo-fix`,
+    {
+      method: "POST",
+      body: JSON.stringify({ action: "generate" }),
+    }
+  );
+}
+
+/** 管理员批量一键应用选中的 SEO/GEO 修复建议（支持附带人工微调覆写）并实时热发布。 */
+export function applySeoFixProposals(
+  slug: string,
+  proposalIds: string[],
+  overrides?: Record<string, SeoFixOverride>
+): Promise<SeoFixApplyResult> {
+  return requestAdmin<SeoFixApplyResult>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/seo-fix`,
+    {
+      method: "POST",
+      body: JSON.stringify(
+        overrides
+          ? { action: "apply", proposal_ids: proposalIds, overrides }
+          : { action: "apply", proposal_ids: proposalIds }
+      ),
+    }
+  );
+}
+
+/** 管理员批量忽略选中的 SEO/GEO 修复建议，后续重新诊断不再重复弹出。 */
+export function dismissSeoFixProposals(
+  slug: string,
+  proposalIds: string[]
+): Promise<SeoFixWorkspaceResponse> {
+  return requestAdmin<SeoFixWorkspaceResponse>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/seo-fix`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        action: "dismiss",
+        proposal_ids: proposalIds,
+      }),
     }
   );
 }
 
 /** 获取全部账号与站点授权列表。 */
 export function fetchTenantAccounts(): Promise<TenantAccountItem[]> {
-  return requestAdmin<TenantAccountItem[]>("/api/admin/accounts");
+  return requestAdmin<TenantAccountItem[]>("/api/admin/accounts", {
+    cache: "no-store",
+  });
 }
 
 /** 创建新的租户子账号并分配站点。 */
@@ -479,16 +1059,27 @@ export function createTenantAccount(
   });
 }
 
+/** 更新指定账号的显示名称、授权站点、启停状态或重置密码（仅管理员可调用）。 */
+export function updateAccount(
+  id: number,
+  payload: UpdateAccountRequest
+): Promise<TenantAccountItem> {
+  return requestAdmin<TenantAccountItem>(`/api/admin/accounts/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
 /** 更新指定租户子账号的授权站点列表。 */
 export function updateAccountSites(
   id: number,
   assignedSites: string[]
 ): Promise<TenantAccountItem> {
-  return requestAdmin<TenantAccountItem>(`/api/admin/accounts/${id}`, {
-    method: "PUT",
-    body: JSON.stringify({ assigned_sites: assignedSites }),
-  });
+  return updateAccount(id, { assigned_sites: assignedSites });
 }
+
+/** 兼容别名：更新指定租户子账号的授权站点列表。 */
+export const updateTenantAccountSites = updateAccountSites;
 
 /** 删除指定租户子账号。 */
 export function removeTenantAccount(id: number): Promise<{ deleted: boolean }> {
@@ -564,8 +1155,7 @@ export function uploadMaterialIntakeFile(
         return;
       }
       if (xhr.status === 401 && token && token === getStoredToken()) {
-        setStoredToken("");
-        window.dispatchEvent(new Event("siteforge-session-ended"));
+        handleUnauthorizedSession();
       }
       reject(
         new AdminRequestError(
@@ -636,6 +1226,9 @@ export async function fetchMaterialIntakeMediaBlobUrl(
     { headers, signal, cache: "force-cache" }
   );
   if (!res.ok) {
+    if (res.status === 401 && token && token === getStoredToken()) {
+      handleUnauthorizedSession();
+    }
     throw new AdminRequestError(`加载图片失败 (${res.status})`, res.status);
   }
   const blob = await res.blob();

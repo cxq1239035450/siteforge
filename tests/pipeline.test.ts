@@ -10,7 +10,7 @@ import { MaintainerEngine } from "@siteforge/maintainer";
 describe("SiteForge v2 End-to-End Pipeline", () => {
   const dossierRaw = JSON.parse(
     readFileSync(
-      resolve(process.cwd(), "workspaces", "demo-industrial", "dossier", "dossier.json"),
+      resolve(process.cwd(), "tests", "fixtures", "workspaces", "demo-industrial", "dossier", "dossier.json"),
       "utf-8"
     )
   );

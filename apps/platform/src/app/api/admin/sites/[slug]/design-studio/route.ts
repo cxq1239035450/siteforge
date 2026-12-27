@@ -11,8 +11,9 @@ import {
   requireSiteAccess,
   signPreview,
 } from "../../../../../../lib/admin-auth";
-import { PREVIEW_COOKIE } from "../../../../../../lib/build-preview";
+import { LIVE_PREVIEW_RUN_ID, PREVIEW_COOKIE } from "../../../../../../lib/build-preview";
 import {
+  isReadableStudioPreviewRef,
   readDesignStudioState,
   saveDesignStudioDraft,
   undoDesignStudioChange,
@@ -21,15 +22,16 @@ import { assertSiteSlug } from "../../../../../../lib/site-job-lock";
 
 type Context = { params: Promise<{ slug: string }> };
 
+/** 按有效的预览引用标识（候选 UUID 或 "live"）签发受路径与站点范围约束的短期 HttpOnly 预览 Cookie。 */
 function attachPreviewCookie(
   req: NextRequest,
   response: ReturnType<typeof okJson>,
   slug: string,
-  runId: string | null
+  previewRef: string | null
 ) {
-  if (!runId) return;
-  response.cookies.set(PREVIEW_COOKIE, signPreview(req, slug, runId), {
-    path: "/preview/" + slug + "/" + runId,
+  if (!previewRef) return;
+  response.cookies.set(PREVIEW_COOKIE, signPreview(req, slug, previewRef), {
+    path: "/preview/" + slug + "/" + previewRef,
     httpOnly: true,
     sameSite: "strict",
     secure: new URL(req.url).protocol === "https:",
@@ -37,16 +39,17 @@ function attachPreviewCookie(
   });
 }
 
-/** 读取可视化设计台状态；管理员与授权租户只读可见，并自动续签当前候选预览凭证。 */
+/** 读取可视化设计台状态；支持可选 ?route= 指定任意页面大纲，并按 preview_ref 签发常驻鉴权预览凭证。 */
 export async function GET(req: NextRequest, context: Context) {
   try {
     const { slug } = await context.params;
     const session = requireSiteAccess(req, slug);
     assertSiteSlug(slug);
-    const state = await readDesignStudioState(slug, session);
+    const route = new URL(req.url).searchParams.get("route")?.trim() || undefined;
+    const state = await readDesignStudioState(slug, session, { route });
     const response = okJson(state);
     response.headers.set("Cache-Control", "private, no-store");
-    attachPreviewCookie(req, response, slug, state.candidate_run_id);
+    attachPreviewCookie(req, response, slug, state.preview_ref);
     return response;
   } catch (error) {
     return handleAdminApiError(error);
@@ -68,14 +71,14 @@ export async function PUT(req: NextRequest, context: Context) {
     const result = await saveDesignStudioDraft(slug, parsed.data, session);
     const response = okJson(result);
     response.headers.set("Cache-Control", "private, no-store");
-    attachPreviewCookie(req, response, slug, result.candidate_run_id);
+    attachPreviewCookie(req, response, slug, result.state.preview_ref);
     return response;
   } catch (error) {
     return handleAdminApiError(error);
   }
 }
 
-/** 支持设计台撤销上一次修改（仅管理员）以及刷新预览授权凭证（已授权站点成员）。 */
+/** 支持设计台撤销上一次修改（仅管理员）以及刷新 live/候选预览授权凭证（已授权站点成员）。 */
 export async function POST(req: NextRequest, context: Context) {
   try {
     const { slug } = await context.params;
@@ -88,18 +91,36 @@ export async function POST(req: NextRequest, context: Context) {
       throw new AdminHttpError(400, "设计台动作参数无效");
     }
     if (parsed.data.action === "issue-preview") {
-      const state = await readDesignStudioState(slug, session);
-      const runId = parsed.data.run_id ?? state.candidate_run_id;
-      const response = okJson({ candidate_run_id: runId, preview_base_url: runId ? `/preview/${slug}/${runId}` : `/sites/${slug}` });
+      let previewRef: string | null;
+      if (parsed.data.run_id) {
+        if (!isReadableStudioPreviewRef(slug, parsed.data.run_id)) {
+          throw new AdminHttpError(
+            404,
+            parsed.data.run_id === LIVE_PREVIEW_RUN_ID
+              ? "当前站点尚未发布正式版本，无法开启 live 预览"
+              : "指定的隔离候选版本不存在或尚未完成构建"
+          );
+        }
+        previewRef = parsed.data.run_id;
+      } else {
+        const state = await readDesignStudioState(slug, session);
+        previewRef = state.preview_ref;
+      }
+      const response = okJson({
+        candidate_run_id:
+          previewRef && previewRef !== LIVE_PREVIEW_RUN_ID ? previewRef : null,
+        preview_ref: previewRef,
+        preview_base_url: previewRef ? `/preview/${slug}/${previewRef}` : null,
+      });
       response.headers.set("Cache-Control", "private, no-store");
-      attachPreviewCookie(req, response, slug, runId);
+      attachPreviewCookie(req, response, slug, previewRef);
       return response;
     }
     const admin = requireAdminSession(req);
     const result = await undoDesignStudioChange(slug, admin);
     const response = okJson(result);
     response.headers.set("Cache-Control", "private, no-store");
-    attachPreviewCookie(req, response, slug, result.candidate_run_id);
+    attachPreviewCookie(req, response, slug, result.state.preview_ref);
     return response;
   } catch (error) {
     return handleAdminApiError(error);

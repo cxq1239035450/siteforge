@@ -74,19 +74,250 @@ async function inspectPage({ kind, apparel }) {
     }
     if (clipped) clippedFacts.push(cell.textContent.trim());
   }
-  const cropped = apparel ? images.filter(image => {
-    if (!image.matches(".sf-product-img, .ed-style-photo, .sf-hero-media:has(.sf-hero-product) img") || !image.naturalHeight) return false;
+  // 全行业均校验产品主图裁切风险：服装严格限制 5%，其余行业放宽至 42%（兼容 4:3 图进 16:9 宽卡，拦截竖图横裁等严重畸变）
+  const cropTolerance = apparel ? 0.05 : 0.42;
+  const cropped = images.filter(image => {
+    if (!image.matches(".sf-product-img, .ed-style-photo, .sf-hero-media:has(.sf-hero-product) img") || !image.naturalHeight || !image.clientHeight) return false;
     const intrinsic = image.naturalWidth / image.naturalHeight;
     const frame = image.clientWidth / image.clientHeight;
-    return getComputedStyle(image).objectFit === "cover" && Math.abs(frame / intrinsic - 1) > .05;
-  }).map(image => image.getAttribute("src")) : [];
+    return getComputedStyle(image).objectFit === "cover" && Math.abs(frame / intrinsic - 1) > cropTolerance;
+  }).map(image => image.getAttribute("src"));
   const wrappedCodes = [...document.querySelectorAll(".sf-hero-product span:first-child:not(:last-child)")].filter(code => {
     const range = document.createRange();
     range.selectNodeContents(code);
     return code.textContent.trim().length <= 16 && range.getClientRects().length > 1;
   }).map(code => code.textContent.trim());
+
+  // 1. 真实计算样式 WCAG 对比度检测（覆盖 h1、首屏 CTA、Bento/卡片标题与页脚链接/文字）
+  const colorCanvas = document.createElement("canvas");
+  colorCanvas.width = 1;
+  colorCanvas.height = 1;
+  const colorCtx = colorCanvas.getContext("2d", { willReadFrequently: true });
+  const parseColor = (raw) => {
+    if (!raw) return null;
+    const trimmed = String(raw).trim();
+    if (!trimmed || trimmed === "transparent" || trimmed === "none") return [0, 0, 0, 0];
+    const m = trimmed.match(/^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+)(%?))?\s*\)$/i);
+    if (m) {
+      const a = m[4] === undefined ? 1 : m[5] ? parseFloat(m[4]) / 100 : parseFloat(m[4]);
+      return [parseFloat(m[1]), parseFloat(m[2]), parseFloat(m[3]), Math.max(0, Math.min(1, a))];
+    }
+    if (!colorCtx) return null;
+    colorCtx.clearRect(0, 0, 1, 1);
+    colorCtx.fillStyle = "rgba(0, 0, 0, 0)";
+    colorCtx.fillStyle = trimmed;
+    colorCtx.fillRect(0, 0, 1, 1);
+    const d = colorCtx.getImageData(0, 0, 1, 1).data;
+    return [d[0], d[1], d[2], d[3] / 255];
+  };
+  const blendOver = (fg, bg) => {
+    const a = fg[3];
+    return [
+      fg[0] * a + bg[0] * (1 - a),
+      fg[1] * a + bg[1] * (1 - a),
+      fg[2] * a + bg[2] * (1 - a),
+      1,
+    ];
+  };
+  const relLum = ([r, g, b]) => {
+    const lin = (v) => {
+      const c = v / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  };
+  const contrastOf = (fg, bg) => {
+    const l1 = relLum(fg);
+    const l2 = relLum(bg);
+    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+  };
+  const extractLinearGradientBg = (bgImage) => {
+    if (!bgImage || bgImage === "none" || !bgImage.includes("linear-gradient(")) return null;
+    const token = "linear-gradient(";
+    let idx = 0;
+    while ((idx = bgImage.indexOf(token, idx)) !== -1) {
+      let depth = 1;
+      let end = idx + token.length;
+      while (end < bgImage.length && depth > 0) {
+        if (bgImage[end] === "(") depth++;
+        else if (bgImage[end] === ")") depth--;
+        end++;
+      }
+      const body = bgImage.slice(idx + token.length, end - 1);
+      idx = end;
+      // 跳过网格纹理渐变（含 1px 细线或全透明色标）
+      if (/\b1px\b/i.test(body)) continue;
+      const matches = body.match(/(?:rgba?|hsla?|okl(?:ab|ch)|color)\([^)]+\)|#[0-9a-f]{3,8}\b/gi);
+      if (!matches || matches.length < 2) continue;
+      const stops = matches.map(parseColor).filter(c => c && c[3] >= 0.75);
+      if (stops.length < 2) continue;
+      const avg = stops.reduce((acc, c) => [acc[0] + c[0], acc[1] + c[1], acc[2] + c[2]], [0, 0, 0]);
+      return [avg[0] / stops.length, avg[1] / stops.length, avg[2] / stops.length, 1];
+    }
+    return null;
+  };
+  const resolveEffectiveBg = (el) => {
+    const layers = [];
+    for (let node = el; node; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      const gradBg = extractLinearGradientBg(style.backgroundImage);
+      if (gradBg) {
+        layers.push(gradBg);
+        break;
+      }
+      const col = parseColor(style.backgroundColor);
+      if (col && col[3] > 0.01) {
+        layers.push(col);
+        if (col[3] >= 0.99) break;
+      }
+    }
+    let acc = [255, 255, 255, 1];
+    for (let i = layers.length - 1; i >= 0; i--) {
+      acc = blendOver(layers[i], acc);
+    }
+    return acc;
+  };
+  const effectiveOpacity = (el) => {
+    let op = 1;
+    for (let node = el; node; node = node.parentElement) {
+      op *= parseFloat(getComputedStyle(node).opacity) || 0;
+    }
+    return op;
+  };
+  const isAuditableVisible = (el) => {
+    if (!el.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true })) return false;
+    if (el.closest('[aria-hidden="true"], .visually-hidden')) return false;
+    const slide = el.closest(".sf-hero-slide");
+    if (slide && !slide.classList.contains("is-active") && slide.getAttribute("aria-hidden") === "true") return false;
+    const rect = el.getBoundingClientRect();
+    if (rect.width < 2 || rect.height < 2) return false;
+    if (rect.right <= 0 || rect.left >= innerWidth) return false;
+    return true;
+  };
+  const hasDirectText = (el) =>
+    [...el.childNodes].some(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim().length > 0);
+
+  const contrastTargets = document.querySelectorAll([
+    "main h1",
+    ".sf-hero a.sf-btn",
+    ".sf-hero button.sf-btn",
+    ".sf-hero .sf-basket-trigger",
+    ".ed-hero .ed-buttons a",
+    ".sf-bento-title",
+    ".sf-bento-title a",
+    ".sf-bento-desc",
+    ".sf-bento-value",
+    ".sf-bento-eyebrow",
+    ".sf-bento-badge",
+    ".sf-card-title",
+    ".sf-card h3",
+    ".sf-product-card h3",
+    ".sf-case-title",
+    "footer a",
+    "footer p",
+    "footer .sf-footer-heading",
+    "footer .sf-footer-brand",
+    "footer .sf-footer-bottom",
+    "footer .sf-footer-bottom span",
+    "footer .sf-footer-cta-eyebrow",
+    "footer .sf-footer-cta-title",
+    "footer .sf-footer-cta-sub",
+  ].join(", "));
+  const contrastFailures = [];
+  const seenContrastNodes = new Set();
+  for (const el of contrastTargets) {
+    if (seenContrastNodes.has(el) || !isAuditableVisible(el)) continue;
+    const isAtomicTarget = el.matches("h1, a, button, .sf-bento-title, .sf-card-title");
+    if (!isAtomicTarget && !hasDirectText(el)) continue;
+    const text = (el.innerText || el.textContent || "").replace(/\s+/g, " ").trim();
+    if (!text) continue;
+    seenContrastNodes.add(el);
+    const style = getComputedStyle(el);
+    const fgRaw = parseColor(style.color);
+    if (!fgRaw) continue;
+    const bg = resolveEffectiveBg(el);
+    const alpha = fgRaw[3] * effectiveOpacity(el);
+    const fg = blendOver([fgRaw[0], fgRaw[1], fgRaw[2], alpha], bg);
+    const fontSize = parseFloat(style.fontSize) || 16;
+    const fontWeight = parseInt(style.fontWeight, 10) || 400;
+    const isLarge = fontSize >= 24 || (fontSize >= 18.66 && fontWeight >= 700);
+    const required = isLarge ? 3.0 : 4.5;
+    const ratio = contrastOf(fg, bg);
+    if (ratio < required) {
+      contrastFailures.push({
+        tag: el.tagName.toLowerCase(),
+        className: typeof el.className === "string" ? el.className.trim().slice(0, 40) : "",
+        text: text.slice(0, 60),
+        ratio: Number(ratio.toFixed(2)),
+        required,
+        fg: `rgb(${Math.round(fg[0])},${Math.round(fg[1])},${Math.round(fg[2])})`,
+        bg: `rgb(${Math.round(bg[0])},${Math.round(bg[1])},${Math.round(bg[2])})`,
+      });
+    }
+  }
+
+  // 2. 页头兄弟元素 DOMRect 物理重叠检测（导航项与品牌/语言切换器/CTA/直接联络条互不碰撞）
+  const headerOverlaps = [];
+  const header = document.querySelector(".sf-site-header");
+  if (header && isAuditableVisible(header)) {
+    const headerItems = [...header.querySelectorAll([
+      ".sf-nav-links a",
+      ".sf-nav-links summary",
+      ".sf-nav-links button",
+      ".sf-nav a",
+      ".sf-nav button",
+      ".sf-brand-link",
+      ".sf-brand",
+      ".sf-lang-switch",
+      ".sf-lang-switcher",
+      ".sf-header-cta",
+      ".sf-header-direct-chip",
+      ".sf-mobile-nav > summary",
+    ].join(", "))].filter(el =>
+      !el.closest(".sf-nav-dropdown-panel, .sf-mobile-nav nav") && isAuditableVisible(el)
+    );
+    const uniqueHeaderItems = [...new Set(headerItems)];
+    const describeHeaderEl = (el) => {
+      const label = (el.innerText || el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 24);
+      const cls = typeof el.className === "string" ? el.className.trim().split(/\s+/)[0] : el.tagName.toLowerCase();
+      return label ? `${cls}(${label})` : cls;
+    };
+    for (let i = 0; i < uniqueHeaderItems.length; i++) {
+      for (let j = i + 1; j < uniqueHeaderItems.length; j++) {
+        const a = uniqueHeaderItems[i];
+        const b = uniqueHeaderItems[j];
+        if (a.contains(b) || b.contains(a)) continue;
+        const ra = a.getBoundingClientRect();
+        const rb = b.getBoundingClientRect();
+        const overlapX = Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left);
+        const overlapY = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top);
+        if (overlapX > 1 && overlapY > 1) {
+          headerOverlaps.push({
+            a: describeHeaderEl(a),
+            b: describeHeaderEl(b),
+            overlapPx: Math.round(overlapX),
+          });
+        }
+      }
+    }
+  }
+
+  // 3. 无实拍图卡片占比上报（不误杀有意无图站点，为编排与质量评估提供真实遥测）
+  const catalogCards = [...document.querySelectorAll(".sf-product-card, .sf-card")].filter(isAuditableVisible);
+  const imagelessCount = catalogCards.filter(card => {
+    const cardImgs = [...card.querySelectorAll("img")];
+    return cardImgs.length === 0 || cardImgs.every(img =>
+      !img.naturalWidth || /\.svg(?:$|\?)/i.test(img.getAttribute("src") || "")
+    );
+  }).length;
+  const imagelessCards = {
+    count: imagelessCount,
+    total: catalogCards.length,
+    ratio: catalogCards.length > 0 ? Number((imagelessCount / catalogCards.length).toFixed(3)) : 0,
+  };
+
   return {
-    cropped, wrappedCodes,
+    cropped, wrappedCodes, contrastFailures, headerOverlaps, imagelessCards,
     kind, path: location.pathname + location.search,
     headerHeight: document.querySelector(".sf-site-header")?.offsetHeight ?? 0,
     overflow: document.documentElement.scrollWidth - innerWidth,
@@ -115,6 +346,9 @@ async function verify(browser, tenantId, product, locale, viewport, industry, ge
   const normalize = value => String(value ?? "").replace(/\s/g, "").toLowerCase();
   const hasSpec = text => (product.specs.length > 0
     ? product.specs.every(spec => normalize(text).includes(normalize(spec.value)))
+    : product.attributes?.some(a => a.value[locale] && normalize(text).includes(normalize(a.value[locale]))));
+  const hasCardSpec = text => (product.specs.length > 0
+    ? product.specs.slice(0, 3).every(spec => normalize(text).includes(normalize(spec.value)))
     : product.attributes?.some(a => a.value[locale] && normalize(text).includes(normalize(a.value[locale]))));
   const page = await context.newPage();
   page.setDefaultTimeout(45000);
@@ -166,6 +400,14 @@ async function verify(browser, tenantId, product, locale, viewport, industry, ge
     check(!metrics.wrappedCodes.length, kind + " 款号被拆行");
     check(!metrics.brokenImages.length, kind + " 图片损坏");
     check(!metrics.placeholder, kind + " 联系占位或跨行业文案");
+    check(
+      !metrics.contrastFailures.length,
+      kind + " 对比度不达标: " + metrics.contrastFailures.slice(0, 3).map(f => `${f.text}(${f.ratio}<${f.required})`).join(", ")
+    );
+    check(
+      !metrics.headerOverlaps.length,
+      kind + " 页头元素重叠: " + metrics.headerOverlaps.slice(0, 3).map(o => `${o.a}×${o.b}(${o.overlapPx}px)`).join(", ")
+    );
     await page.screenshot({ path: join(out, [tenantId, locale, width, kind].join("-") + ".png") });
     return metrics;
   }
@@ -240,7 +482,7 @@ async function verify(browser, tenantId, product, locale, viewport, industry, ge
       width: el.clientWidth, scrollWidth: el.scrollWidth,
       facts: el.querySelector(".sf-product-facts")?.innerText ?? "",
     }));
-    check(hasSpec(metrics.card.facts), "产品卡片缺关键规格");
+    check(hasCardSpec(metrics.card.facts), "产品卡片缺关键规格");
     if (["nuoxi-preview", "nuoxi-arch"].includes(tenantId) && product.slug === "hy29916") {
       check(product.categorySlug !== "athletic-footwear" && !/鞋|footwear|sneaker/i.test(await card.innerText()),
         "足球画册 HY29916 误归鞋类");

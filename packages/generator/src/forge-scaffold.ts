@@ -385,6 +385,207 @@ export async function POST(req: NextRequest) {
 `;
 }
 
+/** 生成预览态专用的零依赖 Webpack Loader：仅在 SITEFORGE_FORGE_PREVIEW=1 时注入源码定位属性，生产构建不注册。 */
+export function buildForgeSourceLoaderCjs(): string {
+  return `const { basename, relative } = require("node:path");
+
+const TAGGABLE_HTML_TAGS = new Set([
+  "header",
+  "footer",
+  "main",
+  "nav",
+  "section",
+  "article",
+  "aside",
+  "div",
+  "figure",
+  "figcaption",
+  "form",
+  "fieldset",
+  "ul",
+  "ol",
+  "li",
+  "dl",
+  "dt",
+  "dd",
+  "table",
+  "thead",
+  "tbody",
+  "tr",
+  "th",
+  "td",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "p",
+  "blockquote",
+  "a",
+  "button",
+  "img",
+  "picture",
+  "span",
+  "label",
+  "details",
+  "summary",
+]);
+
+function escapeAttr(value) {
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function toFallbackComponentName(relPath) {
+  const base = basename(relPath).replace(/\\.[^.]+$/, "");
+  const parts = base.split(/[^A-Za-z0-9]+/).filter(Boolean);
+  if (parts.length === 0) return "Component";
+  return parts.map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join("");
+}
+
+function findEnclosingComponentName(ts, node, fallback) {
+  let cur = node.parent;
+  while (cur) {
+    if (ts.isFunctionDeclaration(cur) && cur.name && /^[A-Z]/.test(cur.name.text)) {
+      return cur.name.text;
+    }
+    if (
+      ts.isVariableDeclaration(cur) &&
+      ts.isIdentifier(cur.name) &&
+      /^[A-Z]/.test(cur.name.text)
+    ) {
+      return cur.name.text;
+    }
+    if (ts.isClassDeclaration(cur) && cur.name && /^[A-Z]/.test(cur.name.text)) {
+      return cur.name.text;
+    }
+    cur = cur.parent;
+  }
+  return fallback;
+}
+
+module.exports = function forgeSourceLoader(source) {
+  if (typeof source !== "string" || !source) return source;
+  const resourcePath = this.resourcePath || "";
+  if (!resourcePath || resourcePath.includes("node_modules")) return source;
+
+  const options = typeof this.getOptions === "function" ? this.getOptions() : {};
+  const rootDir = (options && options.rootDir) || process.cwd();
+  const relPath = relative(rootDir, resourcePath).replace(/\\\\/g, "/");
+  if (!relPath.startsWith("src/") || relPath.startsWith("src/app/api/")) {
+    return source;
+  }
+
+  let ts;
+  try {
+    ts = require("typescript");
+  } catch {
+    try {
+      ts = require(require.resolve("typescript", { paths: [rootDir, process.cwd()] }));
+    } catch {
+      return source;
+    }
+  }
+
+  const scriptKind = resourcePath.endsWith(".jsx") ? ts.ScriptKind.JSX : ts.ScriptKind.TSX;
+  const sourceFile = ts.createSourceFile(resourcePath, source, ts.ScriptTarget.Latest, true, scriptKind);
+  const fallbackComponent = toFallbackComponentName(relPath);
+  const insertions = [];
+
+  function visit(node) {
+    if (
+      (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) &&
+      ts.isIdentifier(node.tagName) &&
+      TAGGABLE_HTML_TAGS.has(node.tagName.text)
+    ) {
+      const props = node.attributes && Array.isArray(node.attributes.properties)
+        ? node.attributes.properties
+        : [];
+      let hasSource = false;
+      let hasComponent = false;
+      for (const prop of props) {
+        if (ts.isJsxAttribute(prop) && ts.isIdentifier(prop.name)) {
+          if (prop.name.text === "data-sf-source") hasSource = true;
+          if (prop.name.text === "data-sf-component") hasComponent = true;
+        }
+      }
+      if (!hasSource) {
+        const pos = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
+        const loc = relPath + ":" + (pos.line + 1) + ":" + (pos.character + 1);
+        const componentName = findEnclosingComponentName(ts, node, fallbackComponent);
+        let snippet = ' data-sf-source="' + escapeAttr(loc) + '"';
+        if (!hasComponent && componentName) {
+          snippet += ' data-sf-component="' + escapeAttr(componentName) + '"';
+        }
+        insertions.push({ offset: node.tagName.getEnd(), text: snippet });
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+
+  visit(sourceFile);
+  if (insertions.length === 0) return source;
+
+  insertions.sort((a, b) => b.offset - a.offset);
+  let output = source;
+  for (const ins of insertions) {
+    output = output.slice(0, ins.offset) + ins.text + output.slice(ins.offset);
+  }
+  return output;
+};
+`;
+}
+
+/** 构造锁定底座的 next.config.ts：支持预览路径前缀与预览态按需源码打标，生产静态导出零污染。 */
+export function buildForgeNextConfigTs(): string {
+  return [
+    'import { resolve } from "node:path";',
+    'import type { NextConfig } from "next";',
+    "",
+    'const isStaticExport = process.env.BUILD_TARGET === "static";',
+    'const isForgePreview = process.env.SITEFORGE_FORGE_PREVIEW === "1";',
+    'const rawBasePath = (process.env.SITEFORGE_PREVIEW_BASE_PATH ?? "").trim().replace(/\\/+$/, "");',
+    'const previewBasePath = rawBasePath.startsWith("/") && rawBasePath.length > 1 ? rawBasePath : "";',
+    "",
+    "const nextConfig: NextConfig = {",
+    "  outputFileTracingRoot: process.cwd(),",
+    "  devIndicators: false,",
+    '  output: isStaticExport ? "export" : "standalone",',
+    "  trailingSlash: isStaticExport,",
+    "  images: { unoptimized: true },",
+    "  ...(previewBasePath ? { basePath: previewBasePath, assetPrefix: previewBasePath } : {}),",
+    "  ...(isForgePreview",
+    "    ? {",
+    "        webpack(config) {",
+    "          const rules = config.module?.rules;",
+    "          if (Array.isArray(rules)) {",
+    "            rules.push({",
+    "              test: /\\.(?:tsx|jsx)$/,",
+    '              include: [resolve(process.cwd(), "src")],',
+    '              enforce: "pre",',
+    "              use: [",
+    "                {",
+    '                  loader: resolve(process.cwd(), "scripts", "forge-source-loader.cjs"),',
+    "                  options: { rootDir: process.cwd() },",
+    "                },",
+    "              ],",
+    "            });",
+    "          }",
+    "          return config;",
+    "        },",
+    "      }",
+    "    : {}),",
+    "};",
+    "",
+    "export default nextConfig;",
+    "",
+  ].join("\n");
+}
+
 /** 构造站点级基础 robots.txt 与 sitemap.xml（含多语种产品与分类路径）。 */
 export function buildForgeSeoFiles(dossier: EnterpriseDossier, extraSlugs: string[] = []): {
   robotsTxt: string;
@@ -497,26 +698,9 @@ export function materializeForgeScaffold(params: {
         2
       ) + "\n",
     ],
-    [
-      "next.config.ts",
-      [
-        'import type { NextConfig } from "next";',
-        "",
-        'const isStaticExport = process.env.BUILD_TARGET === "static";',
-        "",
-        "const nextConfig: NextConfig = {",
-        "  outputFileTracingRoot: process.cwd(),",
-        "  devIndicators: false,",
-        '  output: isStaticExport ? "export" : "standalone",',
-        "  trailingSlash: isStaticExport,",
-        "  images: { unoptimized: true },",
-        "};",
-        "",
-        "export default nextConfig;",
-        "",
-      ].join("\n"),
-    ],
+    ["next.config.ts", buildForgeNextConfigTs()],
     ["scripts/build-target.mjs", buildForgeBuildTargetMjs()],
+    ["scripts/forge-source-loader.cjs", buildForgeSourceLoaderCjs()],
     [".npmrc", "node-linker=hoisted\n"],
     [
       "src/app/api/healthz/route.ts",

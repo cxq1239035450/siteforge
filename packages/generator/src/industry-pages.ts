@@ -208,7 +208,7 @@ interface PageCopy {
 
 type CopyTable = Partial<Record<IndustryKind, PageCopy>> & { default: PageCopy };
 
-const COPY: Record<"zh" | "en", Record<IndustryPageKind, CopyTable>> = {
+const COPY: Record<"zh" | "en" | "vi", Record<IndustryPageKind, CopyTable>> = {
   zh: {
     customization: {
       default: { nav: "定制服务", title: "定制服务流程", intro: "从需求确认、方案评审到批量交付的完整定制流程。" },
@@ -257,10 +257,75 @@ const COPY: Record<"zh" | "en", Record<IndustryPageKind, CopyTable>> = {
       default: { nav: "Quality", title: "Quality and certifications", intro: "Certifications and quality inspection procedures." },
     },
   },
+  vi: {
+    customization: {
+      default: {
+        nav: "Tùy chỉnh",
+        title: "Quy trình tùy chỉnh OEM/ODM",
+        intro: "Từ tiếp nhận yêu cầu, duyệt giải pháp kỹ thuật đến sản xuất và giao hàng hàng loạt.",
+      },
+      apparel: {
+        nav: "OEM/ODM",
+        title: "Quy trình may mặc OEM/ODM",
+        intro: "Từ xác nhận mẫu thiết kế, làm mẫu thử đến sản xuất đại trà và giao hàng.",
+      },
+      industrial: {
+        nav: "Giải pháp riêng",
+        title: "Quy trình thiết kế theo yêu cầu",
+        intro: "Từ khảo sát điều kiện vận hành, thiết kế phương án đến lắp đặt và nghiệm thu.",
+      },
+    },
+    "fabrics-craft": {
+      default: {
+        nav: "Chất liệu",
+        title: "Chất liệu và kỹ thuật hoàn thiện",
+        intro: "Tra cứu dòng sản phẩm theo chất liệu vải và kỹ thuật gia công.",
+      },
+    },
+    sampling: {
+      default: {
+        nav: "Mẫu & MOQ",
+        title: "Quy trình làm mẫu và số lượng tối thiểu",
+        intro: "Hướng dẫn đặt mẫu thử, số lượng đặt hàng tối thiểu (MOQ) và thời gian giao hàng.",
+      },
+    },
+    applications: {
+      default: {
+        nav: "Ứng dụng",
+        title: "Lĩnh vực ứng dụng",
+        intro: "Tìm kiếm sản phẩm phù hợp theo từng ứng dụng thực tế.",
+      },
+      industrial: {
+        nav: "Ngành ứng dụng",
+        title: "Ngành nghề và điều kiện ứng dụng",
+        intro: "Lựa chọn model thiết bị phù hợp theo ngành nghề và điều kiện vận hành.",
+      },
+    },
+    capability: {
+      default: {
+        nav: "Năng lực",
+        title: "Năng lực sản xuất",
+        intro: "Quy mô nhà máy, dây chuyền thiết bị và thế mạnh sản xuất cốt lõi.",
+      },
+      apparel: {
+        nav: "Nhà xưởng",
+        title: "Cơ sở sản xuất và công suất",
+        intro: "Quy mô xưởng may, dây chuyền sản xuất và năng lực cung ứng cốt lõi.",
+      },
+    },
+    quality: {
+      default: {
+        nav: "Chất lượng",
+        title: "Chất lượng và chứng nhận",
+        intro: "Hệ thống chứng nhận quốc tế và quy trình kiểm soát chất lượng.",
+      },
+    },
+  },
 };
 
-/** 专题页导航与标题文案：中文用中文表，其他语言回退英文。 */
+/** 专题页导航与标题文案：支持中、英、越三语，其他语种回退英文。 */
 export function industryPageCopy(kind: IndustryPageKind, industry: IndustryKind, locale: string): PageCopy {
-  const table = COPY[locale === "zh" ? "zh" : "en"][kind];
+  const lang: "zh" | "en" | "vi" = locale === "zh" ? "zh" : locale === "vi" ? "vi" : "en";
+  const table = COPY[lang][kind];
   return table[industry] ?? table.default;
 }

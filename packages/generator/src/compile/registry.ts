@@ -1,6 +1,7 @@
 import type { CompiledPage, PageType } from "@siteforge/contracts";
 import type { PageCompileContext } from "./context";
 import { aboutPage } from "./pages/about";
+import { articleDetailPage, articlesListPage } from "./pages/article";
 import { categoryPage } from "./pages/category";
 import { contactPage } from "./pages/contact";
 import { faqPage } from "./pages/faq";
@@ -22,5 +23,7 @@ export const PAGE_COMPILERS: readonly PageCompiler[] = [
   aboutPage,
   faqPage,
   industryFeaturePage,
+  articlesListPage,
+  articleDetailPage,
   contactPage,
 ];

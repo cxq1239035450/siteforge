@@ -25,20 +25,23 @@ export function evaluateMediaCoverage(dossier: EnterpriseDossier, site: Compiled
     return img && typeof img === "object" && "src" in img && typeof img.src === "string" && paths.has(img.src)
       ? img.src : undefined;
   }
-  const hero = new Set(dossier.heroMedia ? [dossier.heroMedia.path] : []);
-  const gallery = new Set((dossier.factoryMedia ?? []).map(m => m.path));
+  const isRealPhotoPath = (path?: string) => Boolean(path && !/\.svg(?:[?#]|$)/i.test(path));
+  const hero = new Set(dossier.heroMedia && isRealPhotoPath(dossier.heroMedia.path) ? [dossier.heroMedia.path] : []);
+  const gallery = new Set((dossier.factoryMedia ?? []).map(m => m.path).filter(isRealPhotoPath));
   const homes = dossier.locales.filter(locale => matches("/" + locale, hero)).length;
   coverage(6, homes, dossier.locales.length, "首页主图与档案一致", result);
-  const factory = dossier.locales.filter(locale => site.pages.some(p => p.locale === locale && p.blocks.some(b =>
-    b.blockType === "FactoryProofGalleryBlock" && Array.isArray(b.props.gallery)
-      && b.props.gallery.some((photo: unknown) => !!photo && typeof photo === "object" && "src" in photo
-        && typeof photo.src === "string" && gallery.has(photo.src)))));
+  const factory = dossier.locales.filter(locale => site.pages.some(p => p.locale === locale && p.blocks.some(b => {
+    const blocks = [b, ...Object.values(b.slots ?? {}).flat()];
+    return blocks.some(inner => inner.blockType === "FactoryProofGalleryBlock" && Array.isArray(inner.props.gallery)
+      && inner.props.gallery.some((photo: unknown) => !!photo && typeof photo === "object" && "src" in photo
+        && typeof photo.src === "string" && gallery.has(photo.src)));
+  })));
   coverage(4, factory.length, dossier.locales.length, "生产资料图集与档案一致", result);
   let images = 0;
   for (const locale of dossier.locales) {
     const unique = new Set<string>();
     for (const product of dossier.products) {
-      const valid = product.mediaAssets.map(m => m.path).filter(path => !/\.svg(?:$|\?)/i.test(path) && !gallery.has(path));
+      const valid = product.mediaAssets.map(m => m.path).filter(path => isRealPhotoPath(path) && !gallery.has(path));
       const path = matches("/" + locale + "/products/" + product.slug, new Set(valid));
       if (path) unique.add(path);
     }

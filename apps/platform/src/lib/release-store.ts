@@ -3,13 +3,24 @@ import { randomUUID } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import type { ReleasePointer } from "@siteforge/contracts";
 import { resolveTenantWorkspacePaths, type TenantWorkspacePaths } from "@siteforge/generator";
 import { AdminHttpError } from "./admin-auth";
 import { fileSetHash, writeJson } from "./build-files";
 
+const MAX_RECENT_RELEASES = 5;
+
 const Version = z.object({ id: z.string().uuid(), hash: z.string().length(64), legacy: z.boolean() });
+const ReleaseEntry = z.object({
+  id: z.string().uuid(),
+  published_at: z.string(),
+  hash: z.string().length(64),
+  legacy: z.boolean().optional(),
+});
 const Deployment = z.object({
-  active: Version.nullable(), previous: Version.nullable(),
+  active: Version.nullable(),
+  previous: Version.nullable(),
+  recent_releases: z.array(ReleaseEntry).optional(),
   events: z.array(z.object({ at: z.string(), actor: z.string(), action: z.string(), id: z.string().uuid().nullable() })),
 });
 type Deployment = z.infer<typeof Deployment>;
@@ -24,12 +35,62 @@ function versionDir(paths: TenantWorkspacePaths, id: string) {
   return join(paths.artifactsDir, "releases", z.string().uuid().parse(id));
 }
 
+/** 从发布记录推导去重且按最新优先排序的近期已发布版本清单（最多保留 5 版）。 */
+function deriveRecentReleases(state: Deployment): ReleasePointer[] {
+  const seen = new Set<string>();
+  const out: ReleasePointer[] = [];
+  const push = (entry: ReleasePointer) => {
+    if (seen.has(entry.id) || out.length >= MAX_RECENT_RELEASES) return;
+    seen.add(entry.id);
+    out.push(entry);
+  };
+  const eventTimeOf = (id: string) => {
+    for (let i = state.events.length - 1; i >= 0; i -= 1) {
+      const ev = state.events[i];
+      if (ev.id === id && (ev.action === "publish" || ev.action === "snapshot")) return ev.at;
+    }
+    return "";
+  };
+  for (const item of state.recent_releases ?? []) {
+    push({
+      id: item.id,
+      published_at: item.published_at,
+      hash: item.hash,
+      ...(item.legacy ? { legacy: true } : {}),
+    });
+  }
+  for (const ptr of [state.active, state.previous]) {
+    if (!ptr) continue;
+    push({
+      id: ptr.id,
+      published_at: eventTimeOf(ptr.id),
+      hash: ptr.hash,
+      ...(ptr.legacy ? { legacy: true } : {}),
+    });
+  }
+  return out;
+}
+
+/** 将新发布版本插入近期发布列表头部，去重并裁剪至上限。 */
+function recordRecentRelease(existing: ReleasePointer[], entry: ReleasePointer): ReleasePointer[] {
+  return [entry, ...existing.filter((item) => item.id !== entry.id)].slice(0, MAX_RECENT_RELEASES);
+}
+
 /** 读取发布状态，未迁移与从未发布须明确区分。 */
 export function deployment(paths: TenantWorkspacePaths): Deployment | undefined {
   const file = pointer(paths);
   if (!existsSync(file)) return;
   try { return Deployment.parse(JSON.parse(readFileSync(file, "utf8"))); }
   catch { throw new AdminHttpError(409, "发布记录损坏，已停止读取草稿"); }
+}
+
+/** 返回磁盘上仍完整存在的近期已发布版本列表（按发布时间倒序，最多 5 条）。 */
+export function listRecentReleases(paths: TenantWorkspacePaths): ReleasePointer[] {
+  const state = deployment(paths);
+  if (!state) return [];
+  return deriveRecentReleases(state).filter((entry) =>
+    existsSync(join(versionDir(paths, entry.id), "src/data/site.json"))
+  );
 }
 
 /** 仅返回托管端可以使用的目录。 */
@@ -65,10 +126,17 @@ function stageVersion(paths: TenantWorkspacePaths, dir: string, id: string, lega
 export function pinLiveVersion(paths: TenantWorkspacePaths) {
   const current = deployment(paths);
   if (current) return current;
+  const now = new Date().toISOString();
   const active = existsSync(paths.siteCompiledJsonFile) ? stageVersion(paths, paths.siteDir, randomUUID(), true) : null;
-  const next: Deployment = { active, previous: null, events: [
-    { at: new Date().toISOString(), actor: "system", action: "snapshot", id: active?.id ?? null },
-  ] };
+  const recent_releases: ReleasePointer[] = active
+    ? [{ id: active.id, published_at: now, hash: active.hash, legacy: true }]
+    : [];
+  const next: Deployment = {
+    active,
+    previous: null,
+    recent_releases,
+    events: [{ at: now, actor: "system", action: "snapshot", id: active?.id ?? null }],
+  };
   writeJson(pointer(paths), next);
   return next;
 }
@@ -77,21 +145,55 @@ export function pinLiveVersion(paths: TenantWorkspacePaths) {
 export function promoteVersion(paths: TenantWorkspacePaths, dir: string, id: string, actor: string) {
   const current = pinLiveVersion(paths);
   if (current.active?.id === id) return;
+  const now = new Date().toISOString();
   const active = stageVersion(paths, dir, id, false);
-  writeJson(pointer(paths), { active, previous: current.active, events: [
-    ...current.events, { at: new Date().toISOString(), actor, action: "publish", id },
-  ] });
+  const recent_releases = recordRecentRelease(deriveRecentReleases(current), {
+    id: active.id,
+    published_at: now,
+    hash: active.hash,
+  });
+  writeJson(pointer(paths), {
+    active,
+    previous: current.active,
+    recent_releases,
+    events: [...current.events, { at: now, actor, action: "publish", id }],
+  });
 }
 
-/** 只能回到发布记录指定的上一版，拒绝直接将任意历史草稿挂接到域名。 */
-export function rollbackVersion(paths: TenantWorkspacePaths, id: string, actor: string) {
+/** 支持回退至上一版或近期已发布版本清单中的任一完好不可变快照，拒绝将任意历史草稿挂接到域名。 */
+export function rollbackVersion(
+  paths: TenantWorkspacePaths,
+  id?: string,
+  actor = "admin",
+  targetReleaseId?: string
+) {
   const current = deployment(paths);
-  const previous = current?.previous;
-  if (!current || !previous || previous.id !== id) throw new AdminHttpError(409, "上一版本已变化，请刷新");
-  const dir = versionDir(paths, id);
-  if (fileSetHash([join(dir, "src/data/site.json"), join(dir, "public")]) !== previous.hash)
+  if (!current) throw new AdminHttpError(409, "尚未有已发布版本，无法回退");
+  const resolvedId = targetReleaseId ?? id ?? current.previous?.id;
+  if (!resolvedId) throw new AdminHttpError(409, "上一版本已变化，请刷新");
+  if (current.active?.id === resolvedId) throw new AdminHttpError(409, "目标版本已是当前线上版本");
+
+  const recent = deriveRecentReleases(current);
+  const targetPointer =
+    current.previous?.id === resolvedId
+      ? { id: current.previous.id, hash: current.previous.hash, legacy: current.previous.legacy }
+      : (() => {
+          const hit = recent.find((item) => item.id === resolvedId);
+          return hit ? { id: hit.id, hash: hit.hash, legacy: Boolean(hit.legacy) } : null;
+        })();
+
+  if (!targetPointer) throw new AdminHttpError(409, "上一版本已变化，请刷新");
+  const dir = versionDir(paths, targetPointer.id);
+  if (!existsSync(join(dir, "src/data/site.json"))) {
+    throw new AdminHttpError(409, "目标历史版本文件缺失，无法回退");
+  }
+  if (fileSetHash([join(dir, "src/data/site.json"), join(dir, "public")]) !== targetPointer.hash) {
     throw new AdminHttpError(409, "上一版本文件校验失败");
-  writeJson(pointer(paths), { active: previous, previous: current.active, events: [
-    ...current.events, { at: new Date().toISOString(), actor, action: "rollback", id },
-  ] });
+  }
+  writeJson(pointer(paths), {
+    active: targetPointer,
+    previous: current.active,
+    recent_releases: recent,
+    events: [...current.events, { at: new Date().toISOString(), actor, action: "rollback", id: targetPointer.id }],
+  });
 }

@@ -2,20 +2,27 @@
 
 import React, { useEffect, useState } from "react";
 import { Alert, Button, Empty, Popconfirm, Select, Skeleton, Space, Tag, Timeline, Typography, message } from "antd";
-import type { BuildFinding, BuildRoleId, BuildRoleStep, BuildInspection, BuildVersions, SiteBuildRun } from "@siteforge/contracts";
+import type { ActiveBuildRoleId, BuildFinding, BuildRoleId, BuildRoleStep, BuildInspection, BuildVersions, SiteBuildRun } from "@siteforge/contracts";
 import {
   AdminRequestError, fetchSiteBuildRun, decideBuildVersion, fetchBuildInspection, fetchBuildVersions, rebuildSiteFromProfile,
 } from "../api";
 import { BuildProgress, PreviewButton } from "./BuildControls";
 
+export const ACTIVE_BUILD_ROLE_LABELS: Record<ActiveBuildRoleId, string> = {
+  "fact-dossier-agent": "AGT-01 事实与证据解析",
+  "brand-copywriter-agent": "AGT-02 品牌文案与双语创译",
+  "media-art-director-agent": "AGT-03 视觉素材与艺术指导",
+  "site-architect-agent": "AGT-04 全站视觉与信息架构师",
+  "ui-forge-agent": "AGT-05 双态编译与前端锻造",
+  "critic-qa-agent": "AGT-06 多模态视觉与质量审稿",
+};
+
 export const BUILD_ROLE_LABELS: Record<BuildRoleId, string> = {
-  "fact-dossier-agent": "AGT-01 资料核验与事实解析",
-  "reference-style-agent": "AGT-02 参考站采集与视觉 DNA",
-  "media-curator-agent": "AGT-03 视觉素材与配图管理",
-  "industry-architect-agent": "AGT-04 行业结构设计",
-  "ia-cro-planner-agent": "AGT-05 信息架构与转化规划",
-  "ui-forge-agent": "AGT-06 前端精修与双态锻造",
-  "critic-qa-agent": "AGT-07 独立复核与质量审稿",
+  ...ACTIVE_BUILD_ROLE_LABELS,
+  "reference-style-agent": "AGT-02 参考站采集与视觉 DNA（旧版）",
+  "media-curator-agent": "AGT-03 视觉素材与配图管理（旧版）",
+  "industry-architect-agent": "AGT-04 行业结构设计（旧版）",
+  "ia-cro-planner-agent": "AGT-05 信息架构与转化规划（旧版）",
 };
 
 const STEP_STATUS: Record<BuildRoleStep["status"], { color: string; label: string; dot: string }> = {
@@ -151,7 +158,7 @@ export function BuildRunTimeline({ slug, revision, submittedJob, onChange }: {
         options={versions.history.map(row => ({ value: row.run_id, label: [
           row.started_at && new Date(row.started_at).toLocaleString(), row.run_id.slice(0, 8),
           row.run_id === versions.live ? "正式版" : states[row.state],
-          row.score !== undefined ? row.score + " 分" : row.completed + "/" + Object.keys(BUILD_ROLE_LABELS).length, row.stale && "资料已更新",
+          row.score !== undefined ? row.score + " 分" : row.completed + "/" + Object.keys(ACTIVE_BUILD_ROLE_LABELS).length, row.stale && "资料已更新",
         ].filter(Boolean).join(" · ") }))} />
       {status.stale && <Alert showIcon type="warning" message="企业资料已更新。可查看历史，需完整重建后再审批。" />}
       {status.error && <Alert type="warning" message={status.error} />}
@@ -177,10 +184,10 @@ export function BuildRunTimeline({ slug, revision, submittedJob, onChange }: {
       </div>}
       {versions.can_manage && !status.stale && status.completed > 0 && <Space wrap>
         <Select aria-label="重跑起始角色" value={role} onChange={setRole} disabled={disabled} style={{ minWidth: 228 }}
-          options={Object.entries(BUILD_ROLE_LABELS).map(([value, label], i) => ({ value, label, disabled: i > status.completed }))} />
+          options={Object.entries(ACTIVE_BUILD_ROLE_LABELS).map(([value, label], i) => ({ value, label, disabled: i > status.completed }))} />
         <Popconfirm title="从选定角色重跑？" description="复用通过校验的前置阶段，重新运行该角色及其下游，生成独立候选。"
           okText="确认重跑" cancelText="取消" onConfirm={() => act("rebuild", id)}>
-          <Button disabled={disabled || Object.keys(BUILD_ROLE_LABELS).indexOf(role) > status.completed}
+          <Button disabled={disabled || Object.keys(ACTIVE_BUILD_ROLE_LABELS).indexOf(role) > status.completed}
             loading={busy === "rebuild"}>从此角色重跑</Button>
         </Popconfirm>
       </Space>}
@@ -212,7 +219,7 @@ export function BuildRunDetails({ run }: { run: SiteBuildRun }) {
       />
 
       <div>
-        <Typography.Title level={5} style={{ marginTop: 0 }}>七类职责执行过程</Typography.Title>
+        <Typography.Title level={5} style={{ marginTop: 0 }}>6-Agent 并行执行过程</Typography.Title>
         <Timeline
           items={run.steps.map((step, index) => ({
             key: `${step.role}-${step.round}-${index}`,
@@ -224,6 +231,14 @@ export function BuildRunDetails({ run }: { run: SiteBuildRun }) {
                   <Tag color={STEP_STATUS[step.status].color} style={{ marginInlineEnd: 0 }}>
                     {STEP_STATUS[step.status].label}
                   </Tag>
+                  {step.parallel_group ? (
+                    <Tag color="geekblue" style={{ marginInlineEnd: 0 }}>并行 · {step.parallel_group}</Tag>
+                  ) : null}
+                  {step.execution_mode_used ? (
+                    <Tag color={step.execution_mode_used === "llm" ? "purple" : "cyan"} style={{ marginInlineEnd: 0 }}>
+                      {step.execution_mode_used}{step.llm_calls ? ` (${step.llm_calls}次)` : ""}
+                    </Tag>
+                  ) : null}
                   {step.round > 0 ? (
                     <Tag color="purple" style={{ marginInlineEnd: 0 }}>返工第 {step.round} 轮</Tag>
                   ) : null}
