@@ -7,6 +7,43 @@ import { spawnSync } from "node:child_process";
 import { fetchCrawlerPage, fetchPageStylesheets, type CrawlAttempt, type CrawlerPage } from "./crawler";
 export { CrawlerBlockedError, detectChallengePage, getCrawlerStatus, publicPage as validateCrawlTarget } from "./crawler";
 export type { CrawlAttempt, HubEngine } from "./crawler";
+export { AgentError } from "./agent-error";
+export {
+  agentSupportsImages,
+  getAgentCapabilityDiagnostics,
+  getAgentStatus,
+  probeAgentReadiness,
+  runAgentTask,
+  type AgentCapabilityCheckItem,
+  type AgentCapabilityDiagnostics,
+  type AgentImageInput,
+  type AgentReadinessProbeResult,
+  type AgentResult,
+  type AgentStatus,
+} from "./agent";
+export {
+  AgyCliError,
+  buildAgyArgs,
+  buildAgyChildEnv,
+  DEFAULT_AGY_MODEL,
+  describeAgyFailure,
+  formatAgyEngine,
+  getAgyCliStatus,
+  isAgyCliProviderSelected,
+  parseAgyJsonOutput,
+  probeAgyCli,
+  resolveAgyBinary,
+  runAgyCliTask,
+  type AgyCliConfig,
+  type AgyImageInput,
+} from "./agy-cli";
+export {
+  buildAgyForgeArgs,
+  runAgyWorkspaceForge,
+  type AgyEffortLevel,
+  type AgyForgeOptions,
+  type AgyForgeResult,
+} from "./agy-forge";
 
 export interface FirecrawlScrapeResult {
   url: string;

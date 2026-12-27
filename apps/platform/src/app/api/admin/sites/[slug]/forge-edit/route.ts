@@ -2,8 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { NextRequest } from "next/server";
-import { agentSupportsImages } from "@siteforge/adapters/src/agent";
-import type { CodexImageInput } from "@siteforge/adapters/src/codex-cli";
+import { agentSupportsImages, type AgentImageInput } from "@siteforge/adapters/src/agent";
 import { ForgeEditRequestSchema, type ForgeTargetScope } from "@siteforge/contracts";
 import {
   forgeCustomSite,
@@ -74,7 +73,7 @@ export async function POST(req: NextRequest, context: Context) {
     }
 
     const warnings: string[] = [];
-    const visualReferenceImages: CodexImageInput[] = [];
+    const visualReferenceImages: AgentImageInput[] = [];
     const rawScreenshot =
       parsed.data.element_screenshot_base64 ?? parsed.data.target_scope.optionalScreenshot;
     if (rawScreenshot) {

@@ -18,7 +18,7 @@ vi.mock("@siteforge/adapters/src/agent", () => agent);
 import { GET as getProfile } from "../apps/platform/src/app/api/admin/sites/[slug]/profile/route";
 import { GET as getSuggestions, POST as postSuggestions } from "../apps/platform/src/app/api/admin/sites/[slug]/profile/suggestions/route";
 import { POST as postFacts } from "../apps/platform/src/app/api/admin/sites/[slug]/profile/facts/route";
-import { buildCodexArgs } from "../packages/adapters/src/codex-cli";
+import { buildAgyArgs, DEFAULT_AGY_MODEL } from "../packages/adapters/src/agy-cli";
 import { authenticateAccount } from "../apps/platform/src/lib/admin-auth";
 import { createAndProvisionSite } from "../apps/platform/src/lib/admin-service";
 import { pickCompanyImages, pickProductImages, selectCompanyEvidence } from "../apps/platform/src/lib/site-profile-facts";
@@ -257,7 +257,7 @@ describe("画像资料完整度与补充事实", () => {
   });
 });
 
-describe("读图选页与 Codex 图片附件", () => {
+describe("读图选页与 AGY 图片附件", () => {
   const image = (doc: string, page: number, size = 1000) => ({
     sha256: `${doc}-${page}-${size}`, ext: ".jpg" as const, width: size, height: 600, buffer: Buffer.alloc(1), sourceDoc: doc, page, label: `${doc}#p${page}`,
   });
@@ -292,13 +292,23 @@ describe("读图选页与 Codex 图片附件", () => {
     await expect(selectCompanyEvidence("folder", material, [], aborted, render)).rejects.toThrow();
   });
 
-  it("buildCodexArgs 为每张图追加 --image，且仍关闭 view_image 与网络搜索", () => {
-    const args = buildCodexArgs({ reasoning: "low" }, { workDir: "w", outputFile: "o", imageFiles: ["a.jpg", "b.png"] });
-    expect(args.filter((a) => a === "--image")).toHaveLength(2);
-    expect(args.slice(args.indexOf("--image"), args.indexOf("--image") + 4)).toEqual(["--image", "a.jpg", "--image", "b.png"]);
-    expect(args).toContain("view_image");
-    expect(args).toContain('web_search="disabled"');
-    expect(args.at(-2)).toBe("--output-last-message");
+  it("buildAgyArgs 通过 --add-dir 隔离挂载图片目录，保持只读 plan 沙箱并禁用斜杠命令", () => {
+    const args = buildAgyArgs(
+      { effort: "low", taskMs: 180_000, noServer: false },
+      { prompt: "inspect images", addDirs: ["/tmp/siteforge-agy-img/images"] },
+    );
+    expect(args.filter((a) => a === "--add-dir")).toHaveLength(1);
+    expect(args.slice(args.indexOf("--add-dir"), args.indexOf("--add-dir") + 2)).toEqual([
+      "--add-dir",
+      "/tmp/siteforge-agy-img/images",
+    ]);
+    expect(args[args.indexOf("--mode") + 1]).toBe("plan");
+    expect(args[args.indexOf("--model") + 1]).toBe(DEFAULT_AGY_MODEL);
+    expect(args[args.indexOf("--effort") + 1]).toBe("low");
+    expect(args).toContain("--sandbox");
+    expect(args).toContain("--disable-slash-commands");
+    expect(args[args.indexOf("--output-format") + 1]).toBe("json");
+    expect(args.slice(-2)).toEqual(["--print", "inspect images"]);
   });
 });
 

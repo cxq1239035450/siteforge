@@ -66,6 +66,16 @@ describe("Agent Architecture Snapshot & API Route", () => {
     const serialized = JSON.stringify(snapshot);
     expect(serialized).not.toContain("secret-must-never-leak-to-client");
     expect(serialized).not.toContain("rakazo-secret-never-leak");
+    expect(serialized).toContain("packages/adapters/src/agy-cli.ts");
+    expect(serialized).not.toContain("codex-cli.ts");
+
+    vi.stubEnv("AGENT_PROVIDER", "agy-cli");
+    vi.stubEnv("AGY_CLI_BIN", process.execPath);
+    const agySnapshot = getAgentArchitectureSnapshot();
+    expect(agySnapshot.runtime.agent_provider).toBe("agy-cli");
+    expect(agySnapshot.runtime.agent_configured).toBe(true);
+    expect(agySnapshot.runtime.agent_engine).toContain("agy-cli");
+    vi.stubEnv("AGENT_PROVIDER", "");
   });
 
   it("enforces session authentication on GET /api/admin/agents for admin and tenant accounts", async () => {

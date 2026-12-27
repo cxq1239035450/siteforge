@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-26T18:49:06.904Z",
+  "updatedAt": "2026-12-27T11:31:51.449Z",
   "tenants": {
     "atlas-valve": {
       "tenantId": "atlas-valve",
@@ -182,6 +182,35 @@
         "voltcore-pcb.localhost:3111",
         "voltcore-pcb.siteforge.local"
       ]
+    },
+    "llm-live-robotics": {
+      "tenantId": "llm-live-robotics",
+      "domain": "https://llm-live-robotics.example.com",
+      "locales": [
+        "en",
+        "zh"
+      ],
+      "defaultLocale": "en",
+      "hostnames": [
+        "llm-live-robotics.example.com",
+        "llm-live-robotics.localhost:3111",
+        "llm-live-robotics.siteforge.local"
+      ]
+    },
+    "llm-live-biotech": {
+      "tenantId": "llm-live-biotech",
+      "domain": "https://llm-live-biotech.example.com",
+      "locales": [
+        "en",
+        "zh",
+        "vi"
+      ],
+      "defaultLocale": "en",
+      "hostnames": [
+        "llm-live-biotech.example.com",
+        "llm-live-biotech.localhost:3111",
+        "llm-live-biotech.siteforge.local"
+      ]
     }
   },
   "hostnameMap": {
@@ -223,6 +252,12 @@
     "apex-roastery.siteforge.local": "apex-roastery",
     "lumen-optics.example.com": "lumen-optics",
     "lumen-optics.localhost:3111": "lumen-optics",
-    "lumen-optics.siteforge.local": "lumen-optics"
+    "lumen-optics.siteforge.local": "lumen-optics",
+    "llm-live-robotics.example.com": "llm-live-robotics",
+    "llm-live-robotics.localhost:3111": "llm-live-robotics",
+    "llm-live-robotics.siteforge.local": "llm-live-robotics",
+    "llm-live-biotech.example.com": "llm-live-biotech",
+    "llm-live-biotech.localhost:3111": "llm-live-biotech",
+    "llm-live-biotech.siteforge.local": "llm-live-biotech"
   }
 }

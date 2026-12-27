@@ -24,7 +24,7 @@ import { SiteGeneratorEngine, resolveTenantWorkspacePaths } from "@siteforge/gen
 
 const agent = vi.hoisted(() => ({
   runAgentTask: vi.fn(),
-  getAgentStatus: vi.fn(() => ({ provider: "codex-cli", configured: true, engine: "codex-cli" })),
+  getAgentStatus: vi.fn(() => ({ provider: "agy-cli", configured: true, engine: "agy-cli (default)" })),
 }));
 vi.mock("@siteforge/adapters/src/agent", async (load) => ({
   ...(await load<typeof import("@siteforge/adapters/src/agent")>()),
@@ -469,13 +469,13 @@ describe("AI 抽取的原文落地校验", () => {
     expect(normalizeStyleNumber("ABC-2")).toBe("ABC-2");
   });
 
-  it("本机 Codex CLI 使用大分段，agy 使用短分段，未配置时不调用", async () => {
+  it("本机 AGY CLI 使用大分段，Mastra agy 使用短分段，未配置时不调用", async () => {
     const empty = JSON.stringify({
       brand_en: null, brand_zh: null, legal_name: null, founded_year: null, email: null, phone: null,
       address_en: null, address_zh: null, country_code: null, certifications: [], regions: [],
       profile: null, metrics: [], highlights: [], products: [],
     });
-    agent.runAgentTask.mockResolvedValue({ runId: "run-2", engine: "codex-cli", text: empty });
+    agent.runAgentTask.mockResolvedValue({ runId: "run-2", engine: "agy-cli (default)", text: empty });
     const source = Array.from({ length: 400 }, (_, index) => `[[L${index + 1}]] Line ${index + 1} payload 25 kg rated`).join("\n");
     await extractMaterialsWithAi("long.txt", source);
     expect(agent.runAgentTask).toHaveBeenCalledTimes(1);

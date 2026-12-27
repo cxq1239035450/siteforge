@@ -22,7 +22,7 @@ type Creation = CreateSiteFromDossierInput | CreateSiteFromMaterialsInput;
 function revision(source: string, creation?: Creation, upload?: string) {
   const { provider, engine } = getAgentStatus();
   const media = upload ? fileSetHash(["files", "media", "meta.json"].map(name => join(upload, name))) : null;
-  return digest(["build-v3", source, creation, media, provider, engine, process.env.CODEX_CLI_MODEL, process.env.CODEX_CLI_REASONING]);
+  return digest(["build-v3", source, creation, media, provider, engine, process.env.AGY_CLI_MODEL, process.env.AGY_CLI_EFFORT]);
 }
 
 /** 同一站点只有一个未结束的建站任务。重复投递使用客户端请求号复用，不阻止人工新建版本。 */

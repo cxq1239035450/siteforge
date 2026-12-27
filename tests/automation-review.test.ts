@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CreateSiteFromDossierInputSchema, type ReviewRequest } from "@siteforge/contracts";
-import { fakeCodexSpawn, type FakeRun } from "./fake-codex";
+import { fakeAgySpawn, type FakeAgyRun } from "./fake-agy";
 
 const cp = vi.hoisted(() => ({ spawn: vi.fn() }));
 vi.mock("node:child_process", async (load) => {
@@ -162,27 +162,30 @@ describe("站点复核完整链路", () => {
     expect(stale.review).toBeUndefined();
   });
 
-  it("选用本机 Codex CLI 时分析阶段不调用 Mastra HTTP，口令、证据范围与版本校验不变", async () => {
-    vi.stubEnv("AGENT_PROVIDER", "codex-cli");
-    const runs: FakeRun[] = [];
+  it("选用本机 AGY CLI 时分析阶段不调用 Mastra HTTP，口令、证据范围与版本校验不变", async () => {
+    vi.stubEnv("AGENT_PROVIDER", "agy-cli");
+    vi.stubEnv("AGY_CLI_BIN", process.execPath);
+    const runs: FakeAgyRun[] = [];
     let schema = "";
     const real = cp.spawn.getMockImplementation();
-    cp.spawn.mockImplementation(fakeCodexSpawn((run) => {
+    cp.spawn.mockImplementation(fakeAgySpawn((run) => {
       schema = readFileSync(run.schemaFile!, "utf8");
-      return { output: JSON.stringify(answer(run.stdin)) };
+      return { structuredOutput: answer(run.resolvedPrompt), conversationId: "review-001" };
     }, runs));
     try {
       const result = await (await post({ ...request, mode: "mastra" })).json();
-      expect(result.data.latest).toMatchObject({ state: "complete", mode: "mastra", plan: { runId: expect.stringMatching(/^siteforge-codex-/) } });
-      expect(result.data.snapshot.automation).toMatchObject({ mastra: "configured", engine: "codex-cli" });
+      expect(result.data.latest).toMatchObject({ state: "complete", mode: "mastra", plan: { runId: expect.stringMatching(/^siteforge-agy-/) } });
+      expect(result.data.snapshot.automation).toMatchObject({ mastra: "configured", engine: "agy-cli (default)" });
       expect(http).not.toHaveBeenCalled();
       expect(runs).toHaveLength(1);
-      expect(runs[0].args).toContain("--ignore-user-config");
-      expect(JSON.parse(schema).properties.reviewToken.enum).toEqual([answer(runs[0].stdin).reviewToken]);
+      expect(runs[0].args).toContain("--sandbox");
+      expect(runs[0].args).toContain("--disable-slash-commands");
+      expect(runs[0].args[runs[0].args.indexOf("--mode") + 1]).toBe("plan");
+      expect(JSON.parse(schema).properties.reviewToken.enum).toEqual([answer(runs[0].resolvedPrompt).reviewToken]);
       for (const field of [slug, input.contact_email, input.contact_phone, "geo.sources", "fixture-api-key"]) {
-        expect(runs[0].stdin).not.toContain(field);
+        expect(runs[0].resolvedPrompt).not.toContain(field);
       }
-      vi.stubEnv("CODEX_CLI_MODEL", "other-model");
+      vi.stubEnv("AGY_CLI_MODEL", "other-model");
       const read = await GET(new Request(url, { headers: { authorization: "Bearer " + admin } }), ctx);
       expect((await read.json()).data.latest.state).toBe("stale");
     } finally {

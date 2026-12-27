@@ -1,6 +1,6 @@
 /**
  * @file 公司资料文档抽取
- * @description 从 PDF / Word 提取带页码或行号锚点的正文，经解析 Agent（Mastra 或本机 Codex CLI）只读任务抽取事实，再逐项做原文落地校验。
+ * @description 从 PDF / Word 提取带页码或行号锚点的正文，经解析 Agent（本机 AGY CLI 或 Mastra）只读任务抽取事实，再逐项做原文落地校验。
  * 资料正文视为不可信数据：不写日志、不进入错误信息，模型输出只作为待人工核对的草稿。
  */
 import { z } from "zod";
@@ -24,8 +24,8 @@ import type {
 } from "@siteforge/contracts";
 
 export const MAX_DOCUMENT_CHARS = 200_000;
-const AGY_PROMPT_BUDGET = 7_500;
-const CODEX_CHUNK_CHARS = 30_000;
+const MASTRA_AGY_PROMPT_BUDGET = 7_500;
+const DEFAULT_CHUNK_CHARS = 30_000;
 const MAX_CHUNKS = 8;
 const AI_REVIEW_WARNING = "AI 抽取结果需逐项核对来源后再建站";
 
@@ -991,7 +991,7 @@ export async function extractMaterialsWithAi(
   const status = getAgentStatus();
   if (!status.configured) throw new AgentError("解析 Agent 未配置或配置无效");
   const header = buildPrompt(name, document.anchor, "", 0, MAX_CHUNKS);
-  const capacity = status.engine === "agy" ? Math.max(1_000, AGY_PROMPT_BUDGET - header.length - 20) : CODEX_CHUNK_CHARS;
+  const capacity = status.engine === "agy" ? Math.max(1_000, MASTRA_AGY_PROMPT_BUDGET - header.length - 20) : DEFAULT_CHUNK_CHARS;
   const { chunks, truncated } = chunkMarkedText(document.text, capacity);
   const notes: string[] = [];
   if (truncated) notes.push(`${name} 正文较长，仅抽取前 ${MAX_CHUNKS} 段，其余内容请改用资料模板补录`);

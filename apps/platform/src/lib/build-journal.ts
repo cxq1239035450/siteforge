@@ -64,7 +64,7 @@ export class BuildJournal {
     this.files = buildFiles(workspaceRoot, slug, id);
     this.input = sourceRevision(this.files.source);
     const { provider, engine } = getAgentStatus();
-    const model = digest([provider, engine, process.env.CODEX_CLI_MODEL, process.env.CODEX_CLI_REASONING]);
+    const model = digest([provider, engine, process.env.AGY_CLI_MODEL, process.env.AGY_CLI_EFFORT]);
     const prior = existsSync(this.files.journal)
       ? JSON.parse(readFileSync(this.files.journal, "utf8")) as BuildJournalData : undefined;
     if (prior && (prior.input_hash !== this.input || prior.slug !== slug || prior.mode !== mode || prior.model_hash !== model))

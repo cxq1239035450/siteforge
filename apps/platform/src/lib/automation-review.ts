@@ -22,7 +22,7 @@ export function reviewerVersion(mode: ReviewRequest["mode"]) {
   return createHash("sha256").update(JSON.stringify([
     "siteforge-review-v1",
     mode !== "bot" && [env.AGENT_PROVIDER, env.MASTRA_API_URL, env.MASTRA_ASSISTANT_ENGINE, env.MASTRA_ENGINE,
-      env.MASTRA_AGY_WORKFLOW_ID, env.MASTRA_CODEX_WORKFLOW_ID, env.CODEX_CLI_MODEL, env.CODEX_CLI_REASONING],
+      env.MASTRA_AGY_WORKFLOW_ID, env.MASTRA_CODEX_WORKFLOW_ID, env.AGY_CLI_BIN, env.AGY_CLI_MODEL, env.AGY_CLI_EFFORT],
     mode !== "mastra" && [env.REVIEWER_PROVIDER, env.RAKAZO_URL, env.RAKAZO_SITEFORGE_BOT],
   ])).digest("hex");
 }

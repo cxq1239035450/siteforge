@@ -32,13 +32,15 @@ function loadLocalEnvFallback() {
   }
 }
 
+/** 解析命令行参数，支持 --effort 及历史 --reasoning 别名。 */
 function parseArgs(argv: string[]) {
   let targetSlug = "";
   let sourceSlug: string | undefined;
   let editInstruction: string | undefined;
   let scaffoldOnly = false;
   let buildOnly = false;
-  let reasoning: "minimal" | "low" | "medium" | "high" | "xhigh" | undefined;
+  let effort: "none" | "low" | "medium" | "high" | "xhigh" | "max" | undefined;
+  let reasoning: "minimal" | "none" | "low" | "medium" | "high" | "xhigh" | "max" | undefined;
   let maxHealRounds: number | undefined;
 
   for (let i = 0; i < argv.length; i++) {
@@ -47,6 +49,8 @@ function parseArgs(argv: string[]) {
       sourceSlug = argv[++i];
     } else if (arg === "--edit" && argv[i + 1]) {
       editInstruction = argv[++i];
+    } else if (arg === "--effort" && argv[i + 1]) {
+      effort = argv[++i] as typeof effort;
     } else if (arg === "--reasoning" && argv[i + 1]) {
       reasoning = argv[++i] as typeof reasoning;
     } else if (arg === "--max-heal" && argv[i + 1]) {
@@ -59,18 +63,19 @@ function parseArgs(argv: string[]) {
       targetSlug = arg;
     }
   }
-  return { targetSlug, sourceSlug, editInstruction, scaffoldOnly, buildOnly, reasoning, maxHealRounds };
+  return { targetSlug, sourceSlug, editInstruction, scaffoldOnly, buildOnly, effort, reasoning, maxHealRounds };
 }
 
+/** 命令行入口：调用本机 AGY CLI Coding Agent 执行路线 B 独立站锻造。 */
 async function main() {
   loadLocalEnvFallback();
   const parsed = parseArgs(process.argv.slice(2));
   if (!parsed.targetSlug || !/^[a-z0-9-]+$/.test(parsed.targetSlug)) {
-    console.error("用法: pnpm site:forge <targetSlug> [--from <sourceSlug>] [--edit \"<修改指令>\"] [--scaffold-only] [--build-only] [--reasoning low|medium|high]");
+    console.error("用法: pnpm site:forge <targetSlug> [--from <sourceSlug>] [--edit \"<修改指令>\"] [--scaffold-only] [--build-only] [--effort low|medium|high]");
     process.exit(1);
   }
 
-  console.log(`\n[SiteForge · 路线 B] 启动 Coding Agent 实时源码建站：${parsed.targetSlug}`);
+  console.log(`\n[SiteForge · 路线 B (AGY CLI)] 启动 Coding Agent 实时源码建站：${parsed.targetSlug}`);
   const report = await forgeCustomSite({
     workspaceRoot: process.cwd(),
     targetSlug: parsed.targetSlug,
@@ -78,6 +83,7 @@ async function main() {
     editInstruction: parsed.editInstruction,
     scaffoldOnly: parsed.scaffoldOnly,
     buildOnly: parsed.buildOnly,
+    effort: parsed.effort,
     reasoning: parsed.reasoning,
     maxHealRounds: parsed.maxHealRounds,
     onProgress: (stage, detail) => {
@@ -100,7 +106,7 @@ async function main() {
     previewCommand: `pnpm site:forge-preview ${report.tenantId}`,
   }, null, 2));
 
-  if (!report.scaffoldOnly && (!report.buildPassed || !report.gate.ok)) {
+  if (report.mode !== "scaffold-only" && (!report.buildPassed || !report.gate.ok)) {
     process.exit(2);
   }
 }

@@ -24,8 +24,8 @@ import {
   type EnterpriseDossier,
   type ForgeTargetScope,
 } from "@siteforge/contracts";
-import { runCodexCliTask, type CodexImageInput } from "../../adapters/src/codex-cli";
-import { runCodexWorkspaceForge } from "../../adapters/src/codex-forge";
+import { runAgyCliTask, type AgyImageInput } from "../../adapters/src/agy-cli";
+import { runAgyWorkspaceForge, type AgyEffortLevel } from "../../adapters/src/agy-forge";
 import {
   FORGE_LOCKS_FILE,
   materializeForgeScaffold,
@@ -200,7 +200,7 @@ export interface ForgeSiteOptions {
   /** 允许在局部改码时放宽至页面级样式与组件依赖（仍严格受 src/ 与底座锁保护）。 */
   allowPageScope?: boolean;
   /** 可选视觉参考截图（供选区局部改码 Agent 直观感知当前视觉效果）。 */
-  visualReferenceImages?: CodexImageInput[];
+  visualReferenceImages?: AgyImageInput[];
   /** 隔离候选运行编号：设置后将预览态静态产物输出至 builds/<candidateRunId>/candidate/site/out/，不覆盖正式 site/out/。 */
   candidateRunId?: string;
   /** 预览静态构建的路径前缀（默认当 candidateRunId 存在时自动设为 /forge-preview/<targetSlug>/<candidateRunId>）。 */
@@ -211,7 +211,9 @@ export interface ForgeSiteOptions {
   buildOnly?: boolean;
   /** 最大编译自愈轮次，默认 3。 */
   maxHealRounds?: number;
-  reasoning?: "minimal" | "low" | "medium" | "high" | "xhigh";
+  /** AGY 推理强度覆盖（effort 优先，兼容历史 reasoning 字段）。 */
+  effort?: AgyEffortLevel;
+  reasoning?: "minimal" | AgyEffortLevel;
   onProgress?: (stage: string, detail: string) => void;
 }
 
@@ -520,7 +522,7 @@ export async function verifyAndEnforceForgeScope(
 }
 
 /** 挑选最多 4 张代表性本地实拍图（Hero / 工厂 / 产品），供规划与编码 Agent 直观感知品牌风格。 */
-function pickSampleImages(rawMediaDir: string, dossier: EnterpriseDossier): CodexImageInput[] {
+function pickSampleImages(rawMediaDir: string, dossier: EnterpriseDossier): AgyImageInput[] {
   if (!existsSync(rawMediaDir)) return [];
   const candidates: string[] = [];
   if (dossier.heroMedia?.path) candidates.push(dossier.heroMedia.path);
@@ -531,7 +533,7 @@ function pickSampleImages(rawMediaDir: string, dossier: EnterpriseDossier): Code
     if (candidates.length >= 6) break;
   }
 
-  const out: CodexImageInput[] = [];
+  const out: AgyImageInput[] = [];
   const seen = new Set<string>();
   for (const rel of candidates) {
     const base = rel.replace(/^\/media\//, "");
@@ -904,7 +906,7 @@ export async function forgeCustomSite(options: ForgeSiteOptions): Promise<ForgeR
   // Stage 1：完整生成模式先由创意总监 Agent 输出多级导航与专属频道规划
   if (mode === "full") {
     options.onProgress?.("plan", `调用创意总监 Agent 规划多级导航与专属业务页面（附带 ${sampleImages.length} 张实拍图）...`);
-    const planRes = await runCodexCliTask(
+    const planRes = await runAgyCliTask(
       buildPlanPrompt(dossier),
       undefined,
       PLAN_JSON_SCHEMA,
@@ -923,19 +925,21 @@ export async function forgeCustomSite(options: ForgeSiteOptions): Promise<ForgeR
 
     // Stage 2 · Round 1：设计系统 + 多级导航 + 首页 + 专属业务页
     options.onProgress?.("code-round-1", "Coding Agent 正在实时编写设计系统、多级导航、首页与专属业务频道...");
-    const r1 = await runCodexWorkspaceForge({
+    const r1 = await runAgyWorkspaceForge({
       workDir: siteDir,
       prompt: buildRound1Prompt(dossier, plan),
       images: sampleImages,
+      effort: options.effort,
       reasoning: options.reasoning ?? "medium",
     });
     codingRounds.push({ name: "round-1-shell-home-channels", runId: r1.runId, durationMs: r1.durationMs, summary: r1.summaryText.slice(0, 600) });
 
     // Stage 2 · Round 2：分类页 + 全部产品详情页 + 关于基地 + 联系打样页
     options.onProgress?.("code-round-2", "Coding Agent 正在实时编写分类页、产品详情页、制造基地与联系页...");
-    const r2 = await runCodexWorkspaceForge({
+    const r2 = await runAgyWorkspaceForge({
       workDir: siteDir,
       prompt: buildRound2Prompt(dossier, plan),
+      effort: options.effort,
       reasoning: options.reasoning ?? "medium",
     });
     codingRounds.push({ name: "round-2-catalog-detail-pages", runId: r2.runId, durationMs: r2.durationMs, summary: r2.summaryText.slice(0, 600) });
@@ -967,10 +971,11 @@ export async function forgeCustomSite(options: ForgeSiteOptions): Promise<ForgeR
       );
       let editRes;
       try {
-        editRes = await runCodexWorkspaceForge({
+        editRes = await runAgyWorkspaceForge({
           workDir: siteDir,
           prompt: buildScopedEditPrompt(options.editInstruction, options.targetScope, allowedFiles),
           images: options.visualReferenceImages,
+          effort: options.effort,
           reasoning: options.reasoning ?? "medium",
         });
       } catch (err) {
@@ -993,7 +998,7 @@ export async function forgeCustomSite(options: ForgeSiteOptions): Promise<ForgeR
       changedFiles = scopeCheck.changedFiles;
     } else {
       options.onProgress?.("edit", `Coding Agent 正在按指令增量修改源码：${options.editInstruction}`);
-      const editRes = await runCodexWorkspaceForge({
+      const editRes = await runAgyWorkspaceForge({
         workDir: siteDir,
         prompt: [
           "请根据下方管理员修改要求，在当前 Next.js 16 独立站源码上执行精准的局部增量修改。",
@@ -1002,6 +1007,7 @@ export async function forgeCustomSite(options: ForgeSiteOptions): Promise<ForgeR
           `修改要求：${options.editInstruction}`,
         ].join("\n"),
         images: options.visualReferenceImages,
+        effort: options.effort,
         reasoning: options.reasoning ?? "medium",
       });
       codingRounds.push({
@@ -1088,14 +1094,14 @@ export async function forgeCustomSite(options: ForgeSiteOptions): Promise<ForgeR
         const healScopeGuard = allowedFiles
           ? `\n本轮自愈同样严格受限于白名单文件（越权将触发回滚）：\n${allowedFiles.map((f) => `- ${f}`).join("\n")}\n`
           : "";
-        const healRes = await runCodexWorkspaceForge({
+        const healRes = await runAgyWorkspaceForge({
           workDir: siteDir,
           prompt: [
             "当前 Next.js 16 独立站类型检查或静态构建失败，请只修复以下报错，不要改动任何锁定底座文件（package.json, tsconfig.json, next.config.ts, scripts/build-target.mjs, scripts/forge-source-loader.cjs, src/app/api/**, src/data/dossier.json, src/lib/dossier.ts, public/**）。",
             healScopeGuard,
             lastBuildError,
           ].join("\n"),
-          reasoning: "low",
+          effort: "low",
         });
         codingRounds.push({ name: `self-heal-${healAttempts}`, runId: healRes.runId, durationMs: healRes.durationMs, summary: healRes.summaryText.slice(0, 400) });
 

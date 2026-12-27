@@ -73,7 +73,8 @@ const CRAWLER_PROVIDER_LABELS: Record<string, string> = {
 };
 
 const ENGINE_LABELS: Record<string, string> = {
-  "codex-cli": "本地 AI 引擎",
+  "agy-cli": "本地 AGY CLI 引擎",
+  "codex-cli": "本地 AGY CLI 引擎（兼容）",
   mastra: "AI 分析工作流",
   codex: "Codex 工作流",
   agy: "AGY 工作流",
@@ -129,7 +130,11 @@ function formatCheckEvidence(
 /** 将管理员可见的服务引擎标识本地化为清晰中文标签。 */
 function formatAdminEngine(engine?: string): string {
   if (!engine) return "已配置";
-  return ENGINE_LABELS[engine] ?? engine;
+  if (ENGINE_LABELS[engine]) return ENGINE_LABELS[engine];
+  const agyModel = engine.match(/^agy-cli\s*\((.+)\)$/i)?.[1]?.trim();
+  if (agyModel) return `本地 AGY CLI 引擎（${agyModel}）`;
+  if (engine.startsWith("agy-cli")) return "本地 AGY CLI 引擎";
+  return engine;
 }
 
 /** 将管理员可见的抓取器标识本地化为清晰中文标签。 */

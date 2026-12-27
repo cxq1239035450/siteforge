@@ -30,7 +30,7 @@ const SERVICE_DISPLAY_NAMES: Record<string, string> = {
   "Redis / BullMQ": "异步任务队列 (Redis)",
   "Crawler Hub": "网页抓取服务",
   Mastra: "AI 分析服务",
-  "Codex CLI": "本地 AI 分析引擎",
+  "AGY CLI": "本地 AGY CLI 分析引擎",
   "Rakazo Tasks": "智能复核服务",
   mastra: "AI 分析",
   bot: "智能复核",

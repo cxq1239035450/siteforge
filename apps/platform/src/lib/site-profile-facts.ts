@@ -407,7 +407,7 @@ export async function extractProfileSuggestions(
   signal?: AbortSignal,
   scope: ProfileExtractScope = "all",
 ): Promise<ProfileFactSuggestions> {
-  if (!agentSupportsImages()) throw new AdminHttpError(503, "读图提取需要配置本机 Codex CLI（AGENT_PROVIDER=codex-cli）");
+  if (!agentSupportsImages()) throw new AdminHttpError(503, "读图提取需要配置本机 AGY CLI（AGENT_PROVIDER=agy-cli）或开启视觉的 Mastra（MASTRA_VISION=1）");
   return withSiteJobLock(slug, "extract", actor, async () => {
     const paths = resolveTenantWorkspacePaths(resolveWorkspaceRoot(), slug);
     const dossier = loadTenantDossier(slug);

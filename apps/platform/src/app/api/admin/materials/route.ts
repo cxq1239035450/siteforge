@@ -32,7 +32,7 @@ const DOCUMENTS = new Set([".pdf", ".docx"]);
 const RASTER_IMAGES = new Set([".jpg", ".jpeg", ".png", ".webp"]);
 const MAX_MEDIA_FILES = 24;
 const SUPPORTED_LIST = ".md .markdown .txt .csv .json .pdf .docx";
-const NEED_AI = "需配置解析 Agent（Mastra 或本机 Codex CLI）才能从 PDF/Word 抽取事实，或改用资料模板";
+const NEED_AI = "需配置解析 Agent（本机 AGY CLI 或 Mastra）才能从 PDF/Word 抽取事实，或改用资料模板";
 
 interface UploadItem {
   name: string;

@@ -162,10 +162,10 @@ describe("建站候选与发布", () => {
     const { run_id: id } = await build();
     const candidate = files(id);
     const retry = () => build({ parent: id, from: "critic-qa-agent" });
-    const model = process.env.CODEX_CLI_MODEL;
-    vi.stubEnv("CODEX_CLI_MODEL", randomUUID());
+    const model = process.env.AGY_CLI_MODEL;
+    vi.stubEnv("AGY_CLI_MODEL", randomUUID());
     await expect(retry()).rejects.toThrow("检查点校验失败");
-    vi.stubEnv("CODEX_CLI_MODEL", model);
+    vi.stubEnv("AGY_CLI_MODEL", model);
     const step = JSON.parse(readFileSync(candidate.checkpoint(2), "utf8"));
     writeJson(candidate.checkpoint(2), { ...step, previous: randomUUID() });
     await expect(retry()).rejects.toThrow("检查点校验失败");

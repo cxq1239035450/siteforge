@@ -1053,7 +1053,7 @@ export function SitesAndBuilderView({
                   CSV 每行一条参数，表头：
                   <code className="mono-chip">{MATERIALS_CSV_HEADER}</code>
                 </span>
-                <span>PDF 和 Word 需要已配置 AI 抽取（Mastra 或本机 Codex CLI）才能读取。</span>
+                <span>PDF 和 Word 需要已配置 AI 抽取（本机 AGY CLI 或 Mastra）才能读取。</span>
               </div>
 
               <Collapse

@@ -100,23 +100,44 @@ function safeAgentDiagnostics(): AgentCapabilityDiagnostics {
     vision_reason: visionSupported
       ? "当前已启用多模态看图能力"
       : status.configured
-        ? "当前为纯文本 LLM 模式（设置 MASTRA_VISION=1 或使用 Codex CLI 即可开启读图）"
+        ? "当前为纯文本 LLM 模式（设置 AGENT_PROVIDER=agy-cli 或 MASTRA_VISION=1 即可开启读图）"
         : "未配置外部 LLM Provider，当前以确定性引擎离线运行",
     checklist: [
       {
         key: "provider",
         label: "AGENT_PROVIDER 配置",
         ready: status.configured,
-        hint: status.configured ? `已配置 ${status.provider} (${status.engine})` : "未配置，当前自动使用确定性规则引擎",
+        hint: status.configured
+          ? `已配置 ${status.provider} (${status.engine})`
+          : "未配置（可设置 AGENT_PROVIDER=agy-cli 或 mastra），当前自动使用确定性规则引擎",
       },
       {
         key: "vision",
         label: "多模态看图能力",
         ready: visionSupported,
-        hint: visionSupported ? "AGT-06 多模态截图审稿就绪" : "待开启多模态视觉配置",
+        hint: visionSupported
+          ? "AGT-06 多模态截图审稿就绪"
+          : "待开启多模态视觉配置（AGENT_PROVIDER=agy-cli 或 MASTRA_VISION=1）",
       },
     ],
   };
+}
+
+/** 将底层 Agent provider/engine 格式化为简洁可读的展示标签，避免重复前缀与嵌套括号。 */
+function formatAgentEngineLabel(
+  provider: string,
+  engine: string,
+  configured: boolean,
+  visionReady: boolean
+): string {
+  const providerLabel = provider === "agy-cli" ? "AGY CLI" : provider;
+  if (!configured) return `未配置 (${providerLabel})`;
+  const normalizedEngine =
+    provider === "agy-cli"
+      ? engine.replace(/^agy-cli(?:\s*\((.+)\))?$/i, "$1").trim()
+      : engine;
+  const parts = [normalizedEngine, visionReady ? "支持读图" : ""].filter(Boolean);
+  return parts.length ? `${providerLabel} (${parts.join(" · ")})` : providerLabel;
 }
 
 /** 读取服务端脱敏配置状态并组装精简 6-Agent 并行架构清单，建站统计只覆盖传入的可见站点。 */
@@ -140,9 +161,12 @@ export function getAgentArchitectureSnapshot(visibleSlugs: string[] = []): Agent
     max_rework_rounds: MAX_REWORK_ROUNDS,
   };
 
-  const agentEngineLabel = agent.configured
-    ? `${agent.provider} (${agent.engine}${visionReady ? " · 支持读图" : ""})`
-    : `未配置 (${agent.provider})`;
+  const agentEngineLabel = formatAgentEngineLabel(
+    agent.provider,
+    agent.engine,
+    agent.configured,
+    visionReady
+  );
 
   const agents: AgentRoleSpec[] = [
     {
@@ -226,6 +250,8 @@ export function getAgentArchitectureSnapshot(visibleSlugs: string[] = []): Agent
         "apps/platform/src/lib/material-extract.ts",
         "apps/platform/src/lib/build-gates.ts",
         "apps/platform/src/lib/material-uploads.ts",
+        "packages/adapters/src/agent.ts",
+        "packages/adapters/src/agy-cli.ts",
       ],
       related_view: "products",
     },
@@ -266,6 +292,7 @@ export function getAgentArchitectureSnapshot(visibleSlugs: string[] = []): Agent
       code_refs: [
         "apps/platform/src/lib/brand-copywriter-agent.ts",
         "packages/seo-geo/src/content-guard.ts",
+        "packages/adapters/src/agent.ts",
       ],
       related_view: "products",
     },
@@ -345,6 +372,7 @@ export function getAgentArchitectureSnapshot(visibleSlugs: string[] = []): Agent
         "apps/platform/src/lib/web-designer-agent.ts",
         "apps/platform/src/lib/site-profile.ts",
         "apps/platform/src/lib/industry-planning.ts",
+        "packages/adapters/src/agent.ts",
       ],
       related_view: "studio",
     },
@@ -410,7 +438,7 @@ export function getAgentArchitectureSnapshot(visibleSlugs: string[] = []): Agent
         "并行执行 6 层 SEO/GEO、Content Guard、PageManifest 对账与 7 项建站技能检查（正确识别 Hero collectionLinks / BentoGrid / 页头分类入口）",
         "运行全行业 Playwright 双视口 DOM 与图片裁切验收（不再仅限 apparel），并将异常或视觉模型发现精准派回对应责任 Agent",
         "在候选通过浏览器复验晋升 deliverable 时，同步刷新 build-run.json 末尾步骤、skill-quality.json 与 quality-ratchet.json 底线",
-        "接入多模态视觉能力（Codex CLI 或 MASTRA_VISION=1），在建站闭环内直接审阅 1440px/375px 截图",
+        "接入多模态视觉能力（本机 AGY CLI 或 MASTRA_VISION=1），在建站闭环内直接审阅 1440px/375px 截图",
       ],
       inputs: ["compiled site.json", "Playwright DOM 报告与 1440px/375px 截图", "WorkspaceSnapshot"],
       outputs: ["五维质量评估与结构化返工单", "build-run.json / skill-quality.json / quality-ratchet.json"],
@@ -423,12 +451,13 @@ export function getAgentArchitectureSnapshot(visibleSlugs: string[] = []): Agent
         "已修复首页→分类 -4 误杀、跨槽位媒体口径统一与返工死锁问题",
       ],
       next_upgrades: [
-        "引入多版本截图像素级回归比对与自动 Lighthouse CWV 实测集成",
+        "基于 AGY CLI 多模态视觉审稿持续扩展多版本截图像素级回归比对与自动 Lighthouse CWV 实测集成",
       ],
       code_refs: [
         "apps/platform/src/lib/visual-critic.ts",
         "apps/platform/src/lib/storefront-skills.ts",
         "apps/platform/src/lib/build-versions.ts",
+        "packages/adapters/src/agy-cli.ts",
         "tools/verify-storefront.mjs",
       ],
       related_view: "review",
@@ -466,7 +495,7 @@ export function getAgentReadinessDiagnostics(
       role: "fact-dossier-agent",
       name: "事实与证据解析",
       deterministic_capability: "本地 MD/CSV/JSON/ZIP 解析、参数表格提取、三档就绪度预检与原文锚点校验",
-      llm_upgrade: "PDF/DOCX 长文档非结构化抽取（含案例、型录、实名证言与品牌故事，严格落地校验）",
+      llm_upgrade: "接入 AGY CLI / Mastra 执行 PDF/DOCX 长文档非结构化抽取（含案例、型录、实名证言与品牌故事，严格落地校验）",
       current_mode: llm.configured ? "llm+deterministic" : "deterministic-only",
       recent_llm_calls: callsFor("fact-dossier-agent"),
     },
@@ -511,7 +540,7 @@ export function getAgentReadinessDiagnostics(
       role: "critic-qa-agent",
       name: "多模态视觉与质量审稿官",
       deterministic_capability: "6 层 SEO/GEO、Content Guard、全语种串语审计、闭环内 Playwright 计算对比度/页头重叠/裁切检测",
-      llm_upgrade: "提交 1440px/375px 实测截图由多模态视觉模型执行审美评审并向 4 位责任 Agent 定向派单返工",
+      llm_upgrade: "通过 AGY CLI 多模态读图（或 MASTRA_VISION=1）提交 1440px/375px 实测截图执行审美评审，并向 4 位责任 Agent 定向派单返工",
       current_mode: llm.vision_supported ? "vision+deterministic" : "deterministic-only",
       recent_llm_calls: callsFor("critic-qa-agent"),
     },

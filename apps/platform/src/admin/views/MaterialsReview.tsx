@@ -177,7 +177,7 @@ export function MaterialsReview({ result }: { result: MaterialsParseResult }) {
           className="sf-intake-alert"
           type="info"
           showIcon
-          message="未配置 AI 抽取（Mastra 或本机 Codex CLI），PDF 和 Word 文件无法读取。可改传 Markdown / CSV，或手动粘贴资料。"
+          message="未配置 AI 抽取（本机 AGY CLI 或 Mastra），PDF 和 Word 文件无法读取。可改传 Markdown / CSV，或手动粘贴资料。"
         />
       )}
 

@@ -88,6 +88,11 @@ const VIEW_LABELS: Record<NonNullable<AgentRoleSpec["related_view"]>, string> = 
   tasks: "任务中心",
 };
 
+/** 提取 AGY CLI 引擎标签中的模型说明，避免页面徽章重复展示 agy-cli 前缀。 */
+function extractAgyModelLabel(engine: string): string {
+  return engine.replace(/^agy-cli(?:\s*\((.+)\))?$/i, "$1").trim();
+}
+
 /** 展示 SiteForge 多 Agent 建站与复核协作拓扑、实时接入状态与各 Agent 职责边界。 */
 export function AgentArchitectureView({
   session,
@@ -265,11 +270,33 @@ export function AgentArchitectureView({
             </span>
           </div>
           <div className="dashboard-kpi-value">
-            {runtime ? (runtime.agent_configured ? runtime.agent_engine : "待配置") : "--"}
+            {runtime
+              ? runtime.agent_configured
+                ? runtime.agent_provider === "agy-cli"
+                  ? "AGY CLI"
+                  : runtime.agent_engine
+                : "待配置"
+              : "--"}
           </div>
           <div className="dashboard-kpi-foot">
             {runtime
-              ? `Provider: ${runtime.agent_provider} · ${runtime.agent_configured ? "已配置就绪" : "当前回退确定性规则"}`
+              ? `Provider: ${runtime.agent_provider}${
+                  runtime.agent_configured && runtime.agent_engine
+                    ? (() => {
+                        const detail =
+                          runtime.agent_provider === "agy-cli"
+                            ? extractAgyModelLabel(runtime.agent_engine)
+                            : runtime.agent_engine;
+                        return detail && detail !== runtime.agent_provider ? ` · ${detail}` : "";
+                      })()
+                    : ""
+                } · ${
+                  runtime.agent_configured
+                    ? diagnostics?.llm.vision_supported
+                      ? "多模态读图就绪"
+                      : "已配置就绪"
+                    : "当前回退确定性规则"
+                }`
               : "正在检测服务端配置"}
           </div>
         </div>
@@ -325,10 +352,23 @@ export function AgentArchitectureView({
           extra={
             <Space size={6} wrap>
               <Tag color={diagnostics.llm.configured ? "success" : "default"} style={{ marginInlineEnd: 0 }}>
-                LLM: {diagnostics.llm.configured ? `${diagnostics.llm.provider}/${diagnostics.llm.engine}` : "确定性离线模式"}
+                LLM:{" "}
+                {diagnostics.llm.configured
+                  ? diagnostics.llm.provider === "agy-cli"
+                    ? (() => {
+                        const detail = extractAgyModelLabel(diagnostics.llm.engine);
+                        return detail ? `AGY CLI (${detail})` : "AGY CLI";
+                      })()
+                    : `${diagnostics.llm.provider}/${diagnostics.llm.engine}`
+                  : "确定性离线模式"}
               </Tag>
               <Tag color={diagnostics.llm.vision_supported ? "purple" : "warning"} style={{ marginInlineEnd: 0 }}>
-                视觉审稿: {diagnostics.llm.vision_supported ? "多模态读图就绪" : "仅 DOM 实测"}
+                视觉审稿:{" "}
+                {diagnostics.llm.vision_supported
+                  ? diagnostics.llm.provider === "agy-cli"
+                    ? "AGY CLI 多模态读图就绪"
+                    : "多模态读图就绪"
+                  : "仅 DOM 实测"}
               </Tag>
               <Tag color={diagnostics.queue.mode === "bullmq-redis" ? "geekblue" : "cyan"} style={{ marginInlineEnd: 0 }}>
                 队列: {diagnostics.queue.mode === "bullmq-redis" ? "BullMQ + Redis" : `本地并发 ${diagnostics.queue.concurrency}`}
@@ -352,7 +392,7 @@ export function AgentArchitectureView({
             />
           ) : null}
 
-          <Space wrap size={[8, 8]} style={{ marginBlockEnd: 14 }}>
+          <Space wrap size={[8, 8]} style={{ marginBlockEnd: isAdmin ? 10 : 14 }}>
             {diagnostics.llm.checklist.map((item) => (
               <Tag
                 key={item.key}
@@ -363,6 +403,17 @@ export function AgentArchitectureView({
               </Tag>
             ))}
           </Space>
+
+          {isAdmin ? (
+            <div className="muted-text" style={{ fontSize: 12.5, marginBlockEnd: 14, lineHeight: 1.7 }}>
+              本机 AGY CLI 多模态环境变量：
+              <code className="mono-chip">AGENT_PROVIDER=agy-cli</code>{" "}
+              <code className="mono-chip">AGY_CLI_BIN</code>{" "}
+              <code className="mono-chip">AGY_CLI_MODEL</code>{" "}
+              <code className="mono-chip">AGY_CLI_EFFORT</code>
+              （只读沙箱运行，自动解锁 AGT-01/02/04 深度解析与 AGT-06 多模态截图视觉审稿）
+            </div>
+          ) : null}
 
           <Table<AgentCapabilityMatrixRow>
             size="small"
