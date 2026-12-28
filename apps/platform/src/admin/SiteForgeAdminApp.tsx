@@ -23,6 +23,8 @@ import {
 } from "antd";
 import type { MenuProps } from "antd";
 import {
+  ApartmentOutlined,
+  BarChartOutlined,
   BgColorsOutlined,
   DownOutlined,
   FileSearchOutlined,
@@ -33,9 +35,11 @@ import {
   LogoutOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
+  RadarChartOutlined,
   ReadOutlined,
   SafetyCertificateOutlined,
   SettingOutlined,
+  SyncOutlined,
 } from "@ant-design/icons";
 import type {
   ArticleLayout,
@@ -60,8 +64,7 @@ import { LoginView } from "./views/LoginView";
 import { DashboardView } from "./views/DashboardView";
 import { EnterpriseHubView } from "./views/EnterpriseHubView";
 import { BuilderHubView } from "./views/BuilderHubView";
-import { SeoGeoOptimizationHubView } from "./views/SeoGeoOptimizationHubView";
-import { ArticlesStudioView } from "./views/ArticlesStudioView";
+import { SiteMaintenanceHubView } from "./views/SiteMaintenanceHubView";
 import { SystemSettingsView } from "./views/SystemSettingsView";
 import { MaterialIntakeDock } from "./views/MaterialIntakeDock";
 
@@ -90,8 +93,7 @@ export type AdminPillarKey =
   | "dashboard"
   | "enterprise"
   | "builder"
-  | "seo-loop"
-  | "articles"
+  | "maintenance"
   | "system";
 
 interface NormalizedAdminRoute {
@@ -123,8 +125,7 @@ const PAGE_LABELS: Record<AdminPillarKey, string> = {
   dashboard: "工作台",
   enterprise: "企业画像",
   builder: "建站与更新",
-  "seo-loop": "SEO/GEO 优化",
-  articles: "文章发布",
+  maintenance: "站点维护",
   system: "系统设置",
 };
 
@@ -134,10 +135,11 @@ const SUBTAB_LABELS: Record<string, string> = {
   inquiries: "客户询盘线索",
   studio: "长期对话与选区改版",
   sites: "新建与站点管理",
-  fix: "自检与一键修复",
-  audit: "6 层详细体检",
-  maintain: "巡检与 FAQ 飞轮",
-  review: "深度 AI 复核",
+  analytics: "站点数据看板",
+  "seo-geo": "SEO/GEO 优化",
+  structure: "网站结构优化",
+  articles: "文章发布",
+  flywheel: "巡检与 FAQ 飞轮",
   accounts: "账号与权限",
   tasks: "任务与服务状态",
   agents: "Agent 架构",
@@ -146,15 +148,22 @@ const SUBTAB_LABELS: Record<string, string> = {
 const VALID_SUBTABS: Record<AdminPillarKey, readonly string[]> = {
   dashboard: [],
   enterprise: ["profile", "products", "inquiries"],
-  builder: ["studio", "sites"],
-  "seo-loop": ["fix", "audit", "maintain", "review"],
-  articles: [],
+  builder: ["sites"],
+  maintenance: [
+    "analytics",
+    "studio",
+    "seo-geo",
+    "structure",
+    "articles",
+    "flywheel",
+  ],
   system: ["accounts", "tasks", "agents"],
 };
 
 const DEFAULT_SUBTABS: Partial<Record<AdminPillarKey, string>> = {
   enterprise: "profile",
-  "seo-loop": "fix",
+  builder: "sites",
+  maintenance: "analytics",
   system: "accounts",
 };
 
@@ -166,29 +175,39 @@ const LEGACY_TAB_MAP: Record<
   products: { tab: "enterprise", subTab: "products" },
   inquiries: { tab: "enterprise", subTab: "inquiries" },
   sites: { tab: "builder", subTab: "sites" },
-  studio: { tab: "builder", subTab: "studio" },
-  "seo-geo": { tab: "seo-loop", subTab: "audit" },
-  maintain: { tab: "seo-loop", subTab: "maintain" },
-  review: { tab: "seo-loop", subTab: "review" },
+  studio: { tab: "maintenance", subTab: "studio" },
+  "seo-loop": { tab: "maintenance", subTab: "seo-geo" },
+  articles: { tab: "maintenance", subTab: "articles" },
+  "seo-geo": { tab: "maintenance", subTab: "seo-geo" },
+  maintain: { tab: "maintenance", subTab: "flywheel" },
+  review: { tab: "maintenance", subTab: "seo-geo" },
+  analytics: { tab: "maintenance", subTab: "analytics" },
+  structure: { tab: "maintenance", subTab: "structure" },
+  flywheel: { tab: "maintenance", subTab: "flywheel" },
   accounts: { tab: "system", subTab: "accounts" },
   tasks: { tab: "system", subTab: "tasks" },
   agents: { tab: "system", subTab: "agents" },
+};
+
+const LEGACY_MAINTENANCE_SUBTAB_MAP: Record<string, string> = {
+  fix: "seo-geo",
+  audit: "seo-geo",
+  review: "seo-geo",
+  maintain: "flywheel",
 };
 
 const CANONICAL_PILLAR_KEYS = new Set<AdminPillarKey>([
   "dashboard",
   "enterprise",
   "builder",
-  "seo-loop",
-  "articles",
+  "maintenance",
   "system",
 ]);
 
 const SITE_WORKSPACE_PILLARS = new Set<AdminPillarKey>([
   "enterprise",
   "builder",
-  "seo-loop",
-  "articles",
+  "maintenance",
 ]);
 
 /** 判断键名是否为合法的收口后主导航支柱键。 */
@@ -221,9 +240,20 @@ export function normalizeAdminRoute(
   const legacyMatch = LEGACY_TAB_MAP[baseTab];
   if (legacyMatch) {
     targetTab = legacyMatch.tab;
-    candidateSub = effectiveSub || legacyMatch.subTab || "";
+    const mappedLegacySub =
+      targetTab === "maintenance" && effectiveSub
+        ? (LEGACY_MAINTENANCE_SUBTAB_MAP[effectiveSub] ?? effectiveSub)
+        : effectiveSub;
+    candidateSub = mappedLegacySub || legacyMatch.subTab || "";
   } else if (isCanonicalPillarKey(baseTab)) {
     targetTab = baseTab;
+    if (targetTab === "builder" && effectiveSub === "studio") {
+      targetTab = "maintenance";
+      candidateSub = "studio";
+    } else if (targetTab === "maintenance" && effectiveSub) {
+      candidateSub =
+        LEGACY_MAINTENANCE_SUBTAB_MAP[effectiveSub] ?? effectiveSub;
+    }
   } else {
     return { tab: "dashboard" };
   }
@@ -284,7 +314,12 @@ function syncAdminUrlState(
     url.searchParams.delete("site");
   }
 
-  if (tab === "builder" && subTab === "studio" && route && route.startsWith("/")) {
+  if (
+    tab === "maintenance" &&
+    subTab === "studio" &&
+    route &&
+    route.startsWith("/")
+  ) {
     url.searchParams.set("route", route);
   } else {
     url.searchParams.delete("route");
@@ -409,6 +444,9 @@ export function SiteForgeAdminApp() {
   );
   const [collapsed, setCollapsed] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
+  const [sidebarOpenKeys, setSidebarOpenKeys] = useState<string[]>([
+    "maintenance",
+  ]);
   const [sites, setSites] = useState<TenantSiteItem[]>([]);
   const [sitesLoaded, setSitesLoaded] = useState(false);
   const [sitesLoading, setSitesLoading] = useState(false);
@@ -501,7 +539,7 @@ export function SiteForgeAdminApp() {
       setActiveKey(normalized.tab);
       setActiveSubTab(normalized.subTab);
 
-      if (normalized.tab === "builder" && normalized.subTab === "studio") {
+      if (normalized.tab === "maintenance" && normalized.subTab === "studio") {
         setStudioRoute(options?.route?.trim() || undefined);
       } else {
         setStudioRoute(undefined);
@@ -513,7 +551,7 @@ export function SiteForgeAdminApp() {
         setProfileFocusSku(undefined);
       }
 
-      if (normalized.tab === "articles") {
+      if (normalized.tab === "maintenance" && normalized.subTab === "articles") {
         if (options?.articleTopic) {
           setPendingArticleTopic(options.articleTopic);
         }
@@ -528,11 +566,14 @@ export function SiteForgeAdminApp() {
   const handleSubTabChange = useCallback(
     (nextSub: string) => {
       setActiveSubTab(nextSub);
-      if (activeKey === "builder" && nextSub !== "studio") {
+      if (activeKey === "maintenance" && nextSub !== "studio") {
         setStudioRoute(undefined);
       }
       if (activeKey === "enterprise" && nextSub !== "profile") {
         setProfileFocusSku(undefined);
+      }
+      if (activeKey === "maintenance" && nextSub !== "articles") {
+        setPendingArticleTopic(null);
       }
     },
     [activeKey]
@@ -650,14 +691,16 @@ export function SiteForgeAdminApp() {
       setActiveKey(normalized.tab);
       setActiveSubTab(normalized.subTab);
       setStudioRoute(
-        normalized.tab === "builder" &&
+        normalized.tab === "maintenance" &&
           normalized.subTab === "studio" &&
           parsed.route
           ? parsed.route
           : undefined
       );
       setProfileFocusSku(undefined);
-      if (normalized.tab !== "articles") {
+      if (
+        !(normalized.tab === "maintenance" && normalized.subTab === "articles")
+      ) {
         setPendingArticleTopic(null);
       }
       if (
@@ -684,7 +727,7 @@ export function SiteForgeAdminApp() {
           setActiveKey(normalized.tab);
           setActiveSubTab(normalized.subTab);
           setStudioRoute(
-            normalized.tab === "builder" &&
+            normalized.tab === "maintenance" &&
               normalized.subTab === "studio" &&
               initialUrl.route
               ? initialUrl.route
@@ -753,18 +796,10 @@ export function SiteForgeAdminApp() {
 
   const effectiveSubTab = useMemo(() => {
     if (safeActiveKey === "builder") {
-      if (activeSubTab === "studio" || activeSubTab === "sites") {
-        return activeSubTab;
-      }
-      if (!sitesLoaded) return undefined;
-      return currentSiteObj &&
-        currentSiteObj.published !== false &&
-        currentSiteObj.status !== "draft"
-        ? "studio"
-        : "sites";
+      return "sites";
     }
     return safeRoute.subTab;
-  }, [activeSubTab, currentSiteObj, safeActiveKey, safeRoute.subTab, sitesLoaded]);
+  }, [safeActiveKey, safeRoute.subTab]);
 
   // 将已登录工作台的支柱、子页签、站点与设计台路由同步到地址栏并更新页面标题。
   useEffect(() => {
@@ -800,6 +835,15 @@ export function SiteForgeAdminApp() {
     ? getSitePublishMeta(currentSiteObj)
     : null;
 
+  // 进入「站点维护」任意子菜单时自动保持父级多级菜单展开，便于直观切换。
+  useEffect(() => {
+    if (!collapsed && safeActiveKey === "maintenance") {
+      setSidebarOpenKeys((prev) =>
+        prev.includes("maintenance") ? prev : [...prev, "maintenance"]
+      );
+    }
+  }, [collapsed, safeActiveKey]);
+
   const siteOptions = useMemo(
     () =>
       sites.map((site) => ({
@@ -811,16 +855,18 @@ export function SiteForgeAdminApp() {
 
   const newInquiriesCount = currentSiteObj?.new_inquiries_count ?? 0;
   const hasBuilderCandidate = Boolean(currentSiteObj?.candidate_id);
-  const seoLoopBadgeCount =
-    (currentSiteObj?.seo_fixable_count ?? 0) +
-    (currentSiteObj?.pending_faq_drafts_count ?? 0);
+  const seoFixableCount = currentSiteObj?.seo_fixable_count ?? 0;
+  const pendingFaqCount = currentSiteObj?.pending_faq_drafts_count ?? 0;
+  const seoLoopBadgeCount = seoFixableCount + pendingFaqCount;
   const seoLoopBadgeColor =
     (currentSiteObj?.seo_blockers_count ?? 0) > 0 ? "#dc2626" : "#0284c7";
   const publishedArticlesCount = currentSiteObj?.published_articles_count ?? 0;
+  const maintenanceExpanded =
+    !collapsed && sidebarOpenKeys.includes("maintenance");
 
-  /** 构造带实时待办数字、提示圆点或柔和统计胶囊的侧边栏导航项。 */
+  /** 构造带实时待办数字、提示圆点或柔和统计胶囊的侧边栏导航项（支持一级与多级子菜单）。 */
   const renderNavItem = (options: {
-    key: AdminPillarKey;
+    key: string;
     label: string;
     icon: React.ReactNode;
     badgeCount?: number;
@@ -828,6 +874,7 @@ export function SiteForgeAdminApp() {
     showDot?: boolean;
     dotTip?: string;
     subtleCount?: number;
+    isSubItem?: boolean;
   }) => {
     const {
       key,
@@ -838,10 +885,12 @@ export function SiteForgeAdminApp() {
       showDot = false,
       dotTip,
       subtleCount = 0,
+      isSubItem = false,
     } = options;
 
+    const useCollapsedText = collapsed && !isSubItem;
     const collapsedIcon =
-      collapsed && (badgeCount > 0 || showDot) ? (
+      useCollapsedText && (badgeCount > 0 || showDot) ? (
         <Badge
           dot
           size="small"
@@ -864,7 +913,7 @@ export function SiteForgeAdminApp() {
     return {
       key,
       icon: collapsedIcon,
-      label: collapsed ? (
+      label: useCollapsedText ? (
         collapsedLabel
       ) : (
         <span className="admin-nav-label">
@@ -888,6 +937,67 @@ export function SiteForgeAdminApp() {
     };
   };
 
+  const maintenanceChildren: NonNullable<MenuProps["items"]> = [
+    renderNavItem({
+      key: "maintenance/analytics",
+      label: "站点数据看板",
+      icon: <BarChartOutlined />,
+      isSubItem: true,
+    }),
+    renderNavItem({
+      key: "maintenance/studio",
+      label: "长期对话与选区改版",
+      icon: <BgColorsOutlined />,
+      showDot: hasBuilderCandidate,
+      dotTip: "当前站点有待发布改版草稿",
+      isSubItem: true,
+    }),
+    renderNavItem({
+      key: "maintenance/seo-geo",
+      label: "SEO/GEO 优化",
+      icon: <FileSearchOutlined />,
+      badgeCount: seoFixableCount,
+      badgeColor:
+        (currentSiteObj?.seo_blockers_count ?? 0) > 0 ? "#dc2626" : "#4f46e5",
+      isSubItem: true,
+    }),
+    renderNavItem({
+      key: "maintenance/structure",
+      label: "网站结构优化",
+      icon: <ApartmentOutlined />,
+      isSubItem: true,
+    }),
+    renderNavItem({
+      key: "maintenance/articles",
+      label: "文章发布",
+      icon: <ReadOutlined />,
+      subtleCount: publishedArticlesCount,
+      isSubItem: true,
+    }),
+    renderNavItem({
+      key: "maintenance/flywheel",
+      label: "巡检与 FAQ 飞轮",
+      icon: <SyncOutlined />,
+      badgeCount: pendingFaqCount,
+      badgeColor: "#0284c7",
+      isSubItem: true,
+    }),
+  ];
+
+  const maintenanceParentIcon =
+    collapsed && (seoLoopBadgeCount > 0 || hasBuilderCandidate) ? (
+      <Badge
+        dot
+        size="small"
+        color={seoLoopBadgeCount > 0 ? seoLoopBadgeColor : "#f59e0b"}
+        offset={[-2, 2]}
+      >
+        <RadarChartOutlined />
+      </Badge>
+    ) : (
+      <RadarChartOutlined />
+    );
+
   const pillarMenuItems: NonNullable<MenuProps["items"]> = [
     renderNavItem({
       key: "enterprise",
@@ -899,23 +1009,33 @@ export function SiteForgeAdminApp() {
     renderNavItem({
       key: "builder",
       label: "建站与更新",
-      icon: <BgColorsOutlined />,
-      showDot: hasBuilderCandidate,
-      dotTip: "当前站点有待发布改版草稿",
+      icon: <GlobalOutlined />,
+      subtleCount: sites.length,
     }),
-    renderNavItem({
-      key: "seo-loop",
-      label: "SEO/GEO 优化",
-      icon: <FileSearchOutlined />,
-      badgeCount: seoLoopBadgeCount,
-      badgeColor: seoLoopBadgeColor,
-    }),
-    renderNavItem({
-      key: "articles",
-      label: "文章发布",
-      icon: <ReadOutlined />,
-      subtleCount: publishedArticlesCount,
-    }),
+    {
+      key: "maintenance",
+      icon: maintenanceParentIcon,
+      label: collapsed ? (
+        "站点维护"
+      ) : (
+        <span className="admin-nav-label">
+          <span>站点维护</span>
+          {!maintenanceExpanded && seoLoopBadgeCount > 0 ? (
+            <Badge
+              count={seoLoopBadgeCount}
+              size="small"
+              overflowCount={99}
+              color={seoLoopBadgeColor}
+            />
+          ) : !maintenanceExpanded && hasBuilderCandidate ? (
+            <Tooltip title="当前站点有待发布改版草稿">
+              <span className="admin-nav-dot" aria-label="待发布" />
+            </Tooltip>
+          ) : null}
+        </span>
+      ),
+      children: maintenanceChildren,
+    },
   ];
 
   const primaryMenuItems: MenuProps["items"] = [
@@ -930,7 +1050,7 @@ export function SiteForgeAdminApp() {
           {
             type: "group" as const,
             key: "grp-pillars",
-            label: "四大核心支柱",
+            label: "三大核心支柱",
             children: pillarMenuItems,
           },
         ]),
@@ -945,6 +1065,20 @@ export function SiteForgeAdminApp() {
         }),
       ]
     : [];
+
+  /** 同步多级菜单展开状态，避免侧栏折叠态干扰弹出式二级菜单。 */
+  const handleSidebarOpenChange = (keys: string[]) => {
+    if (!collapsed) {
+      setSidebarOpenKeys(keys);
+    }
+  };
+
+  const primarySelectedKeys =
+    safeActiveKey === "system"
+      ? []
+      : safeActiveKey === "maintenance"
+        ? [`maintenance/${effectiveSubTab || "analytics"}`]
+        : [safeActiveKey];
 
   /** 处理侧边栏点击跳转并在移动端自动收起抽屉导航。 */
   const handleSidebarMenuClick: MenuProps["onClick"] = ({ key }) => {
@@ -1056,7 +1190,7 @@ export function SiteForgeAdminApp() {
             setActiveKey(normalized.tab);
             setActiveSubTab(normalized.subTab);
             setStudioRoute(
-              normalized.tab === "builder" &&
+              normalized.tab === "maintenance" &&
                 normalized.subTab === "studio" &&
                 urlState.route
                 ? urlState.route
@@ -1126,9 +1260,9 @@ export function SiteForgeAdminApp() {
                 mode="inline"
                 theme="light"
                 inlineCollapsed={collapsed}
-                selectedKeys={
-                  safeActiveKey === "system" ? [] : [safeActiveKey]
-                }
+                openKeys={collapsed ? undefined : sidebarOpenKeys}
+                onOpenChange={handleSidebarOpenChange}
+                selectedKeys={primarySelectedKeys}
                 items={primaryMenuItems}
                 onClick={handleSidebarMenuClick}
               />
@@ -1356,56 +1490,33 @@ export function SiteForgeAdminApp() {
                 />
               ) : null}
 
-              {safeActiveKey === "seo-loop" ? (
+              {safeActiveKey === "maintenance" ? (
                 sitesLoading && !sitesLoaded ? (
                   <NoAuthorizedSiteCard
-                    description="正在加载 SEO/GEO 优化工作区..."
+                    description="正在加载站点维护工作区..."
                     loading
                     isAdmin={Boolean(isAdmin)}
                     onNavigate={handleNavigate}
                   />
                 ) : currentSiteObj ? (
-                  <SeoGeoOptimizationHubView
+                  <SiteMaintenanceHubView
                     key={selectedSite}
                     selectedSiteSlug={selectedSite}
                     site={currentSiteObj}
+                    sites={sites}
                     session={session}
                     activeSubTab={effectiveSubTab}
                     onSubTabChange={handleSubTabChange}
+                    initialRoute={studioRoute}
+                    onSelectSite={handleSiteSwitch}
+                    topicPrefill={pendingArticleTopic}
+                    onConsumePrefill={handleArticleTopicConsumed}
                     onNavigate={handleNavigate}
                     onSiteChanged={handleRefreshSites}
                   />
                 ) : (
                   <NoAuthorizedSiteCard
-                    description="当前没有可执行 SEO/GEO 自检与优化的授权站点"
-                    isAdmin={Boolean(isAdmin)}
-                    onNavigate={handleNavigate}
-                  />
-                )
-              ) : null}
-
-              {safeActiveKey === "articles" ? (
-                sitesLoading && !sitesLoaded ? (
-                  <NoAuthorizedSiteCard
-                    description="正在加载文章中心..."
-                    loading
-                    isAdmin={Boolean(isAdmin)}
-                    onNavigate={handleNavigate}
-                  />
-                ) : currentSiteObj ? (
-                  <ArticlesStudioView
-                    key={selectedSite}
-                    selectedSiteSlug={selectedSite}
-                    site={currentSiteObj}
-                    session={session}
-                    initialTopic={pendingArticleTopic}
-                    onTopicConsumed={handleArticleTopicConsumed}
-                    onNavigate={handleNavigate}
-                    onSiteChanged={handleRefreshSites}
-                  />
-                ) : (
-                  <NoAuthorizedSiteCard
-                    description="当前没有可策划与发布文章的授权站点"
+                    description="当前没有可执行站点维护与数据分析的授权站点"
                     isAdmin={Boolean(isAdmin)}
                     onNavigate={handleNavigate}
                   />

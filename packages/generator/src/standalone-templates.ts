@@ -32,6 +32,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { findSiteForgeRoot } from "./workspace-layout";
+import {
+  generateLlmsTxt,
+  generateRssFeedXml,
+  generateSpecsCatalogJson,
+} from "./machine-endpoints";
 
 export {
   SUPPORTED_GOOGLE_FONTS,
@@ -175,8 +180,15 @@ export function buildStandaloneSiteFiles(params: {
   dossier: EnterpriseDossier;
   robotsTxt: string;
   sitemapXml: string;
+  llmsTxt?: string;
+  specsCatalogJson?: string;
+  rssXml?: string;
 }): GeneratedSiteFile[] {
   const { site, dossier, robotsTxt, sitemapXml } = params;
+  const llmsTxt = params.llmsTxt ?? generateLlmsTxt(site, dossier);
+  const specsCatalogJson =
+    params.specsCatalogJson ?? generateSpecsCatalogJson(site, dossier);
+  const rssXml = params.rssXml ?? generateRssFeedXml(site, dossier);
   const editorial = site.designTokens.storefrontLayout === "editorial";
   const useCatalog = editorial || site.designTokens.catalogFinder === true;
   // 两种部署共享同一份 SSR 和交互源码，导出的工程不再依赖母仓。
@@ -453,6 +465,7 @@ export function buildStandaloneSiteFiles(params: {
         "export const metadata: Metadata = {",
         `  title: ${JSON.stringify(`${defaultBrand} | ${dossier.legalName}`)},`,
         "  description: siteData.pages[0]?.description,",
+        '  robots: "index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1",',
         "  icons: { icon: defaultIcon },",
         "};",
         "",
@@ -509,10 +522,15 @@ export function buildStandaloneSiteFiles(params: {
       policy: "template",
       content: [
         'import React from "react";',
+        'import type { Metadata } from "next";',
         'import siteData from "../../data/site.json";',
         'import "../globals.css";',
         "",
         "export const dynamicParams = false;",
+        "",
+        "export const metadata: Metadata = {",
+        '  robots: "index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1",',
+        "};",
         "",
         "/** 为每个开通语种静态预生成独立的 <html lang={locale}> 文档根布局。 */",
         "export function generateStaticParams() {",
@@ -599,6 +617,7 @@ export function buildStandaloneSiteFiles(params: {
         "  return {",
         "    title: page.title,",
         "    description: page.description,",
+        '    robots: "index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1",',
         "    alternates: {",
         "      canonical: page.canonicalUrl,",
         "      languages: page.alternates,",
@@ -784,6 +803,7 @@ export function buildStandaloneSiteFiles(params: {
         "    ...(lineItems.length > 0 ? { lineItems } : {}),",
         '    ...(body.requestType?.trim() ? { requestType: body.requestType.trim().slice(0, 60) } : {}),',
         '    ...(body.quantity?.trim() ? { quantity: body.quantity.trim().slice(0, 60) } : {}),',
+        '    ...(body.aiSource?.trim() ? { aiSource: body.aiSource.trim().slice(0, 80) } : {}),',
         "    fullName,",
         "    email,",
         '    phone: body.phone || "",',
@@ -851,6 +871,21 @@ export function buildStandaloneSiteFiles(params: {
       relativePath: "public/sitemap.xml",
       policy: "data-always",
       content: sitemapXml,
+    },
+    {
+      relativePath: "public/llms.txt",
+      policy: "data-always",
+      content: llmsTxt,
+    },
+    {
+      relativePath: "public/specs-catalog.json",
+      policy: "data-always",
+      content: specsCatalogJson,
+    },
+    {
+      relativePath: "public/rss.xml",
+      policy: "data-always",
+      content: rssXml,
     },
     {
       relativePath: "src/data/site.json",

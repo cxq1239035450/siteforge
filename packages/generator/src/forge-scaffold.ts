@@ -6,14 +6,26 @@
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import type { EnterpriseDossier } from "@siteforge/contracts";
+import {
+  isVerifiedRealPhoto,
+  type EnterpriseDossier,
+  type MediaAsset,
+} from "@siteforge/contracts";
 
 export const FORGE_LOCKS_FILE = "forge-locks.json";
+
+export interface ForgeApprovedGeneratedMediaEntry {
+  provenance: "generated" | "composite";
+  usage: "illustration" | "decoration";
+  sha256: string;
+}
 
 export interface ForgeLocksManifest {
   schemaVersion: 1;
   tenantId: string;
   lockedFiles: Record<string, string>;
+  verifiedMediaWhitelist?: string[];
+  approvedGeneratedMedia?: Record<string, ForgeApprovedGeneratedMediaEntry>;
 }
 
 export interface ForgeScaffoldResult {
@@ -58,12 +70,59 @@ export interface LocalizedMap {
   [locale: string]: string;
 }
 
+export type MediaProvenance =
+  | "original"
+  | "derived-faithful"
+  | "generated"
+  | "composite"
+  | "legacy-verified"
+  | "unknown";
+
+export type MediaUsage =
+  | "product-evidence"
+  | "company-evidence"
+  | "case-evidence"
+  | "illustration"
+  | "decoration";
+
 export interface DossierMedia {
+  id?: string;
   path: string;
   alt: LocalizedMap;
   width: number;
   height: number;
+  isHero?: boolean;
   verifiedSource?: string;
+  provenance?: MediaProvenance;
+  usage?: MediaUsage;
+}
+
+const MEDIA_SVG_PATH_RE = /\\.svg(?:[?#]|$)/i;
+const MEDIA_VALID_PATH_RE = /^(?:\\/|https?:\\/\\/)/i;
+
+/** 按来源迁移规则解析媒体 provenance，与核心素材来源契约保持完全一致。 */
+export function resolveMediaProvenance(
+  asset: Pick<DossierMedia, "path" | "verifiedSource" | "provenance">
+): MediaProvenance {
+  if (asset.provenance) return asset.provenance;
+  if (MEDIA_SVG_PATH_RE.test(asset.path)) return "generated";
+  if (asset.verifiedSource?.trim()) return "legacy-verified";
+  return "unknown";
+}
+
+/** 判定素材是否为已核验实拍图：仅 original / derived-faithful / legacy-verified 非 SVG 位图返回 true。 */
+export function isVerifiedRealPhoto(
+  asset?: Pick<DossierMedia, "path" | "verifiedSource" | "provenance"> | null
+): boolean {
+  if (!asset || !MEDIA_VALID_PATH_RE.test(asset.path) || MEDIA_SVG_PATH_RE.test(asset.path)) {
+    return false;
+  }
+  const provenance = resolveMediaProvenance(asset);
+  return (
+    provenance === "original" ||
+    provenance === "derived-faithful" ||
+    provenance === "legacy-verified"
+  );
 }
 
 export interface DossierSpec {
@@ -187,14 +246,24 @@ export function getCategories(locale: string) {
 
 export function getProducts(locale: string) {
   const catMap = new Map(dossier.categories.map((c) => [c.slug, t(c.names, locale, c.slug)]));
-  return dossier.products.map((p) => ({
-    ...p,
-    name: t(p.names, locale, p.sku || p.slug),
-    summary: t(p.summaries, locale, ""),
-    categoryName: catMap.get(p.categorySlug) ?? p.categorySlug,
-    primaryImage: p.mediaAssets.find((m) => m.path.startsWith("/media/")),
-    href: \`/\${locale}/products/\${p.slug}\`,
-  }));
+  return dossier.products.map((p) => {
+    const verifiedPhoto =
+      p.mediaAssets.find((m) => m.isHero && isVerifiedRealPhoto(m)) ??
+      p.mediaAssets.find((m) => isVerifiedRealPhoto(m));
+    const primaryImage =
+      verifiedPhoto ??
+      p.mediaAssets.find((m) => m.isHero && m.path.startsWith("/media/")) ??
+      p.mediaAssets.find((m) => m.path.startsWith("/media/"));
+    return {
+      ...p,
+      name: t(p.names, locale, p.sku || p.slug),
+      summary: t(p.summaries, locale, ""),
+      categoryName: catMap.get(p.categorySlug) ?? p.categorySlug,
+      primaryImage,
+      verifiedPhoto,
+      href: \`/\${locale}/products/\${p.slug}\`,
+    };
+  });
 }
 
 export function getProductBySlug(slug: string, locale: string) {
@@ -251,15 +320,44 @@ export function buildOrganizationJsonLd(locale: string): Record<string, unknown>
   };
 }
 
+/** 仅从通过 isVerifiedRealPhoto 的真实素材中解析页面 og:image 绝对 URL，严禁输出生成图或合成图。 */
+export function resolveVerifiedOgImage(
+  candidates?: ReadonlyArray<DossierMedia | undefined | null>
+): string | undefined {
+  const list = candidates?.length
+    ? candidates
+    : [
+        dossier.heroMedia,
+        ...dossier.products.flatMap((p) => p.mediaAssets),
+        ...(dossier.factoryMedia ?? []),
+      ];
+  const verified = list.find((asset) => isVerifiedRealPhoto(asset));
+  if (!verified) return undefined;
+  return verified.path.startsWith("http") ? verified.path : buildCanonical(verified.path);
+}
+
+/** 构造严格防编造的 Product JSON-LD：强制带 sku，仅输出已核验实拍图，绝不输出无依据 Offer 或 AggregateRating。 */
 export function buildProductJsonLd(product: ReturnType<typeof getProducts>[number], locale: string): Record<string, unknown> {
+  const verifiedPhoto =
+    (product.verifiedPhoto && isVerifiedRealPhoto(product.verifiedPhoto)
+      ? product.verifiedPhoto
+      : undefined) ??
+    product.mediaAssets.find((m) => m.isHero && isVerifiedRealPhoto(m)) ??
+    product.mediaAssets.find((m) => isVerifiedRealPhoto(m)) ??
+    (isVerifiedRealPhoto(product.primaryImage) ? product.primaryImage : undefined);
+  const imageUrl = verifiedPhoto
+    ? verifiedPhoto.path.startsWith("http")
+      ? verifiedPhoto.path
+      : buildCanonical(verifiedPhoto.path)
+    : undefined;
   return {
     "@context": "https://schema.org",
     "@type": "Product",
     name: product.name,
-    sku: product.sku,
+    sku: product.sku?.trim() || product.slug,
     description: product.summary || product.name,
     brand: { "@type": "Brand", name: getBrand(locale) },
-    ...(product.primaryImage ? { image: buildCanonical(product.primaryImage.path) } : {}),
+    ...(imageUrl ? { image: imageUrl } : {}),
     ...(product.specs.length > 0
       ? {
           additionalProperty: product.specs.map((s) => ({
@@ -764,10 +862,25 @@ export function materializeForgeScaffold(params: {
     mediaFilesCount = readdirSync(publicMediaDir).length;
   }
 
+  const verifiedMediaSet = new Set<string>();
+  const registerVerified = (asset?: MediaAsset) => {
+    if (asset && isVerifiedRealPhoto(asset) && asset.path.startsWith("/media/")) {
+      verifiedMediaSet.add(asset.path);
+    }
+  };
+  registerVerified(dossier.heroMedia);
+  for (const m of dossier.factoryMedia ?? []) registerVerified(m);
+  for (const p of dossier.products) {
+    for (const m of p.mediaAssets) registerVerified(m);
+  }
+  for (const cs of dossier.caseStudies ?? []) registerVerified(cs.image);
+  for (const st of dossier.stories ?? []) registerVerified(st.image);
+
   const manifest: ForgeLocksManifest = {
     schemaVersion: 1,
     tenantId: dossier.tenantId,
     lockedFiles: lockedHashes,
+    verifiedMediaWhitelist: [...verifiedMediaSet].sort(),
   };
   writeUtf8(join(siteDir, FORGE_LOCKS_FILE), JSON.stringify(manifest, null, 2) + "\n");
 
@@ -778,15 +891,78 @@ export function materializeForgeScaffold(params: {
   };
 }
 
-/** 校验底座锁定文件是否被 Coding Agent 擅自篡改或删除。 */
+const CORE_REQUIRED_LOCK_FILES = [
+  "package.json",
+  "src/data/dossier.json",
+  "src/lib/dossier.ts",
+  "src/app/api/inquiries/route.ts",
+] as const;
+
+/** 校验生成的代码变更或 diff 是否企图篡改 `forge-locks.json` 或不可变底座文件。 */
+export function validateForgeDiffAgainstLocks(
+  changedRelPaths: readonly string[],
+  diffText?: string
+): { ok: boolean; blockers: string[] } {
+  const blockers: string[] = [];
+  for (const rawPath of changedRelPaths) {
+    const normalized = rawPath.trim().replace(/\\/g, "/").replace(/^\.\//, "");
+    if (normalized === FORGE_LOCKS_FILE || normalized.endsWith(`/${FORGE_LOCKS_FILE}`)) {
+      blockers.push(`禁止生成代码修改锁定清单 ${FORGE_LOCKS_FILE}`);
+    } else if (
+      normalized === "package.json" ||
+      normalized === "tsconfig.json" ||
+      normalized === "next.config.ts" ||
+      normalized === "src/data/dossier.json" ||
+      normalized === "src/lib/dossier.ts" ||
+      normalized.startsWith("src/app/api/") ||
+      normalized.startsWith("scripts/")
+    ) {
+      blockers.push(`禁止生成代码修改不可变底座文件：${normalized}`);
+    }
+  }
+  if (diffText) {
+    if (
+      /(?:^|\n)(?:diff --git[^\n]*forge-locks\.json|\+\+\+\s+(?:b\/)?forge-locks\.json|---\s+(?:a\/)?forge-locks\.json)/i.test(
+        diffText
+      )
+    ) {
+      blockers.push(`代码 diff 企图篡改 ${FORGE_LOCKS_FILE}，已拒绝`);
+    }
+  }
+  return {
+    ok: blockers.length === 0,
+    blockers: [...new Set(blockers)],
+  };
+}
+
+/** 校验底座锁定文件是否被 Coding Agent 擅自篡改或删除（含 `forge-locks.json` 结构与必选底座完整性校验）。 */
 export function verifyForgeLocks(siteDir: string): ForgeLockCheckResult {
   const lockPath = join(siteDir, FORGE_LOCKS_FILE);
   if (!existsSync(lockPath)) {
     return { ok: false, tampered: [], missing: [FORGE_LOCKS_FILE] };
   }
-  const manifest = JSON.parse(readFileSync(lockPath, "utf8")) as ForgeLocksManifest;
+  let manifest: Partial<ForgeLocksManifest>;
+  try {
+    manifest = JSON.parse(readFileSync(lockPath, "utf8")) as Partial<ForgeLocksManifest>;
+  } catch {
+    return { ok: false, tampered: [FORGE_LOCKS_FILE], missing: [] };
+  }
+  if (
+    manifest.schemaVersion !== 1 ||
+    !manifest.lockedFiles ||
+    typeof manifest.lockedFiles !== "object" ||
+    Array.isArray(manifest.lockedFiles)
+  ) {
+    return { ok: false, tampered: [FORGE_LOCKS_FILE], missing: [] };
+  }
   const tampered: string[] = [];
   const missing: string[] = [];
+  for (const requiredFile of CORE_REQUIRED_LOCK_FILES) {
+    if (typeof manifest.lockedFiles[requiredFile] !== "string" || !manifest.lockedFiles[requiredFile]) {
+      tampered.push(FORGE_LOCKS_FILE);
+      break;
+    }
+  }
   for (const [rel, expectedHash] of Object.entries(manifest.lockedFiles)) {
     const abs = join(siteDir, rel);
     if (!existsSync(abs)) {
@@ -813,7 +989,50 @@ function collectFiles(dir: string, extRe: RegExp): string[] {
   return out;
 }
 
-/** 执行源码安全扫描与静态导出 HTML 的反幻觉/SEO 基础门禁。 */
+/** 从源码或 HTML 文本中提取所有引用的外部 `http(s)://` 图片 URL（涵盖 img src、source srcset、CSS url 与显式图片扩展名外链）。 */
+function extractExternalImageUrls(content: string): string[] {
+  const urls = new Set<string>();
+  const patterns = [
+    /<img\b[^>]*\bsrc\s*=\s*["'](https?:\/\/[^"'\s>]+)["']/gi,
+    /<source\b[^>]*\bsrcSet\s*=\s*["']([^"']+)["']/gi,
+    /url\(\s*["']?(https?:\/\/[^"'\s)]+)["']?\s*\)/gi,
+    /["'`](https?:\/\/[^\s"'`<>]+\.(?:png|jpe?g|webp|gif|avif|svg|bmp)(?:\?[^\s"'`<>]*)?)["'`]/gi,
+  ];
+  for (let i = 0; i < patterns.length; i += 1) {
+    const re = patterns[i];
+    for (const match of content.matchAll(re)) {
+      const raw = (match[1] ?? "").trim();
+      if (!raw) continue;
+      if (i === 1) {
+        for (const candidate of raw.split(",")) {
+          const part = candidate.trim().split(/\s+/)[0] ?? "";
+          if (/^https?:\/\//i.test(part)) urls.add(part);
+        }
+      } else {
+        urls.add(raw);
+      }
+    }
+  }
+  return [...urls];
+}
+
+/** 读取锁定清单中显式批准的生成/合成装饰图声明表（必须含 provenance 与 sha256 锁定）。 */
+function readApprovedGeneratedMedia(
+  siteDir: string
+): Record<string, ForgeApprovedGeneratedMediaEntry> {
+  const lockPath = join(siteDir, FORGE_LOCKS_FILE);
+  if (!existsSync(lockPath)) return {};
+  try {
+    const parsed = JSON.parse(readFileSync(lockPath, "utf8")) as Partial<ForgeLocksManifest>;
+    return parsed.approvedGeneratedMedia && typeof parsed.approvedGeneratedMedia === "object"
+      ? parsed.approvedGeneratedMedia
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+/** 执行源码安全扫描与静态导出 HTML 的反幻觉/SEO/实拍白名单基础门禁。 */
 export function scanForgeSecurityAndFacts(
   siteDir: string,
   outDir: string,
@@ -828,6 +1047,41 @@ export function scanForgeSecurityAndFacts(
     if (locks.missing.length) blockers.push(`底座锁定文件缺失：${locks.missing.join(", ")}`);
   }
 
+  const baseDomain = dossier.domain.replace(/\/$/, "");
+  const verifiedExternalImageUrls = new Set<string>();
+  const mediaIndex = new Map<string, MediaAsset>();
+  const registerAsset = (asset?: MediaAsset) => {
+    if (!asset?.path) return;
+    mediaIndex.set(asset.path, asset);
+    if (asset.path.startsWith("/")) {
+      mediaIndex.set(`${baseDomain}${asset.path}`, asset);
+      if (isVerifiedRealPhoto(asset)) {
+        verifiedExternalImageUrls.add(`${baseDomain}${asset.path}`);
+      }
+    } else if (/^https?:\/\//i.test(asset.path) && isVerifiedRealPhoto(asset)) {
+      verifiedExternalImageUrls.add(asset.path);
+    }
+  };
+  registerAsset(dossier.heroMedia);
+  for (const m of dossier.factoryMedia ?? []) registerAsset(m);
+  for (const p of dossier.products) {
+    for (const m of p.mediaAssets) registerAsset(m);
+  }
+  for (const cs of dossier.caseStudies ?? []) registerAsset(cs.image);
+  for (const st of dossier.stories ?? []) registerAsset(st.image);
+
+  const isAllowedExternalImageUrl = (rawUrl: string): boolean => {
+    const trimmed = rawUrl.trim();
+    if (verifiedExternalImageUrls.has(trimmed)) return true;
+    if (trimmed.startsWith(`${baseDomain}/media/`)) {
+      const relPath = trimmed.slice(baseDomain.length);
+      const asset = mediaIndex.get(relPath);
+      return !asset || isVerifiedRealPhoto(asset);
+    }
+    return false;
+  };
+
+  const approvedGenerated = readApprovedGeneratedMedia(siteDir);
   const srcFiles = collectFiles(join(siteDir, "src"), /\.(?:ts|tsx|css)$/);
   const FORBIDDEN_PATTERNS: Array<{ re: RegExp; label: string }> = [
     { re: /\beval\s*\(/, label: "禁止调用 eval()" },
@@ -835,15 +1089,40 @@ export function scanForgeSecurityAndFacts(
     { re: /@siteforge\//, label: "独立站源码禁止依赖母仓 @siteforge/ 包" },
     { re: /https?:\/\/(?:images\.unsplash\.com|picsum\.photos|via\.placeholder\.com|placehold\.co)/i, label: "禁止引用外部占位图床" },
     { re: /\blorem\s+ipsum\b/i, label: "禁止输出 Lorem ipsum 占位文案" },
+    { re: /forge-locks\.json/i, label: `生成源码禁止读取或改写 ${FORGE_LOCKS_FILE}` },
   ];
+
+  const isGeneratedOrCompositeUnapproved = (rawUrl: string): boolean => {
+    const trimmed = rawUrl.trim();
+    const asset = mediaIndex.get(trimmed);
+    if (!asset) return false;
+    if (asset.provenance !== "generated" && asset.provenance !== "composite") return false;
+    const entry = approvedGenerated[asset.path] ?? approvedGenerated[trimmed];
+    if (!entry) return true;
+    return entry.provenance !== asset.provenance;
+  };
 
   for (const abs of srcFiles) {
     const rel = relative(siteDir, abs).replace(/\\/g, "/");
-    if (rel === "src/data/dossier.json") continue;
+    if (rel === "src/data/dossier.json" || rel === "src/lib/dossier.ts") continue;
     const content = readFileSync(abs, "utf8");
     for (const rule of FORBIDDEN_PATTERNS) {
       if (rule.re.test(content)) {
         blockers.push(`${rel}: ${rule.label}`);
+      }
+    }
+    for (const extUrl of extractExternalImageUrls(content)) {
+      if (!isAllowedExternalImageUrl(extUrl)) {
+        blockers.push(`${rel}: 禁止引用未经核验的外部图片 URL (${extUrl})`);
+      }
+    }
+    // 拦截未经锁定与 provenance 声明即引入生成图/合成图至组件代码
+    for (const mediaMatch of content.matchAll(/["'`](\/media\/[^"'`\s)]+)["'`]/g)) {
+      const mediaPath = mediaMatch[1];
+      if (mediaPath && isGeneratedOrCompositeUnapproved(mediaPath)) {
+        blockers.push(
+          `${rel}: 禁止未经 ${FORGE_LOCKS_FILE} 锁定与来源声明引入生成图/合成图 (${mediaPath})`
+        );
       }
     }
   }
@@ -856,6 +1135,15 @@ export function scanForgeSecurityAndFacts(
     blockers.push("静态导出目录 out/ 未生成任何 HTML 页面");
   }
 
+  const isForbiddenEvidenceImageUrl = (rawUrl: string): boolean => {
+    const trimmed = rawUrl.trim();
+    if (!trimmed) return false;
+    if (/\.svg(?:[?#]|$)/i.test(trimmed)) return true;
+    if (/^https?:\/\//i.test(trimmed) && !isAllowedExternalImageUrl(trimmed)) return true;
+    const asset = mediaIndex.get(trimmed);
+    return Boolean(asset && !isVerifiedRealPhoto(asset));
+  };
+
   for (const abs of htmlFiles) {
     const rel = relative(outDir, abs).replace(/\\/g, "/");
     if (rel === "404.html" || rel === "index.html" || rel === "_not-found.html") continue;
@@ -865,6 +1153,79 @@ export function scanForgeSecurityAndFacts(
     if (/application\/ld\+json/i.test(html)) pagesWithJsonLd++;
     if (/\blorem\s+ipsum\b/i.test(html)) {
       blockers.push(`${rel}: 渲染页面包含 Lorem ipsum 占位文字`);
+    }
+
+    // 拦截渲染 HTML 中任何未经核验的外部图片 URL
+    for (const extUrl of extractExternalImageUrls(html)) {
+      if (!isAllowedExternalImageUrl(extUrl)) {
+        blockers.push(`${rel}: 渲染页面禁止引用外部图片 URL (${extUrl})`);
+      }
+    }
+
+    // 校验渲染页面 <img> 中是否把未锁定/未声明来源的生成图或合成图放入证据槽位
+    const isEvidenceRoute = /(?:^|\/)(?:products|about|categories|cases)(?:\/|$)/i.test(rel);
+    for (const imgTag of html.matchAll(/<img\b([^>]+)>/gi)) {
+      const attrs = imgTag[1] ?? "";
+      const srcMatch = attrs.match(/\bsrc\s*=\s*["']([^"']+)["']/i);
+      const imgSrc = srcMatch?.[1]?.trim();
+      if (!imgSrc) continue;
+      const asset = mediaIndex.get(imgSrc);
+      if (asset && (asset.provenance === "generated" || asset.provenance === "composite")) {
+        const hasDeclaredLock = Boolean(approvedGenerated[asset.path] ?? approvedGenerated[imgSrc]);
+        const hasProvenanceAttr =
+          /\bdata-sf-provenance\s*=\s*["'](?:generated|composite)["']/i.test(attrs) ||
+          /\balt\s*=\s*["'][^"']*(?:示意图|illustration)[^"']*["']/i.test(attrs);
+        const isEvidenceUsage =
+          asset.usage === "product-evidence" ||
+          asset.usage === "company-evidence" ||
+          asset.usage === "case-evidence";
+        if (isEvidenceUsage || isEvidenceRoute || !hasDeclaredLock || !hasProvenanceAttr) {
+          blockers.push(
+            `${rel}: 证据槽位禁止未经锁定与来源声明使用生成图/合成图 (${imgSrc})`
+          );
+        }
+      }
+    }
+
+    // 校验静态 HTML 中的 og:image 与 Product JSON-LD 不得包含生成图、合成图或未核验素材
+    for (const ogMatch of html.matchAll(
+      /<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']|<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/gi
+    )) {
+      const ogUrl = (ogMatch[1] ?? ogMatch[2] ?? "").trim();
+      if (ogUrl && isForbiddenEvidenceImageUrl(ogUrl)) {
+        blockers.push(`${rel}: og:image 不得使用生成图、合成图或未核验素材 (${ogUrl})`);
+      }
+    }
+    for (const ldMatch of html.matchAll(
+      /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi
+    )) {
+      try {
+        const parsed = JSON.parse(ldMatch[1]) as Record<string, unknown>;
+        const entities = Array.isArray(parsed["@graph"])
+          ? (parsed["@graph"] as Array<Record<string, unknown>>)
+          : [parsed];
+        for (const entity of entities) {
+          if (entity["@type"] !== "Product") continue;
+          if (entity.offers) {
+            blockers.push(`${rel}: Product JSON-LD 不得输出无价格依据的 Offer`);
+          }
+          if (entity.aggregateRating) {
+            blockers.push(`${rel}: Product JSON-LD 不得输出无真实评价依据的 AggregateRating`);
+          }
+          const imgs = Array.isArray(entity.image)
+            ? entity.image
+            : entity.image !== undefined
+              ? [entity.image]
+              : [];
+          for (const img of imgs) {
+            if (typeof img === "string" && isForbiddenEvidenceImageUrl(img)) {
+              blockers.push(`${rel}: Product JSON-LD image 不得使用生成图、合成图或未核验素材 (${img})`);
+            }
+          }
+        }
+      } catch {
+        // 非法 JSON-LD 由其他门禁处理，此处不中断扫描
+      }
     }
   }
 

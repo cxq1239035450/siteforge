@@ -39,6 +39,7 @@ import {
 } from "../../lib/material-upload-limits";
 import type { FormRule, TableProps, UploadFile, UploadProps } from "antd";
 import {
+  DeleteOutlined,
   DownloadOutlined,
   FileSearchOutlined,
   InboxOutlined,
@@ -50,11 +51,13 @@ import {
   ThunderboltOutlined,
 } from "@ant-design/icons";
 import type {
+  BuildReadiness,
   CreateSiteFromMaterialsInput,
   ForgeProvider,
   MaterialsDraft,
   MaterialsParseResult,
   SessionProfile,
+  SupplementItem,
   TenantSiteItem,
   WebDesignArchitecture,
 } from "@siteforge/contracts";
@@ -68,10 +71,15 @@ import {
 } from "@siteforge/ingestor/src/materials";
 import {
   architectSiteDesign,
+  assessDraftReadiness,
   createSiteFromMaterials,
+  deleteSite,
   ejectSiteRepo,
+  fetchSiteReadiness,
   fetchSiteSupplement,
   fetchSites,
+  getSelectedSiteSlug,
+  rebuildSiteFromProfile,
   setSelectedSiteSlug,
 } from "../api";
 import { MaterialsReview } from "./MaterialsReview";
@@ -203,6 +211,7 @@ export function SitesAndBuilderView({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [ejectingSlug, setEjectingSlug] = useState("");
+  const [deletingSlug, setDeletingSlug] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
   const [track, setTrack] = useState<"standard" | "forge">("standard");
   const [reuseOpen, setReuseOpen] = useState(false);
@@ -234,6 +243,15 @@ export function SitesAndBuilderView({
 
   const [submitError, setSubmitError] = useState("");
   const [buildRunSlug, setBuildRunSlug] = useState<string | null>(null);
+  const [readinessDrawerSlug, setReadinessDrawerSlug] = useState<string | null>(null);
+  const [siteReadiness, setSiteReadiness] = useState<BuildReadiness | null>(null);
+  const [siteReadinessLoading, setSiteReadinessLoading] = useState(false);
+  const [siteReadinessError, setSiteReadinessError] = useState("");
+  const [rebuildingSlug, setRebuildingSlug] = useState("");
+  const [draftReadiness, setDraftReadiness] = useState<BuildReadiness | null>(null);
+  const [draftReadinessLoading, setDraftReadinessLoading] = useState(false);
+  const [draftReadinessError, setDraftReadinessError] = useState("");
+  const [draftBuildMode, setDraftBuildMode] = useState<"release" | "preview">("release");
   const [designBrief, setDesignBrief] = useState("");
   const [variationIndex, setVariationIndex] = useState(0);
   const [architecting, setArchitecting] = useState(false);
@@ -336,6 +354,88 @@ export function SitesAndBuilderView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  /** 评估当前新建站资料草稿的建站就绪度，用于第 4 步生成按钮前展示门禁与补料清单。 */
+  const runDraftReadinessCheck = async () => {
+    if (!draft || materialsStale) return;
+    const formValues: BuilderFormValues = form.getFieldsValue(true);
+    const activeLocales: SiteLocale[] = formValues.locales?.length
+      ? formValues.locales
+      : ["en", "zh"];
+    const activeDefault: SiteLocale =
+      formValues.default_locale && activeLocales.includes(formValues.default_locale)
+        ? formValues.default_locale
+        : activeLocales[0];
+    setDraftReadinessLoading(true);
+    setDraftReadinessError("");
+    try {
+      const result = await assessDraftReadiness({
+        slug: formValues.slug?.trim() || "preview-draft",
+        domain: formValues.domain?.trim() || "https://preview.example.com",
+        locales: activeLocales,
+        default_locale: activeDefault,
+        materials: mergeFacts(draft, formValues),
+      });
+      setDraftReadiness(result);
+      if (result.status === "not-ready") {
+        setDraftBuildMode("preview");
+      }
+    } catch (err) {
+      setDraftReadiness(null);
+      setDraftReadinessError(
+        err instanceof Error ? err.message : "评估新建草稿就绪度失败"
+      );
+    } finally {
+      setDraftReadinessLoading(false);
+    }
+  };
+
+  /** 读取已有站点的建站就绪度与结构化补料清单。 */
+  const loadSiteReadinessDrawer = async (slug: string) => {
+    setReadinessDrawerSlug(slug);
+    setSiteReadiness(null);
+    setSiteReadinessError("");
+    setSiteReadinessLoading(true);
+    try {
+      setSiteReadiness(await fetchSiteReadiness(slug));
+    } catch (err) {
+      setSiteReadinessError(
+        err instanceof Error ? err.message : "读取站点就绪度失败"
+      );
+    } finally {
+      setSiteReadinessLoading(false);
+    }
+  };
+
+  /** 在已有站点就绪度抽屉中触发重建候选（not-ready 时锁定为仅预览重建）。 */
+  const triggerSiteRebuildFromDrawer = async (slug: string) => {
+    setRebuildingSlug(slug);
+    try {
+      const res = await rebuildSiteFromProfile(slug);
+      if ("task" in res) {
+        trackBuild(res.task.tenant, res.task.id);
+        messageApi.success("已提交重建任务，可在站点列表查看实时进度");
+      } else {
+        messageApi.success(
+          `新候选已生成（质量分 ${res.quality.total_score}），请在建站过程查看并预览`
+        );
+        onSiteChanged();
+        await loadSites();
+      }
+      setReadinessDrawerSlug(null);
+    } catch (err) {
+      messageApi.error(err instanceof Error ? err.message : "触发重建失败");
+    } finally {
+      setRebuildingSlug("");
+    }
+  };
+
+  useEffect(() => {
+    if (createOpen && step === 3 && draft && !materialsStale) {
+      void runDraftReadinessCheck();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [createOpen, step, draft, materialsStale]);
+
   useEffect(() => {
     if (createOpen && track === "standard" && step === 2 && !architecture && !architecting) {
       void runWebDesigner(0);
@@ -424,6 +524,9 @@ export function SitesAndBuilderView({
       setParsed(null);
       setOverrides({});
       setSubmitError("");
+      setDraftReadiness(null);
+      setDraftReadinessError("");
+      setDraftBuildMode("release");
       syncedUploadIdRef.current = "";
       clearActiveIntake();
     }
@@ -673,6 +776,27 @@ export function SitesAndBuilderView({
     }
   };
 
+  /** 管理员永久删除指定站点工作区及关联域名与账号授权，并刷新站点列表。 */
+  const handleDeleteSite = async (item: TenantSiteItem) => {
+    try {
+      setDeletingSlug(item.slug);
+      await deleteSite(item.slug);
+      setSites((prev) => prev.filter((site) => site.slug !== item.slug));
+      if (buildRunSlug === item.slug) setBuildRunSlug(null);
+      if (readinessDrawerSlug === item.slug) setReadinessDrawerSlug(null);
+      if (getSelectedSiteSlug() === item.slug) {
+        setSelectedSiteSlug("");
+      }
+      trackBuild(item.slug);
+      messageApi.success(`已删除站点「${item.name}」（${item.slug}）`);
+      onSiteChanged();
+    } catch (err) {
+      messageApi.error(err instanceof Error ? err.message : "删除站点失败");
+    } finally {
+      setDeletingSlug("");
+    }
+  };
+
   /** 记录管理员微调的主色或强调色，清除后恢复网页设计师原方案配色。 */
   const tuneColor = (key: keyof DesignOverrides, hex: string | undefined) => {
     setOverrides((prev) => {
@@ -778,6 +902,13 @@ export function SitesAndBuilderView({
           </Button>
           <Button
             size="small"
+            icon={<FileSearchOutlined />}
+            onClick={() => void loadSiteReadinessDrawer(item.slug)}
+          >
+            就绪度
+          </Button>
+          <Button
+            size="small"
             danger={item.build_outcome === "blocked"}
             onClick={() => setBuildRunSlug(item.slug)}
           >
@@ -820,8 +951,28 @@ export function SitesAndBuilderView({
               </Button>
             </Popconfirm>
           )}
-          {isAdmin && !item.forge_candidate && <Button size="small" disabled={!!ejectingSlug || !item.published}
+          {isAdmin && !item.forge_candidate && <Button size="small" disabled={!!ejectingSlug || !!deletingSlug || !item.published}
             onClick={() => void handleEject(item.slug, "export")}>导出正式版</Button>}
+          {isAdmin && (
+            <Popconfirm
+              title={`确认永久删除站点「${item.name}」？`}
+              description={`将删除 workspaces/${item.slug} 下的档案、页面代码与历史构建，并清理域名注册和租户授权，操作不可撤销。`}
+              onConfirm={() => void handleDeleteSite(item)}
+              okText="确认删除"
+              okButtonProps={{ danger: true }}
+              cancelText="取消"
+            >
+              <Button
+                size="small"
+                danger
+                icon={<DeleteOutlined />}
+                disabled={!!ejectingSlug || !!deletingSlug}
+                loading={deletingSlug === item.slug}
+              >
+                删除
+              </Button>
+            </Popconfirm>
+          )}
         </Space>
       ),
     },
@@ -955,10 +1106,30 @@ export function SitesAndBuilderView({
                 <Button
                   type="primary"
                   loading={saving}
-                  disabled={busy || (step === 1 && !parsed) || ((step === 0 || step === 3) && track === "forge" && prerequisites)}
+                  disabled={
+                    busy ||
+                    (step === 1 && !parsed) ||
+                    (step === 3 &&
+                      (draftReadinessLoading ||
+                        (draftReadiness?.status === "not-ready" &&
+                          !draftReadiness.can_preview))) ||
+                    ((step === 0 || step === 3) && track === "forge" && prerequisites)
+                  }
                   onClick={advance}
                 >
-                  {step === 3 && track === "forge" ? "提交源码定制任务" : step === 1 && track === "forge" ? "下一步，填写设计要求" : nextLabels[step]}
+                  {step === 3
+                    ? draftReadiness?.status === "not-ready"
+                      ? draftReadiness.can_preview
+                        ? "仅生成预览候选（锁定不可发布）"
+                        : "请先补齐产品或联系方式"
+                      : track === "forge"
+                        ? "提交源码定制任务"
+                        : draftReadiness?.status === "ready-with-downgrade"
+                          ? "降级生成站点"
+                          : nextLabels[step]
+                    : step === 1 && track === "forge"
+                      ? "下一步，填写设计要求"
+                      : nextLabels[step]}
                 </Button>
               </Space>
             )
@@ -1572,6 +1743,61 @@ export function SitesAndBuilderView({
                   )}
                 </Descriptions.Item>
               </Descriptions>
+
+              <div style={{ marginTop: 14 }}>
+                <BuildReadinessPanel
+                  title="建站就绪度评估与补料清单"
+                  readiness={draftReadiness}
+                  loading={draftReadinessLoading}
+                  error={draftReadinessError}
+                  onRefresh={() => void runDraftReadinessCheck()}
+                />
+                {draftReadiness ? (
+                  <div
+                    style={{
+                      marginTop: 10,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      flexWrap: "wrap",
+                      gap: 8,
+                    }}
+                  >
+                    <Space size={8} wrap>
+                      <Typography.Text strong style={{ fontSize: 13 }}>
+                        本次构建模式：
+                      </Typography.Text>
+                      <Radio.Group
+                        size="small"
+                        value={
+                          draftReadiness.status === "not-ready"
+                            ? "preview"
+                            : draftBuildMode
+                        }
+                        onChange={(event) =>
+                          setDraftBuildMode(
+                            event.target.value === "preview" ? "preview" : "release"
+                          )
+                        }
+                      >
+                        <Radio.Button
+                          value="release"
+                          disabled={draftReadiness.status === "not-ready"}
+                        >
+                          可发布构建
+                        </Radio.Button>
+                        <Radio.Button value="preview">仅预览模式</Radio.Button>
+                      </Radio.Group>
+                    </Space>
+                    {draftReadiness.status === "not-ready" ? (
+                      <Tag color="error" style={{ marginInlineEnd: 0 }}>
+                        存在阻断项，正式发布模式已锁定为仅预览
+                      </Tag>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+
               {submitError && (
                 <Alert
                   className="sf-intake-alert"
@@ -1690,7 +1916,303 @@ export function SitesAndBuilderView({
       >
         {buildRunSlug ? <BuildRunTimeline slug={buildRunSlug} key={buildRunSlug} onChange={() => { void fetchSites().then(setSites).catch(() => undefined); onSiteChanged(); }} /> : null}
       </Drawer>
+
+      <Drawer
+        title={
+          readinessDrawerSlug
+            ? `建站就绪度与补料清单 · ${readinessDrawerSlug}`
+            : "建站就绪度"
+        }
+        width={760}
+        open={!!readinessDrawerSlug}
+        onClose={() => setReadinessDrawerSlug(null)}
+        extra={
+          isAdmin && readinessDrawerSlug ? (
+            <Popconfirm
+              title={
+                siteReadiness?.status === "not-ready"
+                  ? "当前为仅预览模式，确认生成预览候选？"
+                  : "确认重新构建独立站候选？"
+              }
+              description={
+                siteReadiness?.status === "not-ready"
+                  ? "存在零产品或零联系方式阻断项，正式发布模式已锁定，本次仅生成预览候选。"
+                  : "将按最新企业资料与降级策略重新构建隔离候选，正式站保持不变。"
+              }
+              okText={
+                siteReadiness?.status === "not-ready" ? "仅预览重建" : "开始重建"
+              }
+              cancelText="取消"
+              disabled={
+                siteReadinessLoading ||
+                Boolean(rebuildingSlug) ||
+                (siteReadiness?.status === "not-ready" &&
+                  !siteReadiness.can_preview)
+              }
+              onConfirm={() => void triggerSiteRebuildFromDrawer(readinessDrawerSlug)}
+            >
+              <Button
+                type="primary"
+                size="small"
+                icon={<ThunderboltOutlined />}
+                loading={rebuildingSlug === readinessDrawerSlug}
+                disabled={
+                  siteReadinessLoading ||
+                  (siteReadiness?.status === "not-ready" &&
+                    !siteReadiness.can_preview)
+                }
+              >
+                {siteReadiness?.status === "not-ready"
+                  ? siteReadiness.can_preview
+                    ? "仅预览重建（锁定不可发布）"
+                    : "补齐产品后可重建"
+                  : siteReadiness?.status === "ready-with-downgrade"
+                    ? "降级重建候选"
+                    : "重新构建候选"}
+              </Button>
+            </Popconfirm>
+          ) : null
+        }
+      >
+        <BuildReadinessPanel
+          readiness={siteReadiness}
+          loading={siteReadinessLoading}
+          error={siteReadinessError}
+          onRefresh={
+            readinessDrawerSlug
+              ? () => void loadSiteReadinessDrawer(readinessDrawerSlug)
+              : undefined
+          }
+        />
+      </Drawer>
     </div>
+  );
+}
+
+/** 建站就绪度状态视觉配置（绿色可发布 / 琥珀色可降级构建 / 红色仅允许预览）。 */
+export const READINESS_STATUS_META: Record<
+  BuildReadiness["status"],
+  {
+    tagColor: "success" | "warning" | "error";
+    alertType: "success" | "warning" | "error";
+    label: string;
+  }
+> = {
+  ready: {
+    tagColor: "success",
+    alertType: "success",
+    label: "可发布",
+  },
+  "ready-with-downgrade": {
+    tagColor: "warning",
+    alertType: "warning",
+    label: "可降级构建",
+  },
+  "not-ready": {
+    tagColor: "error",
+    alertType: "error",
+    label: "仅允许预览",
+  },
+};
+
+export interface BuildReadinessPanelProps {
+  readiness: BuildReadiness | null;
+  loading?: boolean;
+  error?: string;
+  title?: string;
+  onRefresh?: () => void;
+}
+
+/** 将 BuildReadiness 统一解析为含目标页面与位置的结构化补料项数组。 */
+export function resolveReadinessSupplementItems(
+  readiness: BuildReadiness
+): SupplementItem[] {
+  if (readiness.supplement_items?.length) {
+    return readiness.supplement_items;
+  }
+  return readiness.gaps.map((gap, index) => ({
+    id: `${gap.code}-${gap.field}-${index}`,
+    category: gap.code,
+    title: gap.item,
+    what_missing: gap.item,
+    why_needed: gap.why,
+    accepted_formats: gap.accepted_formats,
+    ...(gap.page ? { page: gap.page } : {}),
+    ...(gap.slot ? { slot: gap.slot } : {}),
+    blocking: gap.severity === "blocker",
+  }));
+}
+
+/** 通用建站就绪度与结构化补料清单面板：用于新建向导与既有站点构建前展示门禁状态、降级规则与目标页面/位置缺口。 */
+export function BuildReadinessPanel({
+  readiness,
+  loading = false,
+  error = "",
+  title = "建站就绪度检查",
+  onRefresh,
+}: BuildReadinessPanelProps) {
+  const statusMeta = readiness ? READINESS_STATUS_META[readiness.status] : null;
+  const items = readiness ? resolveReadinessSupplementItems(readiness) : [];
+
+  /** 将当前就绪度补料清单导出为中文 Markdown 文件，便于直接转交客户补齐。 */
+  const exportMarkdown = () => {
+    if (!readiness?.supplement_markdown) return;
+    const url = URL.createObjectURL(
+      new Blob([readiness.supplement_markdown], {
+        type: "text/markdown;charset=utf-8",
+      })
+    );
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `readiness-supplement-${readiness.slug}.md`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  return (
+    <Card
+      size="small"
+      loading={loading}
+      title={
+        <Space size={8} wrap>
+          <span>{title}</span>
+          {statusMeta ? (
+            <Tag color={statusMeta.tagColor} style={{ marginInlineEnd: 0 }}>
+              {statusMeta.label}
+            </Tag>
+          ) : null}
+          {readiness?.status === "not-ready" ? (
+            <Tag color="error" style={{ marginInlineEnd: 0 }}>
+              正式发布已锁定 · 仅预览
+            </Tag>
+          ) : null}
+        </Space>
+      }
+      extra={
+        <Space size={6} wrap>
+          {readiness?.supplement_markdown ? (
+            <Button
+              size="small"
+              icon={<DownloadOutlined />}
+              onClick={exportMarkdown}
+            >
+              导出补料清单
+            </Button>
+          ) : null}
+          {onRefresh ? (
+            <Button
+              size="small"
+              icon={<ReloadOutlined />}
+              loading={loading}
+              onClick={onRefresh}
+            >
+              重新检查
+            </Button>
+          ) : null}
+        </Space>
+      }
+    >
+      {error ? (
+        <Alert type="error" showIcon message={error} />
+      ) : readiness && statusMeta ? (
+        <Space direction="vertical" size={10} style={{ width: "100%" }}>
+          <Alert
+            type={statusMeta.alertType}
+            showIcon
+            message={readiness.summary}
+            description={
+              readiness.downgrades.length > 0 ? (
+                <ul style={{ margin: "4px 0 0", paddingInlineStart: 18 }}>
+                  {readiness.downgrades.map((rule) => (
+                    <li key={rule}>{rule}</li>
+                  ))}
+                </ul>
+              ) : undefined
+            }
+          />
+
+          <Space size={6} wrap>
+            <Tag color="blue" style={{ marginInlineEnd: 0 }}>
+              完整详情：{readiness.product_tiers.full_detail} 款
+            </Tag>
+            <Tag color="gold" style={{ marginInlineEnd: 0 }}>
+              降级询盘：{readiness.product_tiers.inquiry_detail} 款
+            </Tag>
+            <Tag style={{ marginInlineEnd: 0 }}>
+              纯系列概览：{readiness.product_tiers.series_only} 项
+            </Tag>
+            <Tag color={items.length ? "orange" : "success"} style={{ marginInlineEnd: 0 }}>
+              补料清单：{items.length} 项
+            </Tag>
+          </Space>
+
+          {items.length > 0 ? (
+            <Table<SupplementItem>
+              size="small"
+              rowKey="id"
+              pagination={{ pageSize: 6, hideOnSinglePage: true }}
+              dataSource={items}
+              scroll={{ x: 640 }}
+              columns={[
+                {
+                  title: "级别",
+                  dataIndex: "blocking",
+                  width: 78,
+                  render: (blocking: boolean) => (
+                    <Tag color={blocking ? "error" : "warning"} style={{ marginInlineEnd: 0 }}>
+                      {blocking ? "阻断" : "降级/建议"}
+                    </Tag>
+                  ),
+                },
+                {
+                  title: "目标页面 / 位置",
+                  width: 170,
+                  render: (_, row) => (
+                    <Space direction="vertical" size={2}>
+                      <span className="mono-chip">{row.page ?? "全站"}</span>
+                      {row.slot ? (
+                        <Typography.Text type="secondary" style={{ fontSize: 11.5 }}>
+                          位置：{row.slot}
+                        </Typography.Text>
+                      ) : null}
+                    </Space>
+                  ),
+                },
+                {
+                  title: "缺失项",
+                  dataIndex: "what_missing",
+                  render: (text: string, row) => (
+                    <div>
+                      <div>{text}</div>
+                      <Typography.Text type="secondary" style={{ fontSize: 11.5 }}>
+                        {row.why_needed}
+                      </Typography.Text>
+                    </div>
+                  ),
+                },
+                {
+                  title: "可接受格式",
+                  dataIndex: "accepted_formats",
+                  width: 210,
+                },
+              ]}
+            />
+          ) : (
+            <Alert
+              type="success"
+              showIcon
+              message="所有必备与推荐资料齐全，无需额外补料。"
+            />
+          )}
+        </Space>
+      ) : (
+        <Alert
+          type="info"
+          showIcon
+          message="正在准备建站就绪度评估结果..."
+        />
+      )}
+    </Card>
   );
 }
 

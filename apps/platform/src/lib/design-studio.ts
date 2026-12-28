@@ -2,16 +2,21 @@
  * @file 可视化设计台服务（方案二）：读取与编辑全局 Design Tokens、区块变体/内容与壳体覆写/顺序/显隐及白名单 CSS 变量覆写，保存始终生成隔离候选。
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, extname, join, resolve, sep } from "node:path";
 import * as agentAdapter from "@siteforge/adapters/src/agent";
 import {
   BlockContentOverrideSchema,
   BlockPresentationSchema,
   ChromeOverridesSchema,
   CustomBlockPlacementSchema,
+  DesignStudioSlotMediaItemSchema,
   DesignTokensSchema,
+  MediaBindingsSchema,
+  MediaInventorySchema,
+  MediaPlanSchema,
   TemplateBlueprintSchema,
   ThemeOverridesSchema,
+  buildMediaSlotKey,
   deriveCanonicalBlockKey,
   deriveCanonicalSlideKey,
   type BlockContentOverride,
@@ -20,6 +25,7 @@ import {
   type CompiledBlock,
   type CompiledBlockLeaf,
   type CompiledPage,
+  type CompiledTenantSite,
   type CustomBlockPlacement,
   type DesignStudioBlockItem,
   type DesignStudioBlockSubitem,
@@ -27,17 +33,25 @@ import {
   type DesignStudioLibraryBlock,
   type DesignStudioPageSummary,
   type DesignStudioSaveRequest,
+  type DesignStudioSlotMediaItem,
   type DesignStudioState,
   type DesignTokens,
   type EnterpriseDossier,
   type HeroSlideOverride,
+  type MediaBindingEntry,
+  type MediaBindings,
+  type MediaInventory,
+  type MediaPlan,
   type SessionProfile,
   type TemplateBlueprint,
 } from "@siteforge/contracts";
 import { BLOCK_VARIANT_CATALOG } from "@siteforge/blocks";
 import {
+  applyMediaBindingsToCompiledSite,
   compiledStructureIssue,
   flattenPageBlocks,
+  processImageLocally,
+  resolveTargetDimensions,
   structureEditIssue,
   REQUIRED_BLOCK_TYPES,
   SiteGeneratorEngine,
@@ -48,7 +62,14 @@ import { AdminHttpError, resolveWorkspaceRoot } from "./admin-auth";
 import { loadTenantDossier, readPendingFacts } from "./admin-service";
 import { buildFiles, candidateRevision, digest, sourceRevision, writeJson } from "./build-files";
 import { LIVE_PREVIEW_RUN_ID, hasLiveRelease } from "./build-preview";
-import { contrastBetween, heroTextContrast, readSiteBuildRun, runSiteBuild } from "./site-build-orchestrator";
+import {
+  MEDIA_BINDINGS_ARTIFACT_FILE,
+  MEDIA_INVENTORY_ARTIFACT_FILE,
+  MEDIA_PLAN_ARTIFACT_FILE,
+  buildMediaInventory,
+  buildReadOnlyMediaPlan,
+} from "./media-inventory";
+import { BUILD_RUN_ARTIFACT_FILE, contrastBetween, heroTextContrast, readSiteBuildRun, runSiteBuild } from "./site-build-orchestrator";
 import {
   THEME_PRESETS,
   contrastWithWhite,
@@ -59,11 +80,18 @@ import { listVerifiedSiteMediaPaths } from "./site-media-pool";
 import { currentSelection, isLayoutEditable, readEditorDesign } from "./site-profile";
 import type { DesignPlan } from "./storefront-workflow";
 import { storefrontBrief } from "./storefront-workflow";
-import { recordTenantPreference } from "./tenant-preferences";
+import {
+  getLongTermPreferences,
+  recordTenantPreference,
+  resolvePreferencesPaths,
+  restoreTenantPreferencesFiles,
+  snapshotTenantPreferencesFiles,
+  updateLockedSlotsPreference,
+  type TenantPreferencesSnapshot,
+} from "./tenant-preferences";
 import { syncHeroVariantOverride } from "./web-designer-agent";
 
 const STUDIO_UNDO_FILE = "design-studio-undo.json";
-const PREFERENCES_FILE = "preferences.json";
 const DARK_TECH_CANVAS = "#0B1120";
 const RESETTABLE_PREF_KEYS = [
   "heroCarousel",
@@ -76,28 +104,23 @@ interface StudioUndoSnapshot {
   blueprint: TemplateBlueprint;
   run_id: string;
   layers: BlueprintLayer[];
-  preferences?: string | null;
+  preferences?: TenantPreferencesSnapshot | string | null;
 }
 
-/** 快照租户长期偏好文件原文（不存在时记为 null），用于撤销时完整还原。 */
-function snapshotPreferences(dossierDir: string): string | null {
-  const file = join(dossierDir, PREFERENCES_FILE);
-  return existsSync(file) ? readFileSync(file, "utf8") : null;
+/** 快照租户长期偏好文件（权威路径与历史镜像），用于撤销时完整还原。 */
+function snapshotPreferences(dossierDir: string): TenantPreferencesSnapshot {
+  return snapshotTenantPreferencesFiles(dossierDir);
 }
 
-/** 将租户长期偏好文件还原到撤销前状态（未记录字段的旧快照不修改）。 */
-function restorePreferences(dossierDir: string, raw: string | null | undefined): void {
-  if (raw === undefined) return;
-  const file = join(dossierDir, PREFERENCES_FILE);
-  if (raw === null) {
-    rmSync(file, { force: true });
-    return;
-  }
-  mkdirSync(dossierDir, { recursive: true });
-  writeFileSync(file, raw, "utf8");
+/** 将租户长期偏好文件还原到撤销前状态（向下兼容纯字符串旧快照）。 */
+function restorePreferences(
+  dossierDir: string,
+  raw: TenantPreferencesSnapshot | string | null | undefined
+): void {
+  restoreTenantPreferencesFiles(dossierDir, raw);
 }
 
-/** 当设计台将可选令牌显式置为 null（恢复自动策略）时，同步移除 preferences.json 中的对应长期覆盖。 */
+/** 当设计台将可选令牌显式置为 null（恢复自动策略）时，同步移除权威与镜像 preferences.json 中的对应长期覆盖。 */
 function clearResetPreferences(
   dossierDir: string,
   tokensPatch: NonNullable<DesignStudioSaveRequest["design_tokens"]>
@@ -106,29 +129,31 @@ function clearResetPreferences(
     (key) => (tokensPatch as Record<string, unknown>)[key] === null
   );
   if (keysToClear.length === 0) return;
-  const file = join(dossierDir, PREFERENCES_FILE);
-  if (!existsSync(file)) return;
-  try {
-    const parsed = JSON.parse(readFileSync(file, "utf8")) as {
-      long_term?: Record<string, unknown>;
-      updated_at?: string;
-    };
-    if (!parsed || typeof parsed !== "object" || !parsed.long_term || typeof parsed.long_term !== "object") {
-      return;
-    }
-    let mutated = false;
-    for (const key of keysToClear) {
-      if (key in parsed.long_term) {
-        delete parsed.long_term[key];
-        mutated = true;
+  const { canonicalFile, legacyFile } = resolvePreferencesPaths(dossierDir);
+  for (const file of [canonicalFile, legacyFile]) {
+    if (!file || !existsSync(file)) continue;
+    try {
+      const parsed = JSON.parse(readFileSync(file, "utf8")) as {
+        long_term?: Record<string, unknown>;
+        updated_at?: string;
+      };
+      if (!parsed || typeof parsed !== "object" || !parsed.long_term || typeof parsed.long_term !== "object") {
+        continue;
       }
+      let mutated = false;
+      for (const key of keysToClear) {
+        if (key in parsed.long_term) {
+          delete parsed.long_term[key];
+          mutated = true;
+        }
+      }
+      if (mutated) {
+        parsed.updated_at = new Date().toISOString();
+        writeFileSync(file, JSON.stringify(parsed, null, 2), "utf8");
+      }
+    } catch {
+      // 偏好文件损坏时忽略清理，不阻断主保存流程
     }
-    if (mutated) {
-      parsed.updated_at = new Date().toISOString();
-      writeFileSync(file, JSON.stringify(parsed, null, 2), "utf8");
-    }
-  } catch {
-    // 偏好文件损坏时忽略清理，不阻断主保存流程
   }
 }
 
@@ -595,7 +620,135 @@ function matchingUndo(path: string, runId: string | null): StudioUndoSnapshot | 
   }
 }
 
-/** 读取可视化设计台完整状态：支持任意路由按需检查、递归槽位与轮播单帧大纲及常驻 live/候选预览引用。 */
+/** 安全读取指定路径列表中的首个有效 JSON 产物。 */
+function readFirstValidJson<T>(
+  pathsToTry: string[],
+  parse: (raw: unknown) => { success: true; data: T } | { success: false }
+): { data: T; file: string } | undefined {
+  for (const file of pathsToTry) {
+    if (!existsSync(file)) continue;
+    try {
+      const parsed = parse(JSON.parse(readFileSync(file, "utf8")));
+      if (parsed.success) return { data: parsed.data, file };
+    } catch {
+      // 忽略损坏文件继续回退
+    }
+  }
+  return undefined;
+}
+
+/** 结合 media-inventory / media-plan / media-bindings 组装设计台单槽位原图与派生图对照清单。 */
+async function loadDesignStudioSlotMediaContext(params: {
+  root: string;
+  slug: string;
+  dossier: EnterpriseDossier;
+  compiledSite: CompiledTenantSite;
+  candidateRunId: string | null;
+}): Promise<{
+  inventory: MediaInventory;
+  mediaPlan: MediaPlan;
+  bindings: MediaBindings | undefined;
+  artifactDir: string;
+  slotMedia: DesignStudioSlotMediaItem[];
+  lockedSlots: string[];
+}> {
+  const { root, slug, dossier, compiledSite, candidateRunId } = params;
+  const paths = resolveTenantWorkspacePaths(root, slug);
+  const candidateFiles = candidateRunId ? buildFiles(root, slug, candidateRunId) : undefined;
+  const candidateDirs = candidateFiles ? [candidateFiles.dir, paths.artifactsDir] : [paths.artifactsDir];
+  const artifactDir = candidateFiles ? candidateFiles.dir : paths.artifactsDir;
+
+  const invHit = readFirstValidJson(
+    candidateDirs.map((d) => join(d, MEDIA_INVENTORY_ARTIFACT_FILE)),
+    (raw) => MediaInventorySchema.safeParse(raw)
+  );
+  const inventory =
+    invHit?.data ??
+    (await buildMediaInventory({
+      dossier,
+      rawMediaDir: paths.rawMediaDir,
+      publicMediaDir: paths.sitePublicMediaDir,
+      artifactsDir: paths.artifactsDir,
+    }));
+
+  const planHit = readFirstValidJson(
+    candidateDirs.map((d) => join(d, MEDIA_PLAN_ARTIFACT_FILE)),
+    (raw) => MediaPlanSchema.safeParse(raw)
+  );
+  const mediaPlan = planHit?.data ?? buildReadOnlyMediaPlan(compiledSite, dossier, inventory);
+
+  const bindingsHit = readFirstValidJson(
+    candidateDirs.map((d) => join(d, MEDIA_BINDINGS_ARTIFACT_FILE)),
+    (raw) => MediaBindingsSchema.safeParse(raw)
+  );
+  const bindings = bindingsHit?.data;
+
+  const lockedSlots = [...(getLongTermPreferences(paths.dossierDir, root).lockedSlots ?? [])].sort();
+  const lockedSet = new Set(lockedSlots);
+  const inventoryById = new Map(inventory.items.map((item) => [item.assetId, item]));
+  const bindingByKey = new Map((bindings?.bindings ?? []).map((entry) => [entry.slotKey, entry]));
+
+  const slotMedia: DesignStudioSlotMediaItem[] = mediaPlan.slots.map((slot) => {
+    const slotKey = buildMediaSlotKey({
+      route: slot.route,
+      blockId: slot.blockId,
+      itemKey: slot.itemKey,
+      slot: slot.slot,
+    });
+    const binding = bindingByKey.get(slotKey);
+    const sourceAssetId = binding?.sourceAssetId ?? slot.sourceAssetId;
+    const invItem = sourceAssetId ? inventoryById.get(sourceAssetId) : undefined;
+
+    return DesignStudioSlotMediaItemSchema.parse({
+      slot_key: slotKey,
+      page: slot.page,
+      route: slot.route,
+      block_id: slot.blockId,
+      ...(slot.itemKey ? { item_key: slot.itemKey } : {}),
+      slot: slot.slot,
+      action: binding?.action ?? slot.action,
+      provenance: binding?.provenance ?? invItem?.provenance ?? "unknown",
+      usage:
+        binding?.usage ??
+        invItem?.usage ??
+        (slot.evidence === "verified-product"
+          ? "product-evidence"
+          : slot.evidence === "verified-company"
+            ? "company-evidence"
+            : slot.evidence === "verified-case"
+              ? "case-evidence"
+              : slot.evidence === "illustration"
+                ? "illustration"
+                : "decoration"),
+      is_illustration:
+        binding?.isIllustration ??
+        (slot.action === "generate-illustration" || invItem?.provenance === "generated"),
+      locked: lockedSet.has(slotKey),
+      ...(sourceAssetId ? { original_asset_id: sourceAssetId } : {}),
+      ...(invItem?.path ? { original_src: invItem.path } : {}),
+      ...(invItem ? { original_width: invItem.width, original_height: invItem.height } : {}),
+      ...(binding?.desktop ? { desktop: binding.desktop } : {}),
+      ...(binding?.mobile ? { mobile: binding.mobile } : {}),
+      ...(binding?.thumbnail ? { thumbnail: binding.thumbnail } : {}),
+      ...(binding?.layoutFallback ? { layout_fallback: binding.layoutFallback } : {}),
+      ...(binding?.fallbackReason ? { fallback_reason: binding.fallbackReason } : {}),
+      ...(slot.reshootSpec
+        ? {
+            reshoot_spec: {
+              ...(slot.reshootSpec.sku ? { sku: slot.reshootSpec.sku } : {}),
+              angle: slot.reshootSpec.angle,
+              min_width: slot.reshootSpec.minWidth,
+              min_height: slot.reshootSpec.minHeight,
+            },
+          }
+        : {}),
+    });
+  });
+
+  return { inventory, mediaPlan, bindings, artifactDir, slotMedia, lockedSlots };
+}
+
+/** 读取可视化设计台完整状态：支持任意路由按需检查、递归槽位与轮播单帧大纲、单槽位素材对照及常驻 live/候选预览引用。 */
 export async function readDesignStudioState(
   slug: string,
   session: SessionProfile,
@@ -672,6 +825,13 @@ export async function readDesignStudioState(
   const previewRef =
     candidateRunId ?? (hasLiveRelease(root, slug) ? LIVE_PREVIEW_RUN_ID : null);
   const previewBaseUrl = previewRef ? `/preview/${slug}/${previewRef}` : null;
+  const slotMediaCtx = await loadDesignStudioSlotMediaContext({
+    root,
+    slug,
+    dossier,
+    compiledSite: actualCompiled,
+    candidateRunId,
+  });
 
   return {
     slug,
@@ -711,6 +871,8 @@ export async function readDesignStudioState(
     contrast: computeContrastReport(effectiveBlueprint.designTokens),
     can_undo: session.role === "admin" && Boolean(matchingUndo(join(paths.artifactsDir, STUDIO_UNDO_FILE), candidateRunId)),
     score: quality.totalScore,
+    slot_media: slotMediaCtx.slotMedia,
+    locked_slots: slotMediaCtx.lockedSlots,
   };
 }
 
@@ -1098,4 +1260,404 @@ export async function undoDesignStudioChange(slug: string, session: SessionProfi
       preview_ref: state.preview_ref,
     };
   });
+}
+
+/** 补拍清单单条导出项（供运营直接发给客户按尺寸与角度补拍）。 */
+export interface DesignStudioReshootChecklistItem {
+  slot_key: string;
+  page: string;
+  route: string;
+  block_id: string;
+  slot: string;
+  sku?: string;
+  angle: string;
+  min_width: number;
+  min_height: number;
+  reason: string;
+}
+
+/** 补拍清单导出响应载荷（支持 Markdown 与 JSON）。 */
+export interface DesignStudioReshootChecklistExport {
+  slug: string;
+  format: "markdown" | "json";
+  filename: string;
+  total: number;
+  items: DesignStudioReshootChecklistItem[];
+  content: string;
+}
+
+/** 在指定租户媒体目录内安全定位原始位图文件（严禁越权路径穿越）。 */
+function resolveVerifiedAssetDiskPath(assetPath: string, dirs: string[]): string | null {
+  const rel = assetPath.trim().replace(/^\/+/, "").replace(/^media\//i, "");
+  if (!rel || rel.includes("..")) return null;
+  for (const dir of dirs) {
+    const absDir = resolve(dir);
+    for (const cand of [resolve(absDir, rel), resolve(absDir, basename(rel))]) {
+      if ((cand === absDir || cand.startsWith(absDir + sep)) && existsSync(cand)) {
+        return cand;
+      }
+    }
+  }
+  return null;
+}
+
+/** 锁定或解锁单个素材槽位并持久化至租户长期偏好，确保重建与局部重做绝不覆盖已锁定槽位。 */
+export async function toggleDesignStudioSlotLock(
+  slug: string,
+  slotKey: string,
+  locked: boolean,
+  session: SessionProfile
+) {
+  const root = resolveWorkspaceRoot();
+  const paths = resolveTenantWorkspacePaths(root, slug);
+  const cleanedKey = slotKey.trim();
+  if (!cleanedKey) {
+    throw new AdminHttpError(400, "缺少有效的素材槽位标识");
+  }
+  const lockedSlots = updateLockedSlotsPreference(paths.dossierDir, cleanedKey, locked, root);
+  const state = await readDesignStudioState(slug, session);
+  return {
+    slot_key: cleanedKey,
+    locked,
+    locked_slots: lockedSlots,
+    state,
+  };
+}
+
+/**
+ * 单个素材槽位局部重做：仅重新派生或替换目标槽位的已核验素材并更新该槽位所属页面与 `media-bindings.json`，
+ * 严禁重生成或改动站点中的任何其他页面，且已锁定槽位拒绝覆盖。
+ */
+export async function reworkDesignStudioSlotMedia(
+  slug: string,
+  input: {
+    slot_key: string;
+    source_asset_path?: string;
+    focal_point?: string;
+    layout_fallback?: "fit" | "stack";
+  },
+  session: SessionProfile
+) {
+  return withSiteJobLock(slug, "optimize", session.username, async () => {
+    const root = resolveWorkspaceRoot();
+    const paths = resolveTenantWorkspacePaths(root, slug);
+    const dossier = loadTenantDossier(slug);
+    const { blueprint, candidateId } = await readEditorDesign(slug);
+    const candidateRunId = candidateId ?? resolveActiveCandidateRunId(slug);
+    const candidateFiles = candidateRunId ? buildFiles(root, slug, candidateRunId) : undefined;
+
+    const lockedSlots = getLongTermPreferences(paths.dossierDir, root).lockedSlots ?? [];
+    if (lockedSlots.includes(input.slot_key)) {
+      throw new AdminHttpError(409, "该素材槽位已锁定，请先解锁后再执行局部重做");
+    }
+
+    const activeSiteFile =
+      candidateFiles && existsSync(candidateFiles.candidate.siteCompiledJsonFile)
+        ? candidateFiles.candidate.siteCompiledJsonFile
+        : paths.siteCompiledJsonFile;
+    const baseCompiled: CompiledTenantSite = existsSync(activeSiteFile)
+      ? (JSON.parse(readFileSync(activeSiteFile, "utf8")) as CompiledTenantSite)
+      : new SiteGeneratorEngine().compileSiteManifest(dossier, blueprint);
+
+    const ctx = await loadDesignStudioSlotMediaContext({
+      root,
+      slug,
+      dossier,
+      compiledSite: baseCompiled,
+      candidateRunId,
+    });
+
+    const targetSlot = ctx.mediaPlan.slots.find(
+      (s) =>
+        buildMediaSlotKey({
+          route: s.route,
+          blockId: s.blockId,
+          itemKey: s.itemKey,
+          slot: s.slot,
+        }) === input.slot_key
+    );
+    if (!targetSlot) {
+      throw new AdminHttpError(404, `未找到指定素材槽位：${input.slot_key}`);
+    }
+
+    const existingBindings: MediaBindingEntry[] = ctx.bindings?.bindings
+      ? structuredClone(ctx.bindings.bindings)
+      : [];
+    const existingIdx = existingBindings.findIndex((b) => b.slotKey === input.slot_key);
+    const prevBinding = existingIdx >= 0 ? existingBindings[existingIdx] : undefined;
+
+    let selectedAssetPath = input.source_asset_path?.trim();
+    if (selectedAssetPath) {
+      const verifiedPaths = await listVerifiedSiteMediaPaths(root, slug);
+      if (!verifiedPaths.has(selectedAssetPath)) {
+        throw new AdminHttpError(
+          400,
+          `图片 "${selectedAssetPath}" 不在租户已核验 /media/* 实拍池中，已拒绝局部重做`
+        );
+      }
+    }
+
+    const invByPath = new Map(ctx.inventory.items.map((item) => [item.path, item]));
+    const invById = new Map(ctx.inventory.items.map((item) => [item.assetId, item]));
+    const matchedInv =
+      (selectedAssetPath ? invByPath.get(selectedAssetPath) : undefined) ??
+      (prevBinding?.sourceAssetId ? invById.get(prevBinding.sourceAssetId) : undefined) ??
+      (targetSlot.sourceAssetId ? invById.get(targetSlot.sourceAssetId) : undefined);
+
+    if (!selectedAssetPath) {
+      selectedAssetPath = matchedInv?.path;
+    }
+
+    const mediaSearchDirs = [
+      ...(candidateFiles ? [candidateFiles.candidate.rawMediaDir, candidateFiles.candidate.sitePublicMediaDir] : []),
+      paths.rawMediaDir,
+      paths.sitePublicMediaDir,
+    ];
+    const derivedOutputDir = candidateFiles
+      ? join(candidateFiles.candidate.sitePublicMediaDir, "derived")
+      : join(paths.sitePublicMediaDir, "derived");
+    mkdirSync(derivedOutputDir, { recursive: true });
+
+    let nextBinding: MediaBindingEntry;
+    const diskPath = selectedAssetPath
+      ? resolveVerifiedAssetDiskPath(selectedAssetPath, mediaSearchDirs)
+      : null;
+    const isRaster = Boolean(
+      diskPath && [".jpg", ".jpeg", ".png", ".webp"].includes(extname(diskPath).toLowerCase())
+    );
+
+    if (diskPath && isRaster && selectedAssetPath) {
+      const desktopTarget = resolveTargetDimensions(targetSlot.desktop.ratio, "desktop");
+      const mobileTarget = resolveTargetDimensions(targetSlot.mobile.ratio, "mobile");
+      const thumbnailTarget = resolveTargetDimensions("1:1", "thumbnail");
+      const processed = await processImageLocally({
+        inputPath: diskPath,
+        outputDir: derivedOutputDir,
+        publicUrlPrefix: "/media/derived",
+        sourceAssetId: matchedInv?.assetId ?? basename(selectedAssetPath),
+        subjectBBox: input.focal_point ? undefined : matchedInv?.subjectBBox,
+        focalPoint: input.focal_point ?? matchedInv?.focalPoint,
+        desktopTarget,
+        mobileTarget,
+        thumbnailTarget,
+        isTextOverlayHero:
+          targetSlot.desktop.textSafeArea !== "none" &&
+          targetSlot.desktop.textSafeArea !== "outside",
+      });
+      const effectiveFallback = input.layout_fallback ?? processed.layoutFallback;
+      nextBinding = {
+        slotKey: input.slot_key,
+        page: targetSlot.page,
+        route: targetSlot.route,
+        blockId: targetSlot.blockId,
+        ...(targetSlot.itemKey ? { itemKey: targetSlot.itemKey } : {}),
+        slot: targetSlot.slot,
+        action: "derive",
+        sourceAssetId: matchedInv?.assetId ?? processed.sourceAssetId,
+        sourceHash: processed.sourceHash,
+        provenance: "derived-faithful",
+        usage:
+          matchedInv?.usage ??
+          prevBinding?.usage ??
+          (targetSlot.evidence === "verified-product" ? "product-evidence" : "company-evidence"),
+        isIllustration: false,
+        altByLocale: matchedInv?.localizedAlt ?? prevBinding?.altByLocale ?? {},
+        desktop: processed.desktop,
+        mobile: processed.mobile,
+        thumbnail: processed.thumbnail,
+        ...(effectiveFallback ? { layoutFallback: effectiveFallback } : {}),
+        steps: [...processed.steps, "studio-single-slot-rework"],
+        costUsd: prevBinding?.costUsd ?? 0,
+      };
+    } else if (selectedAssetPath) {
+      nextBinding = {
+        slotKey: input.slot_key,
+        page: targetSlot.page,
+        route: targetSlot.route,
+        blockId: targetSlot.blockId,
+        ...(targetSlot.itemKey ? { itemKey: targetSlot.itemKey } : {}),
+        slot: targetSlot.slot,
+        action: "reuse",
+        sourceAssetId: matchedInv?.assetId ?? basename(selectedAssetPath),
+        ...(matchedInv?.sha256 ? { sourceHash: matchedInv.sha256 } : {}),
+        provenance: matchedInv?.provenance ?? "legacy-verified",
+        usage: matchedInv?.usage ?? prevBinding?.usage ?? "product-evidence",
+        isIllustration: false,
+        altByLocale: matchedInv?.localizedAlt ?? prevBinding?.altByLocale ?? {},
+        desktop: {
+          src: selectedAssetPath,
+          width: matchedInv?.width && matchedInv.width > 0 ? matchedInv.width : 1200,
+          height: matchedInv?.height && matchedInv.height > 0 ? matchedInv.height : 800,
+          format: extname(selectedAssetPath).replace(/^\./, "").toLowerCase() || "image",
+          hash: matchedInv?.sha256 ?? digest(selectedAssetPath),
+        },
+        ...(input.layout_fallback ? { layoutFallback: input.layout_fallback } : {}),
+        steps: ["studio-single-slot-rework", "reuse-verified-asset"],
+        costUsd: prevBinding?.costUsd ?? 0,
+      };
+    } else {
+      throw new AdminHttpError(400, "该槽位尚无可用实拍素材，请指定已核验的 /media/* 资产路径后重做");
+    }
+
+    if (existingIdx >= 0) existingBindings[existingIdx] = nextBinding;
+    else existingBindings.push(nextBinding);
+
+    const updatedBindingsDoc: MediaBindings = MediaBindingsSchema.parse({
+      schema_version: 1,
+      tenant_id: slug,
+      ...(candidateRunId ? { build_run_id: candidateRunId } : {}),
+      generated_at: new Date().toISOString(),
+      total_cost_usd: ctx.bindings?.total_cost_usd ?? 0,
+      bindings: existingBindings,
+    });
+
+    // 确保盘点、用图计划与绑定文件落盘到当前活跃产物目录
+    const invFile = join(ctx.artifactDir, MEDIA_INVENTORY_ARTIFACT_FILE);
+    const planFile = join(ctx.artifactDir, MEDIA_PLAN_ARTIFACT_FILE);
+    const bindingsFile = join(ctx.artifactDir, MEDIA_BINDINGS_ARTIFACT_FILE);
+    if (!existsSync(invFile)) writeJson(invFile, ctx.inventory);
+    if (!existsSync(planFile)) writeJson(planFile, ctx.mediaPlan);
+    writeJson(bindingsFile, updatedBindingsDoc);
+
+    // 仅对目标槽位所属的单个页面执行绑定更新，确保站点所有其他页面 100% 原样不变
+    const singleSlotBindings: MediaBindings = {
+      ...updatedBindingsDoc,
+      bindings: [nextBinding],
+    };
+    const nextSite: CompiledTenantSite = {
+      ...baseCompiled,
+      pages: baseCompiled.pages.map((page) => {
+        if (page.route !== nextBinding.route) return page;
+        const patchedSingle = applyMediaBindingsToCompiledSite(
+          { ...baseCompiled, pages: [structuredClone(page)] },
+          singleSlotBindings
+        );
+        return patchedSingle.pages[0] ?? page;
+      }),
+    };
+    writeJson(activeSiteFile, nextSite);
+
+    // 若本次修改了活跃隔离候选，刷新其 candidate_hash 以保持预览/复验校验一致
+    if (candidateFiles && existsSync(candidateFiles.result)) {
+      try {
+        const nextHash = candidateRevision(candidateFiles.candidate, candidateFiles.dir);
+        const runDoc = JSON.parse(readFileSync(candidateFiles.result, "utf8")) as Record<string, unknown>;
+        runDoc.candidate_hash = nextHash;
+        writeJson(candidateFiles.result, runDoc);
+        const latestRunFile = join(paths.artifactsDir, BUILD_RUN_ARTIFACT_FILE);
+        if (existsSync(latestRunFile)) {
+          const latestDoc = JSON.parse(readFileSync(latestRunFile, "utf8")) as Record<string, unknown>;
+          if (latestDoc.run_id === candidateRunId) {
+            latestDoc.candidate_hash = nextHash;
+            writeJson(latestRunFile, latestDoc);
+          }
+        }
+      } catch {
+        // 忽略历史非标准运行记录的哈希刷新
+      }
+    }
+
+    const untouchedPagesCount = baseCompiled.pages.filter(
+      (page) => page.route !== nextBinding.route
+    ).length;
+    const state = await readDesignStudioState(slug, session);
+    const updatedSlot = state.slot_media?.find((item) => item.slot_key === input.slot_key);
+    return {
+      slot_key: input.slot_key,
+      touched_route: nextBinding.route,
+      untouched_pages_count: untouchedPagesCount,
+      updated_slot: updatedSlot,
+      candidate_run_id: candidateRunId,
+      state,
+    };
+  });
+}
+
+/** 导出当前站点所有 `request-reshoot` 槽位的客户补拍清单（Markdown 表格或 JSON）。 */
+export async function exportDesignStudioReshootChecklist(
+  slug: string,
+  format: "markdown" | "json",
+  _session: SessionProfile
+): Promise<DesignStudioReshootChecklistExport> {
+  const root = resolveWorkspaceRoot();
+  const dossier = loadTenantDossier(slug);
+  const { blueprint, candidateId } = await readEditorDesign(slug);
+  const candidateRunId = candidateId ?? resolveActiveCandidateRunId(slug);
+  const compiledSite = new SiteGeneratorEngine().compileSiteManifest(dossier, blueprint);
+  const ctx = await loadDesignStudioSlotMediaContext({
+    root,
+    slug,
+    dossier,
+    compiledSite,
+    candidateRunId,
+  });
+
+  const items: DesignStudioReshootChecklistItem[] = ctx.mediaPlan.slots
+    .filter((slot) => slot.action === "request-reshoot")
+    .map((slot) => ({
+      slot_key: buildMediaSlotKey({
+        route: slot.route,
+        blockId: slot.blockId,
+        itemKey: slot.itemKey,
+        slot: slot.slot,
+      }),
+      page: slot.page,
+      route: slot.route,
+      block_id: slot.blockId,
+      slot: slot.slot,
+      ...(slot.reshootSpec?.sku ? { sku: slot.reshootSpec.sku } : {}),
+      angle: slot.reshootSpec?.angle ?? "front-three-quarter",
+      min_width: slot.reshootSpec?.minWidth ?? 1200,
+      min_height: slot.reshootSpec?.minHeight ?? 900,
+      reason: slot.reason,
+    }));
+
+  if (format === "json") {
+    return {
+      slug,
+      format: "json",
+      filename: `${slug}-reshoot-checklist.json`,
+      total: items.length,
+      items,
+      content: JSON.stringify(
+        {
+          schema_version: 1,
+          tenant_id: slug,
+          generated_at: new Date().toISOString(),
+          total: items.length,
+          items,
+        },
+        null,
+        2
+      ),
+    };
+  }
+
+  const lines = [
+    `# ${slug} 实拍补拍清单（Reshoot Checklist）`,
+    "",
+    `> 共 ${items.length} 个槽位需要客户补充真实实拍素材。严禁使用外链图床或 AI 生成图冒充产品/工厂/案例实拍。`,
+    "",
+  ];
+  if (items.length === 0) {
+    lines.push("当前站点所有必选图片槽位均已满足实拍要求，无需补拍。");
+  } else {
+    lines.push("| 页面 | 路由 | 槽位 | SKU | 建议拍摄角度 | 最低分辨率 | 说明 |");
+    lines.push("|---|---|---|---|---|---|---|");
+    for (const item of items) {
+      lines.push(
+        `| ${item.page} | \`${item.route}\` | \`${item.slot}\` | ${item.sku ?? "—"} | ${item.angle} | ${item.min_width}×${item.min_height} | ${item.reason.replace(/\|/g, "/")} |`
+      );
+    }
+  }
+  lines.push("");
+
+  return {
+    slug,
+    format: "markdown",
+    filename: `${slug}-reshoot-checklist.md`,
+    total: items.length,
+    items,
+    content: lines.join("\n"),
+  };
 }

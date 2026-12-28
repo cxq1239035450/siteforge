@@ -1,21 +1,35 @@
 "use client";
 
-import React, { useCallback, useMemo } from "react";
-import { Badge, Button, Card, Empty, Space, Tabs, Tag } from "antd";
-import type { TabsProps } from "antd";
+import React, { useCallback, useEffect, useState } from "react";
+import {
+  Alert,
+  Button,
+  Card,
+  Popconfirm,
+  Space,
+  Tag,
+  Typography,
+  message,
+} from "antd";
 import {
   BgColorsOutlined,
-  GlobalOutlined,
-  PlusOutlined,
+  FileSearchOutlined,
+  ReloadOutlined,
+  ThunderboltOutlined,
 } from "@ant-design/icons";
-import type { SessionProfile, TenantSiteItem } from "@siteforge/contracts";
+import type {
+  BuildReadiness,
+  SessionProfile,
+  TenantSiteItem,
+} from "@siteforge/contracts";
+import { fetchSiteReadiness, rebuildSiteFromProfile } from "../api";
 import type { AdminNavigateOptions } from "../SiteForgeAdminApp";
-import { DesignStudioView } from "./DesignStudioView";
-import { SitesAndBuilderView } from "./SitesAndBuilderView";
-import { BlockForgePanel } from "./BlockForgePanel";
-import { ForgeStudioView } from "./ForgeStudioView";
-
-type BuilderSubTab = "studio" | "sites";
+import {
+  BuildReadinessPanel,
+  READINESS_STATUS_META,
+  SitesAndBuilderView,
+  resolveReadinessSupplementItems,
+} from "./SitesAndBuilderView";
 
 export interface BuilderHubViewProps {
   selectedSiteSlug: string;
@@ -30,48 +44,89 @@ export interface BuilderHubViewProps {
   onNavigate?: (tab: string, options?: AdminNavigateOptions) => void;
 }
 
-/** 结合外部显式页签与站点发布状态解析默认子页签：已存在且已上线站点默认进入长期改版设计台。 */
-function resolveBuilderSubTab(
-  raw: string | undefined,
-  site: TenantSiteItem | undefined
-): BuilderSubTab {
-  if (raw === "studio" || raw === "sites") return raw;
-  if (site?.forge_candidate || (site && site.published !== false && site.status !== "draft")) {
-    return "studio";
-  }
-  return "sites";
-}
-
-/** 渲染支柱二「建站与更新」统一工作台：将长期对话选区改版与新建/站点管理收口于同一入口。 */
+/** 渲染支柱二「建站与更新」工作台：专注新建独立站、建站前就绪度核验、多站版本管理与导出（长期对话与选区改版已收口至「站点维护」）。 */
 export function BuilderHubView({
   selectedSiteSlug,
   site,
   session,
   sites,
-  activeSubTab,
-  onSubTabChange,
-  initialRoute,
-  onSelectSite,
   onSitesChanged,
   onNavigate,
 }: BuilderHubViewProps) {
   const isAdmin = session.role === "admin";
-  const resolvedTab = resolveBuilderSubTab(activeSubTab, site);
   const hasPendingCandidate = Boolean(site?.candidate_id || site?.forge_candidate);
+  const [readiness, setReadiness] = useState<BuildReadiness | null>(null);
+  const [readinessLoading, setReadinessLoading] = useState(false);
+  const [readinessError, setReadinessError] = useState("");
+  const [readinessExpanded, setReadinessExpanded] = useState(false);
+  const [rebuilding, setRebuilding] = useState(false);
+  const [messageApi, contextHolder] = message.useMessage();
 
-  /** 响应建站与更新子页签切换并回传外层壳层同步地址栏。 */
-  const handleTabChange = useCallback(
-    (nextKey: string) => {
-      const nextTab: BuilderSubTab = nextKey === "sites" ? "sites" : "studio";
-      onSubTabChange?.(nextTab);
-    },
-    [onSubTabChange]
-  );
+  /** 拉取当前选中站点的建站前就绪度评估与结构化补料清单。 */
+  const loadReadiness = useCallback(async (slug: string) => {
+    if (!slug) {
+      setReadiness(null);
+      setReadinessError("");
+      return;
+    }
+    setReadinessLoading(true);
+    setReadinessError("");
+    try {
+      const next = await fetchSiteReadiness(slug);
+      setReadiness(next);
+      if (next.status === "not-ready") {
+        setReadinessExpanded(true);
+      }
+    } catch (err) {
+      setReadiness(null);
+      setReadinessError(
+        err instanceof Error ? err.message : "读取建站就绪度失败"
+      );
+    } finally {
+      setReadinessLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    setReadinessExpanded(false);
+    void loadReadiness(selectedSiteSlug);
+  }, [loadReadiness, selectedSiteSlug]);
+
+  /** 触发当前选中站点重建；当就绪度为 not-ready 时锁定为仅预览模式。 */
+  const handleQuickRebuild = useCallback(async () => {
+    if (!site || !selectedSiteSlug) return;
+    setRebuilding(true);
+    try {
+      const res = await rebuildSiteFromProfile(selectedSiteSlug);
+      if ("task" in res) {
+        messageApi.success(
+          readiness?.status === "not-ready"
+            ? "已以仅预览模式提交重建任务（正式发布已锁定）"
+            : "已提交重新构建任务"
+        );
+      } else {
+        messageApi.success(
+          readiness?.status === "not-ready"
+            ? `已生成仅预览候选（质量分 ${res.quality.total_score}），补齐阻断项后方可发布`
+            : `新候选已生成（质量分 ${res.quality.total_score}）`
+        );
+      }
+      onSitesChanged?.();
+      await loadReadiness(selectedSiteSlug);
+    } catch (err) {
+      messageApi.error(err instanceof Error ? err.message : "重建候选失败");
+    } finally {
+      setRebuilding(false);
+    }
+  }, [loadReadiness, messageApi, onSitesChanged, readiness?.status, selectedSiteSlug, site]);
 
   /** 转发未改动组件 SitesAndBuilderView 的站点变更刷新回调。 */
   const handleSitesChanged = useCallback(() => {
     onSitesChanged?.();
-  }, [onSitesChanged]);
+    if (selectedSiteSlug) {
+      void loadReadiness(selectedSiteSlug);
+    }
+  }, [loadReadiness, onSitesChanged, selectedSiteSlug]);
 
   /** 转发未改动组件 SitesAndBuilderView 的跨模块导航回调。 */
   const handleLegacyNavigate = useCallback(
@@ -81,109 +136,19 @@ export function BuilderHubView({
     [onNavigate]
   );
 
-  const tabItems: TabsProps["items"] = useMemo(
-    () => [
-      {
-        key: "studio",
-        label: (
-          <span className="pillar-tab-label">
-            <BgColorsOutlined />
-            <span>长期对话与选区改版</span>
-            {hasPendingCandidate ? (
-              <Badge dot color="#f59e0b" offset={[2, -1]} />
-            ) : null}
-          </span>
-        ),
-        children:
-          resolvedTab === "studio" ? (
-            site && selectedSiteSlug ? (
-              site.forge_candidate ? (isAdmin
-                ? <ForgeStudioView key={selectedSiteSlug} slug={selectedSiteSlug} onChanged={onSitesChanged} />
-                : <Card className="panel-card"><Empty description="源码候选由管理员进行改版与验收" /></Card>) : <DesignStudioView
-                key={selectedSiteSlug}
-                slug={selectedSiteSlug}
-                initialRoute={initialRoute}
-                onNavigate={onNavigate}
-                onSiteChanged={onSitesChanged}
-              />
-            ) : (
-              <Card className="panel-card">
-                <Empty
-                  image={Empty.PRESENTED_IMAGE_SIMPLE}
-                  description={
-                    sites.length > 0
-                      ? "请先选择一个企业独立站，再进入长期对话与选区改版工作台。"
-                      : isAdmin
-                        ? "当前尚未创建企业独立站，请先在「新建与站点管理」中导入资料生成首个站点。"
-                        : "当前账号尚未分配授权站点，请联系管理员为您开通站点权限。"
-                  }
-                >
-                  <Space wrap>
-                    {sites.length > 0 && onSelectSite ? (
-                      <Button
-                        type="primary"
-                        onClick={() => onSelectSite(sites[0].slug)}
-                      >
-                        打开 {sites[0].name}
-                      </Button>
-                    ) : null}
-                    <Button
-                      type={sites.length === 0 ? "primary" : "default"}
-                      icon={isAdmin ? <PlusOutlined /> : undefined}
-                      onClick={() => handleTabChange("sites")}
-                    >
-                      {isAdmin ? "前往新建与站点管理" : "查看站点列表"}
-                    </Button>
-                  </Space>
-                </Empty>
-              </Card>
-            )
-          ) : null,
-      },
-      {
-        key: "sites",
-        label: (
-          <span className="pillar-tab-label">
-            <GlobalOutlined />
-            <span>新建与站点管理</span>
-            <span className="pillar-tab-count">{sites.length}</span>
-          </span>
-        ),
-        children:
-          resolvedTab === "sites" ? (
-            <SitesAndBuilderView
-              session={session}
-              onSiteChanged={handleSitesChanged}
-              onNavigate={handleLegacyNavigate}
-            />
-          ) : null,
-      },
-    ],
-    [
-      handleLegacyNavigate,
-      handleSitesChanged,
-      handleTabChange,
-      hasPendingCandidate,
-      initialRoute,
-      isAdmin,
-      onNavigate,
-      onSelectSite,
-      onSitesChanged,
-      resolvedTab,
-      selectedSiteSlug,
-      session,
-      site,
-      sites,
-    ]
-  );
+  const readinessMeta = readiness ? READINESS_STATUS_META[readiness.status] : null;
+  const supplementItems = readiness ? resolveReadinessSupplementItems(readiness) : [];
+  const isNotReady = readiness?.status === "not-ready";
+  const rebuildLockedNoPreview = Boolean(isNotReady && !readiness?.can_preview);
 
   return (
     <div className="pillar-hub-view">
+      {contextHolder}
       <div className="pillar-hub-header">
         <div className="pillar-hub-copy">
           <div className="pillar-hub-title-row">
             <span className="pillar-step-badge">支柱 2</span>
-            <h2>建站与更新</h2>
+            <h2>新建与站点管理</h2>
             {hasPendingCandidate ? (
               <Tag color="warning" style={{ marginInlineEnd: 0 }}>
                 有待发布改版草稿
@@ -191,26 +156,150 @@ export function BuilderHubView({
             ) : null}
           </div>
           <p>
-            已上线站点可随时通过对话和画布选区持续微调页面并预览发布；需要新开独立站、管理多站版本或导出交付包时可切换至「新建与站点管理」。
+            导入企业资料按最新就绪度与多 Agent 流程新建独立站、管理多站版本与导出独立仓库；已建站点的日常对话微调与选区改版请前往左侧「站点维护 → 长期对话与选区改版」。
           </p>
         </div>
 
         <Space size={8} wrap className="pillar-hub-meta">
           <Tag style={{ marginInlineEnd: 0 }}>共 {sites.length} 个站点</Tag>
-          {isAdmin && site && !site.forge_candidate && <BlockForgePanel key={site.slug} slug={site.slug} />}
           {site ? (
-            <Tag color="geekblue" style={{ marginInlineEnd: 0 }}>
-              当前：{site.name}
-            </Tag>
+            <Button
+              size="small"
+              icon={<BgColorsOutlined />}
+              onClick={() =>
+                onNavigate?.("maintenance", {
+                  siteSlug: site.slug,
+                  subTab: "studio",
+                })
+              }
+            >
+              前往长期对话与选区改版
+            </Button>
           ) : null}
         </Space>
       </div>
 
-      <Tabs
-        className="pillar-hub-tabs"
-        activeKey={resolvedTab}
-        onChange={handleTabChange}
-        items={tabItems}
+      {site && selectedSiteSlug ? (
+        <Card
+          size="small"
+          className="panel-card"
+          style={{ marginBottom: 12 }}
+          styles={{ body: { paddingBlock: 10 } }}
+        >
+          <Space direction="vertical" size={10} style={{ width: "100%" }}>
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 8,
+              }}
+            >
+              <Space size={8} wrap>
+                <FileSearchOutlined style={{ color: "#4f46e5" }} />
+                <Typography.Text strong>建站就绪度面板</Typography.Text>
+                {readinessMeta ? (
+                  <Tag color={readinessMeta.tagColor} style={{ marginInlineEnd: 0 }}>
+                    {readinessMeta.label}
+                  </Tag>
+                ) : readinessLoading ? (
+                  <Tag color="processing" style={{ marginInlineEnd: 0 }}>
+                    检查中…
+                  </Tag>
+                ) : null}
+                {isNotReady ? (
+                  <Tag color="error" style={{ marginInlineEnd: 0 }}>
+                    正式发布已锁定 · 仅预览构建
+                  </Tag>
+                ) : null}
+                {readiness ? (
+                  <Typography.Text type="secondary" style={{ fontSize: 12.5 }}>
+                    {readiness.summary}
+                  </Typography.Text>
+                ) : null}
+              </Space>
+
+              <Space size={8} wrap>
+                <Button
+                  size="small"
+                  onClick={() => setReadinessExpanded((v) => !v)}
+                >
+                  {readinessExpanded
+                    ? "收起补料清单"
+                    : `补料清单 (${supplementItems.length})`}
+                </Button>
+                <Button
+                  size="small"
+                  icon={<ReloadOutlined />}
+                  loading={readinessLoading}
+                  onClick={() => void loadReadiness(selectedSiteSlug)}
+                >
+                  刷新就绪度
+                </Button>
+                {isAdmin && !site.forge_candidate ? (
+                  <Popconfirm
+                    title={
+                      isNotReady
+                        ? "当前为仅预览模式，确认生成预览候选？"
+                        : "确认按当前资料重新构建候选？"
+                    }
+                    description={
+                      isNotReady
+                        ? "当前站点存在零产品或零联系方式阻断项，正式发布模式已锁定，仅允许生成预览候选。"
+                        : readiness?.status === "ready-with-downgrade"
+                          ? "将按降级规则构建独立候选（缺失证书/案例/规格自动跳过或降级），正式站保持不变。"
+                          : "将按核验资料生成最新可发布候选，经浏览器复验并审批后上线。"
+                    }
+                    okText={isNotReady ? "仅预览重建" : "开始构建"}
+                    cancelText="取消"
+                    disabled={
+                      rebuilding || readinessLoading || rebuildLockedNoPreview
+                    }
+                    onConfirm={() => void handleQuickRebuild()}
+                  >
+                    <Button
+                      type={isNotReady ? "default" : "primary"}
+                      danger={Boolean(isNotReady)}
+                      size="small"
+                      icon={<ThunderboltOutlined />}
+                      loading={rebuilding}
+                      disabled={readinessLoading || rebuildLockedNoPreview}
+                    >
+                      {rebuildLockedNoPreview
+                        ? "补齐产品后可预览"
+                        : isNotReady
+                          ? "仅预览重建（锁定）"
+                          : readiness?.status === "ready-with-downgrade"
+                            ? "降级重建候选"
+                            : "重新构建候选"}
+                    </Button>
+                  </Popconfirm>
+                ) : null}
+              </Space>
+            </div>
+
+            {readinessError ? (
+              <Alert type="error" showIcon message={readinessError} />
+            ) : null}
+
+            {readinessExpanded ? (
+              <BuildReadinessPanel
+                title={`补料清单与降级策略 · ${site.name}`}
+                readiness={readiness}
+                loading={readinessLoading}
+                error={readinessError}
+                onRefresh={() => void loadReadiness(selectedSiteSlug)}
+              />
+            ) : null}
+          </Space>
+        </Card>
+      ) : null}
+
+      <SitesAndBuilderView
+        session={session}
+        onSiteChanged={handleSitesChanged}
+        onNavigate={handleLegacyNavigate}
       />
     </div>
   );

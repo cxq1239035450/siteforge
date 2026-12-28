@@ -3,7 +3,15 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { z } from "zod";
 import { getAgentStatus } from "@siteforge/adapters/src/agent";
-import { CreateSiteFromMaterialsInputSchema, ForgeProviderSchema, type CreateSiteFromMaterialsInput, type TaskItem } from "@siteforge/contracts";
+import {
+  CreateSiteFromMaterialsInputSchema,
+  ForgeProviderSchema,
+  isVerifiedRealPhoto,
+  type CreateSiteFromMaterialsInput,
+  type EnterpriseDossier,
+  type MediaPlan,
+  type TaskItem,
+} from "@siteforge/contracts";
 import type { ForgeRunReport, ForgeSourceCheckpoint } from "@siteforge/generator";
 import { saveForgeSource } from "./forge-checkpoint";
 import { forgeCustomSite, resolveTenantWorkspacePaths } from "@siteforge/generator";
@@ -12,6 +20,7 @@ import { AdminHttpError, resolveWorkspaceRoot } from "./admin-auth";
 import { buildFiles, digest, fileSetHash, writeJson } from "./build-files";
 import type { BuildControl } from "./build-journal";
 import { enrichDossierWithMaterialMedia } from "./material-media";
+import { buildMediaInventory, writeMediaPlanArtifact } from "./media-inventory";
 import { inspectQueuedUpload } from "./material-uploads";
 import { pinLiveVersion } from "./release-store";
 
@@ -88,6 +97,149 @@ export function forgeFailure(report: ForgeRunReport) {
   return "页面或双视口验收未通过，请检查站点页面和媒体后重试";
 }
 
+/** 源码站只读用图计划与实拍白名单摘要载荷，传入规划与编码提示词严控外链图床与伪造素材。 */
+export interface ForgeMediaPlanBrief {
+  summary: string;
+  verifiedRealPhotoPaths: string[];
+  reshootSlots: number;
+  mediaPlan: MediaPlan;
+}
+
+/**
+ * 为源码定制（Code-Forge）生成只读 `media-plan.json` 摘要与显式已核验实拍图白名单：
+ * 仅放行通过 `isVerifiedRealPhoto` 的站内 `/media/*` 实拍图，禁止模型引用任意外部图片 URL 或擅改锁定文件。
+ */
+export async function buildForgeMediaPlanBrief(params: {
+  dossier: EnterpriseDossier;
+  rawMediaDir?: string;
+  mediaPlan?: MediaPlan;
+}): Promise<ForgeMediaPlanBrief> {
+  const { dossier, rawMediaDir } = params;
+  const verifiedSet = new Set<string>();
+  const register = (asset?: EnterpriseDossier["heroMedia"]) => {
+    if (asset && isVerifiedRealPhoto(asset) && asset.path.startsWith("/media/")) {
+      verifiedSet.add(asset.path);
+    }
+  };
+  register(dossier.heroMedia);
+  for (const m of dossier.factoryMedia ?? []) register(m);
+  for (const p of dossier.products) {
+    for (const m of p.mediaAssets) register(m);
+  }
+  for (const cs of dossier.caseStudies ?? []) register(cs.image);
+  for (const st of dossier.stories ?? []) register(st.image);
+
+  const inventory = await buildMediaInventory({
+    dossier,
+    rawMediaDir,
+  });
+  for (const item of inventory.items) {
+    if (
+      item.path.startsWith("/media/") &&
+      (item.provenance === "original" ||
+        item.provenance === "derived-faithful" ||
+        item.provenance === "legacy-verified")
+    ) {
+      verifiedSet.add(item.path);
+    }
+  }
+  const verifiedRealPhotoPaths = [...verifiedSet].sort();
+
+  const mediaPlan: MediaPlan = params.mediaPlan ?? {
+    schema_version: 1,
+    tenant_id: dossier.tenantId,
+    generated_at: new Date().toISOString(),
+    slots: [
+      {
+        page: "home",
+        route: `/${dossier.defaultLocale}`,
+        blockId: `home-${dossier.defaultLocale}-hero`,
+        slot: "heroImage",
+        purpose: "首页主视觉实拍",
+        evidence: "verified-company",
+        required: true,
+        ...(dossier.heroMedia && isVerifiedRealPhoto(dossier.heroMedia)
+          ? { sourceAssetId: dossier.heroMedia.id ?? dossier.heroMedia.path }
+          : {}),
+        desktop: { ratio: "16:9", textSafeArea: "left" },
+        mobile: { ratio: "4:5", textSafeArea: "bottom" },
+        action: dossier.heroMedia && isVerifiedRealPhoto(dossier.heroMedia) ? "derive" : "request-reshoot",
+        allowedEdits: ["crop", "resize", "compress"],
+        fallback: "reshoot-checklist",
+        reviewChecks: ["subject-not-cropped", "verified-real-photo"],
+        reason:
+          dossier.heroMedia && isVerifiedRealPhoto(dossier.heroMedia)
+            ? "绑定已核验首页实拍主图"
+            : "缺少已核验首页实拍主图，禁止使用外链或生成图冒充",
+        ...(dossier.heroMedia && isVerifiedRealPhoto(dossier.heroMedia)
+          ? {}
+          : { reshootSpec: { angle: "brand-hero-wide", minWidth: 1600, minHeight: 900 } }),
+      },
+      ...dossier.products.map((p) => {
+        const photo = p.mediaAssets.find((m) => isVerifiedRealPhoto(m));
+        return {
+          page: "product-detail",
+          route: `/${dossier.defaultLocale}/products/${p.slug}`,
+          blockId: `product-${p.slug}-hero`,
+          itemKey: p.slug,
+          slot: "productPhoto",
+          purpose: `产品 ${p.sku ?? p.slug} 实拍证据`,
+          evidence: "verified-product" as const,
+          required: true,
+          ...(photo ? { sourceAssetId: photo.id ?? photo.path } : {}),
+          desktop: { ratio: "4:3", textSafeArea: "none" as const },
+          mobile: { ratio: "4:5", textSafeArea: "none" as const },
+          action: photo ? ("derive" as const) : ("request-reshoot" as const),
+          allowedEdits: ["crop", "resize", "compress"],
+          fallback: "reshoot-checklist" as const,
+          reviewChecks: ["sku-matches-photo", "verified-real-photo"],
+          reason: photo ? `绑定款号 ${p.sku ?? p.slug} 核验实拍图` : `款号 ${p.sku ?? p.slug} 缺少核验实拍图，列入补拍清单`,
+          ...(photo
+            ? {}
+            : {
+                reshootSpec: {
+                  sku: p.sku ?? p.slug,
+                  angle: "front-three-quarter",
+                  minWidth: 1200,
+                  minHeight: 900,
+                },
+              }),
+        };
+      }),
+    ],
+    summary: {
+      totalSlots: 1 + dossier.products.length,
+      decidedSlots: 1 + dossier.products.length,
+      coverageRate: 1,
+      byAction: {
+        derive:
+          (dossier.heroMedia && isVerifiedRealPhoto(dossier.heroMedia) ? 1 : 0) +
+          dossier.products.filter((p) => p.mediaAssets.some((m) => isVerifiedRealPhoto(m))).length,
+        "request-reshoot":
+          (dossier.heroMedia && isVerifiedRealPhoto(dossier.heroMedia) ? 0 : 1) +
+          dossier.products.filter((p) => !p.mediaAssets.some((m) => isVerifiedRealPhoto(m))).length,
+      },
+      reshootCount:
+        (dossier.heroMedia && isVerifiedRealPhoto(dossier.heroMedia) ? 0 : 1) +
+        dossier.products.filter((p) => !p.mediaAssets.some((m) => isVerifiedRealPhoto(m))).length,
+    },
+  };
+
+  const reshootSlots = mediaPlan.slots.filter((s) => s.action === "request-reshoot").length;
+  const summaryLines = [
+    "【只读用图计划 media-plan.json 与实拍白名单（只读，禁止改写 forge-locks.json）】",
+    `- 已核验实拍白名单（${verifiedRealPhotoPaths.length} 张）：${verifiedRealPhotoPaths.length > 0 ? verifiedRealPhotoPaths.slice(0, 24).join(", ") : "（无可用实拍图，采用纯排版/规格展示，严禁引用任何外部图床 URL）"}`,
+    `- 槽位决策总计 ${mediaPlan.summary.totalSlots} 项，待补拍 ${reshootSlots} 项；所有组件与 HTML 严禁出现任意外部 http(s) 图片 URL，严禁将生成图/合成图放入产品、工厂或案例证据槽位。`,
+  ];
+
+  return {
+    summary: summaryLines.join("\n"),
+    verifiedRealPhotoPaths,
+    reshootSlots,
+    mediaPlan,
+  };
+}
+
 /** 将用户核对后的资料投影到私有工作区，隔离生成、编译和浏览器验收。只提交候选，不发布。 */
 export async function createForgeCandidate(
   input: CreateSiteFromMaterialsInput, task: TaskItem, control: BuildControl, resumeSource?: ForgeSourceCheckpoint,
@@ -113,11 +265,13 @@ export async function createForgeCandidate(
     }
     writeJson(paths.dossierFile, dossier);
     writeJson(join(paths.rawDir, "materials-draft.json"), input.materials);
+    const mediaBrief = await buildForgeMediaPlanBrief({ dossier, rawMediaDir: paths.rawMediaDir });
+    writeMediaPlanArtifact(paths.artifactsDir, mediaBrief.mediaPlan);
     const report = await forgeCustomSite({
       workspaceRoot: scratch, targetSlug: slug, candidateRunId: control.id, signal: control.signal, vision: true,
       onStage: control.progress, beforeModel: control.beforeModel,
       resumeSource, onCheckpoint: source => saveForgeSource(task, source),
-      designBrief: [input.design_brief, JSON.stringify(input.design_overrides), JSON.stringify(input.design_architecture)].filter(Boolean).join("\n").slice(0, 6000),
+      designBrief: [mediaBrief.summary, input.design_brief, JSON.stringify(input.design_overrides), JSON.stringify(input.design_architecture)].filter(Boolean).join("\n").slice(0, 6000),
     });
     const last = report.inspections?.at(-1);
     const passed = report.buildPassed && report.gate.ok && (last?.verdict?.score ?? 0) >= 85;
@@ -142,6 +296,7 @@ export async function createForgeCandidate(
     cpSync(paths.rawDir, join(staging, "raw"), { recursive: true });
     writeJson(join(staging, "dossier.json"), dossier);
     writeJson(join(staging, "forge-plan.json"), report.plan);
+    writeJson(join(staging, "media-plan.json"), mediaBrief.mediaPlan);
     const source_hash = fileSetHash([join(stagedSite, "src")]);
     if (fileSetHash([join(candidate, "out")]) !== hash || fileSetHash([join(candidate, "src")]) !== source_hash)
       throw new AdminHttpError(409, "源码候选副本校验失败");
@@ -155,6 +310,7 @@ export async function createForgeCandidate(
     const moves = [[relative(staging, join(empty.artifactsDir, "deployment.json")), join(files.source.artifactsDir, "deployment.json")],
       ["candidate", join(files.dir, "candidate")], ["site", files.source.siteDir], ["raw", files.source.rawDir],
       ["forge-plan.json", join(files.source.artifactsDir, "forge-plan.json")],
+      ["media-plan.json", join(files.source.artifactsDir, "media-plan.json")],
       ["forge-candidate.json", join(files.source.artifactsDir, "forge-candidate.json")], ["dossier.json", files.source.dossierFile]];
     await control.commit(() => {
       if (moves.some(([, dest]) => existsSync(dest)))

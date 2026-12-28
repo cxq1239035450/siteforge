@@ -5,11 +5,14 @@ import {
   type BlockContentOverride,
   type BlockLocalStyle,
   type ChromeOverrides,
+  type CompiledBlock,
+  type CompiledPage,
   type EnterpriseDossier,
   type FooterCtaOverride,
   type HeroSlideOverride,
   type LocalizedDisplayCopy,
   type MediaAsset,
+  type TemplateBlueprint,
   type UtilityBannerOverride,
 } from "@siteforge/contracts";
 import { pickLocalized } from "./shared";
@@ -914,4 +917,66 @@ export function resolveChromeOverrides(
     ...(utilityBanner ? { utilityBanner } : {}),
     ...(footerCta ? { footerCta } : {}),
   };
+}
+
+/**
+ * 设计台人工锁定集合（优先级第 2 层）：
+ * 结构硬规则（唯一 H1 + 可达询盘入口）> 设计台人工锁定（blockOverrides / customBlocks / hiddenBlocks）> 页面计划 > 编译器默认补齐。
+ */
+export interface StudioBlockLocks {
+  hiddenKeys: ReadonlySet<string>;
+  overrideKeys: ReadonlySet<string>;
+  customBlockTypes: ReadonlySet<string>;
+  customBlockIds: ReadonlySet<string>;
+}
+
+/** 从蓝图提取当前页面类型的设计台人工锁定信息，供最终页面计划解析器统一消费。 */
+export function collectStudioLockedBlocks(
+  blueprint: Pick<TemplateBlueprint, "blockOverrides" | "customBlocks" | "hiddenBlocks">,
+  pageType: CompiledPage["pageType"]
+): StudioBlockLocks {
+  const hiddenKeys = new Set(blueprint.hiddenBlocks ?? []);
+  const overrideKeys = new Set(Object.keys(blueprint.blockOverrides ?? {}));
+  const customBlockTypes = new Set<string>();
+  const customBlockIds = new Set<string>();
+
+  for (const placement of blueprint.customBlocks ?? []) {
+    if (placement.pageType !== pageType) continue;
+    customBlockTypes.add(placement.blockType);
+    customBlockIds.add(placement.id);
+  }
+
+  return {
+    hiddenKeys,
+    overrideKeys,
+    customBlockTypes,
+    customBlockIds,
+  };
+}
+
+/** 判断指定区块实例是否已被设计台人工覆写或自由添加锁定，锁定后页面计划不得将其禁用移除。 */
+export function isBlockLockedByStudio(
+  block: Pick<CompiledBlock, "blockId" | "canonicalKey" | "blockType">,
+  locale: string | undefined,
+  blueprint: Pick<TemplateBlueprint, "blockOverrides" | "customBlocks">,
+  locks: StudioBlockLocks,
+  slotContext?: BlockSlotContext
+): boolean {
+  if (locks.customBlockTypes.has(block.blockType)) {
+    return true;
+  }
+  if (locks.customBlockIds.has(block.blockId)) {
+    return true;
+  }
+  if (!blueprint.blockOverrides || locks.overrideKeys.size === 0) {
+    return false;
+  }
+  const effectiveLocale = locale ?? "";
+  const resolved = resolveBlockOverride(
+    block,
+    effectiveLocale,
+    blueprint.blockOverrides,
+    slotContext
+  );
+  return Boolean(resolved && Object.keys(resolved).length > 0);
 }

@@ -21,6 +21,11 @@ import type {
   RfqCopy,
   SectionCopyMap,
 } from "@siteforge/contracts";
+import {
+  buildAgentPreferencePromptContext,
+  getLongTermPreferences,
+  type ExtendedLongTermPreferences,
+} from "./tenant-preferences";
 
 const CJK_RE = /[\u3400-\u4dbf\u4e00-\u9fff]/;
 const UNTRANSLATED_EN_SENTENCE_RE = /\b(?:[A-Za-z]{3,}\s+){5,}[A-Za-z]{3,}\b/;
@@ -63,12 +68,15 @@ export interface BrandCopywriterResult {
   orphanLocalesRemoved: number;
   proofGuardRejections: number;
   subVertical?: CopySubVertical;
+  preferencesApplied?: number;
   summary: string;
 }
 
 export interface BrandCopywriterOptions {
   aiMode?: "private" | "off" | "source-refinement";
   mediaProfile?: MediaProfile;
+  workspaceRoot?: string;
+  preferencesContext?: string;
   signal?: AbortSignal;
   beforeModel?: () => Promise<void>;
 }
@@ -1262,11 +1270,12 @@ function runDeterministicCraft(dossier: EnterpriseDossier, subVertical: CopySubV
   return updated;
 }
 
-/** 构造发送给外部 LLM 的精炼脱敏品牌文案 brief（不含客户联系人隐私，包含细分行业与 MediaProfile 上下文）。 */
+/** 构造发送给外部 LLM 的精炼脱敏品牌文案 brief（不含客户联系人隐私，包含细分行业、MediaProfile 与租户长期文案偏好上下文）。 */
 function buildCopywriterPrompt(
   dossier: EnterpriseDossier,
   subVertical: CopySubVertical,
-  mediaProfile?: MediaProfile
+  mediaProfile?: MediaProfile,
+  preferenceContext?: string
 ): string {
   const industry = dossier.industry ?? detectDossierIndustry(dossier);
   const compactFacts = {
@@ -1301,12 +1310,56 @@ function buildCopywriterPrompt(
     "3. 零 AI 腔夸大词：禁止使用 world-class、industry-leading、market-leading、unmatched、revolutionary、cutting-edge、seamlessly、it's not just X it's Y、世界第一、行业领先、全球领先、无与伦比等空洞宣传词。",
     "4. 英文必须地道克制、零中文混入；中文符合该细分行业工程表达；越南语（vi）必须输出完整自然越文、零中英文混杂。",
     "5. 每款产品的 summary 必须围绕自身真实型号、核心参数与工况形成差异化描述，禁止套用同一句模板。",
+    ...(preferenceContext ? ["", preferenceContext] : []),
     JSON.stringify(compactFacts),
   ].join("\n");
 }
 
+/** 在确定性模式下将租户长期核验术语偏好安全应用至文案层（通过 Proof Guard 与零 AI 腔校验，绝不编造数字或认证）。 */
+function applyLongTermCopyPreferences(
+  dossier: EnterpriseDossier,
+  longTerm: ExtendedLongTermPreferences,
+  guard: { numbers: Set<string>; certs: string }
+): number {
+  let applied = 0;
+  const termEntries = Object.entries(longTerm.terminology ?? {}).filter(
+    ([from, to]) => from.trim().length > 0 && to.trim().length > 0 && from !== to
+  );
+  if (termEntries.length > 0) {
+    const rewriteMap = (map?: Record<string, string>) => {
+      if (!map) return;
+      for (const locale of dossier.locales) {
+        const current = map[locale];
+        if (!current) continue;
+        let candidate = current;
+        for (const [from, to] of termEntries) {
+          if (candidate.includes(from)) {
+            candidate = candidate.split(from).join(to);
+          }
+        }
+        if (candidate !== current) {
+          const check = passesProofGuard(candidate, locale, guard);
+          if (check.ok) {
+            map[locale] = check.cleaned;
+            applied += 1;
+          }
+        }
+      }
+    };
+    rewriteMap(dossier.valueProposition?.headline);
+    rewriteMap(dossier.valueProposition?.subheadline);
+    rewriteMap(dossier.companyProfile?.summary);
+    for (const c of dossier.categories) rewriteMap(c.descriptions);
+    for (const p of dossier.products) rewriteMap(p.summaries);
+    rewriteMap(dossier.rfqCopy?.heading);
+    rewriteMap(dossier.rfqCopy?.subtitle);
+  }
+  return applied;
+}
+
 /**
- * 执行 AGT-02 品牌文案与双语创译：独占修改 `dossier` 文案层（含 `sectionCopy`/`rfqCopy`），返回诚实执行模式与改动统计。
+ * 执行 AGT-02 品牌文案与双语创译：独占修改 `dossier` 文案层（含 `sectionCopy`/`rfqCopy`），
+ * 自动注入租户长期偏好记忆（`long_term`），返回诚实执行模式与改动统计。
  */
 export async function runBrandCopywriter(
   dossier: EnterpriseDossier,
@@ -1317,6 +1370,14 @@ export async function runBrandCopywriter(
   const orphanLocalesRemoved = pruneUnusedLocaleKeys(dossier);
   const fluffStripped = stripAiFluffFromDossier(dossier);
 
+  const longTermPrefs = getLongTermPreferences(dossier.tenantId, options.workspaceRoot);
+  const preferenceContext =
+    options.preferencesContext ??
+    buildAgentPreferencePromptContext(dossier.tenantId, {
+      workspaceRoot: options.workspaceRoot,
+      agent: "copywriter",
+    });
+
   let llmCalls = 0;
   let engine: string | undefined;
   let runId: string | undefined;
@@ -1325,13 +1386,13 @@ export async function runBrandCopywriter(
 
   const agentStatus = getAgentStatus();
   const allowLlm = options.aiMode !== "off" && agentStatus.configured;
+  const guard = buildFactGuard(dossier);
 
   if (allowLlm) {
-    const guard = buildFactGuard(dossier);
     await options.beforeModel?.();
     try {
       const res = await runAgentTask(
-        buildCopywriterPrompt(dossier, subVertical, options.mediaProfile),
+        buildCopywriterPrompt(dossier, subVertical, options.mediaProfile, preferenceContext),
         options.signal,
         COPYWRITER_JSON_SCHEMA
       );
@@ -1399,13 +1460,16 @@ export async function runBrandCopywriter(
   }
 
   const craftUpdated = runDeterministicCraft(dossier, subVertical);
+  const prefTermApplied = applyLongTermCopyPreferences(dossier, longTermPrefs, guard);
   const finalOrphans = pruneUnusedLocaleKeys(dossier);
   const finalFluff = stripAiFluffFromDossier(dossier);
 
-  const fieldsUpdated = llmApplied + craftUpdated;
+  const fieldsUpdated = llmApplied + craftUpdated + prefTermApplied;
   const totalFluff = fluffStripped + finalFluff;
   const totalOrphans = orphanLocalesRemoved + finalOrphans;
   const executionModeUsed: "llm" | "deterministic" = llmCalls > 0 ? "llm" : "deterministic";
+  const preferencesApplied =
+    prefTermApplied + (preferenceContext && llmCalls > 0 ? 1 : 0);
 
   const summary =
     executionModeUsed === "llm"
@@ -1422,6 +1486,7 @@ export async function runBrandCopywriter(
     orphanLocalesRemoved: totalOrphans,
     proofGuardRejections,
     subVertical,
+    ...(preferencesApplied > 0 ? { preferencesApplied } : {}),
     summary,
   };
 }

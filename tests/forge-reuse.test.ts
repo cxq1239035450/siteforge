@@ -86,7 +86,24 @@ describe("源码建站资料与版本对照", () => {
   it("示例按已核对的款号绑定六张图，与原始档案一致且不会启动任务", async () => {
     const result = await candidate("new-codex", "codex-cli");
     const original = JSON.parse(readFileSync("workspaces/" + demo + "/dossier/dossier.json", "utf8"));
-    expect(result.dossier).toEqual({ ...original, tenantId: "new-codex" });
+    // WP-03 新绑定原图显式标注 provenance/usage；对比历史预存档案时剥离新增可选溯源字段并单独断言其正确性
+    expect(result.dossier.heroMedia).toMatchObject({ provenance: "original", usage: "company-evidence" });
+    expect(result.dossier.products.every((item) =>
+      item.mediaAssets[0].provenance === "original" && item.mediaAssets[0].usage === "product-evidence"
+    )).toBe(true);
+    const stripped = JSON.parse(JSON.stringify(result.dossier));
+    if (stripped.heroMedia) {
+      delete stripped.heroMedia.provenance;
+      delete stripped.heroMedia.usage;
+      if (!original.heroMedia?.verifiedSource) delete stripped.heroMedia.verifiedSource;
+    }
+    for (const item of stripped.products) {
+      for (const m of item.mediaAssets) {
+        delete m.provenance;
+        delete m.usage;
+      }
+    }
+    expect(stripped).toEqual({ ...original, tenantId: "new-codex" });
     expect(result.dossier.products.map(item => item.mediaAssets[0].verifiedSource))
       .toEqual(result.dossier.products.map(item => item.sku + ".webp"));
     const copy = await prepareForgeInput({ ...result.ref, kind: "candidate" }, actor);

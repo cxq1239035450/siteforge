@@ -9,11 +9,17 @@ import { extname, join } from "node:path";
 import { deflateSync, inflateSync } from "node:zlib";
 import {
   MediaProfileSchema,
+  MediaSubjectBBoxSchema,
+  getMediaOriginKey,
+  isVerifiedRealPhoto,
+  resolveMediaProvenance,
   type EnterpriseDossier,
   type IndustryKind,
   type MediaAsset,
   type MediaProfile,
   type MediaRole,
+  type MediaSubjectBBox,
+  type MediaUsage,
 } from "@siteforge/contracts";
 import { detectDossierIndustry } from "@siteforge/generator";
 import { listZipEntries, readZipEntry } from "./zip-archive";
@@ -515,13 +521,17 @@ export function enrichDossierWithMaterialMedia(params: {
   const toAsset = (
     entry: (typeof stored)[number],
     altMap: Record<string, string>,
-    isHero = false
+    isHero = false,
+    usage: MediaUsage = "company-evidence"
   ): MediaAsset => ({
     path: entry.webPath,
     alt: altMap,
     width: entry.width,
     height: entry.height,
     isHero,
+    provenance: "original",
+    usage,
+    verifiedSource: entry.sourceDoc + (entry.page ? "#p" + entry.page : ""),
   });
 
   // 只在候选集未截断前判定唯一性。同页多款、多图、企业 FAQ 均不足以定位商品。
@@ -546,8 +556,7 @@ export function enrichDossierWithMaterialMedia(params: {
     const hit = stored.find((item) => !item.used && item.sha256 === candidate.sha256);
     if (!hit) return;
     hit.used = true;
-    product.mediaAssets = [{ ...toAsset(hit, product.names, true),
-      verifiedSource: hit.sourceDoc + (hit.page ? "#p" + hit.page : "") }];
+    product.mediaAssets = [toAsset(hit, product.names, true, "product-evidence")];
   });
 
   // 2. 匹配工厂实景图（公司简介与工厂产能指标引用的页码优先）
@@ -576,7 +585,7 @@ export function enrichDossierWithMaterialMedia(params: {
 
   if (!dossier.factoryMedia?.length && factoryHits.length > 0) {
     for (const img of factoryHits) img.used = true;
-    dossier.factoryMedia = factoryHits.map((img) => toAsset(img, brandAlt, false));
+    dossier.factoryMedia = factoryHits.map((img) => toAsset(img, brandAlt, false, "company-evidence"));
   }
 
   // 3. 首屏主视觉图：优先选高分辨率横向大图（宽 >= 高）
@@ -596,7 +605,7 @@ export function enrichDossierWithMaterialMedia(params: {
         .sort((a, b) => b.width * b.height - a.width * a.height)[0] ??
       stored[0];
     if (heroCandidate) {
-      dossier.heroMedia = toAsset(heroCandidate, brandAlt, true);
+      dossier.heroMedia = toAsset(heroCandidate, brandAlt, true, "company-evidence");
     }
   }
 
@@ -632,23 +641,19 @@ export function inspectLocalImageFile(
   };
 }
 
-/** 判断媒体条目是否为有效的非 SVG 实拍位图。 */
+/** 判断媒体条目是否为已核验实拍位图（仅 original / derived-faithful / legacy-verified，排除生成图、合成图与未知来源图）。 */
 export function isRealPhotoAsset(asset?: MediaAsset): asset is MediaAsset {
-  return Boolean(
-    asset &&
-      (asset.path.startsWith("/") || /^https?:\/\//i.test(asset.path)) &&
-      !/\.svg(?:[?#]|$)/i.test(asset.path)
-  );
+  return Boolean(asset && isVerifiedRealPhoto(asset));
 }
 
 /**
  * 全仓唯一真实实拍图去重统计口径（AGT-03 / AGT-05 / AGT-06 共用），
- * 按去重路径统计首屏、工厂图集、产品实拍、案例与故事中的真实照片数，彻底消灭跨阶段统计分裂。
+ * 按来源校验并回溯到原始素材标识（getMediaOriginKey）去重统计，同一原件的多尺寸派生版本只计为 1 张。
  */
 export function countUniqueRealPhotos(dossier: EnterpriseDossier): number {
   const unique = new Set<string>();
   const register = (asset?: MediaAsset) => {
-    if (isRealPhotoAsset(asset)) unique.add(asset.path);
+    if (isRealPhotoAsset(asset)) unique.add(getMediaOriginKey(asset));
   };
   register(dossier.heroMedia);
   for (const m of dossier.factoryMedia ?? []) register(m);
@@ -771,6 +776,8 @@ export function reconcileCrossSlotMedia(
         isHero: false,
         mediaRole: "scene",
         focalPoint: "50% 50%",
+        provenance: "original",
+        usage: "company-evidence",
         ...(item.verifiedSource ? { verifiedSource: item.verifiedSource } : {}),
       });
       promoted.push(unused.path);
@@ -796,6 +803,14 @@ export function reconcileCrossSlotMedia(
           isHero: false,
           mediaRole: dossier.heroMedia.mediaRole === "cutout" ? "cutout" : "scene",
           focalPoint: dossier.heroMedia.focalPoint ?? item.focalPoint ?? "50% 50%",
+          ...(dossier.heroMedia.subjectBBox
+            ? { subjectBBox: dossier.heroMedia.subjectBBox }
+            : item.subjectBBox
+              ? { subjectBBox: item.subjectBBox }
+              : {}),
+          ...(dossier.heroMedia.provenance ? { provenance: dossier.heroMedia.provenance } : {}),
+          ...(dossier.heroMedia.usage ? { usage: dossier.heroMedia.usage } : {}),
+          ...(dossier.heroMedia.derivation ? { derivation: dossier.heroMedia.derivation } : {}),
           ...(dossier.heroMedia.verifiedSource
             ? { verifiedSource: dossier.heroMedia.verifiedSource }
             : item.verifiedSource
@@ -825,8 +840,100 @@ export function reconcileCrossSlotMedia(
   return { reconciled, promoted, remainingCollisions };
 }
 
+/** 解析 CSS focalPoint 百分比字符串（如 "50% 22%"）为归一化中心坐标。 */
+function parseFocalPointNormalized(focalPoint?: string): { fx: number; fy: number } {
+  if (!focalPoint) return { fx: 0.5, fy: 0.5 };
+  const parts = focalPoint.trim().split(/\s+/);
+  const parseAxis = (token: string | undefined, axis: "x" | "y"): number => {
+    if (!token) return 0.5;
+    const lower = token.toLowerCase();
+    if (lower === "center") return 0.5;
+    if (axis === "x" && lower === "left") return 0.25;
+    if (axis === "x" && lower === "right") return 0.75;
+    if (axis === "y" && lower === "top") return 0.2;
+    if (axis === "y" && lower === "bottom") return 0.8;
+    const pct = lower.match(/^(\d+(?:\.\d+)?)%$/);
+    if (pct) {
+      const n = Number(pct[1]) / 100;
+      if (Number.isFinite(n)) return Math.min(1, Math.max(0, n));
+    }
+    return 0.5;
+  };
+  return {
+    fx: parseAxis(parts[0], "x"),
+    fy: parseAxis(parts[1] ?? parts[0], "y"),
+  };
+}
+
+/** 将数值保留三位小数并限制在闭区间 [min, max] 内。 */
+function clampBBoxNumber(value: number, min: number, max: number): number {
+  const clamped = Math.min(max, Math.max(min, value));
+  return Math.round(clamped * 1000) / 1000;
+}
+
 /**
- * 为单张媒体资产解析真实本地像素尺寸，并按行业与画幅比例智能标注 `mediaRole` 与 `focalPoint`（防裁头与白底抠图变形）。
+ * 根据图片像素比例、视觉角色、焦点坐标与行业特征推导归一化主体边界框（0..1），
+ * 已存在合法 `subjectBBox` 时原样保留，不修改既有 `focalPoint`。
+ */
+export function deriveSubjectBBox(
+  asset: Pick<MediaAsset, "width" | "height" | "mediaRole" | "focalPoint" | "subjectBBox">,
+  options: { slot: "hero" | "factory" | "product" | "case" | "story"; industry: IndustryKind }
+): MediaSubjectBBox {
+  if (asset.subjectBBox) {
+    const parsed = MediaSubjectBBoxSchema.safeParse(asset.subjectBBox);
+    if (
+      parsed.success &&
+      parsed.data.x + parsed.data.width <= 1.001 &&
+      parsed.data.y + parsed.data.height <= 1.001
+    ) {
+      return {
+        x: clampBBoxNumber(parsed.data.x, 0, 0.99),
+        y: clampBBoxNumber(parsed.data.y, 0, 0.99),
+        width: clampBBoxNumber(parsed.data.width, 0.01, 1 - parsed.data.x),
+        height: clampBBoxNumber(parsed.data.height, 0.01, 1 - parsed.data.y),
+      };
+    }
+  }
+
+  const ratio = asset.height > 0 ? asset.width / asset.height : 1.5;
+  const { fx, fy } = parseFocalPointNormalized(asset.focalPoint);
+
+  if (asset.mediaRole === "diagram") {
+    return { x: 0.05, y: 0.05, width: 0.9, height: 0.9 };
+  }
+  if (options.industry === "apparel" && ratio < 0.95) {
+    // 竖幅服装/模特实拍保护头部与全身廓形，避免移动端或宽幅裁头
+    return { x: 0.18, y: 0.06, width: 0.64, height: 0.84 };
+  }
+
+  let boxW = 0.78;
+  let boxH = 0.76;
+  if (asset.mediaRole === "cutout") {
+    boxW = 0.72;
+    boxH = 0.76;
+  } else if (options.slot === "hero" && ratio >= 1.5) {
+    boxW = 0.62;
+    boxH = 0.72;
+  } else if (options.slot === "product") {
+    boxW = ratio < 0.9 ? 0.7 : 0.76;
+    boxH = ratio > 1.4 ? 0.72 : 0.78;
+  } else {
+    boxW = 0.8;
+    boxH = 0.76;
+  }
+
+  const x = clampBBoxNumber(fx - boxW / 2, 0, 1 - boxW);
+  const y = clampBBoxNumber(fy - boxH / 2, 0, 1 - boxH);
+  return {
+    x,
+    y,
+    width: clampBBoxNumber(boxW, 0.05, 1 - x),
+    height: clampBBoxNumber(boxH, 0.05, 1 - y),
+  };
+}
+
+/**
+ * 为单张媒体资产解析真实本地像素尺寸，并按行业与画幅比例智能标注 `mediaRole`、`focalPoint` 与 `subjectBBox`（防裁头与白底抠图变形）。
  */
 export function artDirectMediaAsset(
   asset: MediaAsset,
@@ -847,8 +954,9 @@ export function artDirectMediaAsset(
   }
 
   const ratio = asset.height > 0 ? asset.width / asset.height : 1.5;
+  const provenance = resolveMediaProvenance(asset);
   let inferredRole: MediaRole;
-  if (/\.svg(?:[?#]|$)/i.test(asset.path)) {
+  if (/\.svg(?:[?#]|$)/i.test(asset.path) || provenance === "generated") {
     inferredRole = "diagram";
   } else if (options.slot === "hero") {
     inferredRole = "hero";
@@ -876,6 +984,14 @@ export function artDirectMediaAsset(
     } else {
       asset.focalPoint = "50% 50%";
     }
+    changed = true;
+  }
+
+  if (!asset.subjectBBox) {
+    asset.subjectBBox = deriveSubjectBBox(asset, {
+      slot: options.slot,
+      industry: options.industry,
+    });
     changed = true;
   }
 

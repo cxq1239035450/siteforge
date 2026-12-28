@@ -85,6 +85,7 @@ import {
   type DesignStudioBlockItem,
   type DesignStudioBlockSubitem,
   type DesignStudioPageSummary,
+  type DesignStudioSlotMediaItem,
   type DesignStudioState,
   type DesignStudioTokensPatch,
   type DesignTokens,
@@ -116,6 +117,7 @@ import {
   fetchOptimizeHistory,
   fetchSiteMediaPool,
   optimizeSiteDesign,
+  requestAdmin,
   saveDesignStudio,
   undoDesignStudio,
   undoOptimizeChange,
@@ -1178,6 +1180,16 @@ export function DesignStudioView({
   const [mediaLoading, setMediaLoading] = useState(false);
   const [mediaRoleFilter, setMediaRoleFilter] = useState<string>("all");
   const [mediaSearch, setMediaSearch] = useState("");
+
+  // 单槽位素材对照、锁定、局部重做与补拍清单抽屉状态
+  const [slotMediaDrawerOpen, setSlotMediaDrawerOpen] = useState(false);
+  const [slotMediaFilter, setSlotMediaFilter] = useState<"all" | "reshoot" | "locked">("all");
+  const [slotActionBusyKey, setSlotActionBusyKey] = useState<string>("");
+  const [slotReworkAssetMap, setSlotReworkAssetMap] = useState<Record<string, string>>({});
+  const [slotReworkFallbackMap, setSlotReworkFallbackMap] = useState<
+    Record<string, "fit" | "stack" | "">
+  >({});
+  const [reshootExporting, setReshootExporting] = useState<"" | "markdown" | "json">("");
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -4819,6 +4831,23 @@ export function DesignStudioView({
             </Popconfirm>
           ) : null}
 
+          <Button
+            size="small"
+            icon={<PictureOutlined />}
+            onClick={() => {
+              setSlotMediaDrawerOpen(true);
+              if (mediaPool.length === 0) void loadMediaPool();
+            }}
+          >
+            素材槽位与局部重做
+            {(() => {
+              const reshootCount = (studio.slot_media ?? []).filter(
+                (s) => s.action === "request-reshoot"
+              ).length;
+              return reshootCount > 0 ? ` (${reshootCount} 待补拍)` : "";
+            })()}
+          </Button>
+
           {studio.can_manage ? (
             <Button
               size="small"
@@ -6253,6 +6282,411 @@ export function DesignStudioView({
           ))}
         </div>
       </Modal>
+
+      {/* 素材槽位与局部重做抽屉：原图 vs 派生图对照、单槽位锁定/解锁、单槽位局部重做与一键导出补拍清单 */}
+      <Drawer
+        title={
+          <Space size={8}>
+            <PictureOutlined />
+            <span>素材槽位与局部重做</span>
+          </Space>
+        }
+        open={slotMediaDrawerOpen}
+        onClose={() => setSlotMediaDrawerOpen(false)}
+        width={640}
+        extra={
+          <Space size={6}>
+            <Button
+              size="small"
+              icon={<DownloadOutlined />}
+              loading={reshootExporting === "markdown"}
+              onClick={async () => {
+                setReshootExporting("markdown");
+                try {
+                  const res = await requestAdmin<{
+                    filename: string;
+                    content: string;
+                    total: number;
+                  }>(`/api/admin/sites/${encodeURIComponent(slug)}/design-studio`, {
+                    method: "POST",
+                    body: JSON.stringify({
+                      action: "export-reshoot-checklist",
+                      format: "markdown",
+                    }),
+                  });
+                  const blob = new Blob([res.content], { type: "text/markdown;charset=utf-8" });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement("a");
+                  a.href = url;
+                  a.download = res.filename;
+                  a.click();
+                  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                  messageApi.success(`已导出补拍清单（${res.total} 项）`);
+                } catch (err) {
+                  messageApi.error(
+                    err instanceof Error ? err.message : "导出补拍清单失败"
+                  );
+                } finally {
+                  setReshootExporting("");
+                }
+              }}
+            >
+              导出补拍清单 (.md)
+            </Button>
+            <Button
+              size="small"
+              icon={<DownloadOutlined />}
+              loading={reshootExporting === "json"}
+              onClick={async () => {
+                setReshootExporting("json");
+                try {
+                  const res = await requestAdmin<{
+                    filename: string;
+                    content: string;
+                    total: number;
+                  }>(`/api/admin/sites/${encodeURIComponent(slug)}/design-studio`, {
+                    method: "POST",
+                    body: JSON.stringify({
+                      action: "export-reshoot-checklist",
+                      format: "json",
+                    }),
+                  });
+                  const blob = new Blob([res.content], {
+                    type: "application/json;charset=utf-8",
+                  });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement("a");
+                  a.href = url;
+                  a.download = res.filename;
+                  a.click();
+                  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                  messageApi.success(`已导出 JSON 补拍清单（${res.total} 项）`);
+                } catch (err) {
+                  messageApi.error(
+                    err instanceof Error ? err.message : "导出 JSON 补拍清单失败"
+                  );
+                } finally {
+                  setReshootExporting("");
+                }
+              }}
+            >
+              JSON
+            </Button>
+          </Space>
+        }
+      >
+        <Space direction="vertical" size={12} style={{ width: "100%" }}>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            支持对比原图与桌面/移动派生变体、锁定槽位防止重建覆盖，以及仅重做单个素材槽位（其余页面保持完全不变）。
+          </Typography.Text>
+
+          <Segmented
+            size="small"
+            value={slotMediaFilter}
+            onChange={(v) => setSlotMediaFilter(v as "all" | "reshoot" | "locked")}
+            options={[
+              { label: `全部槽位 (${(studio.slot_media ?? []).length})`, value: "all" },
+              {
+                label: `需补拍 (${(studio.slot_media ?? []).filter((s) => s.action === "request-reshoot").length})`,
+                value: "reshoot",
+              },
+              {
+                label: `已锁定 (${(studio.slot_media ?? []).filter((s) => s.locked).length})`,
+                value: "locked",
+              },
+            ]}
+          />
+
+          {(() => {
+            const list: DesignStudioSlotMediaItem[] = (studio.slot_media ?? []).filter((item) => {
+              if (slotMediaFilter === "reshoot") return item.action === "request-reshoot";
+              if (slotMediaFilter === "locked") return item.locked;
+              return true;
+            });
+            if (list.length === 0) {
+              return (
+                <Empty
+                  image={Empty.PRESENTED_IMAGE_SIMPLE}
+                  description="当前筛选条件下暂无素材槽位"
+                />
+              );
+            }
+            const previewUrlOf = (src?: string) => {
+              if (!src) return undefined;
+              if (src.startsWith("/media/") && studio.preview_ref) {
+                return `/api/admin/sites/${encodeURIComponent(slug)}/media?path=${encodeURIComponent(src)}&preview_ref=${encodeURIComponent(studio.preview_ref)}`;
+              }
+              return src;
+            };
+            return (
+              <Space direction="vertical" size={10} style={{ width: "100%" }}>
+                {list.map((slotItem) => {
+                  const busy = slotActionBusyKey === slotItem.slot_key;
+                  const chosenAsset =
+                    slotReworkAssetMap[slotItem.slot_key] ?? slotItem.original_src ?? "";
+                  const chosenFallback =
+                    slotReworkFallbackMap[slotItem.slot_key] ?? slotItem.layout_fallback ?? "";
+
+                  return (
+                    <Card
+                      key={slotItem.slot_key}
+                      size="small"
+                      title={
+                        <Space size={6} wrap>
+                          <Typography.Text strong style={{ fontSize: 12.5 }}>
+                            {slotItem.route} · {slotItem.slot}
+                          </Typography.Text>
+                          <Tag
+                            color={
+                              slotItem.action === "request-reshoot"
+                                ? "error"
+                                : slotItem.action === "derive"
+                                  ? "blue"
+                                  : "default"
+                            }
+                            style={{ marginInlineEnd: 0, fontSize: 11 }}
+                          >
+                            {slotItem.action}
+                          </Tag>
+                          <Tag style={{ marginInlineEnd: 0, fontSize: 11 }}>
+                            {slotItem.provenance}
+                          </Tag>
+                          {slotItem.layout_fallback ? (
+                            <Tag color="warning" style={{ marginInlineEnd: 0, fontSize: 11 }}>
+                              回退：{slotItem.layout_fallback}
+                            </Tag>
+                          ) : null}
+                        </Space>
+                      }
+                      extra={
+                        <Space size={6}>
+                          <Tooltip
+                            title={
+                              slotItem.locked
+                                ? "已锁定：重建或重做不会覆盖此槽位"
+                                : "未锁定：允许重建或单槽位重做"
+                            }
+                          >
+                            <Switch
+                              size="small"
+                              checked={slotItem.locked}
+                              disabled={!studio.can_manage || busy}
+                              checkedChildren={<LockOutlined />}
+                              onChange={async (checked) => {
+                                setSlotActionBusyKey(slotItem.slot_key);
+                                try {
+                                  const res = await requestAdmin<{ state: DesignStudioState }>(
+                                    `/api/admin/sites/${encodeURIComponent(slug)}/design-studio`,
+                                    {
+                                      method: "POST",
+                                      body: JSON.stringify({
+                                        action: "lock-slot",
+                                        slot_key: slotItem.slot_key,
+                                        locked: checked,
+                                      }),
+                                    }
+                                  );
+                                  setStudio(res.state);
+                                  messageApi.success(checked ? "已锁定该素材槽位" : "已解锁该素材槽位");
+                                } catch (err) {
+                                  messageApi.error(
+                                    err instanceof Error ? err.message : "切换槽位锁定失败"
+                                  );
+                                } finally {
+                                  setSlotActionBusyKey("");
+                                }
+                              }}
+                            />
+                          </Tooltip>
+                        </Space>
+                      }
+                    >
+                      <Space direction="vertical" size={8} style={{ width: "100%" }}>
+                        <div
+                          style={{
+                            display: "grid",
+                            gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+                            gap: 8,
+                          }}
+                        >
+                          <div style={{ border: "1px solid #e2e8f0", borderRadius: 6, padding: 6 }}>
+                            <div style={{ fontSize: 11, color: "#64748b", marginBottom: 4 }}>
+                              原图 ({slotItem.original_width ?? 0}×{slotItem.original_height ?? 0})
+                            </div>
+                            {slotItem.original_src ? (
+                              <img
+                                src={previewUrlOf(slotItem.original_src)}
+                                alt="原图"
+                                style={{
+                                  width: "100%",
+                                  height: 72,
+                                  objectFit: "cover",
+                                  borderRadius: 4,
+                                  background: "#f8fafc",
+                                }}
+                              />
+                            ) : (
+                              <div style={{ fontSize: 11, color: "#94a3b8", padding: "22px 0", textAlign: "center" }}>
+                                暂无原图
+                              </div>
+                            )}
+                          </div>
+                          <div style={{ border: "1px solid #e2e8f0", borderRadius: 6, padding: 6 }}>
+                            <div style={{ fontSize: 11, color: "#64748b", marginBottom: 4 }}>
+                              桌面派生 ({slotItem.desktop ? `${slotItem.desktop.width}×${slotItem.desktop.height}` : "—"})
+                            </div>
+                            {slotItem.desktop ? (
+                              <img
+                                src={previewUrlOf(slotItem.desktop.src)}
+                                alt="桌面派生图"
+                                style={{
+                                  width: "100%",
+                                  height: 72,
+                                  objectFit: "cover",
+                                  borderRadius: 4,
+                                  background: "#f8fafc",
+                                }}
+                              />
+                            ) : (
+                              <div style={{ fontSize: 11, color: "#94a3b8", padding: "22px 0", textAlign: "center" }}>
+                                未派生
+                              </div>
+                            )}
+                          </div>
+                          <div style={{ border: "1px solid #e2e8f0", borderRadius: 6, padding: 6 }}>
+                            <div style={{ fontSize: 11, color: "#64748b", marginBottom: 4 }}>
+                              移动派生 ({slotItem.mobile ? `${slotItem.mobile.width}×${slotItem.mobile.height}` : "—"})
+                            </div>
+                            {slotItem.mobile ? (
+                              <img
+                                src={previewUrlOf(slotItem.mobile.src)}
+                                alt="移动派生图"
+                                style={{
+                                  width: "100%",
+                                  height: 72,
+                                  objectFit: "cover",
+                                  borderRadius: 4,
+                                  background: "#f8fafc",
+                                }}
+                              />
+                            ) : (
+                              <div style={{ fontSize: 11, color: "#94a3b8", padding: "22px 0", textAlign: "center" }}>
+                                未派生
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {slotItem.reshoot_spec ? (
+                          <Alert
+                            type="warning"
+                            showIcon
+                            message={`待补拍要求：${slotItem.reshoot_spec.sku ? `SKU ${slotItem.reshoot_spec.sku} · ` : ""}${slotItem.reshoot_spec.angle} · 最低 ${slotItem.reshoot_spec.min_width}×${slotItem.reshoot_spec.min_height}`}
+                          />
+                        ) : null}
+
+                        {studio.can_manage ? (
+                          <div
+                            style={{
+                              display: "flex",
+                              gap: 8,
+                              flexWrap: "wrap",
+                              alignItems: "center",
+                            }}
+                          >
+                            <Select
+                              size="small"
+                              allowClear
+                              placeholder="选择已核验实拍图（可选）"
+                              style={{ flex: 1, minWidth: 180 }}
+                              disabled={slotItem.locked || busy}
+                              value={chosenAsset || undefined}
+                              onChange={(val) =>
+                                setSlotReworkAssetMap((prev) => ({
+                                  ...prev,
+                                  [slotItem.slot_key]: val ?? "",
+                                }))
+                              }
+                              options={mediaPool.map((m) => ({
+                                value: m.path,
+                                label: `${m.label} (${m.path})`,
+                              }))}
+                            />
+                            <Select
+                              size="small"
+                              allowClear
+                              placeholder="构图回退"
+                              style={{ width: 110 }}
+                              disabled={slotItem.locked || busy}
+                              value={chosenFallback || undefined}
+                              onChange={(val) =>
+                                setSlotReworkFallbackMap((prev) => ({
+                                  ...prev,
+                                  [slotItem.slot_key]: (val as "fit" | "stack" | undefined) ?? "",
+                                }))
+                              }
+                              options={[
+                                { value: "fit", label: "完整适配 fit" },
+                                { value: "stack", label: "上下堆叠 stack" },
+                              ]}
+                            />
+                            <Button
+                              size="small"
+                              type="primary"
+                              ghost
+                              icon={<ReloadOutlined />}
+                              loading={busy}
+                              disabled={slotItem.locked}
+                              onClick={async () => {
+                                setSlotActionBusyKey(slotItem.slot_key);
+                                try {
+                                  const payload: {
+                                    action: "rework-slot";
+                                    slot_key: string;
+                                    source_asset_path?: string;
+                                    layout_fallback?: "fit" | "stack";
+                                  } = {
+                                    action: "rework-slot",
+                                    slot_key: slotItem.slot_key,
+                                    ...(chosenAsset ? { source_asset_path: chosenAsset } : {}),
+                                    ...(chosenFallback
+                                      ? { layout_fallback: chosenFallback as "fit" | "stack" }
+                                      : {}),
+                                  };
+                                  const res = await requestAdmin<{
+                                    state: DesignStudioState;
+                                    untouched_pages_count: number;
+                                  }>(`/api/admin/sites/${encodeURIComponent(slug)}/design-studio`, {
+                                    method: "POST",
+                                    body: JSON.stringify(payload),
+                                  });
+                                  setStudio(res.state);
+                                  setIframeTick((t) => t + 1);
+                                  messageApi.success(
+                                    `单槽位局部重做完成（其余 ${res.untouched_pages_count} 个页面保持不变）`
+                                  );
+                                } catch (err) {
+                                  messageApi.error(
+                                    err instanceof Error ? err.message : "单槽位局部重做失败"
+                                  );
+                                } finally {
+                                  setSlotActionBusyKey("");
+                                }
+                              }}
+                            >
+                              局部重做
+                            </Button>
+                          </div>
+                        ) : null}
+                      </Space>
+                    </Card>
+                  );
+                })}
+              </Space>
+            );
+          })()}
+        </Space>
+      </Drawer>
 
       {/* 发布与版本管理抽屉（仅管理员可用：一键复验、发布上线、多版本回滚与独立部署包导出） */}
       {studio.can_manage ? (

@@ -9,17 +9,18 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import type {
-  CompiledTenantSite,
-  DesignTokens,
-  EnterpriseDossier,
-  IndustryKind,
-  MediaAsset,
-
-  ProductEntity,
-  QuantitativeSpec,
-  SiteSkillQualitySummary,
-  TemplateBlueprint,
+import {
+  isBlockForbiddenByPageConstraints,
+  isHeroHoistDisabledByPageConstraints,
+  type CompiledTenantSite,
+  type DesignTokens,
+  type EnterpriseDossier,
+  type IndustryKind,
+  type MediaAsset,
+  type ProductEntity,
+  type QuantitativeSpec,
+  type SiteSkillQualitySummary,
+  type TemplateBlueprint,
 } from "@siteforge/contracts";
 
 
@@ -40,7 +41,7 @@ import {
 } from "@siteforge/seo-geo";
 import { pruneUnusedLocaleKeys } from "./brand-copywriter-agent";
 import { countUniqueRealPhotos } from "./material-media";
-import { evaluateMediaCoverage, applySkillChecks, reviewCopyCoverage } from "./storefront-score";
+import { evaluateMediaCoverage, applySkillChecks, evaluateTemplateFeel, reviewCopyCoverage } from "./storefront-score";
 import { MaintainerEngine } from "@siteforge/maintainer";
 import { inspectStorefrontSkills, storefrontSkillGuidance } from "./storefront-skills";
 import { applySitePlan, planSite, reviewSitePlan, type DesignPlan, type DesignPlanningOptions } from "./storefront-workflow";
@@ -1766,6 +1767,8 @@ export function composeBespokeBrandVisuals(params: {
       height: 1000,
       isHero: true,
       mediaRole: "diagram",
+      provenance: "generated",
+      usage: "decoration",
     };
     generatedVisualsCount += 1;
   }
@@ -1796,6 +1799,8 @@ export function composeBespokeBrandVisuals(params: {
         height: 1000,
         isHero: false,
         mediaRole: "diagram",
+        provenance: "generated",
+        usage: "decoration",
       },
     ];
     generatedVisualsCount += 1;
@@ -1943,11 +1948,38 @@ function evaluateAestheticIntent(
       deductions.push("正文与内容背景对比度 " + contrast.toFixed(1) + ":1" + paletteTag + "，低于 4.5:1 (-4)");
     } else passes.push("正文与内容背景对比度 " + contrast.toFixed(1) + ":1" + paletteTag);
     const firstScreen = dossier.locales.filter(locale => {
-      const home = evidence.site.pages.find(page => page.route === "/" + locale);
-      const hero = home?.blocks[0];
-      return hero?.blockType === "HeroMetricsBlock" && Boolean(hero.props.headline && hero.props.primaryCtaLabel)
-        && (!dossier.products.length || home?.blocks.slice(1, 4).some(b =>
-          ["CategoryMatrixBlock", "ProductShowcaseGridBlock", "ComparisonMatrixBlock"].includes(b.blockType)));
+      const homeRoute = "/" + locale;
+      const home = evidence.site.pages.find(page => page.route === homeRoute);
+      const target = { pageType: "home", route: homeRoute, locale };
+      const heroControlledByPlan =
+        Boolean(home?.heroHoistDisabled) ||
+        isHeroHoistDisabledByPageConstraints(blueprint, target);
+      const hero = heroControlledByPlan
+        ? home?.blocks.find((b) => b.blockType === "HeroMetricsBlock")
+        : home?.blocks[0];
+      const allowedCatalogBlocks = [
+        "CategoryMatrixBlock",
+        "ProductShowcaseGridBlock",
+        "ComparisonMatrixBlock",
+      ].filter(
+        (blockType) =>
+          !(
+            home?.forbiddenBlocks?.includes(blockType) ||
+            isBlockForbiddenByPageConstraints(blueprint, target, blockType)
+          )
+      );
+      const earlyWindow = heroControlledByPlan
+        ? (home?.blocks.slice(0, 4) ?? [])
+        : (home?.blocks.slice(1, 4) ?? []);
+      const hasEarlyCatalogPath =
+        !dossier.products.length ||
+        allowedCatalogBlocks.length === 0 ||
+        earlyWindow.some((b) => allowedCatalogBlocks.includes(b.blockType));
+      return (
+        hero?.blockType === "HeroMetricsBlock" &&
+        Boolean(hero.props.headline && hero.props.primaryCtaLabel) &&
+        hasEarlyCatalogPath
+      );
     }).length;
     if (firstScreen !== dossier.locales.length) {
       score -= 3;
@@ -2387,12 +2419,21 @@ export function evaluateSiteQuality(input: {
     advisories.push("评分 v2 依据内容覆盖率、技能检查及匹配版本的浏览器验收。清单分不代表搜索排名或转化率。");
   }
   const totalScore = dimensions.reduce((sum, d) => sum + d.score, 0);
-  const dimensionScores = Object.fromEntries(dimensions.map((d) => [d.dimension, d.score]));
+  const templateFeel = evaluateTemplateFeel(dossier, site);
+  if (templateFeel.score < 75 && templateFeel.deductions.length > 0) {
+    advisories.push(`模板感参考分 ${templateFeel.score}/100：${templateFeel.deductions.join("；")}`);
+  }
+  const dimensionScores: Record<string, number> = {
+    ...Object.fromEntries(dimensions.map((d) => [d.dimension, d.score])),
+    templateFeel: templateFeel.score,
+  };
   const findings: import("@siteforge/contracts").BuildFinding[] = [];
-  const blockers = checkDelivery(dossier, site, paths, findings);
+  const blockers = checkDelivery(dossier, site, paths, findings, blueprint);
   const pushFinding = (finding: import("@siteforge/contracts").BuildFinding) => {
     findings.push(finding);
-    if (!blockers.includes(finding.message)) blockers.push(finding.message);
+    if (finding.severity !== "warning" && finding.status !== "review" && !blockers.includes(finding.message)) {
+      blockers.push(finding.message);
+    }
   };
 
   // P1：统一页面清单与 sitemap.xml 产物对账（磁盘未落盘时使用内存生成 sitemap，确保 QA/返工期同样闭环对账）
@@ -2436,28 +2477,31 @@ export function evaluateSiteQuality(input: {
     });
   }
 
-  // P3：门禁与主观总分解耦：hardGatePassed 仅由硬门禁决定，quality-score 用于触发骨架返工与参考评级
-  const hardGatePassed = findings.filter((f) => f.code !== "quality-score").length === 0;
+  // WP-13 门禁与评分严格解耦：硬门禁（阻断数=0）决定可发布性，quality-score 仅作参考警告，不参与阻断
+  const hardGatePassed =
+    findings.filter((f) => f.severity !== "warning" && f.status !== "review").length === 0;
   if (totalScore < 85) {
     pushFinding({
       code: "quality-score",
       owner: "critic-qa-agent",
-      severity: "blocker",
-      status: "blocked",
-      message: "质量分低于 85",
+      severity: "warning",
+      status: "review",
+      message: "质量参考分低于 85（仅作排序与精修参考，不阻断放行）",
       evidence: `totalScore=${totalScore}/100`,
-      next_action: "补齐媒体、参数覆盖或调整首页骨架结构以提升综合质量分",
+      next_action: "可补齐媒体、参数覆盖或调整首页骨架结构以提升参考质量分",
       auto_fix: false,
     });
+    advisories.push(`综合质量参考分 ${totalScore}/100（低于 85 参考线，仅作排序参考，是否放行由硬门禁决定）。`);
   }
-  const grade = blockers.length ? (totalScore < 70 ? "C · 未放行" : "未放行 · 需核验") :
+  const deliverable = hardGatePassed && blockers.length === 0;
+  const grade = !deliverable ? (totalScore < 70 ? "C · 未放行" : "未放行 · 需核验") :
     totalScore >= 90
       ? "S (旗舰交付级)"
       : totalScore >= 85
         ? "A (优质上线级)"
         : totalScore >= 70
-          ? "B (基础可用，建议精修)"
-          : "C (模板感/内容残缺，需重构)";
+          ? "B (门禁通过 · 建议精修)"
+          : "C (门禁通过 · 建议重构)";
 
   const contractSummary: SiteSkillQualitySummary = {
     scoring_version: version,
@@ -2465,7 +2509,7 @@ export function evaluateSiteQuality(input: {
     skill_checks: checks,
     total_score: totalScore,
     delivery_blockers: blockers,
-    deliverable: !blockers.length,
+    deliverable,
     max_score: 100,
     grade,
     ...(appliedPreset ? { applied_preset: appliedPreset } : {}),
@@ -2487,11 +2531,12 @@ export function evaluateSiteQuality(input: {
     scoringVersion: version,
     totalScore,
     dimensionScores,
+    templateFeel,
     hardGatePassed,
     pageManifest,
     findings,
     blockers,
-    deliverable: !blockers.length,
+    deliverable,
     maxScore: 100 as const,
     grade,
     industry: dossier.industry ?? `${detectDossierIndustry(dossier)} (inferred)`,

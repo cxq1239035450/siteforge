@@ -14,9 +14,15 @@ import {
   FooterLayoutEnum,
   HeaderLayoutEnum,
   HeroVariantEnum,
+  PageDesignPlanSchema,
   SurfaceMoodEnum,
   WebDesignArchitectureSchema,
+  getMediaOriginKey,
+  isVerifiedRealPhoto,
   type BlockPresentation,
+  type CompiledBlock,
+  type CompiledPage,
+  type CompiledTenantSite,
   type CustomBlockPlacement,
   type DesignGrammar,
   type DesignTokens,
@@ -28,6 +34,11 @@ import {
   type IndustryPageKind,
   type InnerPageLayout,
   type MediaProfile,
+  type PageBlockConstraint,
+  type PageDesignPlan,
+  type PageDesignPlanEntry,
+  type ScopedPageConstraint,
+  type StructuralCandidateSummary,
   type SurfaceMood,
   type TemplateBlueprint,
   type WebDesignArchitectRequest,
@@ -35,11 +46,13 @@ import {
 } from "@siteforge/contracts";
 import { getAgentStatus, runAgentTask } from "@siteforge/adapters/src/agent";
 import {
+  SiteGeneratorEngine,
   applyIndustryPlan,
   availableIndustryPages,
   detectDossierIndustry,
   ensureContrastOnWhite,
   industryPageCopy,
+  siteStructureIssues,
 } from "@siteforge/generator";
 import {
   SUPPORTED_GOOGLE_FONTS,
@@ -47,8 +60,16 @@ import {
   type TypographyPreset,
 } from "@siteforge/storefront-ui";
 import { detectCopySubVertical, type CopySubVertical } from "./brand-copywriter-agent";
+import {
+  applyLongTermPreferences,
+  buildAgentPreferencePromptContext,
+  getLongTermPreferences,
+  hasLongTermPreferences,
+  type ExtendedLongTermPreferences,
+} from "./tenant-preferences";
 
 export const WEB_DESIGNER_ARTIFACT_FILE = "web-designer-brief.json";
+export const PAGE_DESIGN_PLAN_ARTIFACT_FILE = "page-design-plan.json";
 
 /** 设计师内部用于感知资料丰富度与媒体实测画像的脱敏结构信号（不含任何客户隐私或联系方式）。 */
 interface DesignDossierSignals {
@@ -1981,32 +2002,1654 @@ const LLM_CREATIVE_JSON_SCHEMA: Record<string, unknown> = {
   },
 };
 
-/** 首席网页设计师构思结果及诚实遥测（包含实际 LLM 调用次数与 runId）。 */
+/** 买家采购任务画像分类（驱动页面约束与结构候选分化）。 */
+export type BuyerWorkflowKind =
+  | "industrial-robotics"
+  | "sensors-components"
+  | "apparel-knitwear"
+  | "photo-scarce-optics";
+
+/** 两个编译站点之间的结构距离分解（纯样式变更如色板、字体、文案、装饰 SVG 必须返回 total === 0）。 */
+export interface StructuralDistanceBreakdown {
+  total: number;
+  blockEditDistance: number;
+  primaryInteractionDiff: number;
+  aboveFoldDiff: number;
+  mediaRatioDiff: number;
+}
+
+/** 结构候选试编译与择优的输入选项。 */
+export interface SelectStructuralCandidateOptions {
+  mediaProfile?: MediaProfile;
+  designBrief?: string;
+  redesign?: boolean;
+  previousCandidateId?: string;
+  overrides?: { primaryColor?: string; accentColor?: string };
+}
+
+/** 结构候选试编译与择优的输出结果。 */
+export interface StructuralCandidateSelectionResult {
+  blueprint: TemplateBlueprint;
+  pageDesignPlan: PageDesignPlan;
+  selectedCandidateId: string;
+  variationIndex: number;
+  buyerWorkflow: BuyerWorkflowKind;
+  compiledSite: CompiledTenantSite;
+  pairwiseDistances: Array<{
+    a: string;
+    b: string;
+    distance: StructuralDistanceBreakdown;
+  }>;
+}
+
+interface BuyerTaskContext {
+  workflow: BuyerWorkflowKind;
+  industry: IndustryKind;
+  subVertical: CopySubVertical;
+  uniqueRealPhotos: number;
+  hasRealHeroPhoto: boolean;
+  hasRealFactoryPhoto: boolean;
+  photoScarce: boolean;
+  productsCount: number;
+  categoriesCount: number;
+  comparableSpecProducts: number;
+  hasComparableCategory: boolean;
+  hasCaseStudies: boolean;
+  hasResources: boolean;
+  hasHighlights: boolean;
+  hasProcessSteps: boolean;
+  hasStories: boolean;
+  hasTestimonials: boolean;
+  hasFaqs: boolean;
+}
+
+interface BuiltStructuralCandidate {
+  id: string;
+  label: string;
+  targetArchetypeId: string;
+  blueprint: TemplateBlueprint;
+  pages: PageDesignPlanEntry[];
+  pageConstraints: ScopedPageConstraint[];
+  workflowPriorityBonus: number;
+  rationale: string;
+}
+
+/** 仅认可非 SVG 位图 URL 作为真实实拍视觉素材，装饰性 SVG 一律不计入结构距离与媒体占比。 */
+function isRealMediaSrc(src: unknown): boolean {
+  return (
+    typeof src === "string" &&
+    src.trim().length > 0 &&
+    !/\.svg(?:[?#]|$)/i.test(src.trim())
+  );
+}
+
+/** 统计企业档案中按原件去重后的已核验实拍图数量（兼容未传 mediaProfile 的纯内存调用）。 */
+function countVerifiedRealPhotosFromDossier(dossier: EnterpriseDossier): number {
+  const keys = new Set<string>();
+  if (isVerifiedRealPhoto(dossier.heroMedia)) {
+    keys.add(getMediaOriginKey(dossier.heroMedia!));
+  }
+  for (const asset of dossier.factoryMedia ?? []) {
+    if (isVerifiedRealPhoto(asset)) keys.add(getMediaOriginKey(asset));
+  }
+  for (const prod of dossier.products) {
+    for (const asset of prod.mediaAssets) {
+      if (isVerifiedRealPhoto(asset)) keys.add(getMediaOriginKey(asset));
+    }
+  }
+  for (const story of dossier.stories ?? []) {
+    if (isVerifiedRealPhoto(story.image)) keys.add(getMediaOriginKey(story.image!));
+  }
+  for (const cs of dossier.caseStudies ?? []) {
+    if (isVerifiedRealPhoto(cs.image)) keys.add(getMediaOriginKey(cs.image!));
+  }
+  return keys.size;
+}
+
+/** 判断指定产品集合中是否至少有 2 款产品具备可比规格字段。 */
+function hasComparableSpecPair(products: EnterpriseDossier["products"]): boolean {
+  const withSpecs = products.filter((p) => p.specs.length > 0);
+  if (withSpecs.length < 2) return false;
+  const keyCounts = new Map<string, number>();
+  for (const prod of withSpecs) {
+    const seen = new Set<string>();
+    for (const spec of prod.specs) {
+      const k = spec.key.trim().toLowerCase();
+      if (!k || seen.has(k)) continue;
+      seen.add(k);
+      keyCounts.set(k, (keyCounts.get(k) ?? 0) + 1);
+    }
+  }
+  return [...keyCounts.values()].some((count) => count >= 2);
+}
+
+/** 分析企业档案的产品规模、可比规格、实拍图充足度与买家采购流程画像。 */
+export function detectBuyerWorkflow(
+  dossier: EnterpriseDossier,
+  mediaProfile?: MediaProfile
+): BuyerWorkflowKind {
+  const industry = dossier.industry ?? detectDossierIndustry(dossier);
+  const subVertical = detectCopySubVertical(dossier);
+  const uniqueRealPhotos =
+    mediaProfile?.uniqueRealPhotos ?? countVerifiedRealPhotosFromDossier(dossier);
+  const corpus = [
+    dossier.tenantId,
+    dossier.legalName,
+    ...Object.values(dossier.brandName),
+    ...dossier.categories.flatMap((c) => Object.values(c.names)),
+    ...dossier.products.slice(0, 12).flatMap((p) => [...Object.values(p.names), ...p.applications]),
+  ]
+    .join(" ")
+    .toLowerCase();
+
+  if (
+    industry === "apparel" ||
+    subVertical === "knitwear-atelier" ||
+    subVertical === "activewear-odm" ||
+    /服装|针织|羊绒|服饰|成衣|瑜伽|knitwear|apparel|garment|activewear|textile/.test(corpus)
+  ) {
+    return "apparel-knitwear";
+  }
+
+  const isOpticsDomain =
+    subVertical === "optics-vision" ||
+    /光学|远心镜头|机器视觉|镜头|准直|微光学|optics|telecentric|collimator|machine-vision|micro-optics|spectro/.test(corpus);
+  const hasSvgDiagramPlaceholder =
+    Boolean(dossier.heroMedia?.path && /\.svg(?:[?#]|$)/i.test(dossier.heroMedia.path)) ||
+    Boolean(dossier.factoryMedia?.some((m) => /\.svg(?:[?#]|$)/i.test(m.path)));
+  if (
+    (isOpticsDomain && uniqueRealPhotos < Math.max(2, dossier.products.length)) ||
+    (uniqueRealPhotos === 0 && industry === "components" && hasSvgDiagramPlaceholder)
+  ) {
+    return "photo-scarce-optics";
+  }
+
+  const isSensorOrComponent =
+    industry === "components" ||
+    subVertical === "electronics-oem" ||
+    subVertical === "filtration-hvac" ||
+    /传感|变送器|流量计|液位|仪表|连接器|紧固件|模具|注塑|sensor|transmitter|flowmeter|instrumentation|connector|pcba|fastener|mould|mold/.test(corpus);
+  if (isSensorOrComponent) {
+    return "sensors-components";
+  }
+
+  return "industrial-robotics";
+}
+
+/** 提取买家任务规划所需的全部结构与素材上下文。 */
+function analyzeBuyerTaskContext(
+  dossier: EnterpriseDossier,
+  mediaProfile?: MediaProfile
+): BuyerTaskContext {
+  const industry = dossier.industry ?? detectDossierIndustry(dossier);
+  const subVertical = detectCopySubVertical(dossier);
+  const uniqueRealPhotos =
+    mediaProfile?.uniqueRealPhotos ?? countVerifiedRealPhotosFromDossier(dossier);
+  const hasRealHeroPhoto =
+    mediaProfile?.hasHeroPhoto ?? isVerifiedRealPhoto(dossier.heroMedia);
+  const hasRealFactoryPhoto =
+    mediaProfile?.hasFactoryPhoto ??
+    (dossier.factoryMedia ?? []).some((m) => isVerifiedRealPhoto(m));
+  const workflow = detectBuyerWorkflow(dossier, mediaProfile);
+  const comparableSpecProducts = dossier.products.filter((p) => p.specs.length > 0).length;
+  const hasComparableCategory = dossier.categories.some((cat) =>
+    hasComparableSpecPair(dossier.products.filter((p) => p.categorySlug === cat.slug))
+  );
+
+  return {
+    workflow,
+    industry,
+    subVertical,
+    uniqueRealPhotos,
+    hasRealHeroPhoto,
+    hasRealFactoryPhoto,
+    photoScarce: workflow === "photo-scarce-optics" || uniqueRealPhotos === 0,
+    productsCount: dossier.products.length,
+    categoriesCount: dossier.categories.length,
+    comparableSpecProducts,
+    hasComparableCategory,
+    hasCaseStudies: (dossier.caseStudies?.length ?? 0) > 0,
+    hasResources: (dossier.resources?.length ?? 0) > 0,
+    hasHighlights: (dossier.highlights?.length ?? 0) > 0,
+    hasProcessSteps: (dossier.processSteps?.length ?? 0) > 0,
+    hasStories: (dossier.stories?.length ?? 0) > 0,
+    hasTestimonials: (dossier.testimonials?.length ?? 0) > 0,
+    hasFaqs: dossier.products.some((p) => p.faqs.length > 0),
+  };
+}
+
+/** 计算两个字符串数组的 Levenshtein 编辑距离。 */
+function levenshteinSequence(a: readonly string[], b: readonly string[]): number {
+  const m = a.length;
+  const n = b.length;
+  if (m === 0) return n;
+  if (n === 0) return m;
+  let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  let curr = new Array<number>(n + 1).fill(0);
+  for (let i = 1; i <= m; i += 1) {
+    curr[0] = i;
+    for (let j = 1; j <= n; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+    }
+    const swap = prev;
+    prev = curr;
+    curr = swap;
+  }
+  return prev[n];
+}
+
+/** 提取区块结构签名（包含容器槽位类型，但严格剥离文案、配色、字体与装饰图）。 */
+function serializeBlockStructure(block: CompiledBlock): string {
+  if (!block.slots || Object.keys(block.slots).length === 0) {
+    return block.blockType;
+  }
+  const slotSig = Object.keys(block.slots)
+    .sort()
+    .map((slot) => `${slot}:${block.slots![slot].map((child) => child.blockType).join("+")}`)
+    .join("|");
+  return `${block.blockType}[${slotSig}]`;
+}
+
+/** 识别编译后首页的首要交互结构模式。 */
+function classifyHomePrimaryInteraction(page: CompiledPage | undefined): string {
+  if (!page || page.blocks.length === 0) return "empty";
+  const bodyBlocks = page.blocks.filter(
+    (b) => b.blockType !== "HeroMetricsBlock" && b.blockType !== "RfqInquiryFormBlock"
+  );
+  const firstBody = bodyBlocks[0]?.blockType ?? "none";
+  const hasComparison = page.blocks.some((b) => b.blockType === "ComparisonMatrixBlock");
+  const showcase = page.blocks.find((b) => b.blockType === "ProductShowcaseGridBlock");
+  const rawVariant = showcase?.presentation?.variant;
+  const showcaseMode =
+    rawVariant === "compact-list"
+      ? "compact-list"
+      : rawVariant === "lookbook-grid"
+        ? "lookbook-grid"
+        : "default";
+  return `${firstBody}|cmp:${hasComparison ? 1 : 0}|show:${showcaseMode}`;
+}
+
+/** 识别编译后分类页的首要买家交互模式。 */
+function classifyCategoryPrimaryInteraction(page: CompiledPage): string {
+  const types = page.blocks.map((b) => b.blockType);
+  const first = types[0] ?? "none";
+  const hasHero = types.includes("HeroMetricsBlock");
+  const hasCases = types.includes("CaseStudiesBlock");
+  const hasHighlights = types.includes("FeatureHighlightsBlock");
+  const hasCmp = types.includes("ComparisonMatrixBlock");
+  const showcase = page.blocks.find((b) => b.blockType === "ProductShowcaseGridBlock");
+  const rawVariant = showcase?.presentation?.variant;
+  const showcaseMode =
+    rawVariant === "compact-list"
+      ? "compact"
+      : rawVariant === "lookbook-grid"
+        ? "lookbook"
+        : "grid";
+
+  if (first === "ComparisonMatrixBlock") return "comparison-first";
+  if (hasHero && hasCases && hasCmp) return "scenario-cases-comparison";
+  if (hasHero && hasCases) return "scenario-cases";
+  if (hasHero && hasCmp) return "hero-spec-comparison";
+  if (hasHighlights && !hasHero && hasCmp) return "capabilities-spec-comparison";
+  if (hasHighlights && !hasHero) return "capabilities-compact";
+  if (!hasHero && !hasCmp && showcaseMode === "lookbook") return "lookbook-inquiry";
+  if (!hasHero && !hasCmp && showcaseMode === "compact") return "compact-catalog-inquiry";
+  if (!hasHero && !hasCmp) return "catalog-direct-inquiry";
+  if (hasCmp && showcaseMode === "compact") return "compact-spec-comparison";
+  return "catalog-comparison";
+}
+
+/** 提取首屏（首个区块）的构图结构签名，完全忽略配色、字体、文案和装饰性 SVG。 */
+function classifyAboveFoldComposition(page: CompiledPage | undefined): string {
+  const first = page?.blocks[0];
+  if (!first) return "empty";
+  if (first.blockType === "HeroMetricsBlock") {
+    const props = first.props as {
+      heroImage?: { src?: unknown };
+      slides?: Array<{ image?: { src?: unknown } }>;
+      metrics?: unknown[];
+    };
+    const hasRealHeroImage =
+      isRealMediaSrc(props.heroImage?.src) ||
+      Boolean(props.slides?.some((slide) => isRealMediaSrc(slide.image?.src)));
+    const realSlideCount = (props.slides ?? []).filter((slide) =>
+      isRealMediaSrc(slide.image?.src)
+    ).length;
+    const variant = first.presentation?.variant ?? "default";
+    const hasMetrics = Array.isArray(props.metrics) && props.metrics.length > 0;
+    return `HeroMetricsBlock|v:${variant}|media:${hasRealHeroImage ? 1 : 0}|slides:${realSlideCount >= 2 ? 1 : 0}|metrics:${hasMetrics ? 1 : 0}`;
+  }
+  const rawVariant = first.presentation?.variant;
+  const structuralVariant =
+    rawVariant === "compact-list" || rawVariant === "lookbook-grid"
+      ? rawVariant
+      : "default";
+  return `${first.blockType}|v:${structuralVariant}`;
+}
+
+/** 判断区块是否实际承载了非 SVG 真实主视觉或产品实拍图片槽位。 */
+function blockHasRealMediaSlot(block: CompiledBlock): boolean {
+  const props = block.props as Record<string, unknown>;
+  if (block.blockType === "HeroMetricsBlock") {
+    const heroImage = props.heroImage as { src?: unknown } | undefined;
+    const slides = props.slides as Array<{ image?: { src?: unknown } }> | undefined;
+    return (
+      isRealMediaSrc(heroImage?.src) ||
+      Boolean(slides?.some((slide) => isRealMediaSrc(slide.image?.src)))
+    );
+  }
+  if (block.blockType === "ProductShowcaseGridBlock") {
+    const products = props.products as Array<{ image?: { src?: unknown } }> | undefined;
+    return Boolean(products?.some((item) => isRealMediaSrc(item.image?.src)));
+  }
+  if (block.blockType === "CategoryMatrixBlock") {
+    const categories = props.categories as Array<{ coverImage?: { src?: unknown } }> | undefined;
+    return Boolean(categories?.some((item) => isRealMediaSrc(item.coverImage?.src)));
+  }
+  if (block.blockType === "FactoryProofGalleryBlock") {
+    const gallery = props.gallery as Array<{ src?: unknown }> | undefined;
+    return Boolean(gallery?.some((item) => isRealMediaSrc(item.src)));
+  }
+  if (block.blockType === "MediaStoryBlock") {
+    const image = props.image as { src?: unknown } | undefined;
+    return isRealMediaSrc(image?.src);
+  }
+  if (block.blockType === "CaseStudiesBlock") {
+    const cases = props.cases as Array<{ image?: { src?: unknown } }> | undefined;
+    return Boolean(cases?.some((item) => isRealMediaSrc(item.image?.src)));
+  }
+  if (block.slots) {
+    return Object.values(block.slots).some((children) =>
+      children.some((child) => blockHasRealMediaSlot(child))
+    );
+  }
+  return false;
+}
+
+/** 计算默认语种首页与分类页中携带真实主图槽位的区块占比。 */
+function computePrimaryMediaSlotRatio(pages: CompiledPage[]): number {
+  const allBlocks = pages.flatMap((page) => page.blocks);
+  if (allBlocks.length === 0) return 0;
+  const mediaBlocks = allBlocks.filter((block) => blockHasRealMediaSlot(block)).length;
+  return mediaBlocks / allBlocks.length;
+}
+
+/**
+ * 计算两个已编译站点之间的真实结构距离（WP-07）：
+ * - 基于默认语种 `home` 与 `category-index` 的区块序列编辑距离、首要交互类型差异、首屏构图差异与真实主体图片占比差异；
+ * - 仅改配色、字体、文案或装饰性 SVG 时，所有维度均为 0（`total === 0`），视为同一结构。
+ */
+export function computeStructuralDistance(
+  siteA: CompiledTenantSite,
+  siteB: CompiledTenantSite
+): StructuralDistanceBreakdown {
+  const homeA = siteA.pages.find(
+    (p) => p.locale === siteA.defaultLocale && p.pageType === "home"
+  );
+  const homeB = siteB.pages.find(
+    (p) => p.locale === siteB.defaultLocale && p.pageType === "home"
+  );
+  const catsA = siteA.pages
+    .filter((p) => p.locale === siteA.defaultLocale && p.pageType === "category-index")
+    .sort((x, y) => x.route.localeCompare(y.route));
+  const catsB = siteB.pages
+    .filter((p) => p.locale === siteB.defaultLocale && p.pageType === "category-index")
+    .sort((x, y) => x.route.localeCompare(y.route));
+
+  const homeSeqA = homeA ? homeA.blocks.map(serializeBlockStructure) : [];
+  const homeSeqB = homeB ? homeB.blocks.map(serializeBlockStructure) : [];
+  const homeEdit = levenshteinSequence(homeSeqA, homeSeqB);
+
+  const routesA = new Map(catsA.map((p) => [p.route, p]));
+  const routesB = new Map(catsB.map((p) => [p.route, p]));
+  const sharedRoutes = [...routesA.keys()].filter((route) => routesB.has(route));
+  let categoryEdit = 0;
+  if (sharedRoutes.length > 0 || (catsA.length === 0 && catsB.length === 0)) {
+    const unionRoutes = [...new Set([...routesA.keys(), ...routesB.keys()])].sort();
+    for (const route of unionRoutes) {
+      const seqA = routesA.get(route)?.blocks.map(serializeBlockStructure) ?? [];
+      const seqB = routesB.get(route)?.blocks.map(serializeBlockStructure) ?? [];
+      categoryEdit += levenshteinSequence(seqA, seqB);
+    }
+  } else {
+    const maxCats = Math.max(catsA.length, catsB.length);
+    for (let i = 0; i < maxCats; i += 1) {
+      const seqA = catsA[i]?.blocks.map(serializeBlockStructure) ?? [];
+      const seqB = catsB[i]?.blocks.map(serializeBlockStructure) ?? [];
+      categoryEdit += levenshteinSequence(seqA, seqB);
+    }
+  }
+  const blockEditDistance = homeEdit + categoryEdit;
+
+  const homeInteractionDiff =
+    classifyHomePrimaryInteraction(homeA) !== classifyHomePrimaryInteraction(homeB) ? 1 : 0;
+  const catInteractionA = catsA.map(classifyCategoryPrimaryInteraction).join(",");
+  const catInteractionB = catsB.map(classifyCategoryPrimaryInteraction).join(",");
+  const primaryInteractionDiff =
+    homeInteractionDiff + (catInteractionA !== catInteractionB ? 1 : 0);
+
+  const homeAboveFoldDiff =
+    classifyAboveFoldComposition(homeA) !== classifyAboveFoldComposition(homeB) ? 1 : 0;
+  const catAboveFoldA = catsA.map(classifyAboveFoldComposition).join(",");
+  const catAboveFoldB = catsB.map(classifyAboveFoldComposition).join(",");
+  const aboveFoldDiff = homeAboveFoldDiff + (catAboveFoldA !== catAboveFoldB ? 1 : 0);
+
+  const pagesA = [...(homeA ? [homeA] : []), ...catsA];
+  const pagesB = [...(homeB ? [homeB] : []), ...catsB];
+  const ratioA = computePrimaryMediaSlotRatio(pagesA);
+  const ratioB = computePrimaryMediaSlotRatio(pagesB);
+  const mediaRatioDiff = Number(Math.abs(ratioA - ratioB).toFixed(4));
+
+  const total = Number(
+    (blockEditDistance + primaryInteractionDiff + aboveFoldDiff + mediaRatioDiff).toFixed(4)
+  );
+
+  return {
+    total,
+    blockEditDistance,
+    primaryInteractionDiff,
+    aboveFoldDiff,
+    mediaRatioDiff,
+  };
+}
+
+/** 将区块约束与排布同步回模板蓝图（同时写入 pageConstraints 与内页 sections，使 WP-06 编译器产生真实分化）。 */
+function applyCandidateConstraintsToBlueprint(
+  blueprint: TemplateBlueprint,
+  constraints: ScopedPageConstraint[],
+  options: {
+    homeBlockVariants?: Record<string, BlockPresentation>;
+    categoryBlockVariant?: BlockPresentation;
+    heroVariant?: HeroVariant;
+    heroCarousel?: boolean;
+    catalogFinder?: boolean;
+  }
+): TemplateBlueprint {
+  const next = structuredClone(blueprint);
+  next.pageConstraints = structuredClone(constraints);
+
+  if (options.heroVariant) next.designTokens.heroVariant = options.heroVariant;
+  if (typeof options.heroCarousel === "boolean") {
+    next.designTokens.heroCarousel = options.heroCarousel;
+  }
+  if (typeof options.catalogFinder === "boolean") {
+    next.designTokens.catalogFinder = options.catalogFinder;
+  }
+
+  const nextVariants: Record<string, BlockPresentation> = { ...(next.blockVariants ?? {}) };
+  if (options.homeBlockVariants) {
+    for (const [k, v] of Object.entries(options.homeBlockVariants)) {
+      nextVariants[k] = { ...(nextVariants[k] ?? {}), ...v };
+    }
+  }
+  if (options.categoryBlockVariant) {
+    nextVariants["category-index:ProductShowcaseGridBlock"] = {
+      ...(nextVariants["category-index:ProductShowcaseGridBlock"] ?? {}),
+      ...options.categoryBlockVariant,
+    };
+  }
+  if (Object.keys(nextVariants).length > 0) {
+    next.blockVariants = nextVariants;
+  }
+
+  const nextInner: Record<string, InnerPageLayout> = { ...(next.innerPageLayouts ?? {}) };
+  const hiddenSet = new Set(next.hiddenBlocks ?? []);
+
+  for (const scoped of constraints) {
+    if (scoped.pageType === "home" && scoped.blockOrder?.length) {
+      const homeLayout = next.pageLayouts.find((l) => l.pageType === "home");
+      if (homeLayout) {
+        homeLayout.sections = [...scoped.blockOrder];
+      }
+      for (const c of scoped.constraints) {
+        if (c.rule === "forbidden") {
+          hiddenSet.add(`home:${c.blockType}`);
+        } else {
+          hiddenSet.delete(`home:${c.blockType}`);
+          hiddenSet.delete(c.blockType);
+        }
+      }
+    } else if (scoped.pageType === "category-index" && scoped.blockOrder?.length) {
+      nextInner["category-index"] = {
+        ...(nextInner["category-index"] ?? {}),
+        sections: [...scoped.blockOrder],
+      };
+      for (const c of scoped.constraints) {
+        if (c.rule === "forbidden") {
+          hiddenSet.add(`category-index:${c.blockType}`);
+        } else {
+          hiddenSet.delete(`category-index:${c.blockType}`);
+        }
+      }
+    } else if (scoped.pageType === "product-detail" && scoped.blockOrder?.length) {
+      nextInner["product-detail"] = {
+        ...(nextInner["product-detail"] ?? {}),
+        sections: [...scoped.blockOrder],
+      };
+      for (const c of scoped.constraints) {
+        if (c.rule === "forbidden") {
+          hiddenSet.add(`product-detail:${c.blockType}`);
+        } else {
+          hiddenSet.delete(`product-detail:${c.blockType}`);
+        }
+      }
+    }
+  }
+
+  if (Object.keys(nextInner).length > 0) {
+    next.innerPageLayouts = nextInner;
+  }
+  if (hiddenSet.size > 0) {
+    next.hiddenBlocks = [...hiddenSet];
+  } else {
+    delete next.hiddenBlocks;
+  }
+
+  return next;
+}
+
+/** 针对不同买家采购画像，构造最多 3 个真正异构的结构候选（资料不足时不强凑）。 */
+function generateBuyerTaskCandidates(
+  dossier: EnterpriseDossier,
+  baseBlueprint: TemplateBlueprint,
+  ctx: BuyerTaskContext
+): BuiltStructuralCandidate[] {
+  const candidates: BuiltStructuralCandidate[] = [];
+  const defaultLoc = dossier.defaultLocale;
+  const firstCatSlug = dossier.categories[0]?.slug;
+  const firstProdSlug = dossier.products[0]?.slug;
+
+  const makeEntry = (
+    pageType: string,
+    audience: string,
+    primaryAction: string,
+    entryPoints: string[],
+    constraints: PageBlockConstraint[],
+    extra?: { route?: string; category?: string }
+  ): PageDesignPlanEntry => ({
+    pageType,
+    ...(extra?.route ? { route: extra.route } : {}),
+    ...(extra?.category ? { category: extra.category } : {}),
+    audience,
+    primaryAction,
+    entryPoints,
+    constraints,
+  });
+
+  if (ctx.workflow === "apparel-knitwear") {
+    // 候选 1：系列画册 + 款式筛选 + 打样询盘（显式禁用 ComparisonMatrixBlock）
+    const c1HomeConstraints: PageBlockConstraint[] = [
+      { blockType: "HeroMetricsBlock", rule: "required", position: 0, reason: "呈现季卡主题、面料质感与打样周期" },
+      { blockType: "ProductShowcaseGridBlock", rule: "required", position: 1, reason: "以杂志画册网格优先展示核心成衣系列" },
+      ...(ctx.hasStories ? [{ blockType: "MediaStoryBlock", rule: "optional" as const, reason: "叙述工坊纱线与织造工艺" }] : []),
+      ...(ctx.hasProcessSteps ? [{ blockType: "ProcessTimelineBlock", rule: "optional" as const, reason: "说明选纱、打样到大货的交付节奏" }] : []),
+      { blockType: "ComparisonMatrixBlock", rule: "forbidden", reason: "服装与针织品类以画册视觉和面料手感为主，禁用工业参数对照表" },
+      { blockType: "RfqInquiryFormBlock", rule: "required", reason: "承接面料色卡与打样询盘" },
+    ];
+    const c1CatConstraints: PageBlockConstraint[] = [
+      { blockType: "ProductShowcaseGridBlock", rule: "required", position: 0, reason: "分类页直接进入系列画册与款式筛选" },
+      { blockType: "ComparisonMatrixBlock", rule: "forbidden", reason: "服装与针织分类页显式禁用工业规格对比矩阵" },
+      { blockType: "HeroMetricsBlock", rule: "forbidden", reason: "避免工业指标首屏打断系列画册浏览体验" },
+      { blockType: "RfqInquiryFormBlock", rule: "required", reason: "承接款号询样与定制 MOQ 报价" },
+    ];
+    const c1DetailConstraints: PageBlockConstraint[] = [
+      { blockType: "HeroMetricsBlock", rule: "required", position: 0, reason: "突出成衣主图组与上身细节画廊" },
+      { blockType: "ProductSpecTableBlock", rule: "required", position: 1, reason: "展示面料成分、克重、尺码与起订量" },
+      ...(ctx.hasProcessSteps ? [{ blockType: "ProcessTimelineBlock", rule: "optional" as const, reason: "交代打样周期与放码流程" }] : []),
+      { blockType: "RfqInquiryFormBlock", rule: "required", reason: "承接单款打样与色卡索取" },
+    ];
+    const c1Scoped: ScopedPageConstraint[] = [
+      {
+        pageType: "home",
+        buyerAction: "explore-collection-and-request-sample",
+        blockOrder: [
+          "HeroMetricsBlock",
+          "ProductShowcaseGridBlock",
+          ...(ctx.hasStories ? ["MediaStoryBlock"] : []),
+          ...(ctx.hasProcessSteps ? ["ProcessTimelineBlock"] : []),
+          ...(ctx.hasTestimonials ? ["TestimonialsBlock"] : []),
+          "RfqInquiryFormBlock",
+        ],
+        constraints: c1HomeConstraints,
+      },
+      {
+        pageType: "category-index",
+        buyerAction: "collection-lookbook-style-filter-sample-inquiry",
+        allowHeroHoist: false,
+        blockOrder: ["ProductShowcaseGridBlock", "RfqInquiryFormBlock"],
+        constraints: c1CatConstraints,
+      },
+      {
+        pageType: "product-detail",
+        buyerAction: "gallery-fabric-details-sampling",
+        blockOrder: [
+          "HeroMetricsBlock",
+          "ProductSpecTableBlock",
+          ...(ctx.hasProcessSteps ? ["ProcessTimelineBlock"] : []),
+          ...(ctx.hasFaqs ? ["BuyerFaqAccordionBlock"] : []),
+          "RfqInquiryFormBlock",
+        ],
+        constraints: c1DetailConstraints,
+      },
+    ];
+    const lookbookRatio: BlockPresentation["mediaRatio"] =
+      dossier.products.some((p) => p.mediaAssets.some((m) => m.height > m.width)) ? "3:4" : "4:3";
+    candidates.push({
+      id: "apparel-lookbook-atelier",
+      label: "服装针织 · 系列画册与询样结构",
+      targetArchetypeId: "kinfolk-textile-atelier",
+      blueprint: applyCandidateConstraintsToBlueprint(baseBlueprint, c1Scoped, {
+        homeBlockVariants: {
+          "home:ProductShowcaseGridBlock": { variant: "lookbook-grid", mediaRatio: lookbookRatio },
+        },
+        categoryBlockVariant: { variant: "lookbook-grid", mediaRatio: lookbookRatio },
+        heroCarousel: false,
+        catalogFinder: false,
+      }),
+      pages: [
+        makeEntry("home", "海外独立品牌主理人与买手", "浏览季度系列主题、面料工艺并预约打样", ["系列画册陈列", "面料工坊故事", "打样询盘"], c1HomeConstraints, { route: `/${defaultLoc}` }),
+        makeEntry("category-index", "按品类选款的服装买手", "浏览系列画册、按款式筛选并提交询样", ["系列画册网格", "款式筛选条", "打样询盘表单"], c1CatConstraints, { route: firstCatSlug ? `/${defaultLoc}/categories/${firstCatSlug}` : undefined, category: firstCatSlug }),
+        makeEntry("product-detail", "核对面料与打样条件的采购经理", "查看主图组、面料克重成分与打样交期", ["多角度主图画廊", "面料与起订规格表", "单款打样表单"], c1DetailConstraints, { route: firstProdSlug ? `/${defaultLoc}/products/${firstProdSlug}` : undefined }),
+      ],
+      pageConstraints: c1Scoped,
+      workflowPriorityBonus: 30,
+      rationale: "服装针织类目最契合系列画册浏览与款式询样路径，并显式禁用工业对比矩阵。",
+    });
+
+    // 候选 2：仅在具备亮点或工艺故事时提供“工艺亮点 + 系列画册”结构
+    if (ctx.hasHighlights || ctx.hasStories) {
+      const c2CatConstraints: PageBlockConstraint[] = [
+        { blockType: "HeroMetricsBlock", rule: "required", position: 0, reason: "以系列主题视觉首屏引入本季风格" },
+        { blockType: "ProductShowcaseGridBlock", rule: "required", position: 1, reason: "画册陈列本系列款式" },
+        ...(ctx.hasHighlights ? [{ blockType: "FeatureHighlightsBlock", rule: "required" as const, position: 2, reason: "补充面料支数、起订量与环保认证优势" }] : []),
+        { blockType: "ComparisonMatrixBlock", rule: "forbidden", reason: "服装品类禁用工业参数对比表" },
+        { blockType: "RfqInquiryFormBlock", rule: "required", reason: "引导预约色卡与样衣开发" },
+      ];
+      const c2HomeOrder = [
+        "HeroMetricsBlock",
+        ...(ctx.hasStories ? ["MediaStoryBlock"] : []),
+        ...(ctx.hasHighlights ? ["FeatureHighlightsBlock"] : []),
+        "ProductShowcaseGridBlock",
+        "RfqInquiryFormBlock",
+      ];
+      const c2Scoped: ScopedPageConstraint[] = [
+        {
+          pageType: "home",
+          buyerAction: "craft-story-then-lookbook",
+          blockOrder: c2HomeOrder,
+          constraints: c1HomeConstraints,
+        },
+        {
+          pageType: "category-index",
+          buyerAction: "editorial-hero-lookbook-and-fabric-highlights",
+          blockOrder: [
+            "HeroMetricsBlock",
+            "ProductShowcaseGridBlock",
+            ...(ctx.hasHighlights ? ["FeatureHighlightsBlock"] : []),
+            "RfqInquiryFormBlock",
+          ],
+          constraints: c2CatConstraints,
+        },
+        c1Scoped[2],
+      ];
+      candidates.push({
+        id: "apparel-editorial-craft-led",
+        label: "服装针织 · 面料叙事与工艺亮点结构",
+        targetArchetypeId: "atelier-monolith-showcase",
+        blueprint: applyCandidateConstraintsToBlueprint(baseBlueprint, c2Scoped, {
+          homeBlockVariants: {
+            "home:ProductShowcaseGridBlock": { variant: "lookbook-grid", mediaRatio: lookbookRatio },
+          },
+          categoryBlockVariant: { variant: "lookbook-grid", mediaRatio: lookbookRatio },
+          heroCarousel: false,
+        }),
+        pages: [
+          makeEntry("home", "重视面料溯源与可持续工艺的品牌买手", "先确认工坊面料实力再选款打样", ["工坊工艺叙事", "核心面料优势", "系列画册"], c1HomeConstraints, { route: `/${defaultLoc}` }),
+          makeEntry("category-index", "对比面料工艺与款式的开发经理", "查看系列主题首屏、款式画册与工艺亮点后询样", ["系列主题首屏", "款式画册", "面料工艺亮点"], c2CatConstraints, { route: firstCatSlug ? `/${defaultLoc}/categories/${firstCatSlug}` : undefined, category: firstCatSlug }),
+          makeEntry("product-detail", "核对面料与打样条件的采购经理", "查看主图组、面料克重成分与打样交期", ["多角度主图画廊", "面料与起订规格表", "单款打样表单"], c1DetailConstraints, { route: firstProdSlug ? `/${defaultLoc}/products/${firstProdSlug}` : undefined }),
+        ],
+        pageConstraints: c2Scoped,
+        workflowPriorityBonus: 20,
+        rationale: "以面料工艺叙事先行、分类页附加亮点说明，适合偏重源头工坊故事的服饰品牌。",
+      });
+    }
+
+    // 候选 3：仅在多分类且多款时提供胶囊系列入口结构
+    if (ctx.categoriesCount >= 2 && ctx.productsCount >= 2 && ctx.hasHighlights) {
+      const c3CatConstraints: PageBlockConstraint[] = [
+        { blockType: "FeatureHighlightsBlock", rule: "required", position: 0, reason: "先交代面料认证与小单起订政策" },
+        { blockType: "ProductShowcaseGridBlock", rule: "required", position: 1, reason: "呈现胶囊系列款式画册" },
+        { blockType: "ComparisonMatrixBlock", rule: "forbidden", reason: "服装品类禁用工业参数对比表" },
+        { blockType: "HeroMetricsBlock", rule: "forbidden", reason: "减少首屏折叠，快速直达面料政策与款式" },
+        { blockType: "RfqInquiryFormBlock", rule: "required", reason: "承接定制胶囊系列询样" },
+      ];
+      const c3Scoped: ScopedPageConstraint[] = [
+        {
+          pageType: "home",
+          buyerAction: "capsule-collections-index",
+          blockOrder: [
+            "HeroMetricsBlock",
+            "CategoryMatrixBlock",
+            "ProductShowcaseGridBlock",
+            ...(ctx.hasStories ? ["MediaStoryBlock"] : []),
+            "RfqInquiryFormBlock",
+          ],
+          constraints: [
+            ...c1HomeConstraints,
+            { blockType: "CategoryMatrixBlock", rule: "required", position: 1, reason: "多品类服饰提供胶囊系列分流入口" },
+          ],
+        },
+        {
+          pageType: "category-index",
+          buyerAction: "fabric-policy-then-lookbook",
+          allowHeroHoist: false,
+          blockOrder: ["FeatureHighlightsBlock", "ProductShowcaseGridBlock", "RfqInquiryFormBlock"],
+          constraints: c3CatConstraints,
+        },
+        c1Scoped[2],
+      ];
+      candidates.push({
+        id: "apparel-capsule-collection",
+        label: "服装针织 · 多系列胶囊索引结构",
+        targetArchetypeId: "cleanroom-clinical-studio",
+        blueprint: applyCandidateConstraintsToBlueprint(baseBlueprint, c3Scoped, {
+          homeBlockVariants: {
+            "home:CategoryMatrixBlock": { variant: "editorial-tiles" },
+            "home:ProductShowcaseGridBlock": { variant: "lookbook-grid", mediaRatio: lookbookRatio },
+          },
+          categoryBlockVariant: { variant: "lookbook-grid", mediaRatio: lookbookRatio },
+          heroCarousel: false,
+        }),
+        pages: [
+          makeEntry("home", "多线采购的服饰品牌买手", "按胶囊系列分流进入目标品类并询样", ["胶囊系列索引", "精选成衣画册", "打样询盘"], c3Scoped[0].constraints, { route: `/${defaultLoc}` }),
+          makeEntry("category-index", "关注 MOQ 与交期的贴牌采购", "确认面料与起订亮点后选款询样", ["面料与起订亮点", "系列画册网格", "询样表单"], c3CatConstraints, { route: firstCatSlug ? `/${defaultLoc}/categories/${firstCatSlug}` : undefined, category: firstCatSlug }),
+          makeEntry("product-detail", "核对面料与打样条件的采购经理", "查看主图组、面料克重成分与打样交期", ["多角度主图画廊", "面料与起订规格表", "单款打样表单"], c1DetailConstraints, { route: firstProdSlug ? `/${defaultLoc}/products/${firstProdSlug}` : undefined }),
+        ],
+        pageConstraints: c3Scoped,
+        workflowPriorityBonus: 14,
+        rationale: "通过胶囊系列矩阵承载多分类浏览，分类页突出起订与面料政策。",
+      });
+    }
+  } else if (ctx.workflow === "photo-scarce-optics") {
+    // 缺实拍光学/装备：禁止依赖实拍大图的纯视觉展示与臃肿首屏，突出能力与核验规格选型
+    const c1HomeConstraints: PageBlockConstraint[] = [
+      { blockType: "HeroMetricsBlock", rule: "required", position: 0, reason: "以核心精度指标与选型服务承诺建立信任，不依赖照片墙" },
+      ...(ctx.hasHighlights ? [{ blockType: "FeatureHighlightsBlock", rule: "required" as const, position: 1, reason: "优先展示可提供的光学加工/检测能力与选型服务" }] : []),
+      { blockType: "ProductShowcaseGridBlock", rule: "required", reason: "以紧凑参数行目录呈现有出处的型号规格" },
+      { blockType: "ComparisonMatrixBlock", rule: ctx.comparableSpecProducts >= 2 ? "optional" : "forbidden", reason: "仅在有可比规格数据时展示核验参数对照" },
+      { blockType: "MediaStoryBlock", rule: "forbidden", reason: "实拍图稀缺时禁用依赖大图的视觉故事区" },
+      ...(!ctx.hasRealFactoryPhoto ? [{ blockType: "FactoryProofGalleryBlock", rule: "forbidden" as const, reason: "无已核验车间实拍图时禁用纯图集展示区" }] : []),
+      { blockType: "RfqInquiryFormBlock", rule: "required", reason: "引导工程师提交 FOV/工作距/接口选型需求" },
+    ];
+    const c1CatConstraints: PageBlockConstraint[] = [
+      { blockType: "HeroMetricsBlock", rule: "forbidden", reason: "缺实拍产品分类页禁用臃肿大图首屏，直入选型能力与紧凑目录" },
+      { blockType: "MediaStoryBlock", rule: "forbidden", reason: "缺实拍素材时禁用纯媒体展示区块" },
+      { blockType: "FactoryProofGalleryBlock", rule: "forbidden", reason: "分类页聚焦规格筛选与选型提交，避免无图画廊" },
+      ...(ctx.hasHighlights ? [{ blockType: "FeatureHighlightsBlock", rule: "required" as const, position: 0, reason: "明确该系列可提供的光学精度与定制能力边界" }] : []),
+      { blockType: "ProductShowcaseGridBlock", rule: "required", reason: "紧凑参数目录支持按型号与关键光学参数筛选" },
+      { blockType: "ComparisonMatrixBlock", rule: ctx.hasComparableCategory ? "optional" : "forbidden", reason: "仅在同系列具备可比字段时展示对照表" },
+      { blockType: "RfqInquiryFormBlock", rule: "required", reason: "提交视野、工作距离与靶面选型需求" },
+    ];
+    const c1DetailConstraints: PageBlockConstraint[] = [
+      { blockType: "HeroMetricsBlock", rule: "required", position: 0, reason: "仅展示型号标识与核验核心参数指标" },
+      { blockType: "ProductSpecTableBlock", rule: "required", position: 1, reason: "仅展示带 verifiedSource 的参数表与工程图纸信息" },
+      { blockType: "MediaStoryBlock", rule: "forbidden", reason: "缺实拍时不展示装饰性图文故事" },
+      ...(!ctx.hasRealFactoryPhoto ? [{ blockType: "FactoryProofGalleryBlock", rule: "forbidden" as const, reason: "无已核验实景图时不强行展示图集" }] : []),
+      ...(ctx.hasResources ? [{ blockType: "ResourceDownloadsBlock", rule: "optional" as const, reason: "提供工程图纸与光学规格书下载" }] : []),
+      { blockType: "RfqInquiryFormBlock", rule: "required", reason: "承接光学选型评估与定制打样询盘" },
+    ];
+    const c1Scoped: ScopedPageConstraint[] = [
+      {
+        pageType: "home",
+        buyerAction: "capabilities-and-spec-selection-service",
+        blockOrder: [
+          "HeroMetricsBlock",
+          ...(ctx.hasHighlights ? ["FeatureHighlightsBlock"] : []),
+          "ProductShowcaseGridBlock",
+          ...(ctx.comparableSpecProducts >= 2 ? ["ComparisonMatrixBlock"] : []),
+          ...(ctx.hasProcessSteps ? ["ProcessTimelineBlock"] : []),
+          "RfqInquiryFormBlock",
+        ],
+        constraints: c1HomeConstraints,
+      },
+      {
+        pageType: "category-index",
+        buyerAction: "compact-catalog-spec-filter-inquiry",
+        allowHeroHoist: false,
+        blockOrder: [
+          ...(ctx.hasHighlights ? ["FeatureHighlightsBlock"] : []),
+          "ProductShowcaseGridBlock",
+          ...(ctx.hasComparableCategory ? ["ComparisonMatrixBlock"] : []),
+          "RfqInquiryFormBlock",
+        ],
+        constraints: c1CatConstraints,
+      },
+      {
+        pageType: "product-detail",
+        buyerAction: "sourced-specs-and-drawings",
+        blockOrder: [
+          "HeroMetricsBlock",
+          "ProductSpecTableBlock",
+          ...(ctx.hasResources ? ["ResourceDownloadsBlock"] : []),
+          ...(ctx.hasFaqs ? ["BuyerFaqAccordionBlock"] : []),
+          "RfqInquiryFormBlock",
+        ],
+        constraints: c1DetailConstraints,
+      },
+    ];
+    candidates.push({
+      id: "optics-compact-spec-service",
+      label: "缺实拍光学装备 · 能力边界与紧凑选型结构",
+      targetArchetypeId: "architectural-components-matrix",
+      blueprint: applyCandidateConstraintsToBlueprint(baseBlueprint, c1Scoped, {
+        homeBlockVariants: {
+          "home:ProductShowcaseGridBlock": { variant: "compact-list", mediaRatio: "auto" },
+        },
+        categoryBlockVariant: { variant: "compact-list", mediaRatio: "auto" },
+        heroVariant: "centered",
+        heroCarousel: false,
+      }),
+      pages: [
+        makeEntry("home", "机器视觉与光学系统集成工程师", "先确认光学制造精度与选型服务，再检索核验型号", ["核心精度指标首屏", "制造与检测能力边界", "紧凑规格目录", "选型评估询盘"], c1HomeConstraints, { route: `/${defaultLoc}` }),
+        makeEntry("category-index", "按焦距/视野/接口初筛的光学工程师", "在紧凑目录中筛选核验规格并提交选型需求", ["光学能力边界", "紧凑规格行目录", "选型需求表单"], c1CatConstraints, { route: firstCatSlug ? `/${defaultLoc}/categories/${firstCatSlug}` : undefined, category: firstCatSlug }),
+        makeEntry("product-detail", "复核单品参数与接口兼容性的研发工程师", "核对带出处的光学参数、接口与 FAQ 后发起询盘", ["型号关键指标", "可溯源规格参数表", "选型询盘"], c1DetailConstraints, { route: firstProdSlug ? `/${defaultLoc}/products/${firstProdSlug}` : undefined }),
+      ],
+      pageConstraints: c1Scoped,
+      workflowPriorityBonus: 32,
+      rationale: "实拍图稀缺时禁用臃肿大图首屏与纯图展示，以光学能力边界、紧凑规格行目录与选型服务优先。",
+    });
+
+    // 候选 2：具备工艺或案例数据时，提供“案例实证 + 紧凑目录”结构
+    if (ctx.hasCaseStudies || ctx.hasProcessSteps) {
+      const c2CatConstraints: PageBlockConstraint[] = [
+        { blockType: "HeroMetricsBlock", rule: "forbidden", reason: "缺实拍分类页不使用大图首屏" },
+        { blockType: "MediaStoryBlock", rule: "forbidden", reason: "缺实拍素材时禁用纯媒体展示区块" },
+        { blockType: "FactoryProofGalleryBlock", rule: "forbidden", reason: "无实景照片时禁用图集区块" },
+        { blockType: "ProductShowcaseGridBlock", rule: "required", position: 0, reason: "紧凑目录直列型号与核心指标" },
+        ...(ctx.hasCaseStudies ? [{ blockType: "CaseStudiesBlock", rule: "required" as const, position: 1, reason: "用实测量产案例验证光学精度" }] : []),
+        { blockType: "ComparisonMatrixBlock", rule: "forbidden", reason: "以案例实证替代跨类目参数表" },
+        { blockType: "RfqInquiryFormBlock", rule: "required", reason: "承接定制光学评估询盘" },
+      ];
+      const c2Scoped: ScopedPageConstraint[] = [
+        {
+          pageType: "home",
+          buyerAction: "compact-catalog-and-metrology-cases",
+          blockOrder: [
+            "HeroMetricsBlock",
+            "ProductShowcaseGridBlock",
+            ...(ctx.hasCaseStudies ? ["CaseStudiesBlock"] : []),
+            ...(ctx.hasProcessSteps ? ["ProcessTimelineBlock"] : []),
+            "RfqInquiryFormBlock",
+          ],
+          constraints: c1HomeConstraints,
+        },
+        {
+          pageType: "category-index",
+          buyerAction: "compact-catalog-with-case-proof",
+          allowHeroHoist: false,
+          blockOrder: [
+            "ProductShowcaseGridBlock",
+            ...(ctx.hasCaseStudies ? ["CaseStudiesBlock"] : []),
+            "RfqInquiryFormBlock",
+          ],
+          constraints: c2CatConstraints,
+        },
+        c1Scoped[2],
+      ];
+      candidates.push({
+        id: "optics-case-backed-catalog",
+        label: "缺实拍光学装备 · 紧凑目录与实证案例结构",
+        targetArchetypeId: "cleanroom-clinical-studio",
+        blueprint: applyCandidateConstraintsToBlueprint(baseBlueprint, c2Scoped, {
+          homeBlockVariants: {
+            "home:ProductShowcaseGridBlock": { variant: "compact-list", mediaRatio: "auto" },
+          },
+          categoryBlockVariant: { variant: "compact-list", mediaRatio: "auto" },
+          heroVariant: "split",
+          heroCarousel: false,
+        }),
+        pages: [
+          makeEntry("home", "关注量产检验结果的视觉设备商", "先浏览紧凑型号目录，再核查实测应用案例与检验流程", ["紧凑参数目录", "实测应用案例", "检测工艺轴"], c1HomeConstraints, { route: `/${defaultLoc}` }),
+          makeEntry("category-index", "评估同场景精度表现的工程买家", "在紧凑目录筛选后对照实测案例提交询盘", ["紧凑规格目录", "光学检测案例", "选型询盘"], c2CatConstraints, { route: firstCatSlug ? `/${defaultLoc}/categories/${firstCatSlug}` : undefined, category: firstCatSlug }),
+          makeEntry("product-detail", "复核单品参数与接口兼容性的研发工程师", "核对带出处的光学参数、接口与 FAQ 后发起询盘", ["型号关键指标", "可溯源规格参数表", "选型询盘"], c1DetailConstraints, { route: firstProdSlug ? `/${defaultLoc}/products/${firstProdSlug}` : undefined }),
+        ],
+        pageConstraints: c2Scoped,
+        workflowPriorityBonus: 22,
+        rationale: "以紧凑型号目录直开，并以实测案例弥补实拍照片不足的信任缺口。",
+      });
+    }
+  } else if (ctx.workflow === "sensors-components") {
+    // 传感器 / 零部件：型号搜索、量程/接口筛选 + 可比参数对照表 + 规格书下载
+    const c1HomeConstraints: PageBlockConstraint[] = [
+      { blockType: "HeroMetricsBlock", rule: "required", position: 0, reason: "直呈量程精度与型号检索入口" },
+      ...(ctx.comparableSpecProducts >= 2 ? [{ blockType: "ComparisonMatrixBlock", rule: "required" as const, position: 1, reason: "首屏下方直接给出型号规格对照选型表" }] : []),
+      { blockType: "ProductShowcaseGridBlock", rule: "required", reason: "支持按型号、量程与接口快速检索的紧凑目录" },
+      ...(ctx.hasResources ? [{ blockType: "ResourceDownloadsBlock", rule: "optional" as const, reason: "提供选型手册与安装尺寸 PDF 下载" }] : []),
+      { blockType: "RfqInquiryFormBlock", rule: "required", reason: "核对选型代码与批量报价" },
+    ];
+    const c1CatConstraints: PageBlockConstraint[] = [
+      { blockType: "HeroMetricsBlock", rule: "forbidden", reason: "传感器与零部件分类页直接呈现筛选与对照表，减少滚动层级" },
+      ...(ctx.hasComparableCategory ? [{ blockType: "ComparisonMatrixBlock", rule: "optional" as const, position: 0, reason: "同系列存在至少 2 款可比型号时优先按量程、精度与接口横向对照" }] : []),
+      { blockType: "ProductShowcaseGridBlock", rule: "required", reason: "按量程、信号与接口筛选适用型号" },
+      ...(ctx.hasResources ? [{ blockType: "ResourceDownloadsBlock", rule: "optional" as const, reason: "分类页直达手册与选型表下载" }] : []),
+      { blockType: "RfqInquiryFormBlock", rule: "required", reason: "提交选型代码核对与报价请求" },
+    ];
+    const c1DetailConstraints: PageBlockConstraint[] = [
+      { blockType: "HeroMetricsBlock", rule: "required", position: 0, reason: "突出型号代码与关键精度/量程指标" },
+      { blockType: "ProductSpecTableBlock", rule: "required", position: 1, reason: "完整展示关键参数、过程接口与安装尺寸" },
+      ...(ctx.hasResources ? [{ blockType: "ResourceDownloadsBlock", rule: "required" as const, position: 2, reason: "提供完整规格书与尺寸图纸下载" }] : []),
+      { blockType: "RfqInquiryFormBlock", rule: "required", reason: "带型号与量程上下文发起技术询盘" },
+    ];
+    const c1Scoped: ScopedPageConstraint[] = [
+      {
+        pageType: "home",
+        buyerAction: "model-search-and-spec-filtering",
+        blockOrder: [
+          "HeroMetricsBlock",
+          ...(ctx.comparableSpecProducts >= 2 ? ["ComparisonMatrixBlock"] : []),
+          "ProductShowcaseGridBlock",
+          ...(ctx.hasResources ? ["ResourceDownloadsBlock"] : []),
+          ...(ctx.hasRealFactoryPhoto ? ["FactoryProofGalleryBlock"] : []),
+          ...(ctx.hasProcessSteps ? ["ProcessTimelineBlock"] : []),
+          "RfqInquiryFormBlock",
+        ],
+        constraints: c1HomeConstraints,
+      },
+      {
+        pageType: "category-index",
+        buyerAction: "range-interface-filtering-and-comparison",
+        allowHeroHoist: false,
+        blockOrder: [
+          ...(ctx.hasComparableCategory ? ["ComparisonMatrixBlock"] : []),
+          "ProductShowcaseGridBlock",
+          ...(ctx.hasResources ? ["ResourceDownloadsBlock"] : []),
+          "RfqInquiryFormBlock",
+        ],
+        constraints: c1CatConstraints,
+      },
+      {
+        pageType: "product-detail",
+        buyerAction: "key-specs-mounting-dimensions-datasheet",
+        blockOrder: [
+          "HeroMetricsBlock",
+          "ProductSpecTableBlock",
+          ...(ctx.hasResources ? ["ResourceDownloadsBlock"] : []),
+          ...(ctx.hasRealFactoryPhoto ? ["FactoryProofGalleryBlock"] : []),
+          ...(ctx.hasFaqs ? ["BuyerFaqAccordionBlock"] : []),
+          "RfqInquiryFormBlock",
+        ],
+        constraints: c1DetailConstraints,
+      },
+    ];
+    candidates.push({
+      id: "components-spec-selector",
+      label: "传感器与零部件 · 型号检索与参数对照结构",
+      targetArchetypeId: "architectural-components-matrix",
+      blueprint: applyCandidateConstraintsToBlueprint(baseBlueprint, c1Scoped, {
+        homeBlockVariants: {
+          "home:ProductShowcaseGridBlock": { variant: "compact-list" },
+        },
+        categoryBlockVariant: { variant: "compact-list" },
+        heroCarousel: false,
+        catalogFinder: true,
+      }),
+      pages: [
+        makeEntry("home", "自控仪表与硬件选型工程师", "检索型号、按量程/接口筛选并核对可比参数", ["型号参数对照矩阵", "紧凑型号目录", "规格书下载", "选型询盘"], c1HomeConstraints, { route: `/${defaultLoc}` }),
+        makeEntry("category-index", "对比具体量程与输出信号的采购工程师", "按量程与接口筛选并横向对照同系列型号", ["可比型号参数表", "紧凑筛选目录", "选型手册下载"], c1CatConstraints, { route: firstCatSlug ? `/${defaultLoc}/categories/${firstCatSlug}` : undefined, category: firstCatSlug }),
+        makeEntry("product-detail", "确认安装尺寸与认证代码的研发/EPC 工程师", "核对关键参数、安装尺寸并下载规格书", ["型号指标首屏", "核验参数与安装尺寸表", "PDF 规格书下载", "带型号询盘"], c1DetailConstraints, { route: firstProdSlug ? `/${defaultLoc}/products/${firstProdSlug}` : undefined }),
+      ],
+      pageConstraints: c1Scoped,
+      workflowPriorityBonus: 30,
+      rationale: "传感器与零部件采购以型号检索、量程接口对比与规格书下载为核心效率路径。",
+    });
+
+    // 候选 2：具备工况案例或优势亮点时，提供场景引导型结构
+    if (ctx.hasCaseStudies || ctx.hasHighlights) {
+      const c2CatConstraints: PageBlockConstraint[] = [
+        { blockType: "HeroMetricsBlock", rule: "required", position: 0, reason: "交代系列工况覆盖与选型边界" },
+        { blockType: "ProductShowcaseGridBlock", rule: "required", position: 1, reason: "展示系列型号与接口标签" },
+        ...(ctx.hasComparableCategory ? [{ blockType: "ComparisonMatrixBlock", rule: "optional" as const, reason: "对照关键量程与精度" }] : []),
+        ...(ctx.hasCaseStudies ? [{ blockType: "CaseStudiesBlock", rule: "optional" as const, reason: "以行业现场工况佐证可靠性" }] : []),
+        { blockType: "RfqInquiryFormBlock", rule: "required", reason: "提交工况参数获取选型建议" },
+      ];
+      const c2Scoped: ScopedPageConstraint[] = [
+        {
+          pageType: "home",
+          buyerAction: "category-and-application-guided-selection",
+          blockOrder: [
+            "HeroMetricsBlock",
+            "CategoryMatrixBlock",
+            ...(ctx.hasCaseStudies ? ["CaseStudiesBlock"] : []),
+            "ProductShowcaseGridBlock",
+            ...(ctx.comparableSpecProducts >= 2 ? ["ComparisonMatrixBlock"] : []),
+            "RfqInquiryFormBlock",
+          ],
+          constraints: c1HomeConstraints,
+        },
+        {
+          pageType: "category-index",
+          buyerAction: "hero-catalog-cases-comparison",
+          blockOrder: [
+            "HeroMetricsBlock",
+            "ProductShowcaseGridBlock",
+            ...(ctx.hasComparableCategory ? ["ComparisonMatrixBlock"] : []),
+            ...(ctx.hasCaseStudies ? ["CaseStudiesBlock"] : []),
+            "RfqInquiryFormBlock",
+          ],
+          constraints: c2CatConstraints,
+        },
+        c1Scoped[2],
+      ];
+      candidates.push({
+        id: "components-application-guided",
+        label: "传感器与零部件 · 分类工况引导结构",
+        targetArchetypeId: "swiss-technical-monograph",
+        blueprint: applyCandidateConstraintsToBlueprint(baseBlueprint, c2Scoped, {
+          categoryBlockVariant: { variant: "spec-cards" },
+          catalogFinder: true,
+        }),
+        pages: [
+          makeEntry("home", "跨行业采购与项目总包工程师", "按品类与现场工况切入并对比适用型号", ["系列入口矩阵", "行业工况案例", "规格对照表"], c1HomeConstraints, { route: `/${defaultLoc}` }),
+          makeEntry("category-index", "评估工况适配性的系统工程师", "阅读系列工况概述后浏览型号并核对现场案例", ["系列工况首屏", "型号规格卡片", "应用实证案例"], c2CatConstraints, { route: firstCatSlug ? `/${defaultLoc}/categories/${firstCatSlug}` : undefined, category: firstCatSlug }),
+          makeEntry("product-detail", "确认安装尺寸与认证代码的研发/EPC 工程师", "核对关键参数、安装尺寸并下载规格书", ["型号指标首屏", "核验参数与安装尺寸表", "PDF 规格书下载", "带型号询盘"], c1DetailConstraints, { route: firstProdSlug ? `/${defaultLoc}/products/${firstProdSlug}` : undefined }),
+        ],
+        pageConstraints: c2Scoped,
+        workflowPriorityBonus: 20,
+        rationale: "以品类与现场工况案例引导选型，适合产品跨多个终端行业的仪表与零部件企业。",
+      });
+    }
+  } else {
+    // 工业机器人 / 自动化与重工装备：应用入口首页 -> 选工况+看系列+对比核验参数分类页 -> 应用边界/工作范围/规格详情页
+    const c1HomeConstraints: PageBlockConstraint[] = [
+      { blockType: "HeroMetricsBlock", rule: "required", position: 0, reason: "呈现典型自动化产线主视觉与核心精度/节拍指标" },
+      ...(ctx.hasCaseStudies ? [{ blockType: "CaseStudiesBlock", rule: "required" as const, position: 1, reason: "按实际工业应用与产线工况引导买家进入解决方案" }] : []),
+      { blockType: "ProductShowcaseGridBlock", rule: "required", reason: "展示核验装备系列及关键负载/臂展/工况标签" },
+      ...(ctx.comparableSpecProducts >= 2 ? [{ blockType: "ComparisonMatrixBlock", rule: "optional" as const, reason: "横向对照核心机型负载、工作范围与重复精度" }] : []),
+      ...(ctx.hasRealFactoryPhoto ? [{ blockType: "FactoryProofGalleryBlock", rule: "optional" as const, reason: "展示标定车间、烤机与检测能力" }] : []),
+      { blockType: "RfqInquiryFormBlock", rule: "required", reason: "承接节拍仿真、臂展校核与工作站方案询盘" },
+    ];
+    const c1CatConstraints: PageBlockConstraint[] = [
+      { blockType: "HeroMetricsBlock", rule: "required", position: 0, reason: "明确当前系列的工况边界、负载与作业范围" },
+      ...(ctx.hasCaseStudies ? [{ blockType: "CaseStudiesBlock", rule: "required" as const, position: 1, reason: "先按产线工况案例匹配适用解决方案" }] : []),
+      { blockType: "ProductShowcaseGridBlock", rule: "required", reason: "展示该系列核验机型与核心参数速览" },
+      ...(ctx.hasComparableCategory ? [{ blockType: "ComparisonMatrixBlock", rule: "optional" as const, reason: "同系列存在至少 2 款可比型号时对比核验负载、臂展与重复定位精度" }] : []),
+      ...(ctx.hasResources ? [{ blockType: "ResourceDownloadsBlock", rule: "optional" as const, reason: "提供选型手册与安全集成文档下载" }] : []),
+      { blockType: "RfqInquiryFormBlock", rule: "required", reason: "提交工件重量、节拍与产线布局需求" },
+    ];
+    const c1DetailConstraints: PageBlockConstraint[] = [
+      { blockType: "HeroMetricsBlock", rule: "required", position: 0, reason: "突出负载、工作范围（Work Envelope）与重复定位精度" },
+      { blockType: "ProductSpecTableBlock", rule: "required", position: 1, reason: "展示完整应用边界、核验参数表与关联型号" },
+      ...(ctx.hasCaseStudies ? [{ blockType: "CaseStudiesBlock", rule: "optional" as const, reason: "佐证同系列在实际产线中的节拍与良率表现" }] : []),
+      ...(ctx.hasRealFactoryPhoto ? [{ blockType: "FactoryProofGalleryBlock", rule: "optional" as const, reason: "展示出厂标定与 72 小时烤机实证" }] : []),
+      { blockType: "RfqInquiryFormBlock", rule: "required", reason: "承接单机/工作站节拍校核与工程报价" },
+    ];
+    const c1Scoped: ScopedPageConstraint[] = [
+      {
+        pageType: "home",
+        buyerAction: "application-led-solution-entry",
+        blockOrder: [
+          "HeroMetricsBlock",
+          ...(ctx.hasCaseStudies ? ["CaseStudiesBlock"] : []),
+          "ProductShowcaseGridBlock",
+          ...(ctx.comparableSpecProducts >= 2 ? ["ComparisonMatrixBlock"] : []),
+          ...(ctx.hasRealFactoryPhoto ? ["FactoryProofGalleryBlock"] : []),
+          ...(ctx.hasProcessSteps ? ["ProcessTimelineBlock"] : []),
+          ...(ctx.hasResources ? ["ResourceDownloadsBlock"] : []),
+          "RfqInquiryFormBlock",
+        ],
+        constraints: c1HomeConstraints,
+      },
+      {
+        pageType: "category-index",
+        buyerAction: "condition-selection-series-and-verified-spec-comparison",
+        blockOrder: [
+          "HeroMetricsBlock",
+          ...(ctx.hasCaseStudies ? ["CaseStudiesBlock"] : []),
+          "ProductShowcaseGridBlock",
+          ...(ctx.hasComparableCategory ? ["ComparisonMatrixBlock"] : []),
+          ...(ctx.hasResources ? ["ResourceDownloadsBlock"] : []),
+          "RfqInquiryFormBlock",
+        ],
+        constraints: c1CatConstraints,
+      },
+      {
+        pageType: "product-detail",
+        buyerAction: "application-boundaries-work-envelope-specs",
+        blockOrder: [
+          "HeroMetricsBlock",
+          "ProductSpecTableBlock",
+          ...(ctx.hasCaseStudies ? ["CaseStudiesBlock"] : []),
+          ...(ctx.hasRealFactoryPhoto ? ["FactoryProofGalleryBlock"] : []),
+          ...(ctx.hasFaqs ? ["BuyerFaqAccordionBlock"] : []),
+          "RfqInquiryFormBlock",
+        ],
+        constraints: c1DetailConstraints,
+      },
+    ];
+    candidates.push({
+      id: "robotics-application-led",
+      label: "工业机器人与装备 · 应用工况引导与参数对照结构",
+      targetArchetypeId: "obsidian-hardware-showcase",
+      blueprint: applyCandidateConstraintsToBlueprint(baseBlueprint, c1Scoped, {
+        homeBlockVariants: {
+          "home:ProductShowcaseGridBlock": { variant: "spec-cards", mediaRatio: "4:3" },
+        },
+        categoryBlockVariant: { variant: "spec-cards", mediaRatio: "4:3" },
+      }),
+      pages: [
+        makeEntry("home", "自动化集成商与制造工厂产线工程师", "按典型工业应用切入解决方案，再进入适用机型系列", ["应用工况首屏", "产线交付案例", "核心机型矩阵", "工程方案询盘"], c1HomeConstraints, { route: `/${defaultLoc}` }),
+        makeEntry("category-index", "评估工况适配与参数边界的集成工程师", "先选定适用工况案例，再对比同系列核验负载与臂展参数", ["工况边界首屏", "标杆产线案例", "适用系列目录", "核验参数对照表"], c1CatConstraints, { route: firstCatSlug ? `/${defaultLoc}/categories/${firstCatSlug}` : undefined, category: firstCatSlug }),
+        makeEntry("product-detail", "复核工作范围与集成接口的自动化工程师", "核查应用边界、工作范围与核验技术规格后索取仿真报价", ["负载/臂展/精度指标首屏", "应用边界与规格参数表", "关联案例与标定实证", "工程报价表单"], c1DetailConstraints, { route: firstProdSlug ? `/${defaultLoc}/products/${firstProdSlug}` : undefined }),
+      ],
+      pageConstraints: c1Scoped,
+      workflowPriorityBonus: 30,
+      rationale: "工业机器人与装备买家优先按产线工况进入解决方案，在分类页完成场景匹配与核验参数对照。",
+    });
+
+    // 候选 2：具备可比规格或多产品时，提供参数目录直达结构
+    if (ctx.productsCount >= 2 || ctx.comparableSpecProducts >= 2) {
+      const c2CatConstraints: PageBlockConstraint[] = [
+        { blockType: "HeroMetricsBlock", rule: "forbidden", reason: "分类页跳过装饰首屏，直接进入紧凑型号清单与参数对照" },
+        { blockType: "ProductShowcaseGridBlock", rule: "required", position: 0, reason: "紧凑展示全系机型与参数速览" },
+        ...(ctx.hasComparableCategory ? [{ blockType: "ComparisonMatrixBlock", rule: "optional" as const, position: 1, reason: "同系列存在可比型号时立即进行多型号横向参数对比" }] : []),
+        ...(ctx.hasHighlights ? [{ blockType: "FeatureHighlightsBlock", rule: "optional" as const, reason: "补充防护等级与安全架构优势" }] : []),
+        { blockType: "RfqInquiryFormBlock", rule: "required", reason: "发起机型选型报价" },
+      ];
+      const c2Scoped: ScopedPageConstraint[] = [
+        {
+          pageType: "home",
+          buyerAction: "spec-matrix-direct-catalog",
+          blockOrder: [
+            "HeroMetricsBlock",
+            "ProductShowcaseGridBlock",
+            ...(ctx.comparableSpecProducts >= 2 ? ["ComparisonMatrixBlock"] : []),
+            ...(ctx.hasRealFactoryPhoto ? ["FactoryProofGalleryBlock"] : []),
+            ...(ctx.hasCaseStudies ? ["CaseStudiesBlock"] : []),
+            "RfqInquiryFormBlock",
+          ],
+          constraints: c1HomeConstraints,
+        },
+        {
+          pageType: "category-index",
+          buyerAction: "compact-series-and-comparison-direct",
+          allowHeroHoist: false,
+          blockOrder: [
+            "ProductShowcaseGridBlock",
+            ...(ctx.hasComparableCategory ? ["ComparisonMatrixBlock"] : []),
+            ...(ctx.hasHighlights ? ["FeatureHighlightsBlock"] : []),
+            "RfqInquiryFormBlock",
+          ],
+          constraints: c2CatConstraints,
+        },
+        c1Scoped[2],
+      ];
+      candidates.push({
+        id: "robotics-catalog-matrix-direct",
+        label: "工业装备 · 规格行目录与参数矩阵直达结构",
+        targetArchetypeId: "swiss-technical-monograph",
+        blueprint: applyCandidateConstraintsToBlueprint(baseBlueprint, c2Scoped, {
+          homeBlockVariants: {
+            "home:ProductShowcaseGridBlock": { variant: "compact-list", mediaRatio: "4:3" },
+          },
+          categoryBlockVariant: { variant: "compact-list", mediaRatio: "4:3" },
+        }),
+        pages: [
+          makeEntry("home", "已有明确选型参数目标的工业采购工程师", "直达型号规格行目录与参数对照表完成快速选型", ["工业参数首屏", "规格行目录", "型号对照矩阵"], c1HomeConstraints, { route: `/${defaultLoc}` }),
+          makeEntry("category-index", "横向比对具体型号参数的工程师", "跳过首屏直接对比系列型号参数与安全特性", ["紧凑机型目录", "核验参数对照表", "技术亮点"], c2CatConstraints, { route: firstCatSlug ? `/${defaultLoc}/categories/${firstCatSlug}` : undefined, category: firstCatSlug }),
+          makeEntry("product-detail", "复核工作范围与集成接口的自动化工程师", "核查应用边界、工作范围与核验技术规格后索取仿真报价", ["负载/臂展/精度指标首屏", "应用边界与规格参数表", "工程报价表单"], c1DetailConstraints, { route: firstProdSlug ? `/${defaultLoc}/products/${firstProdSlug}` : undefined }),
+        ],
+        pageConstraints: c2Scoped,
+        workflowPriorityBonus: 22,
+        rationale: "以紧凑规格行和对比矩阵缩短工程师查找路径，适合标准型录采购习惯。",
+      });
+    }
+
+    // 候选 3：仅在具备多分类 + 亮点/文档/案例丰富资产时提供第 3 个混合结构（绝不强凑）
+    if (ctx.categoriesCount >= 2 && ctx.productsCount >= 2 && (ctx.hasResources || ctx.hasHighlights) && ctx.hasCaseStudies) {
+      const c3CatConstraints: PageBlockConstraint[] = [
+        ...(ctx.hasHighlights ? [{ blockType: "FeatureHighlightsBlock", rule: "required" as const, position: 0, reason: "前置安全架构与防护能力亮点" }] : []),
+        { blockType: "ProductShowcaseGridBlock", rule: "required", reason: "展示当前系列核验机型" },
+        ...(ctx.hasResources ? [{ blockType: "ResourceDownloadsBlock", rule: "required" as const, reason: "直接提供工程手册与安全指南下载" }] : []),
+        ...(ctx.hasComparableCategory ? [{ blockType: "ComparisonMatrixBlock", rule: "optional" as const, reason: "补充可比规格对照" }] : []),
+        { blockType: "HeroMetricsBlock", rule: "forbidden", reason: "分类页由技术能力亮点开篇，突出工程查验效率" },
+        { blockType: "RfqInquiryFormBlock", rule: "required", reason: "承接技术方案询盘" },
+      ];
+      const c3Scoped: ScopedPageConstraint[] = [
+        {
+          pageType: "home",
+          buyerAction: "category-directory-and-engineering-downloads",
+          blockOrder: [
+            "HeroMetricsBlock",
+            "CategoryMatrixBlock",
+            ...(ctx.hasHighlights ? ["FeatureHighlightsBlock"] : []),
+            "ProductShowcaseGridBlock",
+            ...(ctx.hasResources ? ["ResourceDownloadsBlock"] : []),
+            "RfqInquiryFormBlock",
+          ],
+          constraints: c1HomeConstraints,
+        },
+        {
+          pageType: "category-index",
+          buyerAction: "highlights-catalog-and-downloads",
+          allowHeroHoist: false,
+          blockOrder: [
+            ...(ctx.hasHighlights ? ["FeatureHighlightsBlock"] : []),
+            "ProductShowcaseGridBlock",
+            ...(ctx.hasResources ? ["ResourceDownloadsBlock"] : []),
+            ...(ctx.hasComparableCategory ? ["ComparisonMatrixBlock"] : []),
+            "RfqInquiryFormBlock",
+          ],
+          constraints: c3CatConstraints,
+        },
+        c1Scoped[2],
+      ];
+      candidates.push({
+        id: "engineering-proof-hybrid",
+        label: "工业装备 · 系列分流与工程文档查验结构",
+        targetArchetypeId: "atelier-monolith-showcase",
+        blueprint: applyCandidateConstraintsToBlueprint(baseBlueprint, c3Scoped, {
+          categoryBlockVariant: { variant: "spec-cards", mediaRatio: "4:3" },
+        }),
+        pages: [
+          makeEntry("home", "多产线集中采购的制造集团技术团队", "按产线系列分流并集中查验技术手册与资质", ["产品系列矩阵", "技术能力亮点", "文档下载中心"], c1HomeConstraints, { route: `/${defaultLoc}` }),
+          makeEntry("category-index", "重视安全合规与工程文档的审厂团队", "先确认安全/防护亮点与手册下载再进入机型比对", ["技术能力亮点", "系列产品目录", "工程手册下载"], c3CatConstraints, { route: firstCatSlug ? `/${defaultLoc}/categories/${firstCatSlug}` : undefined, category: firstCatSlug }),
+          makeEntry("product-detail", "复核工作范围与集成接口的自动化工程师", "核查应用边界、工作范围与核验技术规格后索取仿真报价", ["负载/臂展/精度指标首屏", "应用边界与规格参数表", "工程报价表单"], c1DetailConstraints, { route: firstProdSlug ? `/${defaultLoc}/products/${firstProdSlug}` : undefined }),
+        ],
+        pageConstraints: c3Scoped,
+        workflowPriorityBonus: 16,
+        rationale: "适合同时具备多品类、工程手册与技术亮点的工业装备站，强调合规与文档查验。",
+      });
+    }
+  }
+
+  return candidates.slice(0, 3);
+}
+
+/** 诊断两份不同结构蓝图试编译后结构距离为 0 时是由哪条编译或数据规则导致的收敛。 */
+function diagnoseCompilerConvergence(
+  candA: BuiltStructuralCandidate,
+  candB: BuiltStructuralCandidate,
+  siteA: CompiledTenantSite,
+  ctx: BuyerTaskContext
+): string {
+  const reasons: string[] = [];
+  const defaultLoc = siteA.defaultLocale;
+  const cats = siteA.pages.filter(
+    (p) => p.locale === defaultLoc && p.pageType === "category-index"
+  );
+  if (cats.length === 0) {
+    reasons.push("档案缺少分类导致 category-index 未编译");
+  }
+  if (!ctx.hasComparableCategory) {
+    reasons.push("compile/pages/category.ts 因同分类可比规格产品不足 2 款跳过 ComparisonMatrixBlock");
+  }
+  if (!ctx.hasCaseStudies && !ctx.hasResources && !ctx.hasHighlights) {
+    reasons.push("档案缺少案例/文档/亮点资产，可选差异区块因无数据未渲染");
+  }
+  if (reasons.length === 0) {
+    reasons.push("compile/layout.ts 页面区块排布或首屏硬规则将两套蓝图收敛为相同渲染序列");
+  }
+  return `候选「${candA.id}」与「${candB.id}」蓝图约束不同但试编译结构距离为 0：${reasons.join("；")}`;
+}
+
+/** 根据候选择优结果与改版标记计算确定性 variation_index（保留 rankArchetypes 的首推细分行业原型，避免误劫持）。 */
+export function resolveDeterministicVariationIndex(
+  dossier: EnterpriseDossier,
+  options?: {
+    mediaProfile?: MediaProfile;
+    designBrief?: string;
+    targetArchetypeId?: string;
+    candidateRank?: number;
+    redesign?: boolean;
+    previousVariationIndex?: number;
+  }
+): number {
+  const signals = extractSignals({
+    dossier,
+    mediaProfile: options?.mediaProfile,
+    design_brief: options?.designBrief,
+    variation_index: options?.previousVariationIndex ?? 0,
+  });
+  const rankedAll = rankArchetypes(signals, options?.designBrief);
+  const briefExplicitlyEditorialTextile = /kinfolk|lookbook|textile|服饰|针织|时尚|画册/i.test(
+    options?.designBrief ?? ""
+  );
+  const rotationPool =
+    isHeavyIndustrialMachinery(signals) && !briefExplicitlyEditorialTextile
+      ? rankedAll.filter((a) => a.id !== "kinfolk-textile-atelier")
+      : rankedAll;
+  const effectivePool = rotationPool.length > 0 ? rotationPool : rankedAll;
+  const poolSize = Math.max(1, effectivePool.length);
+
+  if (options?.redesign) {
+    return ((options.previousVariationIndex ?? 0) + 1) % poolSize;
+  }
+  if (typeof options?.candidateRank === "number" && options.candidateRank > 0) {
+    if (options.targetArchetypeId) {
+      const idx = effectivePool.findIndex((a) => a.id === options.targetArchetypeId);
+      if (idx >= 0) return idx;
+    }
+    return options.candidateRank % poolSize;
+  }
+  return 0;
+}
+
+/**
+ * 采购路径结构候选生成器与内存试编译择优器（WP-07）：
+ * - 按产品数量、可比字段、实拍素材质量与买家任务最多生成 3 个结构候选（资料不足时不强凑）；
+ * - 通过 `SiteGeneratorEngine.compileSiteManifest` 内存试编译并计算两两 `computeStructuralDistance`；
+ * - 若蓝图不同但试编译产物结构距离为 0，在 `compiler_convergence_notes` 记录收敛原因；
+ * - 确定性选出最优候选并产出通过 `PageDesignPlanSchema` 校验的 `page-design-plan.json`，保证重建稳定复现。
+ */
+export function selectStructuralCandidate(
+  dossier: EnterpriseDossier,
+  baseBlueprint: TemplateBlueprint,
+  options: SelectStructuralCandidateOptions = {}
+): StructuralCandidateSelectionResult {
+  const ctx = analyzeBuyerTaskContext(dossier, options.mediaProfile);
+  const rawCandidates = generateBuyerTaskCandidates(dossier, baseBlueprint, ctx);
+  const generator = new SiteGeneratorEngine();
+
+  const compiledEntries = rawCandidates.map((candidate) => {
+    const bp = structuredClone(candidate.blueprint);
+    if (options.overrides?.primaryColor) {
+      bp.designTokens.primaryColor = options.overrides.primaryColor;
+    }
+    if (options.overrides?.accentColor) {
+      bp.designTokens.accentColor = options.overrides.accentColor;
+    }
+    const compiled = generator.compileSiteManifest(structuredClone(dossier), bp);
+    const structureIssues = siteStructureIssues(compiled);
+    const defaultPages = compiled.pages.filter((p) => p.locale === compiled.defaultLocale);
+    const diagnosticsCount = defaultPages.reduce(
+      (sum, page) => sum + (page.planDiagnostics?.length ?? 0),
+      0
+    );
+    const categoryPages = defaultPages.filter((p) => p.pageType === "category-index");
+    const apparelNoComparisonBonus =
+      ctx.workflow === "apparel-knitwear" &&
+      categoryPages.every((p) => !p.blocks.some((b) => b.blockType === "ComparisonMatrixBlock"))
+        ? 15
+        : 0;
+    const opticsCompactBonus =
+      ctx.workflow === "photo-scarce-optics" &&
+      categoryPages.every(
+        (p) =>
+          !p.blocks.some((b) => b.blockType === "HeroMetricsBlock" || b.blockType === "MediaStoryBlock")
+      )
+        ? 15
+        : 0;
+    const distinctBlockTypes = new Set(
+      defaultPages
+        .filter((p) => p.pageType === "home" || p.pageType === "category-index")
+        .flatMap((p) => p.blocks.map((b) => b.blockType))
+    ).size;
+
+    const score =
+      candidate.workflowPriorityBonus +
+      apparelNoComparisonBonus +
+      opticsCompactBonus +
+      Math.min(12, distinctBlockTypes * 2) -
+      structureIssues.length * 40 -
+      diagnosticsCount * 4;
+
+    return {
+      candidate,
+      blueprint: bp,
+      compiled,
+      score,
+      structureIssuesCount: structureIssues.length,
+    };
+  });
+
+  const pairwiseDistances: StructuralCandidateSelectionResult["pairwiseDistances"] = [];
+  const distanceLookup = new Map<string, StructuralDistanceBreakdown>();
+  const convergenceNotes: string[] = [];
+
+  for (let i = 0; i < compiledEntries.length; i += 1) {
+    for (let j = i + 1; j < compiledEntries.length; j += 1) {
+      const a = compiledEntries[i];
+      const b = compiledEntries[j];
+      const dist = computeStructuralDistance(a.compiled, b.compiled);
+      pairwiseDistances.push({ a: a.candidate.id, b: b.candidate.id, distance: dist });
+      distanceLookup.set(`${a.candidate.id}::${b.candidate.id}`, dist);
+      distanceLookup.set(`${b.candidate.id}::${a.candidate.id}`, dist);
+
+      const blueprintDiffers =
+        JSON.stringify(a.candidate.pageConstraints) !== JSON.stringify(b.candidate.pageConstraints);
+      if (blueprintDiffers && dist.total === 0) {
+        convergenceNotes.push(diagnoseCompilerConvergence(a.candidate, b.candidate, a.compiled, ctx));
+      }
+    }
+  }
+
+  // 按确定性规则选出最优候选：非改版重建时优先复现 previousCandidateId；改版时切换到结构距离 > 0 的次优候选
+  const sortedByScore = [...compiledEntries].sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    return a.candidate.id.localeCompare(b.candidate.id);
+  });
+
+  let selected = sortedByScore[0];
+  let selectionReason = `${selected.candidate.rationale}（试编译契合度 ${selected.score} 分，结构硬规则冲突 ${selected.structureIssuesCount} 项）`;
+
+  if (options.previousCandidateId) {
+    const previousEntry = compiledEntries.find(
+      (entry) => entry.candidate.id === options.previousCandidateId
+    );
+    if (previousEntry && !options.redesign) {
+      selected = previousEntry;
+      selectionReason = `沿用上次选定结构候选「${previousEntry.candidate.id}」以保持重建稳定复现（${previousEntry.candidate.rationale}）`;
+    } else if (previousEntry && options.redesign) {
+      const distinctAlternative = sortedByScore.find((entry) => {
+        if (entry.candidate.id === previousEntry.candidate.id) return false;
+        const d = distanceLookup.get(`${entry.candidate.id}::${previousEntry.candidate.id}`);
+        return (d?.total ?? 0) > 0;
+      });
+      if (distinctAlternative) {
+        selected = distinctAlternative;
+        const d = distanceLookup.get(`${selected.candidate.id}::${previousEntry.candidate.id}`);
+        selectionReason = `响应改版请求，从「${previousEntry.candidate.id}」切换至结构距离 ${d?.total ?? 0} 的候选「${selected.candidate.id}」`;
+      }
+    }
+  }
+
+  const rejectedCandidates: StructuralCandidateSummary[] = compiledEntries
+    .filter((entry) => entry.candidate.id !== selected.candidate.id)
+    .map((entry) => {
+      const dist = distanceLookup.get(`${selected.candidate.id}::${entry.candidate.id}`);
+      const distanceVal = dist?.total ?? 0;
+      const reason =
+        distanceVal === 0
+          ? `与入选方案「${selected.candidate.id}」试编译结构距离为 0（等效结构），未予采用`
+          : `买家任务契合度 ${entry.score} 分低于入选方案 ${selected.score} 分（${entry.candidate.rationale}）`;
+      return {
+        id: entry.candidate.id,
+        label: entry.candidate.label,
+        structural_distance: distanceVal,
+        reason,
+      };
+    });
+
+  const selectedRank = compiledEntries.findIndex(
+    (entry) => entry.candidate.id === selected.candidate.id
+  );
+  const variationIndex = resolveDeterministicVariationIndex(dossier, {
+    mediaProfile: options.mediaProfile,
+    designBrief: options.designBrief,
+    targetArchetypeId: selected.candidate.targetArchetypeId,
+    candidateRank: selectedRank > 0 ? selectedRank : 0,
+    redesign: options.redesign,
+  });
+
+  const pageDesignPlan = PageDesignPlanSchema.parse({
+    schema_version: 1,
+    tenant_id: dossier.tenantId,
+    generated_at: new Date().toISOString(),
+    selected_candidate_id: selected.candidate.id,
+    selection_reason: selectionReason,
+    rejected_candidates: rejectedCandidates,
+    compiler_convergence_notes: convergenceNotes,
+    pages: selected.candidate.pages,
+  });
+
+  return {
+    blueprint: selected.blueprint,
+    pageDesignPlan,
+    selectedCandidateId: selected.candidate.id,
+    variationIndex,
+    buyerWorkflow: ctx.workflow,
+    compiledSite: selected.compiled,
+    pairwiseDistances,
+  };
+}
+
+/** 构造可供独立调用方（无外部 baseBlueprint 时）试编译的最小基础蓝图。 */
+function buildFallbackBaseBlueprint(architecture: WebDesignArchitecture): TemplateBlueprint {
+  return {
+    templateId: "b2b-industrial-payload-v2",
+    stack: "nextjs-payload",
+    designTokens: structuredClone(architecture.design_tokens),
+    pageLayouts: [
+      {
+        pageType: "home",
+        routePattern: "/[locale]",
+        sections: [...architecture.home_architecture.sections],
+        requiredSchemas: ["Organization", "BreadcrumbList"],
+      },
+      {
+        pageType: "category-index",
+        routePattern: "/[locale]/categories/[category]",
+        sections: ["ProductShowcaseGridBlock", "ComparisonMatrixBlock", "RfqInquiryFormBlock"],
+        requiredSchemas: ["CollectionPage", "BreadcrumbList"],
+      },
+      {
+        pageType: "product-detail",
+        routePattern: "/[locale]/products/[slug]",
+        sections: ["HeroMetricsBlock", "ProductSpecTableBlock", "FactoryProofGalleryBlock", "BuyerFaqAccordionBlock", "RfqInquiryFormBlock"],
+        requiredSchemas: ["Product", "BreadcrumbList"],
+      },
+      {
+        pageType: "about",
+        routePattern: "/[locale]/about",
+        sections: ["HeroMetricsBlock", "FactoryProofGalleryBlock", "RfqInquiryFormBlock"],
+        requiredSchemas: ["Organization", "BreadcrumbList"],
+      },
+      {
+        pageType: "contact",
+        routePattern: "/[locale]/contact",
+        sections: ["RfqInquiryFormBlock"],
+        requiredSchemas: ["Organization", "BreadcrumbList"],
+      },
+    ],
+  };
+}
+
+/** 首席网页设计师构思结果及诚实遥测（包含实际 LLM 调用次数、runId 与 WP-07 页面采购路径计划）。 */
 export interface WebDesignArchitectTelemetry {
   architecture: WebDesignArchitecture;
+  pageDesignPlan?: PageDesignPlan;
+  pageConstraints?: ScopedPageConstraint[];
+  selectedCandidateId?: string;
   executionModeUsed: "llm" | "deterministic";
   llmCalls: number;
   engine?: string;
   runId?: string;
 }
 
+/** 将租户长期视觉与区块偏好覆写到 AGT-04 产出的整站架构方案中（仅消费 `long_term`，不触碰一次性修改）。 */
+function applyLongTermPreferencesToArchitecture(
+  arch: WebDesignArchitecture,
+  lt: ExtendedLongTermPreferences
+): WebDesignArchitecture {
+  const next = structuredClone(arch);
+  const tokens = next.design_tokens;
+  if (lt.primaryColor) tokens.primaryColor = lt.primaryColor;
+  if (lt.accentColor) tokens.accentColor = lt.accentColor;
+  if (lt.headerLayout) tokens.headerLayout = lt.headerLayout;
+  if (lt.footerLayout) tokens.footerLayout = lt.footerLayout;
+  if (lt.heroVariant) tokens.heroVariant = lt.heroVariant;
+  if (typeof lt.heroCarousel === "boolean") tokens.heroCarousel = lt.heroCarousel;
+  if (lt.cardStyle) tokens.cardStyle = lt.cardStyle;
+  if (lt.surfaceMood) tokens.surfaceMood = lt.surfaceMood;
+  if (lt.density) tokens.density = lt.density;
+  if (lt.sectionRhythm) tokens.sectionRhythm = lt.sectionRhythm;
+  if (lt.buttonStyle) tokens.buttonStyle = lt.buttonStyle;
+  if (lt.mediaFrame) tokens.mediaFrame = lt.mediaFrame;
+  if (lt.typographyMood) tokens.typographyMood = lt.typographyMood;
+  if (lt.headingFont) {
+    tokens.headingFont = lt.headingFont;
+    next.typography.heading_font = lt.headingFont;
+  }
+  if (lt.bodyFont) {
+    tokens.bodyFont = lt.bodyFont;
+    next.typography.body_font = lt.bodyFont;
+  }
+  if (lt.themeOverrides && Object.keys(lt.themeOverrides).length > 0) {
+    tokens.themeOverrides = {
+      ...(tokens.themeOverrides ?? {}),
+      ...lt.themeOverrides,
+    };
+  }
+  if (lt.blockVariants && Object.keys(lt.blockVariants).length > 0) {
+    next.home_architecture.block_variants = {
+      ...next.home_architecture.block_variants,
+      ...lt.blockVariants,
+    };
+  }
+  if (next.design_grammar) {
+    next.design_grammar.header_layout = tokens.headerLayout ?? next.design_grammar.header_layout;
+    next.design_grammar.footer_layout = tokens.footerLayout ?? next.design_grammar.footer_layout;
+    next.design_grammar.hero_style = tokens.heroVariant;
+  }
+  return WebDesignArchitectureSchema.parse(next);
+}
+
 /**
  * 呼叫全站视觉与信息架构师（AGT-04）构思独一无二的整站可组合设计语法架构方案并返回诚实遥测。
  * - 接收 Stage 1.5 `MediaProfile` 以彻底消除盲选容器与裁切失真；
- * - 当服务端配置了外部 LLM 时（含 variation_index > 0 轮换），允许模型自由正交组合色板、字体、壳层与区块语法；
+ * - 自动注入租户长期偏好记忆（`tenants/<id>/brief/preferences.json` 的 `long_term` 项）；
+ * - 当传入 `dossier` 时同步运行 WP-07 结构候选试编译与择优，产出通过 `PageDesignPlanSchema` 校验的 `pageDesignPlan` 与 `pageConstraints`；
+ * - 未显式指定 `variation_index` 时按企业档案与候选结果确定性推导，告别写死 `0`；
  * - 未配置模型或模型不可用时，运行内置可组合设计语法引擎毫秒级响应。
  */
 export async function architectWebDesignWithTelemetry(
-  input: WebDesignArchitectRequest & {
+  input: Omit<WebDesignArchitectRequest, "variation_index"> & {
+    variation_index?: number;
     dossier?: EnterpriseDossier;
+    baseBlueprint?: TemplateBlueprint;
     mediaProfile?: MediaProfile;
+    workspaceRoot?: string;
+    redesign?: boolean;
+    previousCandidateId?: string;
     signal?: AbortSignal;
     aiMode?: "private" | "off" | "source-refinement";
     beforeModel?: () => Promise<void>;
   }
 ): Promise<WebDesignArchitectTelemetry> {
-  const signals = extractSignals(input);
-  const variationIndex = Math.max(0, Math.min(20, input.variation_index ?? 0));
+  const tenantSlug = input.dossier?.tenantId ?? input.slug;
+  const hasPrefs = Boolean(tenantSlug && hasLongTermPreferences(tenantSlug, input.workspaceRoot));
+  const longTermPrefs = hasPrefs && tenantSlug ? getLongTermPreferences(tenantSlug, input.workspaceRoot) : undefined;
+  const preferenceContext =
+    hasPrefs && tenantSlug
+      ? buildAgentPreferencePromptContext(tenantSlug, {
+          workspaceRoot: input.workspaceRoot,
+          agent: "architect",
+        })
+      : "";
+
+  const derivedVariation =
+    input.variation_index !== undefined
+      ? input.variation_index
+      : input.dossier
+        ? resolveDeterministicVariationIndex(input.dossier, {
+            mediaProfile: input.mediaProfile,
+            designBrief: input.design_brief,
+            redesign: input.redesign,
+          })
+        : 0;
+  const variationIndex = Math.max(0, Math.min(20, derivedVariation));
+  const signals = extractSignals({ ...input, variation_index: variationIndex });
   const rankedAll = rankArchetypes(signals, input.design_brief);
   const briefExplicitlyEditorialTextile = /kinfolk|lookbook|textile|服饰|针织|时尚|画册/i.test(input.design_brief ?? "");
   // 重工/机械类企业轮换方案时剔除纺织画册原型，避免 apex-roastery 类错配
@@ -2017,16 +3660,49 @@ export async function architectWebDesignWithTelemetry(
   const effectivePool = rotationPool.length > 0 ? rotationPool : rankedAll;
   const pickedSpec = effectivePool[variationIndex % effectivePool.length] ?? WEB_DESIGN_ARCHETYPES[0];
 
-  const baseArch = materializeArchetype(pickedSpec, signals, variationIndex, {
-    primaryColor: input.primary_color,
-    accentColor: input.accent_color,
+  const rawBaseArch = materializeArchetype(pickedSpec, signals, variationIndex, {
+    primaryColor: input.primary_color ?? longTermPrefs?.primaryColor,
+    accentColor: input.accent_color ?? longTermPrefs?.accentColor,
+    headerLayout: longTermPrefs?.headerLayout,
+    footerLayout: longTermPrefs?.footerLayout,
+    heroVariant: longTermPrefs?.heroVariant,
+    surfaceMood: longTermPrefs?.surfaceMood,
+    headingFont: longTermPrefs?.headingFont,
+    bodyFont: longTermPrefs?.bodyFont,
     brief: input.design_brief,
   });
+  const baseArch = longTermPrefs ? applyLongTermPreferencesToArchitecture(rawBaseArch, longTermPrefs) : rawBaseArch;
+
+  const synthesizePlan = (arch: WebDesignArchitecture) => {
+    if (!input.dossier) return {};
+    const seedBlueprint = structuredClone(
+      input.baseBlueprint ?? buildFallbackBaseBlueprint(arch)
+    );
+    applyWebDesignArchitecture(seedBlueprint, arch, input.dossier, undefined, input.mediaProfile, {
+      skipAutoPageConstraints: true,
+    });
+    const selected = selectStructuralCandidate(input.dossier, seedBlueprint, {
+      mediaProfile: input.mediaProfile,
+      designBrief: input.design_brief,
+      redesign: input.redesign,
+      previousCandidateId: input.previousCandidateId,
+      overrides: {
+        ...(input.primary_color ? { primaryColor: input.primary_color } : {}),
+        ...(input.accent_color ? { accentColor: input.accent_color } : {}),
+      },
+    });
+    return {
+      pageDesignPlan: selected.pageDesignPlan,
+      pageConstraints: selected.blueprint.pageConstraints,
+      selectedCandidateId: selected.selectedCandidateId,
+    };
+  };
 
   const agentStatus = getAgentStatus();
   if (!agentStatus.configured || input.aiMode === "off") {
     return {
       architecture: baseArch,
+      ...synthesizePlan(baseArch),
       executionModeUsed: "deterministic",
       llmCalls: 0,
     };
@@ -2055,6 +3731,7 @@ export async function architectWebDesignWithTelemetry(
         ? [`请避开已展示过的原型（必须选择新的视觉方向）: ${forbiddenIds.join(", ")}`]
         : []),
       `创意简报: ${input.design_brief || "无额外指定，请根据细分行业特性构思最具辨识度的独立站设计语法"}`,
+      ...(preferenceContext ? ["", preferenceContext] : []),
       "",
       "可选骨架原型:",
       ...effectivePool.map(
@@ -2069,6 +3746,7 @@ export async function architectWebDesignWithTelemetry(
     if (!parsed.success) {
       return {
         architecture: baseArch,
+        ...synthesizePlan(baseArch),
         executionModeUsed: "llm",
         llmCalls: 1,
         engine: res.engine,
@@ -2118,9 +3796,12 @@ export async function architectWebDesignWithTelemetry(
       );
     }
 
-    const finalArch = input.dossier
+    const rawFinalArch = input.dossier
       ? reconcileArchitectureWithMediaProfile(llmArch, input.dossier, input.mediaProfile)
       : llmArch;
+    const finalArch = longTermPrefs
+      ? applyLongTermPreferencesToArchitecture(rawFinalArch, longTermPrefs)
+      : rawFinalArch;
 
     const architecture = WebDesignArchitectureSchema.parse({
       ...finalArch,
@@ -2131,6 +3812,7 @@ export async function architectWebDesignWithTelemetry(
     });
     return {
       architecture,
+      ...synthesizePlan(architecture),
       executionModeUsed: "llm",
       llmCalls: 1,
       engine: res.engine,
@@ -2141,6 +3823,7 @@ export async function architectWebDesignWithTelemetry(
     if (error instanceof Error && input.signal?.aborted) throw error;
     return {
       architecture: baseArch,
+      ...synthesizePlan(baseArch),
       executionModeUsed: "deterministic",
       llmCalls: 0,
     };
@@ -2177,14 +3860,21 @@ export function syncHeroVariantOverride(blueprint: TemplateBlueprint): void {
 
 /**
  * 将全站视觉与信息架构师（AGT-04）构思的可组合设计语法方案完整写入 TemplateBlueprint：
- * 包括色板/字体/页头/首屏/页脚令牌、页面作用域 blockVariants、可执行 innerPageLayouts、首页容器编排以及核验后的专题页。
+ * 包括色板/字体/页头/首屏/页脚令牌、页面作用域 blockVariants、可执行 innerPageLayouts、WP-06/07 `pageConstraints`、首页容器编排以及核验后的专题页。
  */
 export function applyWebDesignArchitecture(
   blueprint: TemplateBlueprint,
   rawArchitecture: WebDesignArchitecture,
   dossier: EnterpriseDossier,
   overrides?: { primaryColor?: string; accentColor?: string },
-  mediaProfile?: MediaProfile
+  mediaProfile?: MediaProfile,
+  options?: {
+    pageConstraints?: ScopedPageConstraint[];
+    skipAutoPageConstraints?: boolean;
+    previousCandidateId?: string;
+    redesign?: boolean;
+    workspaceRoot?: string;
+  }
 ): TemplateBlueprint {
   const architecture = reconcileArchitectureWithMediaProfile(rawArchitecture, dossier, mediaProfile);
   const industry = dossier.industry ?? detectDossierIndustry(dossier);
@@ -2249,6 +3939,82 @@ export function applyWebDesignArchitecture(
     blueprint.innerPageLayouts = innerLayouts;
   }
 
+  // 注入 WP-06/07 页面约束语义（优先采用外部候选结果，否则按买家采购路径确定性推导；保留已选原型的首页可见区块不误删）
+  const mergeConstraintsPreservingArchetypeHome = (constraints: ScopedPageConstraint[]) => {
+    const normalized = constraints.map((scoped) => {
+      if (scoped.pageType !== "home") return structuredClone(scoped);
+      const archetypeHomeSections =
+        blueprint.pageLayouts.find((l) => l.pageType === "home")?.sections ?? scoped.blockOrder;
+      const forbiddenOnly = scoped.constraints.filter((c) => c.rule === "forbidden");
+      const forbiddenSet = new Set(forbiddenOnly.map((c) => c.blockType));
+      return {
+        ...structuredClone(scoped),
+        ...(archetypeHomeSections?.length
+          ? { blockOrder: archetypeHomeSections.filter((s) => !forbiddenSet.has(s)) }
+          : {}),
+      };
+    });
+    blueprint.pageConstraints = normalized;
+
+    const nextInner: Record<string, InnerPageLayout> = { ...(blueprint.innerPageLayouts ?? {}) };
+    const hiddenSet = new Set(blueprint.hiddenBlocks ?? []);
+    for (const scoped of normalized) {
+      if (scoped.pageType === "home") {
+        for (const c of scoped.constraints) {
+          if (c.rule === "forbidden") {
+            hiddenSet.add(`home:${c.blockType}`);
+          }
+        }
+      } else if (scoped.pageType === "category-index" && scoped.blockOrder?.length) {
+        nextInner["category-index"] = {
+          ...(nextInner["category-index"] ?? {}),
+          sections: [...scoped.blockOrder],
+        };
+        for (const c of scoped.constraints) {
+          if (c.rule === "forbidden") hiddenSet.add(`category-index:${c.blockType}`);
+          else hiddenSet.delete(`category-index:${c.blockType}`);
+        }
+      } else if (scoped.pageType === "product-detail" && scoped.blockOrder?.length) {
+        nextInner["product-detail"] = {
+          ...(nextInner["product-detail"] ?? {}),
+          sections: [...scoped.blockOrder],
+        };
+        for (const c of scoped.constraints) {
+          if (c.rule === "forbidden") hiddenSet.add(`product-detail:${c.blockType}`);
+          else hiddenSet.delete(`product-detail:${c.blockType}`);
+        }
+      }
+    }
+    if (Object.keys(nextInner).length > 0) blueprint.innerPageLayouts = nextInner;
+    if (hiddenSet.size > 0) blueprint.hiddenBlocks = [...hiddenSet];
+    else delete blueprint.hiddenBlocks;
+  };
+
+  if (options?.pageConstraints && options.pageConstraints.length > 0) {
+    mergeConstraintsPreservingArchetypeHome(options.pageConstraints);
+  } else if (!options?.skipAutoPageConstraints) {
+    const selected = selectStructuralCandidate(dossier, blueprint, {
+      mediaProfile,
+      previousCandidateId: options?.previousCandidateId,
+      redesign: options?.redesign,
+      overrides,
+    });
+    if (selected.blueprint.pageConstraints?.length) {
+      mergeConstraintsPreservingArchetypeHome(selected.blueprint.pageConstraints);
+      if (selected.blueprint.blockVariants?.["category-index:ProductShowcaseGridBlock"]) {
+        blueprint.blockVariants = {
+          ...(blueprint.blockVariants ?? {}),
+          "category-index:ProductShowcaseGridBlock":
+            selected.blueprint.blockVariants["category-index:ProductShowcaseGridBlock"],
+        };
+      }
+    }
+  }
+
+  if (hasLongTermPreferences(dossier.tenantId, options?.workspaceRoot)) {
+    applyLongTermPreferences(dossier.tenantId, blueprint.designTokens, blueprint, options?.workspaceRoot);
+  }
+
   return blueprint;
 }
 
@@ -2273,6 +4039,31 @@ export function persistWebDesignerBrief(
   writeFileSync(
     join(artifactsDir, WEB_DESIGNER_ARTIFACT_FILE),
     JSON.stringify(architecture, null, 2),
+    "utf8"
+  );
+}
+
+/** 读取已持久化的页面采购路径设计计划（page-design-plan.json）；缺失或损坏返回 undefined。 */
+export function readPersistedPageDesignPlan(artifactsDir: string): PageDesignPlan | undefined {
+  const file = join(artifactsDir, PAGE_DESIGN_PLAN_ARTIFACT_FILE);
+  if (!existsSync(file)) return undefined;
+  try {
+    const parsed = PageDesignPlanSchema.safeParse(JSON.parse(readFileSync(file, "utf8")));
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** 将页面采购路径与结构候选决策落盘至指定目录的 page-design-plan.json。 */
+export function persistPageDesignPlan(
+  artifactsDir: string,
+  plan: PageDesignPlan
+): void {
+  mkdirSync(artifactsDir, { recursive: true });
+  writeFileSync(
+    join(artifactsDir, PAGE_DESIGN_PLAN_ARTIFACT_FILE),
+    JSON.stringify(PageDesignPlanSchema.parse(plan), null, 2),
     "utf8"
   );
 }

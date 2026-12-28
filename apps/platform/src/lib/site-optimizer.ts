@@ -27,6 +27,7 @@ import {
   type BlockContentOverride,
   type BlockLocalStyle,
   type BlockPresentation,
+  type BuildFinding,
   type ChromeOverrides,
   type CompiledBlock,
   type CompiledPage,
@@ -36,6 +37,7 @@ import {
   type HeroSlideOverride,
   type LocaleEditScope,
   type OptimizableField,
+  type PageType,
   type ScopedModulePatch,
   type ScopedOptimizeDiffItem,
   type SiteBuildRun,
@@ -50,14 +52,24 @@ import {
 import { BLOCK_VARIANT_CATALOG } from "@siteforge/blocks";
 import {
   SiteGeneratorEngine,
+  checkDelivery,
   compiledStructureIssue,
   flattenPageBlocks,
   readWorkspaceBlueprint,
   resolveTenantWorkspacePaths,
+  siteStructureIssues,
+  structureEditIssue,
   writeWorkspaceBlueprint,
   type BlueprintLayer,
 } from "@siteforge/generator";
-import { recordTenantPreference } from "./tenant-preferences";
+import { auditContentQuality } from "@siteforge/seo-geo";
+import {
+  recordTenantPreference,
+  restoreTenantPreferencesFiles,
+  snapshotTenantPreferencesFiles,
+  type PreferenceScope,
+  type TenantPreferencesSnapshot,
+} from "./tenant-preferences";
 import { syncHeroVariantOverride } from "./web-designer-agent";
 import { AdminHttpError, resolveWorkspaceRoot } from "./admin-auth";
 import { loadTenantDossier, readPendingFacts } from "./admin-service";
@@ -74,13 +86,14 @@ const { getAgentStatus } = agentAdapter;
 
 const HISTORY_FILE = "optimize-history.json";
 const UNDO_FILE = "optimize-undo.json";
-const PREFERENCES_FILE = "preferences.json";
 const DARK_TECH_CANVAS = "#0B1120";
 const MAX_TURNS = 50;
 const MAX_SCREENSHOT_BYTES = 400 * 1024;
 const HEX = /^#[0-9a-f]{6}$/i;
-/** 新出现即拒绝应用的硬性问题，其余质量回落只提示并允许撤销。 */
-const HARD_ISSUE_CODES = new Set(["contrast-primary", "contrast-accent", "contrast-hero"]);
+/** 需结合暗夜画布复核的对比度硬性问题编码。 */
+const CONTRAST_ISSUE_CODES = new Set(["contrast-primary", "contrast-accent", "contrast-hero"]);
+/** 编译期补丁门禁忽略的非阻断或需外部实测的既有问题编码。 */
+const NON_PATCH_GATE_CODES = new Set(["quality-score", "browser-check"]);
 const LAYOUT_FIELDS = ["hero", "cards", "journey", "detail"] as const;
 const CHROME_TARGET_IDS = new Set([
   "chrome:utility-banner",
@@ -99,12 +112,39 @@ export interface TargetMutationGuardOptions {
   afterDossierDigest?: string;
 }
 
+/** 面向 `structure.json` / `design.json` 的结构化受控补丁载荷，用于门禁验证与确定性局部改版。 */
+export interface OptimizeStructuredBlueprintPatch {
+  design_tokens?: Partial<DesignTokens>;
+  block_variants?: Record<string, BlockPresentation>;
+  block_overrides?: Record<string, BlockContentOverride>;
+  chrome_overrides?: ChromeOverrides;
+  hidden_blocks?: string[];
+  page_layouts?: Array<{ pageType: PageType; sections: string[] }>;
+}
+
+/** 候选补丁受影响门禁校验结果。 */
+export interface PatchGateValidationResult {
+  ok: boolean;
+  newBlockingFindings: BuildFinding[];
+  rejectionReasons: string[];
+  baselineScore: number;
+  trialScore: number;
+  baselineFindingsCount: number;
+  trialFindingsCount: number;
+}
+
 /** 选区局部改版的扩展请求选项。 */
 export interface OptimizeSiteOptions {
   rememberPreference?: boolean;
+  scope?: PreferenceScope;
+  tone?: string;
+  copyDirectives?: string[];
+  iaPreferences?: string[];
+  terminology?: Record<string, string>;
   target?: StudioTargetDescriptor;
   localeScope?: LocaleEditScope;
   elementScreenshotBase64?: string;
+  structuredPatch?: OptimizeStructuredBlueprintPatch;
 }
 
 /** 安全探测当前解析 Agent 是否支持多模态读图，兼容仅模拟文本接口的测试替身。 */
@@ -302,25 +342,20 @@ interface UndoSnapshot {
   blueprint: TemplateBlueprint;
   layers?: BlueprintLayer[];
   artifacts: Record<string, string | null>;
-  preferences?: string | null;
+  preferences?: TenantPreferencesSnapshot | string | null;
 }
 
-/** 快照租户长期偏好文件原文（不存在时记为 null），撤销时完整还原。 */
-function snapshotPreferences(dossierDir: string): string | null {
-  const file = join(dossierDir, PREFERENCES_FILE);
-  return existsSync(file) ? readFileSync(file, "utf8") : null;
+/** 快照租户长期偏好文件（含权威 `tenants/<id>/brief/preferences.json` 与历史镜像），撤销时原子还原。 */
+function snapshotPreferences(dossierDir: string): TenantPreferencesSnapshot {
+  return snapshotTenantPreferencesFiles(dossierDir);
 }
 
-/** 还原租户长期偏好文件至撤销前状态（兼容不含 preferences 字段的旧撤销快照）。 */
-function restorePreferences(dossierDir: string, raw: string | null | undefined): void {
-  if (raw === undefined) return;
-  const file = join(dossierDir, PREFERENCES_FILE);
-  if (raw === null) {
-    rmSync(file, { force: true });
-    return;
-  }
-  mkdirSync(dossierDir, { recursive: true });
-  writeFileSync(file, raw, "utf8");
+/** 还原租户长期偏好文件至撤销前状态（兼容旧纯字符串快照）。 */
+function restorePreferences(
+  dossierDir: string,
+  raw: TenantPreferencesSnapshot | string | null | undefined
+): void {
+  restoreTenantPreferencesFiles(dossierDir, raw);
 }
 
 /** 安全解析 JSON 文本，格式损坏时返回 null 而不抛出未捕获异常。 */
@@ -334,7 +369,7 @@ function safeJsonParse(raw: string): unknown {
 
 /** 结合暗夜模式 dark-tech 画布校验硬性对比度阻断项，避免误杀在 #0B1120 底上可读的高亮配色。 */
 function isHardIssueForTokens(code: string, tokens: DesignTokens): boolean {
-  if (!HARD_ISSUE_CODES.has(code)) return false;
+  if (!CONTRAST_ISSUE_CODES.has(code)) return false;
   if (tokens.surfaceMood === "dark-tech") {
     if (code === "contrast-primary") {
       return Math.max(contrastWithWhite(tokens.primaryColor), contrastBetween(tokens.primaryColor, DARK_TECH_CANVAS)) < 4.5;
@@ -344,6 +379,196 @@ function isHardIssueForTokens(code: string, tokens: DesignTokens): boolean {
     }
   }
   return true;
+}
+
+/** 检测对话指令是否试图删除或隐藏必选询盘入口（RfqInquiryFormBlock），命中时直接返回清晰拒因。 */
+function detectForbiddenInquiryRemovalIntent(
+  message: string,
+  targetType?: string
+): string | null {
+  const normalized = message.trim();
+  if (!normalized) return null;
+  const mentionsRemoval =
+    /(?:删除|删掉|移除|隐藏|去掉|关闭|取消|不要|剔除|清除|\bremove\b|\bdelete\b|\bhide\b|\bdrop\b|\bdisable\b)/i.test(
+      normalized
+    );
+  if (!mentionsRemoval) return null;
+  const mentionsInquiry =
+    /(?:rfqinquiryformblock|rfq|询盘表单|询盘入口|询盘区|询盘模块|联系表单|inquiry\s*(?:form|entry|section|block))/i.test(
+      normalized
+    );
+  if (mentionsInquiry || targetType === "RfqInquiryFormBlock") {
+    return "不可移除或隐藏必选询盘入口（RfqInquiryFormBlock）：所有 B2B 页面必须保留有效询盘表单";
+  }
+  return null;
+}
+
+function gateFindingKey(finding: Pick<BuildFinding, "code" | "page" | "product" | "message">): string {
+  return `${finding.code}::${finding.page ?? ""}::${finding.product ?? ""}::${finding.message}`;
+}
+
+function isBlockingGateFinding(finding: BuildFinding, tokens: DesignTokens): boolean {
+  if (NON_PATCH_GATE_CODES.has(finding.code)) return false;
+  if (finding.resolution === "closed") return false;
+  if (CONTRAST_ISSUE_CODES.has(finding.code)) {
+    return isHardIssueForTokens(finding.code, tokens);
+  }
+  return finding.severity !== "warning" && finding.status !== "review";
+}
+
+/**
+ * 针对对话微调候选补丁执行受影响全量门禁复核（`compiledStructureIssue`、`siteStructureIssues`、唯一 H1、
+ * `checkDelivery`、对比度与 `auditContentQuality`）：只要引入任意新增阻断问题即拒绝应用并列出原因。
+ */
+export function validateOptimizePatchGates(params: {
+  slug: string;
+  workspaceRoot: string;
+  dossier: EnterpriseDossier;
+  baselineBlueprint: TemplateBlueprint;
+  candidateBlueprint: TemplateBlueprint;
+}): PatchGateValidationResult {
+  const { slug, workspaceRoot, dossier, baselineBlueprint, candidateBlueprint } = params;
+  const paths = resolveTenantWorkspacePaths(workspaceRoot, slug);
+  const engine = new SiteGeneratorEngine();
+  const baselineSite = engine.compileSiteManifest(dossier, baselineBlueprint);
+  const trialSite = engine.compileSiteManifest(dossier, candidateBlueprint);
+
+  const baselineQuality = evaluateSiteQuality({
+    dossier,
+    blueprint: baselineBlueprint,
+    site: baselineSite,
+    workspaceRoot,
+  });
+  const trialQuality = evaluateSiteQuality({
+    dossier,
+    blueprint: candidateBlueprint,
+    site: trialSite,
+    workspaceRoot,
+  });
+
+  const baselineQualityFindings = classifyFindings(
+    baselineQuality.blockers,
+    baselineBlueprint,
+    baselineQuality.findings
+  );
+  const trialQualityFindings = classifyFindings(
+    trialQuality.blockers,
+    candidateBlueprint,
+    trialQuality.findings
+  );
+
+  const baselineDelivery: BuildFinding[] = [];
+  checkDelivery(dossier, baselineSite, paths, baselineDelivery, baselineBlueprint);
+  const trialDelivery: BuildFinding[] = [];
+  checkDelivery(dossier, trialSite, paths, trialDelivery, candidateBlueprint);
+
+  const baselineContent = auditContentQuality(dossier, baselineSite);
+  const trialContent = auditContentQuality(dossier, trialSite);
+
+  const baselineKeys = new Set<string>();
+  const baselineCodes = new Set<string>();
+  for (const item of [...baselineQualityFindings, ...baselineDelivery, ...baselineContent]) {
+    if (!isBlockingGateFinding(item, baselineBlueprint.designTokens)) continue;
+    baselineKeys.add(gateFindingKey(item));
+    if (CONTRAST_ISSUE_CODES.has(item.code)) baselineCodes.add(item.code);
+  }
+
+  const newBlockingMap = new Map<string, BuildFinding>();
+  const addBlocker = (finding: BuildFinding) => {
+    const key = gateFindingKey(finding);
+    if (!newBlockingMap.has(key)) newBlockingMap.set(key, finding);
+  };
+
+  // 1. 强结构不变量（含必选 RfqInquiryFormBlock、首屏顺序、规格表与导航重复）
+  const structureErr = compiledStructureIssue(baselineSite, trialSite);
+  if (structureErr) {
+    addBlocker({
+      code: "structure-invariant",
+      owner: "site-architect-agent",
+      severity: "blocker",
+      status: "blocked",
+      resolution: "open",
+      message: structureErr,
+      auto_fix: false,
+    });
+  }
+
+  const baselineStructKeys = new Set(
+    siteStructureIssues(baselineSite).map((item) => `${item.code}::${item.page ?? ""}::${item.message}`)
+  );
+  for (const issue of siteStructureIssues(trialSite)) {
+    const key = `${issue.code}::${issue.page ?? ""}::${issue.message}`;
+    if (baselineStructKeys.has(key)) continue;
+    addBlocker({
+      code: `structure-${issue.code}`,
+      owner: "site-architect-agent",
+      severity: "blocker",
+      status: "blocked",
+      resolution: "open",
+      page: issue.page,
+      message: issue.message,
+      auto_fix: false,
+    });
+  }
+
+  // 2. 唯一 H1 与首屏非空主标题不变量
+  const baselinePages = new Map(baselineSite.pages.map((p) => [p.route, p]));
+  for (const page of trialSite.pages) {
+    const prevPage = baselinePages.get(page.route);
+    const trialHeroes = flattenPageBlocks(page.blocks).filter((b) => b.blockType === "HeroMetricsBlock");
+    const prevHeroes = prevPage
+      ? flattenPageBlocks(prevPage.blocks).filter((b) => b.blockType === "HeroMetricsBlock")
+      : [];
+    if (trialHeroes.length > 1 && prevHeroes.length <= 1) {
+      addBlocker({
+        code: "structure-duplicate-h1",
+        owner: "site-architect-agent",
+        severity: "blocker",
+        status: "blocked",
+        resolution: "open",
+        page: page.route,
+        message: `${page.route} 存在多个 HeroMetricsBlock，破坏唯一 H1 语义结构`,
+        auto_fix: false,
+      });
+    }
+    const prevHeadline =
+      typeof prevHeroes[0]?.props.headline === "string" ? prevHeroes[0].props.headline.trim() : "";
+    const trialHeadline =
+      typeof trialHeroes[0]?.props.headline === "string" ? trialHeroes[0].props.headline.trim() : "";
+    if (prevHeadline && trialHeroes.length > 0 && !trialHeadline) {
+      addBlocker({
+        code: "structure-missing-h1",
+        owner: "site-architect-agent",
+        severity: "blocker",
+        status: "blocked",
+        resolution: "open",
+        page: page.route,
+        message: `${page.route} 首屏主标题（H1）为空，破坏页面核心语义`,
+        auto_fix: false,
+      });
+    }
+  }
+
+  // 3. 交付门禁、对比度门禁与内容质量/防编造门禁新增阻断项
+  for (const item of [...trialQualityFindings, ...trialDelivery, ...trialContent]) {
+    if (!isBlockingGateFinding(item, candidateBlueprint.designTokens)) continue;
+    if (CONTRAST_ISSUE_CODES.has(item.code) && baselineCodes.has(item.code)) continue;
+    if (baselineKeys.has(gateFindingKey(item))) continue;
+    addBlocker(item);
+  }
+
+  const newBlockingFindings = [...newBlockingMap.values()];
+  const rejectionReasons = [...new Set(newBlockingFindings.map((f) => f.message))];
+
+  return {
+    ok: newBlockingFindings.length === 0,
+    newBlockingFindings,
+    rejectionReasons,
+    baselineScore: baselineQuality.totalScore,
+    trialScore: trialQuality.totalScore,
+    baselineFindingsCount: baselineQualityFindings.length,
+    trialFindingsCount: trialQualityFindings.length,
+  };
 }
 
 function artifactsDirOf(slug: string) {
@@ -766,7 +991,7 @@ function mergeLocalStyleOverride(input: {
   return changed ? next : input.current;
 }
 
-/** 按一句话调整站点版式与配色；支持结构化三层 target（chrome/block/subitem）及旧版 target_block_id 局部改版。 */
+/** 按一句话调整站点版式与配色；支持结构化三层 target（chrome/block/subitem）、受控结构化补丁及旧版 target_block_id 局部改版。 */
 export async function optimizeSite(
   slug: string,
   message: string,
@@ -774,7 +999,13 @@ export async function optimizeSite(
   target?: { blockId?: string; blockType?: string },
   options: OptimizeSiteOptions = {}
 ): Promise<SiteOptimizeResult> {
-  if (!getAgentStatus().configured) throw new AdminHttpError(503, "未配置规划引擎，暂时无法解读对话");
+  if (!options.structuredPatch && !getAgentStatus().configured) {
+    throw new AdminHttpError(503, "未配置规划引擎，暂时无法解读对话");
+  }
+  const preferenceScope: PreferenceScope =
+    options.scope ?? (options.rememberPreference === false ? "one_time" : "long_term");
+  const isLongTermPreference = preferenceScope === "long_term";
+
   return withSiteJobLock(slug, "optimize", actor, async () => {
     const root = resolveWorkspaceRoot();
     const dir = artifactsDirOf(slug);
@@ -787,6 +1018,221 @@ export async function optimizeSite(
     const tokens = blueprint.designTokens;
     const brief = storefrontBrief(dossier);
     const turn = baseTurn(actor, message);
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // 分支 0：显式结构化蓝图补丁（structure.json / design.json），经全量受影响门禁校验后应用或拒绝
+    // ═══════════════════════════════════════════════════════════════════════════
+    if (options.structuredPatch) {
+      const sp = options.structuredPatch;
+      const nextBlueprint = structuredClone(blueprint);
+      const changes: SiteOptimizeChange[] = [];
+      const editedLayers: BlueprintLayer[] = [];
+
+      if (sp.design_tokens) {
+        const fieldMap: Partial<Record<keyof DesignTokens, OptimizableField>> = {
+          primaryColor: "primary_color",
+          accentColor: "accent_color",
+          heroVariant: "hero",
+          headerLayout: "header_layout",
+          footerLayout: "footer_layout",
+          heroCarousel: "hero_carousel",
+          cardStyle: "cards",
+          surfaceMood: "surface_mood",
+          density: "density",
+          sectionRhythm: "section_rhythm",
+          buttonStyle: "button_style",
+          mediaFrame: "media_frame",
+          typographyMood: "typography_mood",
+        };
+        for (const [k, v] of Object.entries(sp.design_tokens)) {
+          if (v === undefined) continue;
+          const prev = Reflect.get(nextBlueprint.designTokens, k);
+          Reflect.set(nextBlueprint.designTokens, k, v);
+          const mapped = fieldMap[k as keyof DesignTokens];
+          if (mapped) {
+            changes.push({ field: mapped, before: String(prev ?? "auto"), after: String(v) });
+          }
+        }
+        if (sp.design_tokens.heroVariant && sp.design_tokens.heroVariant !== blueprint.designTokens.heroVariant) {
+          syncHeroVariantOverride(nextBlueprint);
+        }
+        editedLayers.push("design");
+      }
+      if (sp.block_variants) {
+        nextBlueprint.blockVariants = {
+          ...(nextBlueprint.blockVariants ?? {}),
+          ...sp.block_variants,
+        };
+        if (!editedLayers.includes("design")) editedLayers.push("design");
+      }
+      if (sp.block_overrides) {
+        nextBlueprint.blockOverrides = {
+          ...(nextBlueprint.blockOverrides ?? {}),
+          ...sp.block_overrides,
+        };
+        if (!editedLayers.includes("design")) editedLayers.push("design");
+      }
+      if (sp.chrome_overrides) {
+        nextBlueprint.chromeOverrides = {
+          ...(nextBlueprint.chromeOverrides ?? {}),
+          ...sp.chrome_overrides,
+        };
+        if (!editedLayers.includes("design")) editedLayers.push("design");
+      }
+      if (sp.hidden_blocks !== undefined) {
+        if (sp.hidden_blocks.length > 0) nextBlueprint.hiddenBlocks = [...new Set(sp.hidden_blocks)];
+        else delete nextBlueprint.hiddenBlocks;
+        if (!editedLayers.includes("structure")) editedLayers.push("structure");
+      }
+      if (sp.page_layouts !== undefined) {
+        for (const incoming of sp.page_layouts) {
+          const layoutTarget = nextBlueprint.pageLayouts.find((l) => l.pageType === incoming.pageType);
+          if (layoutTarget) layoutTarget.sections = [...incoming.sections];
+        }
+        if (!editedLayers.includes("structure")) editedLayers.push("structure");
+      }
+
+      const outlineCompiled = new SiteGeneratorEngine().compileSiteManifest(dossier, {
+        ...blueprint,
+        hiddenBlocks: [],
+      });
+      const structEditErr = structureEditIssue(blueprint, outlineCompiled, {
+        pageLayouts: sp.page_layouts,
+        hiddenBlocks: sp.hidden_blocks,
+      });
+      const gateResult = validateOptimizePatchGates({
+        slug,
+        workspaceRoot: root,
+        dossier,
+        baselineBlueprint: blueprint,
+        candidateBlueprint: nextBlueprint,
+      });
+      const allRejections = [
+        ...(structEditErr ? [structEditErr] : []),
+        ...gateResult.rejectionReasons.filter((r) => r !== structEditErr),
+      ];
+      if (allRejections.length > 0) {
+        return appendTurn(slug, {
+          ...turn,
+          changes,
+          score_before: gateResult.baselineScore,
+          score_after: gateResult.trialScore,
+          findings_before: gateResult.baselineFindingsCount,
+          findings_after: gateResult.trialFindingsCount,
+          new_hard_issues: allRejections,
+          status: "rejected",
+          reply: `改动触发门禁阻断，未应用：${allRejections.join("；")}`.slice(0, 300),
+          warning: ("改动会引入新的阻断问题，未应用：" + allRejections.join("；")).slice(0, 300),
+        });
+      }
+
+      const finalLayers: BlueprintLayer[] = editedLayers.length > 0 ? editedLayers : ["design"];
+      const snapshot: UndoSnapshot = {
+        turn_id: turn.id,
+        blueprint,
+        layers: finalLayers,
+        artifacts: snapshotArtifacts(dir),
+        preferences: preferencesBefore,
+      };
+      writeFileSync(join(dir, UNDO_FILE), JSON.stringify(snapshot, null, 2), "utf8");
+      const plan: DesignPlan = {
+        brief,
+        planning: "reused",
+        selection: {
+          ...current,
+          hero: nextBlueprint.designTokens.heroVariant,
+          cards: nextBlueprint.designTokens.cardStyle,
+        },
+        layoutEditable: finalLayers.includes("structure"),
+        applied: ["visual"],
+        reviewStatus: "skipped",
+      };
+      let run;
+      try {
+        ({ run } = await runSiteBuild({
+          workspaceRoot: root,
+          slug,
+          mode: "optimize",
+          source: "admin",
+          dossier,
+          editedLayers: finalLayers,
+          pendingFacts: readPendingFacts(slug),
+          forgeMode: "layout-only",
+          modelReview: false,
+          reworkEnabled: false,
+          collectReference: async () => ({
+            blueprint: nextBlueprint,
+            skipped: true,
+            summary: "受门禁保护的结构化蓝图补丁",
+          }),
+          planner: async () => ({
+            plan,
+            summary: (`结构化补丁：${message}`).slice(0, 300),
+            outputs: { changes: changes.length },
+          }),
+        }));
+      } catch (error) {
+        rmSync(join(dir, UNDO_FILE), { force: true });
+        throw error;
+      }
+      recordTenantPreference(paths.dossierDir, {
+        id: turn.id,
+        message,
+        changes,
+        longTerm: isLongTermPreference,
+        scope: preferenceScope,
+        ...(sp.block_variants ? { blockVariants: sp.block_variants } : {}),
+        ...(sp.block_overrides ? { blockOverrides: sp.block_overrides } : {}),
+        ...(sp.chrome_overrides ? { chromeOverrides: sp.chrome_overrides } : {}),
+        ...(sp.design_tokens?.headingFont ? { headingFont: sp.design_tokens.headingFont } : {}),
+        ...(sp.design_tokens?.bodyFont ? { bodyFont: sp.design_tokens.bodyFont } : {}),
+        ...(options.tone ? { tone: options.tone } : {}),
+        ...(options.copyDirectives ? { copyDirectives: options.copyDirectives } : {}),
+        ...(options.iaPreferences ? { iaPreferences: options.iaPreferences } : {}),
+        ...(options.terminology ? { terminology: options.terminology } : {}),
+      });
+      return appendTurn(
+        slug,
+        {
+          ...turn,
+          changes,
+          score_before: gateResult.baselineScore,
+          score_after: run.quality.total_score,
+          findings_before: gateResult.baselineFindingsCount,
+          findings_after: run.open_findings.length,
+          status: "applied",
+          reply: `已通过受影响门禁校验并应用改动：${message}`.slice(0, 300),
+          build_run_id: run.run_id,
+        },
+        turn.id
+      );
+    }
+
+    // 破坏性询盘移除拦截（在调用模型或改动蓝图前即刻拒绝，绝不保存变更）
+    const forbiddenInquiryReason = detectForbiddenInquiryRemovalIntent(
+      message,
+      options.target?.target_type ?? target?.blockType
+    );
+    if (forbiddenInquiryReason) {
+      const baseline = assess(slug, blueprint);
+      const appended = appendTurn(slug, {
+        ...turn,
+        ...(options.target ? { target: options.target } : {}),
+        ...(options.localeScope ? { locale_scope: options.localeScope } : {}),
+        score_before: baseline.score,
+        score_after: baseline.score,
+        findings_before: baseline.findings.length,
+        findings_after: baseline.findings.length,
+        new_hard_issues: [forbiddenInquiryReason],
+        status: "rejected",
+        reply: forbiddenInquiryReason.slice(0, 300),
+        warning: ("改动违反必选结构门禁，未应用：" + forbiddenInquiryReason).slice(0, 300),
+      });
+      return {
+        ...appended,
+        ...(options.target ? { diff: [], target: options.target } : {}),
+      };
+    }
 
     // ═══════════════════════════════════════════════════════════════════════════
     // 分支 A：统一三层选区硬作用域局部改版（支持 chrome / 递归 block / Hero subitem）
@@ -1413,24 +1859,22 @@ export async function optimizeSite(
         afterDossierDigest: digest(dossier),
       });
 
-      const baseline = assess(slug, blueprint);
-      const trial = assess(slug, nextBlueprint);
-      const structureErr = compiledStructureIssue(baseline.site, trial.site);
-      const known = new Set(baseline.findings.map((f) => f.code));
-      const hard = [
-        ...(structureErr ? [structureErr] : []),
-        ...trial.findings
-          .filter((f) => isHardIssueForTokens(f.code, nextBlueprint.designTokens) && !known.has(f.code))
-          .map((f) => f.message),
-      ];
+      const gateResult = validateOptimizePatchGates({
+        slug,
+        workspaceRoot: root,
+        dossier,
+        baselineBlueprint: blueprint,
+        candidateBlueprint: nextBlueprint,
+      });
       const scored = {
-        score_before: baseline.score,
-        findings_before: baseline.findings.length,
+        score_before: gateResult.baselineScore,
+        findings_before: gateResult.baselineFindingsCount,
         changes,
         ignored: [],
         ...engineInfo,
       };
-      if (hard.length) {
+      if (!gateResult.ok) {
+        const hard = gateResult.rejectionReasons;
         const appended = appendTurn(slug, {
           ...turn,
           ...scored,
@@ -1439,10 +1883,10 @@ export async function optimizeSite(
           diff,
           status: "rejected",
           reply,
-          score_after: trial.score,
-          findings_after: trial.findings.length,
+          score_after: gateResult.trialScore,
+          findings_after: gateResult.trialFindingsCount,
           new_hard_issues: hard,
-          warning: "改动会引入新的硬性问题，未应用：" + hard.join("；").slice(0, 260),
+          warning: "改动会引入新的阻断问题，未应用：" + hard.join("；").slice(0, 260),
         });
         return { ...appended, diff, target: studioTarget };
       }
@@ -1502,18 +1946,28 @@ export async function optimizeSite(
         rmSync(join(dir, UNDO_FILE), { force: true });
         throw error;
       }
-      const dropped = run.quality.total_score < baseline.score;
-      if ((updatedPresentationForPref && targetKey.length <= 120) || changes.length > 0) {
-        recordTenantPreference(paths.dossierDir, {
-          id: turn.id,
-          message,
-          changes,
-          longTerm: options.rememberPreference !== false,
-          ...(updatedPresentationForPref && targetKey.length <= 120
-            ? { blockVariants: { [targetKey]: updatedPresentationForPref } }
-            : {}),
-        });
-      }
+      const dropped = run.quality.total_score < gateResult.baselineScore;
+      const updatedBlockOverrideForPref = nextBlueprint.blockOverrides?.[targetKey];
+      recordTenantPreference(paths.dossierDir, {
+        id: turn.id,
+        message,
+        changes,
+        longTerm: isLongTermPreference,
+        scope: preferenceScope,
+        ...(updatedPresentationForPref && targetKey.length <= 160
+          ? { blockVariants: { [targetKey]: updatedPresentationForPref } }
+          : {}),
+        ...(updatedBlockOverrideForPref && targetKey.length <= 160
+          ? { blockOverrides: { [targetKey]: updatedBlockOverrideForPref } }
+          : {}),
+        ...(studioTarget.kind === "chrome" && nextBlueprint.chromeOverrides
+          ? { chromeOverrides: nextBlueprint.chromeOverrides }
+          : {}),
+        ...(options.tone ? { tone: options.tone } : {}),
+        ...(options.copyDirectives ? { copyDirectives: options.copyDirectives } : {}),
+        ...(options.iaPreferences ? { iaPreferences: options.iaPreferences } : {}),
+        ...(options.terminology ? { terminology: options.terminology } : {}),
+      });
       const appended = appendTurn(
         slug,
         {
@@ -1529,7 +1983,7 @@ export async function optimizeSite(
           build_run_id: run.run_id,
           ...(dropped
             ? {
-                warning: `质量分从 ${baseline.score} 降到 ${run.quality.total_score}，如不满意可一键撤销`,
+                warning: `质量分从 ${gateResult.baselineScore} 降到 ${run.quality.total_score}，如不满意可一键撤销`,
               }
             : {}),
         },
@@ -1644,7 +2098,6 @@ export async function optimizeSite(
         return { ...appended, diff: [] };
       }
 
-      const baseline = assess(slug, blueprint);
       const nextBlueprint = structuredClone(blueprint);
       nextBlueprint.blockVariants = {
         ...(nextBlueprint.blockVariants ?? {}),
@@ -1654,25 +2107,26 @@ export async function optimizeSite(
         beforeDossierDigest,
         afterDossierDigest: digest(dossier),
       });
-      const trial = assess(slug, nextBlueprint);
-      const structureErr = compiledStructureIssue(baseline.site, trial.site);
-      const known = new Set(baseline.findings.map((f) => f.code));
-      const hard = [
-        ...(structureErr ? [structureErr] : []),
-        ...trial.findings.filter((f) => isHardIssueForTokens(f.code, nextBlueprint.designTokens) && !known.has(f.code)).map((f) => f.message),
-      ];
+      const gateResult = validateOptimizePatchGates({
+        slug,
+        workspaceRoot: root,
+        dossier,
+        baselineBlueprint: blueprint,
+        candidateBlueprint: nextBlueprint,
+      });
       const scored = {
-        score_before: baseline.score,
-        findings_before: baseline.findings.length,
+        score_before: gateResult.baselineScore,
+        findings_before: gateResult.baselineFindingsCount,
         changes,
         ignored: [],
         ...engineInfo,
       };
-      if (hard.length) {
+      if (!gateResult.ok) {
+        const hard = gateResult.rejectionReasons;
         const appended = appendTurn(slug, {
           ...turn, ...scored, diff, status: "rejected", reply,
-          score_after: trial.score, findings_after: trial.findings.length, new_hard_issues: hard,
-          warning: "改动会引入新的硬性问题，未应用：" + hard.join("；").slice(0, 260),
+          score_after: gateResult.trialScore, findings_after: gateResult.trialFindingsCount, new_hard_issues: hard,
+          warning: "改动会引入新的阻断问题，未应用：" + hard.join("；").slice(0, 260),
         });
         return { ...appended, diff };
       }
@@ -1705,19 +2159,24 @@ export async function optimizeSite(
         rmSync(join(dir, UNDO_FILE), { force: true });
         throw error;
       }
-      const dropped = run.quality.total_score < baseline.score;
+      const dropped = run.quality.total_score < gateResult.baselineScore;
       recordTenantPreference(paths.dossierDir, {
         id: turn.id,
         message,
         changes,
-        longTerm: options.rememberPreference !== false,
+        longTerm: isLongTermPreference,
+        scope: preferenceScope,
         blockVariants: { [resolvedBlockId]: nextPres },
+        ...(options.tone ? { tone: options.tone } : {}),
+        ...(options.copyDirectives ? { copyDirectives: options.copyDirectives } : {}),
+        ...(options.iaPreferences ? { iaPreferences: options.iaPreferences } : {}),
+        ...(options.terminology ? { terminology: options.terminology } : {}),
       });
       const appended = appendTurn(slug, {
         ...turn, ...scored, diff, status: "applied", reply,
         score_after: run.quality.total_score, findings_after: run.open_findings.length,
         build_run_id: run.run_id,
-        ...(dropped ? { warning: `质量分从 ${baseline.score} 降到 ${run.quality.total_score}，如不满意可一键撤销` } : {}),
+        ...(dropped ? { warning: `质量分从 ${gateResult.baselineScore} 降到 ${run.quality.total_score}，如不满意可一键撤销` } : {}),
       }, turn.id);
       return { ...appended, diff };
     }
@@ -1792,7 +2251,6 @@ export async function optimizeSite(
       brief, planning: "fresh", engine: receipt.engine, runId: receipt.runId, selection: next,
       layoutEditable: structureTouched && editable, applied: ["visual"], reviewStatus: "skipped",
     };
-    const baseline = assess(slug, blueprint);
     const candidate = structuredClone(blueprint);
     Object.assign(candidate.designTokens, colors, visualOverrides);
     candidate.designTokens.heroVariant = next.hero;
@@ -1804,21 +2262,22 @@ export async function optimizeSite(
       applySitePlan(plan, candidate);
     }
     const editedLayers: BlueprintLayer[] = structureTouched ? ["design", "structure"] : ["design"];
-    const trial = assess(slug, candidate);
-    const structureErr = compiledStructureIssue(baseline.site, trial.site);
-    const known = new Set(baseline.findings.map((f) => f.code));
-    const hard = [
-      ...(structureErr ? [structureErr] : []),
-      ...trial.findings.filter((f) => isHardIssueForTokens(f.code, candidate.designTokens) && !known.has(f.code)).map((f) => f.message),
-    ];
+    const gateResult = validateOptimizePatchGates({
+      slug,
+      workspaceRoot: root,
+      dossier,
+      baselineBlueprint: blueprint,
+      candidateBlueprint: candidate,
+    });
     const scored = {
-      score_before: baseline.score, findings_before: baseline.findings.length, changes, ignored, ...engineInfo,
+      score_before: gateResult.baselineScore, findings_before: gateResult.baselineFindingsCount, changes, ignored, ...engineInfo,
     };
-    if (hard.length) {
+    if (!gateResult.ok) {
+      const hard = gateResult.rejectionReasons;
       return appendTurn(slug, {
         ...turn, ...scored, status: "rejected", reply,
-        score_after: trial.score, findings_after: trial.findings.length, new_hard_issues: hard,
-        warning: "改动会引入新的硬性问题，未应用：" + hard.join("；").slice(0, 260),
+        score_after: gateResult.trialScore, findings_after: gateResult.trialFindingsCount, new_hard_issues: hard,
+        warning: "改动会引入新的阻断问题，未应用：" + hard.join("；").slice(0, 260),
       });
     }
 
@@ -1846,18 +2305,23 @@ export async function optimizeSite(
       rmSync(join(dir, UNDO_FILE), { force: true });
       throw error;
     }
-    const dropped = run.quality.total_score < baseline.score;
+    const dropped = run.quality.total_score < gateResult.baselineScore;
     recordTenantPreference(paths.dossierDir, {
       id: turn.id,
       message,
       changes,
-      longTerm: options.rememberPreference !== false,
+      longTerm: isLongTermPreference,
+      scope: preferenceScope,
+      ...(options.tone ? { tone: options.tone } : {}),
+      ...(options.copyDirectives ? { copyDirectives: options.copyDirectives } : {}),
+      ...(options.iaPreferences ? { iaPreferences: options.iaPreferences } : {}),
+      ...(options.terminology ? { terminology: options.terminology } : {}),
     });
     return appendTurn(slug, {
       ...turn, ...scored, status: "applied", reply,
       score_after: run.quality.total_score, findings_after: run.open_findings.length,
       build_run_id: run.run_id,
-      ...(dropped ? { warning: `质量分从 ${baseline.score} 降到 ${run.quality.total_score}，如不满意可一键撤销` } : {}),
+      ...(dropped ? { warning: `质量分从 ${gateResult.baselineScore} 降到 ${run.quality.total_score}，如不满意可一键撤销` } : {}),
     }, turn.id);
   });
 }

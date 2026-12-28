@@ -7,6 +7,7 @@ import {
   Button,
   Card,
   Checkbox,
+  Collapse,
   Empty,
   Input,
   Modal,
@@ -33,6 +34,7 @@ import {
   ReloadOutlined,
   RobotOutlined,
   RocketOutlined,
+  SafetyCertificateOutlined,
   ScanOutlined,
   SyncOutlined,
   ThunderboltOutlined,
@@ -40,6 +42,7 @@ import {
 import type {
   ArticleLayout,
   ArticleOrigin,
+  SeoEightLayerReport,
   SeoFixApplyResult,
   SeoFixOverride,
   SeoFixProposalItem,
@@ -47,6 +50,7 @@ import type {
   SeoFixProposalSeverity,
   SeoFixProposalStatus,
   SeoFixWorkspaceResponse,
+  SeoProbeResult,
   SessionProfile,
   TenantSiteItem,
 } from "@siteforge/contracts";
@@ -54,6 +58,7 @@ import {
   applySeoFixProposals,
   dismissSeoFixProposals,
   fetchSeoFixWorkspace,
+  fetchSiteAnalytics,
   generateSeoFixProposals,
 } from "../api";
 import {
@@ -63,6 +68,7 @@ import {
 import { MaintenanceFlywheelView } from "./MaintenanceFlywheelView";
 import { ReviewView } from "./ReviewView";
 import "./seo-hub.css";
+import "./maintenance-hub.css";
 
 /** 跨模块传递至文章工作室的选题预填参数。 */
 export interface ArticleTopicPrefill {
@@ -96,6 +102,9 @@ export interface SeoGeoOptimizationHubViewProps {
   onSubTabChange?: (sub: string) => void;
   onNavigate?: (tab: string, options?: AdminNavigateOptions) => void;
   onSiteChanged?: () => void;
+  embeddedInMaintenance?: boolean;
+  eightLayerReport?: SeoEightLayerReport | null;
+  onRefreshEightLayer?: () => Promise<void>;
 }
 
 type SeoHubSubTab = "fix" | "audit" | "maintain" | "review";
@@ -521,7 +530,7 @@ export function SeoGeoOptimizationHubView(
   );
 }
 
-/** 渲染统一的 SEO/GEO 自检与优化闭环工作台：一键自检修复、6 层详细体检、巡检与 FAQ 飞轮、深度 AI 复核。 */
+/** 渲染统一的 SEO/GEO 自检与优化闭环工作台：一键自检修复、L1–L8 八层评测明细、6 层详细体检与深度 AI 复核。 */
 function SeoOptimizationHubWorkspace({
   selectedSiteSlug,
   site,
@@ -530,11 +539,19 @@ function SeoOptimizationHubWorkspace({
   onSubTabChange,
   onNavigate,
   onSiteChanged,
+  embeddedInMaintenance = false,
+  eightLayerReport: externalEightLayer,
+  onRefreshEightLayer,
 }: SeoGeoOptimizationHubViewProps) {
   const [messageApi, contextHolder] = message.useMessage();
   const [internalSubTab, setInternalSubTab] = useState<SeoHubSubTab>(() =>
-    isValidSubTab(activeSubTab) ? activeSubTab : "fix"
+    isValidSubTab(activeSubTab) && !(embeddedInMaintenance && activeSubTab === "maintain")
+      ? activeSubTab
+      : "fix"
   );
+  const [localEightLayer, setLocalEightLayer] =
+    useState<SeoEightLayerReport | null>(null);
+  const [loadingEightLayer, setLoadingEightLayer] = useState(false);
   const [workspace, setWorkspace] = useState<SeoFixWorkspaceResponse | null>(
     null
   );
@@ -561,9 +578,13 @@ function SeoOptimizationHubWorkspace({
 
   const isAdmin = session.role === "admin";
   const canManage = isAdmin && (workspace?.can_manage ?? true);
-  const currentSubTab: SeoHubSubTab = isValidSubTab(activeSubTab)
-    ? activeSubTab
-    : internalSubTab;
+  const effectiveExternalSub =
+    isValidSubTab(activeSubTab) &&
+    !(embeddedInMaintenance && activeSubTab === "maintain")
+      ? activeSubTab
+      : undefined;
+  const currentSubTab: SeoHubSubTab = effectiveExternalSub ?? internalSubTab;
+  const effectiveEightLayer = externalEightLayer ?? localEightLayer;
   const siteLocales = useMemo(
     () => (site?.locales?.length ? site.locales : ["en", "zh"]),
     [site?.locales]
@@ -574,10 +595,32 @@ function SeoOptimizationHubWorkspace({
     `/sites/${encodeURIComponent(selectedSiteSlug)}/${encodeURIComponent(defaultLocale)}`;
 
   useEffect(() => {
-    if (isValidSubTab(activeSubTab)) {
+    if (
+      isValidSubTab(activeSubTab) &&
+      !(embeddedInMaintenance && activeSubTab === "maintain")
+    ) {
       setInternalSubTab(activeSubTab);
     }
-  }, [activeSubTab]);
+  }, [activeSubTab, embeddedInMaintenance]);
+
+  useEffect(() => {
+    if (externalEightLayer !== undefined) return;
+    let active = true;
+    setLoadingEightLayer(true);
+    fetchSiteAnalytics(selectedSiteSlug, 7)
+      .then((res) => {
+        if (active) setLocalEightLayer(res.eightLayer);
+      })
+      .catch(() => {
+        // 八层摘要拉取失败时不阻断 6 层修复工作台
+      })
+      .finally(() => {
+        if (active) setLoadingEightLayer(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [externalEightLayer, selectedSiteSlug]);
 
   /** 切换内部子页签并同步通知外层导航壳层更新 URL 参数。 */
   const switchSubTab = useCallback(
@@ -896,12 +939,13 @@ function SeoOptimizationHubWorkspace({
     }
   };
 
-  /** 将文章选题补缺建议一键交接至自主文章中心生成。 */
+  /** 将文章选题补缺建议一键交接至站点维护 -> 文章发布中心生成。 */
   const handleJumpToArticleStudio = (proposal: SeoFixProposalItem) => {
     if (proposal.payload.kind !== "article_topic") return;
     const p = proposal.payload;
-    onNavigate?.("articles", {
+    onNavigate?.("maintenance", {
       siteSlug: selectedSiteSlug,
+      subTab: "articles",
       articleTopic: {
         topic: p.topic,
         angle: p.angle,
@@ -931,7 +975,7 @@ function SeoOptimizationHubWorkspace({
       });
       return;
     }
-    onNavigate?.("builder", {
+    onNavigate?.("maintenance", {
       siteSlug: selectedSiteSlug,
       subTab: "studio",
       route: proposal.target_route,
@@ -949,6 +993,13 @@ function SeoOptimizationHubWorkspace({
           return;
         }
         if (tab === "maintain") {
+          if (embeddedInMaintenance) {
+            onNavigate?.("maintenance", {
+              siteSlug: selectedSiteSlug,
+              subTab: "flywheel",
+            });
+            return;
+          }
           switchSubTab("maintain");
           return;
         }
@@ -959,14 +1010,15 @@ function SeoOptimizationHubWorkspace({
       }
       onNavigate?.(tab, options);
     },
-    [onNavigate, selectedSiteSlug, switchSubTab]
+    [embeddedInMaintenance, onNavigate, selectedSiteSlug, switchSubTab]
   );
 
   /** 当内嵌运维飞轮发布 FAQ 或巡检变化时，同步刷新一键修复工作台与外层站点计数。 */
   const handleChildSiteChanged = useCallback(() => {
     void loadWorkspace();
+    void onRefreshEightLayer?.();
     onSiteChanged?.();
-  }, [loadWorkspace, onSiteChanged]);
+  }, [loadWorkspace, onRefreshEightLayer, onSiteChanged]);
 
   // 计算顶部 4 步闭环流程当前所处阶段
   const activeStepIndex = useMemo(() => {
@@ -1138,6 +1190,219 @@ function SeoOptimizationHubWorkspace({
             </div>
           </div>
         </section>
+
+        {/* 1b. L1–L8 八层评测得分卡与可折叠探针明细 */}
+        {effectiveEightLayer ? (
+          <Card
+            className="panel-card"
+            loading={loadingEightLayer && !effectiveEightLayer}
+          >
+            <div className="sf-an-card-head">
+              <div>
+                <div className="sf-an-card-title">
+                  <SafetyCertificateOutlined style={{ color: "#4f46e5" }} />
+                  <span>
+                    L1–L8 八层 GEO &amp; SEO 评测得分卡与探针明细（加权{" "}
+                    {effectiveEightLayer.weightedScore} 分 ·{" "}
+                    {effectiveEightLayer.grade} 级）
+                  </span>
+                </div>
+                <div className="sf-an-card-sub">
+                  按 L1–L8 权重分层折叠展示全部自动化探针证据、严重级别与合规条款校验结果
+                </div>
+              </div>
+              <Space size={6} wrap>
+                {effectiveEightLayer.activeRules.map((rule) => (
+                  <Tooltip key={rule.id} title={rule.summary}>
+                    <Tag
+                      color={
+                        rule.status === "compliant"
+                          ? "success"
+                          : rule.status === "warning"
+                            ? "warning"
+                            : "error"
+                      }
+                      style={{ marginInlineEnd: 0 }}
+                    >
+                      {rule.id} ·{" "}
+                      {rule.status === "compliant"
+                        ? "合规"
+                        : rule.status === "warning"
+                          ? "关注"
+                          : "违规"}
+                    </Tag>
+                  </Tooltip>
+                ))}
+                {onRefreshEightLayer ? (
+                  <Button
+                    size="small"
+                    icon={<ReloadOutlined />}
+                    onClick={() => void onRefreshEightLayer()}
+                  >
+                    刷新八层探针
+                  </Button>
+                ) : null}
+              </Space>
+            </div>
+
+            <Collapse
+              size="small"
+              items={effectiveEightLayer.layers.map((layer) => {
+                const layerProbes = effectiveEightLayer.probes.filter(
+                  (probe: SeoProbeResult) => probe.layer === layer.id
+                );
+                const tier = resolveScoreTier(layer.score);
+                return {
+                  key: layer.id,
+                  label: (
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        flexWrap: "wrap",
+                        gap: 8,
+                        width: "100%",
+                      }}
+                    >
+                      <Space size={6} wrap>
+                        <Tag color="geekblue" style={{ marginInlineEnd: 0 }}>
+                          {layer.id}
+                        </Tag>
+                        <strong>{layer.name}</strong>
+                        <span className="mono-chip">权重 {layer.weight}%</span>
+                        {layer.activeRules?.map((r) => (
+                          <Tag
+                            key={r}
+                            color="purple"
+                            style={{ marginInlineEnd: 0, fontSize: 11 }}
+                          >
+                            {r}
+                          </Tag>
+                        ))}
+                      </Space>
+                      <Space size={8} wrap>
+                        <Tag
+                          color={layer.gatePassed ? "success" : "error"}
+                          style={{ marginInlineEnd: 0 }}
+                        >
+                          {layer.gatePassed ? "门禁通过" : "待整改"}
+                        </Tag>
+                        <span className="muted-text" style={{ fontSize: 12 }}>
+                          通过 {layer.passedCount}/{layer.totalCount}
+                          {layer.blockerCount > 0
+                            ? ` · 阻断 ${layer.blockerCount}`
+                            : ""}
+                          {layer.warningCount > 0
+                            ? ` · 警告 ${layer.warningCount}`
+                            : ""}
+                        </span>
+                        <strong
+                          className={`sf-seo-layer-chip-score ${tier.tierClass}`}
+                        >
+                          {layer.score} 分
+                        </strong>
+                      </Space>
+                    </div>
+                  ),
+                  children: (
+                    <div>
+                      <div
+                        className="muted-text"
+                        style={{ fontSize: 12, marginBottom: 10 }}
+                      >
+                        门禁标准：{layer.gateSummary}
+                      </div>
+                      {layerProbes.length === 0 ? (
+                        <div className="muted-text" style={{ fontSize: 12 }}>
+                          该层级暂无明细探针记录。
+                        </div>
+                      ) : (
+                        layerProbes.map((probe) => (
+                          <div key={probe.id} className="sf-l8-probe-row">
+                            <div>
+                              <div className="sf-l8-probe-title">
+                                <Tag
+                                  color={
+                                    probe.status === "pass"
+                                      ? "success"
+                                      : probe.status === "fail"
+                                        ? "error"
+                                        : probe.status === "warning"
+                                          ? "warning"
+                                          : "default"
+                                  }
+                                  style={{ marginInlineEnd: 0 }}
+                                >
+                                  {probe.status === "pass"
+                                    ? "通过"
+                                    : probe.status === "fail"
+                                      ? "未通过"
+                                      : probe.status === "warning"
+                                        ? "警告"
+                                        : "不适用"}
+                                </Tag>
+                                <span>{probe.title}</span>
+                                <span className="mono-chip">{probe.id}</span>
+                                {probe.ruleRef ? (
+                                  <Tag
+                                    color="purple"
+                                    style={{ marginInlineEnd: 0, fontSize: 11 }}
+                                  >
+                                    {probe.ruleRef}
+                                  </Tag>
+                                ) : null}
+                              </div>
+                              {probe.evidence ? (
+                                <div className="sf-l8-probe-evidence">
+                                  证据：{probe.evidence}
+                                  {probe.urlOrFile ? (
+                                    <span
+                                      className="mono-chip"
+                                      style={{ marginInlineStart: 6 }}
+                                    >
+                                      {probe.urlOrFile}
+                                    </span>
+                                  ) : null}
+                                </div>
+                              ) : null}
+                              {probe.status !== "pass" && probe.remediation ? (
+                                <div className="sf-l8-probe-remediation">
+                                  整改建议：{probe.remediation}
+                                </div>
+                              ) : null}
+                            </div>
+                            <Space size={4} align="start">
+                              <Tag
+                                color={
+                                  probe.impact === "high"
+                                    ? "volcano"
+                                    : probe.impact === "medium"
+                                      ? "gold"
+                                      : "default"
+                                }
+                                style={{ marginInlineEnd: 0, fontSize: 11 }}
+                              >
+                                {probe.impact === "high"
+                                  ? "高影响"
+                                  : probe.impact === "medium"
+                                    ? "中影响"
+                                    : "低影响"}
+                              </Tag>
+                              <Tag style={{ marginInlineEnd: 0, fontSize: 11 }}>
+                                {probe.priority} · {probe.weightPoints}pt
+                              </Tag>
+                            </Space>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  ),
+                };
+              })}
+            />
+          </Card>
+        ) : null}
 
         {/* 2. 应用后实时评分对比喜报横幅 */}
         {applyResult ? (
@@ -1634,7 +1899,7 @@ function SeoOptimizationHubWorkspace({
       label: (
         <span className="sf-seo-hub-tab-label">
           <ThunderboltOutlined />
-          <span>自检与一键修复</span>
+          <span>八层探针与一键修复</span>
           {statusCounts.pending > 0 ? (
             <Badge
               count={statusCounts.pending}
@@ -1667,36 +1932,40 @@ function SeoOptimizationHubWorkspace({
           </div>
         ) : null,
     },
-    {
-      key: "maintain",
-      label: (
-        <span className="sf-seo-hub-tab-label">
-          <SyncOutlined />
-          <span>巡检与 FAQ 飞轮</span>
-          {(site?.pending_faq_drafts_count ?? 0) > 0 ? (
-            <Badge
-              count={site?.pending_faq_drafts_count}
-              size="small"
-              overflowCount={99}
-              color="#0284c7"
-            />
-          ) : null}
-        </span>
-      ),
-      children:
-        currentSubTab === "maintain" ? (
-          <div className="sf-seo-hub-embedded">
-            <MaintenanceFlywheelView
-              key={`${selectedSiteSlug}:${fixApplyVersion}`}
-              selectedSiteSlug={selectedSiteSlug}
-              session={session}
-              isAdmin={isAdmin}
-              onNavigate={handleChildNavigate}
-              onSiteChanged={handleChildSiteChanged}
-            />
-          </div>
-        ) : null,
-    },
+    ...(!embeddedInMaintenance
+      ? [
+          {
+            key: "maintain",
+            label: (
+              <span className="sf-seo-hub-tab-label">
+                <SyncOutlined />
+                <span>巡检与 FAQ 飞轮</span>
+                {(site?.pending_faq_drafts_count ?? 0) > 0 ? (
+                  <Badge
+                    count={site?.pending_faq_drafts_count}
+                    size="small"
+                    overflowCount={99}
+                    color="#0284c7"
+                  />
+                ) : null}
+              </span>
+            ),
+            children:
+              currentSubTab === "maintain" ? (
+                <div className="sf-seo-hub-embedded">
+                  <MaintenanceFlywheelView
+                    key={`${selectedSiteSlug}:${fixApplyVersion}`}
+                    selectedSiteSlug={selectedSiteSlug}
+                    session={session}
+                    isAdmin={isAdmin}
+                    onNavigate={handleChildNavigate}
+                    onSiteChanged={handleChildSiteChanged}
+                  />
+                </div>
+              ) : null,
+          },
+        ]
+      : []),
     {
       key: "review",
       label: (
@@ -1722,24 +1991,26 @@ function SeoOptimizationHubWorkspace({
   return (
     <div className="sf-seo-hub">
       {contextHolder}
-      <div className="page-heading">
-        <div>
-          <h1>SEO/GEO 自检与优化中心</h1>
-          <p>
-            打通自动体检发现问题、生成可执行修复草案、确认一键热发布上线与评分对比复查的完整增长闭环。
-          </p>
+      {!embeddedInMaintenance ? (
+        <div className="page-heading">
+          <div>
+            <h1>SEO/GEO 自检与优化中心</h1>
+            <p>
+              打通 L1–L8 八层体检发现问题、生成可执行修复草案、确认一键热发布上线与评分对比复查的完整增长闭环。
+            </p>
+          </div>
+          <Space wrap>
+            <Button
+              icon={<ExportOutlined />}
+              href={liveSiteUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              查看线上站点
+            </Button>
+          </Space>
         </div>
-        <Space wrap>
-          <Button
-            icon={<ExportOutlined />}
-            href={liveSiteUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            查看线上站点
-          </Button>
-        </Space>
-      </div>
+      ) : null}
 
       {/* 顶部 4 步闭环引导条 */}
       <Card className="sf-seo-hub-steps-card">

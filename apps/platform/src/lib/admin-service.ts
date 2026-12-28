@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { join, resolve } from "node:path";
+import { join, resolve, sep } from "node:path";
 import {
   EnterpriseDossierSchema,
   InquiryStatusEnum,
@@ -10,6 +10,7 @@ import {
   type BlueprintClonePreview,
   type CreateSiteFromDossierInput,
   type CreateSiteFromMaterialsInput,
+  type DeleteSiteResult,
   type EnterpriseDossier,
   type FaqDraftProposalItem,
   type InquiryCrmCounts,
@@ -51,7 +52,11 @@ import {
 } from "@siteforge/generator";
 import { SeoGeoAuditor } from "@siteforge/seo-geo";
 import { MaintainerEngine } from "@siteforge/maintainer";
-import { AdminHttpError, resolveWorkspaceRoot } from "./admin-auth";
+import {
+  AdminHttpError,
+  removeSiteFromAccountAssignments,
+  resolveWorkspaceRoot,
+} from "./admin-auth";
 import { listAllTenantIds, loadCompiledTenantSite } from "./tenant-store";
 import { candidateProvider, forgeCandidate } from "./forge-build";
 import { claimMaterialUpload, inspectMaterialUpload, inspectQueuedUpload } from "./material-uploads";
@@ -64,8 +69,17 @@ import { republishLiveContentRelease } from "./content-release";
 import { deployment, pinLiveVersion } from "./release-store";
 import { countSiteSeoFixableProposals } from "./seo-self-optimizer";
 import { readSiteBuildRun, runSiteBuild } from "./site-build-orchestrator";
-import { assertSiteSlug, withSiteJobLock } from "./site-job-lock";
-import { architectWebDesignWithTelemetry } from "./web-designer-agent";
+import {
+  SITE_SLUG_PATTERN,
+  assertSiteSlug,
+  readSiteJobLock,
+  withSiteJobLock,
+} from "./site-job-lock";
+import { activeBuild } from "./task-store";
+import {
+  architectWebDesignWithTelemetry,
+  selectStructuralCandidate,
+} from "./web-designer-agent";
 
 const maintenanceActorStorage = new AsyncLocalStorage<string>();
 
@@ -302,6 +316,8 @@ function readRawInquiries(slug: string): SiteInquiryItem[] {
 
       const lineItems = parseInquiryLineItems(obj.lineItems);
       const requestType = readTrimmedString(obj.requestType);
+      const aiSource =
+        readTrimmedString(obj.aiSource) || readTrimmedString(obj.ai_source);
       const quantity =
         typeof obj.quantity === "number" && Number.isFinite(obj.quantity)
           ? String(obj.quantity)
@@ -337,6 +353,7 @@ function readRawInquiries(slug: string): SiteInquiryItem[] {
         ...(lineItems ? { line_items: lineItems } : {}),
         ...(requestType ? { request_type: requestType } : {}),
         ...(quantity ? { quantity } : {}),
+        ...(aiSource ? { ai_source: aiSource } : {}),
       });
     }
 
@@ -972,29 +989,42 @@ async function provisionTenantSite(options: {
             },
           };
         }
+        const activeDossier = ctx?.dossier ?? dossier;
+        const candidateSelection = selectStructuralCandidate(activeDossier, blueprint, {
+          mediaProfile: ctx?.mediaProfile,
+          designBrief: options.designBrief,
+          overrides: options.designOverrides,
+        });
         const archResult = await architectWebDesignWithTelemetry({
           beforeModel: options.control?.beforeModel,
           signal: options.control?.signal,
-          dossier: ctx?.dossier ?? dossier,
+          dossier: activeDossier,
+          baseBlueprint: blueprint,
           mediaProfile: ctx?.mediaProfile,
           slug,
           design_brief: options.designBrief,
-          variation_index: 0,
+          variation_index: candidateSelection.variationIndex,
           primary_color: options.designOverrides?.primaryColor,
           accent_color: options.designOverrides?.accentColor,
         });
         const architecture = archResult.architecture;
+        const pageDesignPlan = archResult.pageDesignPlan ?? candidateSelection.pageDesignPlan;
+        const pageConstraints = archResult.pageConstraints ?? candidateSelection.blueprint.pageConstraints;
         return {
           blueprint,
           architecture,
+          pageDesignPlan,
+          pageConstraints,
           llmCalls: archResult.llmCalls,
           llmEngine: archResult.engine,
           llmRunId: archResult.runId,
           skipped: false,
-          summary: `全站架构师构思「${architecture.concept_name}」（${architecture.design_tokens.headerLayout ?? "default"} / ${architecture.design_tokens.heroVariant}）`,
+          summary: `全站架构师构思「${architecture.concept_name}」（${architecture.design_tokens.headerLayout ?? "default"} / ${architecture.design_tokens.heroVariant}，结构候选 ${pageDesignPlan.selected_candidate_id}）`,
           outputs: {
             archetype: architecture.archetype_id,
             designer_engine: architecture.engine,
+            selected_candidate: pageDesignPlan.selected_candidate_id,
+            variation_index: candidateSelection.variationIndex,
           },
         };
       }
@@ -1154,6 +1184,74 @@ export async function createSiteFromMaterials(
 export async function ejectTenantStandalone(slug: string, _options: { force?: boolean } = {}): Promise<WorkspaceSyncResult> {
   const { exportApprovedSite } = await import("./build-versions");
   return exportApprovedSite(slug);
+}
+
+/** 管理员删除指定企业站点工作区，并同步注销域名注册、清理账号授权与关联导出产物。 */
+export async function deleteTenantSite(
+  slug: string,
+  actor: string
+): Promise<DeleteSiteResult> {
+  if (!SITE_SLUG_PATTERN.test(slug)) {
+    throw new AdminHttpError(400, `站点标识 "${slug}" 格式不正确`);
+  }
+  const root = resolveWorkspaceRoot();
+  const workspacesRoot = resolve(root, "workspaces");
+  const paths = resolveTenantWorkspacePaths(root, slug);
+  const resolvedWorkspaceDir = resolve(paths.workspaceDir);
+  if (!resolvedWorkspaceDir.startsWith(workspacesRoot + sep)) {
+    throw new AdminHttpError(400, "站点目录路径无效");
+  }
+  if (!existsSync(resolvedWorkspaceDir)) {
+    throw new AdminHttpError(404, `站点 "${slug}" 不存在`);
+  }
+  if (process.env.SITEFORGE_DATABASE_URL && (await activeBuild(slug))) {
+    throw new AdminHttpError(409, "本站仍有进行中的建站任务，请先取消或等待完成后再删除");
+  }
+
+  const executeDelete = async (): Promise<DeleteSiteResult> => {
+    rmSync(resolvedWorkspaceDir, { recursive: true, force: true });
+    new SiteGeneratorEngine().unregisterSiteFromFleetRegistry(
+      slug,
+      join(root, "apps", "platform", "data")
+    );
+    const removedFromAccounts = removeSiteFromAccountAssignments(slug);
+
+    const legacyInquiriesFile = join(
+      root,
+      "apps",
+      "platform",
+      "data",
+      "inquiries",
+      `${slug}.jsonl`
+    );
+    if (existsSync(legacyInquiriesFile)) {
+      rmSync(legacyInquiriesFile, { force: true });
+    }
+
+    const exportsRoot = resolve(root, "output-sites");
+    const exportDir = resolve(exportsRoot, slug);
+    let removedExports = false;
+    if (exportDir.startsWith(exportsRoot + sep) && existsSync(exportDir)) {
+      rmSync(exportDir, { recursive: true, force: true });
+      removedExports = true;
+    }
+
+    return {
+      slug,
+      deleted: true,
+      removed_from_accounts: removedFromAccounts,
+      removed_exports: removedExports,
+    };
+  };
+
+  if (existsSync(paths.dossierFile)) {
+    return withSiteJobLock(slug, "build", actor, executeDelete);
+  }
+  const lock = readSiteJobLock(slug);
+  if (lock.busy) {
+    throw new AdminHttpError(409, "该站点正在执行任务，请稍后再试");
+  }
+  return executeDelete();
 }
 
 /** 仅刷新本地预览和双态模板，不将同步结果视为交付验收。 */

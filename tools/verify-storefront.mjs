@@ -7,7 +7,7 @@
  */
 import { checkCandidatePages } from "./check-candidate-pages.mjs";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -23,9 +23,12 @@ const { values } = parseArgs({
     run: { type: "string" },
     save: { type: "boolean" },
     standalone: { type: "boolean" },
+    "extra-routes": { type: "string" },
+    "build-mode": { type: "string", default: "preview" },
   },
 });
 if (!/^\d{1,5}$/.test(values.port)) throw new Error("端口无效");
+const buildMode = values["build-mode"] === "production" ? "production" : "preview";
 const origin = new URL("http://127.0.0.1:" + values.port).origin;
 const out = values.out ? resolve(values.out) : mkdtempSync(join(tmpdir(), "siteforge-ui-"));
 mkdirSync(out, { recursive: true });
@@ -42,6 +45,44 @@ const token = randomBytes(32).toString("hex");
 const hash = createHash("sha256").update(token).digest("hex");
 const grant = runDir && join(runDir, "verifiers", hash + ".json");
 const viewports = [{ width: 1440, height: 900 }, { width: 375, height: 812 }];
+
+/** 解析 --extra-routes 参数以及构建目录 media-bindings.json 中发生改图的额外路由。 */
+function resolveExtraRoutesForRun(locales) {
+  const collected = new Set();
+  const addRoute = (raw) => {
+    const trimmed = String(raw ?? "").trim();
+    if (!trimmed || !trimmed.startsWith("/") || trimmed.includes("..")) return;
+    collected.add(trimmed);
+  };
+  if (values["extra-routes"]) {
+    for (const part of values["extra-routes"].split(",")) addRoute(part);
+  }
+  if (runDir) {
+    const bindingsFile = join(runDir, "media-bindings.json");
+    if (existsSync(bindingsFile)) {
+      try {
+        const parsed = JSON.parse(readFileSync(bindingsFile, "utf8"));
+        const entries = Array.isArray(parsed?.bindings) ? parsed.bindings : [];
+        for (const entry of entries) {
+          const modified =
+            entry?.action === "derive" ||
+            entry?.action === "generate-illustration" ||
+            Boolean(entry?.desktop || entry?.mobile) ||
+            (Array.isArray(entry?.steps) && entry.steps.some((s) => /derive|crop|generate|composite/i.test(String(s))));
+          if (modified && typeof entry?.route === "string") addRoute(entry.route);
+        }
+      } catch {
+        // 忽略损坏的媒体绑定文件，不影响主流程验收
+      }
+    }
+  }
+  // 过滤出安全且受限数量的站内路由
+  const localeSet = new Set(locales);
+  return [...collected].filter((route) => {
+    const firstSeg = route.split("/").filter(Boolean)[0];
+    return !firstSeg || localeSet.has(firstSeg) || !/^[a-z]{2}$/i.test(firstSeg);
+  }).slice(0, 12);
+}
 
 /** 检查卡片、尺寸文字和表格在各层剪裁容器内的实际边界。 */
 async function inspectPage({ kind, apparel }) {
@@ -316,8 +357,16 @@ async function inspectPage({ kind, apparel }) {
     ratio: catalogCards.length > 0 ? Number((imagelessCount / catalogCards.length).toFixed(3)) : 0,
   };
 
+  const blockIds = [
+    ...new Set(
+      [...document.querySelectorAll("[data-sf-block-id], main > section[id]")]
+        .map((el) => el.getAttribute("data-sf-block-id") || el.id || "")
+        .filter(Boolean)
+    ),
+  ].slice(0, 40);
+
   return {
-    cropped, wrappedCodes, contrastFailures, headerOverlaps, imagelessCards,
+    cropped, wrappedCodes, contrastFailures, headerOverlaps, imagelessCards, blockIds,
     kind, path: location.pathname + location.search,
     headerHeight: document.querySelector(".sf-site-header")?.offsetHeight ?? 0,
     overflow: document.documentElement.scrollWidth - innerWidth,
@@ -328,8 +377,8 @@ async function inspectPage({ kind, apparel }) {
   };
 }
 
-/** 逐页实测，从首页入口点击至分类、产品和询盘，保留异常与取证图。 */
-async function verify(browser, tenantId, product, locale, viewport, industry, generatedAt) {
+/** 逐页实测，从首页入口点击至分类、产品、询盘及额外改图页面，保留异常与取证图。 */
+async function verify(browser, tenantId, product, locale, viewport, industry, generatedAt, extraRoutes = []) {
   const { width, height } = viewport;
   const context = await browser.newContext({ viewport, serviceWorkers: "block", reducedMotion: "reduce" });
   const errors = [];
@@ -378,7 +427,7 @@ async function verify(browser, tenantId, product, locale, viewport, industry, ge
   });
 
   /** 记录每个关键页面的可见性问题并保留首屏截图。 */
-  async function inspect(kind) {
+  async function inspect(kind, extraMeta = {}) {
     await page.waitForLoadState("load");
     if (preview) {
       const storefront = page.locator(".sf-storefront");
@@ -391,7 +440,12 @@ async function verify(browser, tenantId, product, locale, viewport, industry, ge
     if (await page.locator('form[action="' + endpoint + '"]').count()) {
       await page.locator('form[action="' + endpoint + '"] button[type="submit"]:enabled').first().waitFor({ state: "attached" });
     }
-    const metrics = await page.evaluate(inspectPage, { kind, apparel: industry === "apparel" });
+    const screenshotFile = [tenantId, locale, width, kind].join("-") + ".png";
+    const metrics = {
+      ...(await page.evaluate(inspectPage, { kind, apparel: industry === "apparel" })),
+      screenshotFile,
+      ...(extraMeta.modifiedMediaRoute ? { modifiedMediaRoute: true } : {}),
+    };
     pages.push(metrics);
     check(metrics.headerHeight > 0 && metrics.headerHeight <= 100, kind + " 导航高度异常");
     check(metrics.overflow <= 1, kind + " 页面溢出");
@@ -408,7 +462,7 @@ async function verify(browser, tenantId, product, locale, viewport, industry, ge
       !metrics.headerOverlaps.length,
       kind + " 页头元素重叠: " + metrics.headerOverlaps.slice(0, 3).map(o => `${o.a}×${o.b}(${o.overlapPx}px)`).join(", ")
     );
-    await page.screenshot({ path: join(out, [tenantId, locale, width, kind].join("-") + ".png") });
+    await page.screenshot({ path: join(out, screenshotFile) });
     return metrics;
   }
 
@@ -531,6 +585,22 @@ async function verify(browser, tenantId, product, locale, viewport, industry, ge
     inquiry.submitted = posts.length === 1 && Object.entries({ ...data, ...testFields, tenantId, locale })
       .every(([name, value]) => posts[0][name] === value);
     check(inquiry.submitted, "模拟提交的请求体与表单不一致");
+
+    // WP-12：补充核验本次发生改图或显式 --extra-routes 指定的额外页面
+    const visitedPaths = new Set(pages.map((p) => String(p.path || "").split("?")[0]));
+    let extraIndex = 0;
+    for (const rawRoute of extraRoutes) {
+      const normalized = rawRoute.startsWith("/" + locale + "/") || rawRoute === "/" + locale
+        ? (values.standalone ? rawRoute : (preview || "/sites/" + tenantId) + rawRoute)
+        : rawRoute.startsWith("/") && !/^\/[a-z]{2}(?:\/|$)/i.test(rawRoute)
+          ? prefix + rawRoute
+          : null;
+      if (!normalized || visitedPaths.has(normalized)) continue;
+      visitedPaths.add(normalized);
+      extraIndex += 1;
+      await page.goto(origin + normalized);
+      await inspect("media-" + extraIndex, { modifiedMediaRoute: true });
+    }
   } catch (error) {
     errors.push(error.message);
   } finally {
@@ -555,9 +625,12 @@ try {
     const siteHash = hashSite();
     const site = JSON.parse(readFileSync(join(workspace, "site/src/data/site.json"), "utf8"));
     const { generatedAt } = site;
+    const extraRoutes = resolveExtraRoutesForRun(dossier.locales);
     const runs = [];
     for (const viewport of viewports) {
-      const results = await Promise.all(dossier.locales.map(locale => verify(browser, tenantId, product, locale, viewport, dossier.industry, generatedAt)));
+      const results = await Promise.all(
+        dossier.locales.map(locale => verify(browser, tenantId, product, locale, viewport, dossier.industry, generatedAt, extraRoutes))
+      );
       for (const run of results) {
         runs.push(run);
         console.log(tenantId, run.locale, run.width, run.passed ? "PASS" : run.errors);
@@ -568,7 +641,21 @@ try {
     if (ssr && !ssr.passed) errors.push("SSR 页面检查失败 " + ssr.errors.length + " 项");
     if (ssr) console.log("SSR", ssr.checked, "/", ssr.expected, "链接", ssr.anchors, "图片", ssr.images, "问题", ssr.errors.length);
     if (hashSite() !== siteHash) errors.push("验收期间编译产物发生变化");
-    const report = { tenantId, ssr, run_id: values.run, product: product.slug, checkedAt: new Date().toISOString(), siteHash, passed: !errors.length, errors, runs };
+    const report = {
+      tenantId,
+      buildMode,
+      extraMediaRoutes: extraRoutes,
+      localesChecked: dossier.locales,
+      viewportsChecked: viewports.map((v) => `${v.width}x${v.height}`),
+      ssr,
+      run_id: values.run,
+      product: product.slug,
+      checkedAt: new Date().toISOString(),
+      siteHash,
+      passed: !errors.length,
+      errors,
+      runs,
+    };
     writeFileSync(join(out, tenantId + ".json"), JSON.stringify(report, null, 2) + "\n");
     if (values.save) {
       const dir = join(workspace, "dossier/artifacts");

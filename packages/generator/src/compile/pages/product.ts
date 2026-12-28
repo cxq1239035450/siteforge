@@ -1,8 +1,69 @@
-import type { CompiledBlock, CompiledPage, IndustryKind, ProductEntity } from "@siteforge/contracts";
-import { classifyProductTier } from "../../readiness";
+import {
+  isVerifiedRealPhoto,
+  type CompiledBlock,
+  type CompiledPage,
+  type IndustryKind,
+  type ProductEntity,
+} from "@siteforge/contracts";
+import {
+  FLUID_CONTROL_ATTRIBUTE_TEMPLATES,
+  INDUSTRY_ATTRIBUTE_TEMPLATES,
+  classifyProductTier,
+  type IndustryAttributeTemplate,
+} from "../../readiness";
 import { resolveInnerPageLayout } from "../presentation";
-import { pickLocalized, toBlockImage } from "../shared";
+import {
+  normalizeSubVertical,
+  pickLocalized,
+  toBlockImage,
+  type IndustrySubVertical,
+} from "../shared";
 import type { PageCompiler } from "../registry";
+
+/** 解析当前行业与细分领域的必备核心规格模板，用于规格前置排序与就绪度一致。 */
+export function resolveIndustryAttributeTemplates(
+  industry: IndustryKind,
+  subVertical?: IndustrySubVertical | string
+): readonly IndustryAttributeTemplate[] {
+  const normalizedSub = normalizeSubVertical(subVertical) ?? "default";
+  if (industry === "industrial" && normalizedSub === "valve-fluid") {
+    return FLUID_CONTROL_ATTRIBUTE_TEMPLATES;
+  }
+  return INDUSTRY_ATTRIBUTE_TEMPLATES[industry] ?? INDUSTRY_ATTRIBUTE_TEMPLATES.general;
+}
+
+/** 按行业属性模板将核心必备规格前置排序，完整保留全部档案参数且兼容旧版编译快照。 */
+export function orderSpecsByIndustryTemplates<
+  T extends { key: string; label: string; value: string; unit?: string; verifiedSource: string }
+>(
+  specs: T[],
+  rawSpecs: ProductEntity["specs"],
+  industry: IndustryKind,
+  subVertical?: IndustrySubVertical | string
+): T[] {
+  if (specs.length <= 1) return specs;
+  const templates = resolveIndustryAttributeTemplates(industry, subVertical);
+  return specs
+    .map((spec, idx) => {
+      const raw = rawSpecs[idx];
+      const searchText = [
+        spec.key,
+        spec.label,
+        raw?.label.zh ?? "",
+        raw?.label.en ?? "",
+      ].join(" ");
+      const templateRank = templates.findIndex((tpl) =>
+        tpl.patterns.some((re) => re.test(searchText))
+      );
+      return {
+        spec,
+        idx,
+        rank: templateRank === -1 ? templates.length : templateRank,
+      };
+    })
+    .sort((a, b) => a.rank - b.rank || a.idx - b.idx)
+    .map((item) => item.spec);
+}
 
 /** 按三档产品就绪层级生成不含内部“待补充”字样的买家询价引导摘要，兼容中英越三语与全行业。 */
 function buildInquiryGuidanceCopy(
@@ -56,7 +117,14 @@ function buildInquiryGuidanceCopy(
 export const productPage: PageCompiler = {
   pageType: "product-detail",
   compile(ctx) {
-    const { dossier, blueprint, baseDomain, industry, buildAlternates, locale, ui, brand, makeRfqBlock, makeFactoryBlock, makeProcessBlock, makeCaseStudiesBlock, makeResourceDownloadsBlock, describeProductSummary, deduplicateFaqEntries } = ctx;
+    const { dossier, blueprint, baseDomain, industry, subVertical, buildAlternates, locale, ui, brand, makeRfqBlock, makeFactoryBlock, makeProcessBlock, makeCaseStudiesBlock, makeResourceDownloadsBlock, describeProductSummary, deduplicateFaqEntries } = ctx;
+    const preserveLegacySpecOrder =
+      !blueprint.designTokens.headerLayout &&
+      !blueprint.designTokens.surfaceMood &&
+      !blueprint.designTokens.storefrontSkeleton &&
+      !blueprint.innerPageLayouts &&
+      !dossier.subVertical &&
+      !blueprint.subVertical;
     const innerLayout = resolveInnerPageLayout(
       { pageType: "product-detail", route: `/${locale}/products` },
       blueprint.innerPageLayouts
@@ -75,6 +143,11 @@ export const productPage: PageCompiler = {
       const prodHero =
         prod.mediaAssets.find((m) => m.isHero) ?? prod.mediaAssets[0];
       const prodHeroImage = toBlockImage(prodHero, locale, prodName);
+      // Product JSON-LD image 严格限定已核验实拍图，严禁生成图（generated）与合成图（composite）进入结构化数据。
+      const verifiedSchemaPhoto =
+        prod.mediaAssets.find((m) => m.isHero && isVerifiedRealPhoto(m)) ??
+        prod.mediaAssets.find((m) => isVerifiedRealPhoto(m));
+      const verifiedSchemaImage = toBlockImage(verifiedSchemaPhoto, locale, prodName);
       const prodGallery = prod.mediaAssets
         .map((m) => toBlockImage(m, locale, prodName))
         .filter((img): img is NonNullable<typeof img> => Boolean(img));
@@ -86,6 +159,11 @@ export const productPage: PageCompiler = {
         unit: s.unit,
         verifiedSource: s.verifiedSource,
       }));
+      // 按行业核心属性模板优先排序首屏核心参数与 Product JSON-LD additionalProperty，
+      // 同时保持 ProductSpecTableBlock.specs 与询盘预填参数按档案原序对齐交付门禁并维持旧快照零漂移。
+      const templatePrioritizedSpecs = preserveLegacySpecOrder
+        ? localizedSpecs
+        : orderSpecsByIndustryTemplates(localizedSpecs, prod.specs, industry, subVertical);
       const localizedAttributes = (prod.attributes ?? []).map((a) => ({
         key: a.key,
         label: pickLocalized(a.label, locale, a.key),
@@ -166,7 +244,7 @@ export const productPage: PageCompiler = {
                   highlights: prod.applications.slice(0, 4),
                 }
               : {}),
-            metrics: localizedSpecs.slice(0, 4),
+            metrics: templatePrioritizedSpecs.slice(0, 4),
           },
           sourceFactRefs: [
             `products.${prod.slug}.names`,
@@ -232,21 +310,25 @@ export const productPage: PageCompiler = {
         }),
       ];
 
+      // Product JSON-LD 强制输出已核验款号（非纯系列概览项回退 slug）且仅输出通过 isVerifiedRealPhoto 的实拍图；
+      // 无真实标价不输出 Offer，无真实评价不输出 AggregateRating。
+      const resolvedSchemaSku =
+        prod.sku?.trim() || (tier !== "series-only" ? prod.slug : undefined);
       const prodSchemas: Array<Record<string, unknown>> = [
         {
           "@context": "https://schema.org",
           "@type": "Product",
           name: prodName,
           description: prodSummary,
-          ...(prod.sku ? { sku: prod.sku } : {}),
-          ...(prodHeroImage && prodHeroImage.src.startsWith("http")
-            ? { image: prodHeroImage.src }
-            : prodHeroImage
-              ? { image: `${baseDomain}${prodHeroImage.src}` }
+          ...(resolvedSchemaSku ? { sku: resolvedSchemaSku } : {}),
+          ...(verifiedSchemaImage && verifiedSchemaImage.src.startsWith("http")
+            ? { image: verifiedSchemaImage.src }
+            : verifiedSchemaImage
+              ? { image: `${baseDomain}${verifiedSchemaImage.src}` }
               : {}),
           brand: { "@type": "Brand", name: brand },
           additionalProperty: [
-            ...localizedSpecs.map((s) => ({
+            ...templatePrioritizedSpecs.map((s) => ({
               "@type": "PropertyValue",
               name: s.label,
               value: s.unit ? `${s.value} ${s.unit}` : s.value,

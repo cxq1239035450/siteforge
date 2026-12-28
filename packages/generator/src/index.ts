@@ -37,16 +37,29 @@ import {
   writeFileSync,
   writeSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import {
   CompiledTenantSiteSchema,
   SiteArticleSchema,
   type CompiledTenantSite,
+  type BotCrawlPolicy,
   type EnterpriseDossier,
   type SiteArticle,
   type TemplateBlueprint,
 } from "@siteforge/contracts";
 import { validateBlockInstance } from "@siteforge/blocks";
+import {
+  generateCompliantRobotsTxt,
+  generateLlmsTxt,
+  generateRssFeedXml,
+  generateSpecsCatalogJson,
+} from "./machine-endpoints";
+export {
+  generateCompliantRobotsTxt,
+  generateLlmsTxt,
+  generateRssFeedXml,
+  generateSpecsCatalogJson,
+} from "./machine-endpoints";
 import { verifiedBlockData } from "./forged-data";
 export { verifiedBlockData } from "./forged-data";
 export { inspectForgeExport, judgeForgeImages, exportRoutes as forgeExportRoutes } from "./forge-critic";
@@ -107,8 +120,25 @@ export {
   normalizeSubVertical,
   resolveDossierUi,
   buildComparisonBlock,
+  applyMediaBindingsToCompiledSite,
   type IndustrySubVertical,
 } from "./compile/shared";
+export {
+  DEFAULT_MEDIA_PROCESSOR_VERSION,
+  computeSubjectSafeCrop,
+  resolveTargetDimensions,
+  processImageLocally,
+  materializeMediaBindings,
+  type MediaTargetSize,
+  type SubjectSafeCropRegion,
+  type SubjectSafeCropPlan,
+  type ProcessImageLocallyOptions,
+  type ProcessedVariantArtifact,
+  type ProcessImageLocallyResult,
+  type ExternalMediaSlotContext,
+  type ExternalMediaSlotHandler,
+  type MaterializeMediaBindingsOptions,
+} from "./media-processor";
 export { PAGE_COMPILERS, type PageCompiler } from "./compile/registry";
 export {
   compileArticleDetailPages,
@@ -449,33 +479,12 @@ export class SiteGeneratorEngine {
     });
   }
 
-  /** 生成放行主流搜索与 AI 回答引擎的 robots.txt。 */
-  generateRobotsTxt(site: CompiledTenantSite): string {
-    return [
-      "User-agent: *",
-      "Allow: /",
-      "Disallow: /api/",
-      "Disallow: /admin/",
-      "",
-      "# Explicit Search & AI Answer Engine Grounding Access",
-      "User-agent: Googlebot",
-      "Allow: /",
-      "",
-      "User-agent: Bingbot",
-      "Allow: /",
-      "",
-      "User-agent: GPTBot",
-      "Allow: /",
-      "",
-      "User-agent: ClaudeBot",
-      "Allow: /",
-      "",
-      "User-agent: PerplexityBot",
-      "Allow: /",
-      "",
-      `Sitemap: ${site.domain}/sitemap.xml`,
-      "",
-    ].join("\n");
+  /** 生成遵循 RULE-2026-001 与 RULE-2026-007 爬虫分流隔离规范的 robots.txt。 */
+  generateRobotsTxt(
+    site: CompiledTenantSite,
+    policy?: Partial<BotCrawlPolicy>
+  ): string {
+    return generateCompliantRobotsTxt(site.domain, policy);
   }
 
   /** 生成带 xhtml:link 双向自引用 hreflang + x-default 的 XML Sitemap。 */
@@ -517,19 +526,53 @@ export class SiteGeneratorEngine {
     blueprint: TemplateBlueprint;
     siteDir: string;
     rawMediaDir?: string;
+    derivedMediaDir?: string;
     compiledSite?: CompiledTenantSite;
     force?: boolean;
   }): MaterializeSiteResult {
-    const { dossier, blueprint, siteDir, rawMediaDir, force = false } = params;
+    const {
+      dossier,
+      blueprint,
+      siteDir,
+      rawMediaDir,
+      derivedMediaDir,
+      force = false,
+    } = params;
     if (existsSync(join(siteDir, "forge-locks.json"))) throw new Error("不能将标准母版写入源码定制工程");
     const site =
       params.compiledSite ?? this.compileSiteManifest(dossier, blueprint);
     const robotsTxt = this.generateRobotsTxt(site);
     const sitemapXml = this.generateSitemapXml(site);
+    const llmsTxt = generateLlmsTxt(site, dossier);
+    const specsCatalogJson = generateSpecsCatalogJson(site, dossier);
+    const rssXml = generateRssFeedXml(site, dossier);
 
-    mkdirSync(join(siteDir, "public", "media"), { recursive: true });
+    const targetPublicMediaDir = join(siteDir, "public", "media");
+    const targetDerivedDir = join(targetPublicMediaDir, "derived");
+    mkdirSync(targetPublicMediaDir, { recursive: true });
     if (rawMediaDir && existsSync(rawMediaDir)) {
-      cpSync(rawMediaDir, join(siteDir, "public", "media"), {
+      if (resolve(rawMediaDir) !== resolve(targetPublicMediaDir)) {
+        cpSync(rawMediaDir, targetPublicMediaDir, {
+          recursive: true,
+        });
+      }
+      const siblingDerivedDir = join(dirname(rawMediaDir), "derived");
+      if (
+        existsSync(siblingDerivedDir) &&
+        resolve(siblingDerivedDir) !== resolve(targetDerivedDir)
+      ) {
+        mkdirSync(targetDerivedDir, { recursive: true });
+        cpSync(siblingDerivedDir, targetDerivedDir, { recursive: true });
+      }
+    }
+    // 预生成的多视口派生图同步至独立站 public/media/derived/，导出工程零 sharp 运行时依赖。
+    if (
+      derivedMediaDir &&
+      existsSync(derivedMediaDir) &&
+      resolve(derivedMediaDir) !== resolve(targetDerivedDir)
+    ) {
+      mkdirSync(targetDerivedDir, { recursive: true });
+      cpSync(derivedMediaDir, targetDerivedDir, {
         recursive: true,
       });
     }
@@ -551,6 +594,9 @@ export class SiteGeneratorEngine {
       dossier,
       robotsTxt,
       sitemapXml,
+      llmsTxt,
+      specsCatalogJson,
+      rssXml,
     });
 
     const nextManagedFiles: ManagedSiteManifest["managedFiles"] = {};
@@ -715,7 +761,7 @@ export class SiteGeneratorEngine {
     dossier: EnterpriseDossier,
     blueprint: TemplateBlueprint,
     outputRepoDir: string,
-    options: { force?: boolean; rawMediaDir?: string } = {}
+    options: { force?: boolean; rawMediaDir?: string; derivedMediaDir?: string } = {}
   ): MaterializeSiteResult {
     const root = findSiteForgeRoot();
     const articles = readWorkspaceArticles(root, dossier.tenantId);
@@ -723,12 +769,17 @@ export class SiteGeneratorEngine {
     const paths = resolveTenantWorkspacePaths(root, dossier.tenantId);
     const blockers = checkDelivery(dossier, site, paths);
     if (blockers.length) throw new Error("交付被阻止：" + blockers.join("；"));
+    const workspaceDerivedDir = join(paths.sitePublicMediaDir, "derived");
+    const derivedMediaDir =
+      options.derivedMediaDir ??
+      (existsSync(workspaceDerivedDir) ? workspaceDerivedDir : undefined);
     return this.materializeStandaloneSite({
       dossier,
       blueprint,
       siteDir: outputRepoDir,
       compiledSite: site,
-      rawMediaDir: options.rawMediaDir,
+      rawMediaDir: options.rawMediaDir ?? (existsSync(paths.rawMediaDir) ? paths.rawMediaDir : undefined),
+      derivedMediaDir,
       force: options.force,
     });
   }

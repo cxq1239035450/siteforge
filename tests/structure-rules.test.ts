@@ -62,12 +62,12 @@ describe("整站结构硬规则", () => {
     expect(defaultHome.blocks.some((b) => b.blockType === "RfqInquiryFormBlock")).toBe(true);
     expect(defaultHome.blocks.some((b) => b.blockType === "ProductShowcaseGridBlock")).toBe(true);
 
-    // 模拟编译后产物确实缺失询盘区时，交付门禁准确阻断并归因 ia-cro-planner-agent
+    // 模拟编译后产物确实缺失询盘区时，交付门禁准确阻断并归因规范 6-Agent 架构角色 site-architect-agent
     defaultHome.blocks = defaultHome.blocks.filter((b) => b.blockType !== "RfqInquiryFormBlock");
     const findings: BuildFinding[] = [];
     checkDelivery(dossier, site, undefined, findings);
     const finding = findings.find((item) => item.code === "structure-rfq-missing");
-    expect(finding).toMatchObject({ owner: "ia-cro-planner-agent", page: `/${site.defaultLocale}` });
+    expect(finding).toMatchObject({ owner: "site-architect-agent", page: `/${site.defaultLocale}` });
   });
 
   it("设计台只拦截编辑新增的结构问题", () => {

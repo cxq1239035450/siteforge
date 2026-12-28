@@ -43,10 +43,35 @@ export function fileSetHash(files: string[]) {
 
 export const HIGHLIGHT_DRAFT = "highlights.en.draft.json";
 
+/** 每次建站可落盘至 builds/<runId>/ 的阶段产物清单（存在时纳入 candidateRevision 哈希）。 */
+export const BUILD_STAGE_ARTIFACT_FILES = [
+  "readiness.json",
+  "media-inventory.json",
+  "page-design-plan.json",
+  "media-plan.json",
+  "media-bindings.json",
+  "manifest-report.json",
+  "visual-review.json",
+] as const;
+
 /** 仅有草稿时才加入摘要，兼容尚未启用翻译草稿的历史版本。 */
 function optionalCopy(paths: TenantWorkspacePaths) {
   const copy = join(paths.dossierDir, HIGHLIGHT_DRAFT);
   return existsSync(copy) ? [copy] : [];
+}
+
+/** 仅将当前候选目录 builds/<runId>/ 下已存在的阶段产物纳入哈希，兼容历史封存候选。 */
+function optionalBuildArtifacts(paths: TenantWorkspacePaths, buildDir?: string): string[] {
+  const candidateBuildDir = dirname(dirname(paths.workspaceDir));
+  const resolvedDir =
+    buildDir ?? (basename(dirname(candidateBuildDir)) === "builds" ? candidateBuildDir : undefined);
+  if (!resolvedDir) return [];
+  const artifacts: string[] = [];
+  for (const name of BUILD_STAGE_ARTIFACT_FILES) {
+    const file = join(resolvedDir, name);
+    if (existsSync(file)) artifacts.push(file);
+  }
+  return artifacts;
 }
 
 /** 运行输入只包含源文件，排除日志、生成报告和询盘等无关变动。 */
@@ -68,14 +93,30 @@ export function buildFiles(root: string, slug: string, id: string) {
     journal: join(dir, "journal.json"), result: join(dir, "run.json"),
     previewReady: join(dir, "preview-ready.json"),
     validation: join(dir, "validation.json"),
+    readiness: join(dir, "readiness.json"),
+    mediaInventory: join(dir, "media-inventory.json"),
+    pageDesignPlan: join(dir, "page-design-plan.json"),
+    mediaPlan: join(dir, "media-plan.json"),
+    mediaBindings: join(dir, "media-bindings.json"),
+    manifestReport: join(dir, "manifest-report.json"),
+    visualReview: join(dir, "visual-review.json"),
+    deliveryReport: join(dir, "delivery-report.json"),
     checkpoint: (n: number) => join(dir, "step-" + n + ".json"),
   };
 }
 
-/** 编译结果、企业快照和全部交付文件共同决定候选版本。浏览器验收报告单独校验。 */
-export function candidateRevision(paths: TenantWorkspacePaths) {
-  return fileSetHash([paths.dossierFile, ...blueprintFiles(paths), paths.siteDir, paths.rawMediaDir,
-    join(paths.dossierDir, "catalog-review.json"), join(paths.rawDir, "materials"), ...optionalCopy(paths)]);
+/** 编译结果、企业快照、阶段产物（存在时）和全部交付文件共同决定候选版本。浏览器验收报告单独校验。 */
+export function candidateRevision(paths: TenantWorkspacePaths, buildDir?: string) {
+  return fileSetHash([
+    paths.dossierFile,
+    ...blueprintFiles(paths),
+    paths.siteDir,
+    paths.rawMediaDir,
+    join(paths.dossierDir, "catalog-review.json"),
+    join(paths.rawDir, "materials"),
+    ...optionalCopy(paths),
+    ...optionalBuildArtifacts(paths, buildDir),
+  ]);
 }
 
 /** 复制构建所需的原件与媒体，不复制会话、历史、询盘或密钥。 */

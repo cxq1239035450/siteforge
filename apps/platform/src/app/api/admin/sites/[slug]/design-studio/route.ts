@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import {
-  DesignStudioActionSchema,
+  DesignStudioControlActionSchema,
   DesignStudioSaveRequestSchema,
 } from "@siteforge/contracts";
 import {
@@ -13,9 +13,12 @@ import {
 } from "../../../../../../lib/admin-auth";
 import { LIVE_PREVIEW_RUN_ID, PREVIEW_COOKIE } from "../../../../../../lib/build-preview";
 import {
+  exportDesignStudioReshootChecklist,
   isReadableStudioPreviewRef,
   readDesignStudioState,
+  reworkDesignStudioSlotMedia,
   saveDesignStudioDraft,
+  toggleDesignStudioSlotLock,
   undoDesignStudioChange,
 } from "../../../../../../lib/design-studio";
 import { assertSiteSlug } from "../../../../../../lib/site-job-lock";
@@ -60,6 +63,7 @@ export async function GET(req: NextRequest, context: Context) {
 export async function PUT(req: NextRequest, context: Context) {
   try {
     const { slug } = await context.params;
+    requireSiteAccess(req, slug);
     const session = requireAdminSession(req);
     assertSiteSlug(slug);
     const parsed = DesignStudioSaveRequestSchema.safeParse(
@@ -78,13 +82,13 @@ export async function PUT(req: NextRequest, context: Context) {
   }
 }
 
-/** 支持设计台撤销上一次修改（仅管理员）以及刷新 live/候选预览授权凭证（已授权站点成员）。 */
+/** 支持设计台撤销、预览凭证刷新与单槽位素材控制（锁定/解锁、单槽位局部重做、导出补拍清单），全量强制校验站点与角色边界。 */
 export async function POST(req: NextRequest, context: Context) {
   try {
     const { slug } = await context.params;
     const session = requireSiteAccess(req, slug);
     assertSiteSlug(slug);
-    const parsed = DesignStudioActionSchema.safeParse(
+    const parsed = DesignStudioControlActionSchema.safeParse(
       await req.json().catch(() => null)
     );
     if (!parsed.success) {
@@ -116,7 +120,35 @@ export async function POST(req: NextRequest, context: Context) {
       attachPreviewCookie(req, response, slug, previewRef);
       return response;
     }
+    if (parsed.data.action === "export-reshoot-checklist") {
+      const checklist = await exportDesignStudioReshootChecklist(
+        slug,
+        parsed.data.format,
+        session
+      );
+      const response = okJson(checklist);
+      response.headers.set("Cache-Control", "private, no-store");
+      return response;
+    }
     const admin = requireAdminSession(req);
+    if (parsed.data.action === "lock-slot") {
+      const result = await toggleDesignStudioSlotLock(
+        slug,
+        parsed.data.slot_key,
+        parsed.data.locked,
+        admin
+      );
+      const response = okJson(result);
+      response.headers.set("Cache-Control", "private, no-store");
+      return response;
+    }
+    if (parsed.data.action === "rework-slot") {
+      const result = await reworkDesignStudioSlotMedia(slug, parsed.data, admin);
+      const response = okJson(result);
+      response.headers.set("Cache-Control", "private, no-store");
+      attachPreviewCookie(req, response, slug, result.state.preview_ref);
+      return response;
+    }
     const result = await undoDesignStudioChange(slug, admin);
     const response = okJson(result);
     response.headers.set("Cache-Control", "private, no-store");

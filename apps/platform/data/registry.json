@@ -1,263 +1,38 @@
 {
-  "updatedAt": "2026-12-27T11:31:51.449Z",
+  "updatedAt": "2026-12-28T07:26:25.229Z",
   "tenants": {
-    "atlas-valve": {
-      "tenantId": "atlas-valve",
-      "domain": "https://atlas-valve.example.com",
+    "huanyu-sensing": {
+      "tenantId": "huanyu-sensing",
+      "domain": "https://huanyu-sensing.example.com",
       "locales": [
         "en",
         "zh"
       ],
       "defaultLocale": "en",
       "hostnames": [
-        "atlas-valve.example.com",
-        "atlas-valve.localhost:3111",
-        "atlas-valve.siteforge.local"
+        "huanyu-sensing.example.com",
+        "huanyu-sensing.localhost:3111",
+        "huanyu-sensing.siteforge.local"
       ]
     },
-    "lumina-photonics": {
-      "tenantId": "lumina-photonics",
-      "domain": "https://lumina-photonics.example.com",
+    "huanyu-sensing-2": {
+      "tenantId": "huanyu-sensing-2",
+      "domain": "https://huanyu-sensing-2.example.com",
+      "customHostnames": [
+        "huanyu-sensing-2.localhost:3111"
+      ],
+      "defaultLocale": "en",
       "locales": [
         "en",
         "zh"
       ],
-      "defaultLocale": "en",
-      "hostnames": [
-        "lumina-photonics.example.com",
-        "lumina-photonics.localhost:3111",
-        "lumina-photonics.siteforge.local"
-      ]
-    },
-    "verve-knitwear": {
-      "tenantId": "verve-knitwear",
-      "domain": "https://verve-knitwear.example.com",
-      "locales": [
-        "en",
-        "zh"
-      ],
-      "defaultLocale": "en",
-      "hostnames": [
-        "verve-knitwear.example.com",
-        "verve-knitwear.localhost:3111",
-        "verve-knitwear.siteforge.local"
-      ]
-    },
-    "solstice-active": {
-      "tenantId": "solstice-active",
-      "domain": "https://solstice-active.example.com",
-      "locales": [
-        "en",
-        "zh"
-      ],
-      "defaultLocale": "en",
-      "hostnames": [
-        "solstice-active.example.com",
-        "solstice-active.localhost:3111",
-        "solstice-active.siteforge.local"
-      ]
-    },
-    "formcraft-pack": {
-      "tenantId": "formcraft-pack",
-      "domain": "https://formcraft-pack.example.com",
-      "locales": [
-        "en",
-        "zh"
-      ],
-      "defaultLocale": "en",
-      "hostnames": [
-        "formcraft-pack.example.com",
-        "formcraft-pack.localhost:3111",
-        "formcraft-pack.siteforge.local"
-      ]
-    },
-    "terra-ceramics": {
-      "tenantId": "terra-ceramics",
-      "domain": "https://terra-ceramics.example.com",
-      "locales": [
-        "en"
-      ],
-      "defaultLocale": "en",
-      "hostnames": [
-        "terra-ceramics.example.com",
-        "terra-ceramics.localhost:3111",
-        "terra-ceramics.siteforge.local"
-      ]
-    },
-    "apex-roastery": {
-      "tenantId": "apex-roastery",
-      "domain": "https://apex-roastery.example.com",
-      "locales": [
-        "en",
-        "zh"
-      ],
-      "defaultLocale": "en",
-      "hostnames": [
-        "apex-roastery.example.com",
-        "apex-roastery.localhost:3111",
-        "apex-roastery.siteforge.local"
-      ]
-    },
-    "lumen-optics": {
-      "tenantId": "lumen-optics",
-      "domain": "https://lumen-optics.example.com",
-      "locales": [
-        "en",
-        "zh"
-      ],
-      "defaultLocale": "en",
-      "hostnames": [
-        "lumen-optics.example.com",
-        "lumen-optics.localhost:3111",
-        "lumen-optics.siteforge.local"
-      ]
-    },
-    "kestrel-cnc": {
-      "tenantId": "kestrel-cnc",
-      "domain": "https://kestrel-cnc.example.com",
-      "locales": [
-        "en",
-        "zh"
-      ],
-      "defaultLocale": "en",
-      "hostnames": [
-        "kestrel-cnc.example.com",
-        "kestrel-cnc.localhost:3111",
-        "kestrel-cnc.siteforge.local"
-      ]
-    },
-    "helios-bess": {
-      "tenantId": "helios-bess",
-      "domain": "https://helios-bess.example.com",
-      "locales": [
-        "en",
-        "zh"
-      ],
-      "defaultLocale": "en",
-      "hostnames": [
-        "helios-bess.example.com",
-        "helios-bess.localhost:3111",
-        "helios-bess.siteforge.local"
-      ]
-    },
-    "biopure-med": {
-      "tenantId": "biopure-med",
-      "domain": "https://biopure-med.example.com",
-      "locales": [
-        "en",
-        "zh"
-      ],
-      "defaultLocale": "en",
-      "hostnames": [
-        "biopure-med.example.com",
-        "biopure-med.localhost:3111",
-        "biopure-med.siteforge.local"
-      ]
-    },
-    "nordic-hvac": {
-      "tenantId": "nordic-hvac",
-      "domain": "https://nordic-hvac.example.com",
-      "locales": [
-        "en",
-        "zh",
-        "vi"
-      ],
-      "defaultLocale": "en",
-      "hostnames": [
-        "nordic-hvac.example.com",
-        "nordic-hvac.localhost:3111",
-        "nordic-hvac.siteforge.local"
-      ]
-    },
-    "voltcore-pcb": {
-      "tenantId": "voltcore-pcb",
-      "domain": "https://voltcore-pcb.example.com",
-      "locales": [
-        "en",
-        "zh"
-      ],
-      "defaultLocale": "en",
-      "hostnames": [
-        "voltcore-pcb.example.com",
-        "voltcore-pcb.localhost:3111",
-        "voltcore-pcb.siteforge.local"
-      ]
-    },
-    "llm-live-robotics": {
-      "tenantId": "llm-live-robotics",
-      "domain": "https://llm-live-robotics.example.com",
-      "locales": [
-        "en",
-        "zh"
-      ],
-      "defaultLocale": "en",
-      "hostnames": [
-        "llm-live-robotics.example.com",
-        "llm-live-robotics.localhost:3111",
-        "llm-live-robotics.siteforge.local"
-      ]
-    },
-    "llm-live-biotech": {
-      "tenantId": "llm-live-biotech",
-      "domain": "https://llm-live-biotech.example.com",
-      "locales": [
-        "en",
-        "zh",
-        "vi"
-      ],
-      "defaultLocale": "en",
-      "hostnames": [
-        "llm-live-biotech.example.com",
-        "llm-live-biotech.localhost:3111",
-        "llm-live-biotech.siteforge.local"
-      ]
+      "provisionedAt": "2026-12-28T07:39:32.407Z",
+      "status": "active"
     }
   },
   "hostnameMap": {
-    "atlas-valve.example.com": "atlas-valve",
-    "atlas-valve.localhost:3111": "atlas-valve",
-    "atlas-valve.siteforge.local": "atlas-valve",
-    "lumina-photonics.example.com": "lumina-photonics",
-    "lumina-photonics.localhost:3111": "lumina-photonics",
-    "lumina-photonics.siteforge.local": "lumina-photonics",
-    "verve-knitwear.example.com": "verve-knitwear",
-    "verve-knitwear.localhost:3111": "verve-knitwear",
-    "verve-knitwear.siteforge.local": "verve-knitwear",
-    "kestrel-cnc.example.com": "kestrel-cnc",
-    "kestrel-cnc.localhost:3111": "kestrel-cnc",
-    "kestrel-cnc.siteforge.local": "kestrel-cnc",
-    "helios-bess.example.com": "helios-bess",
-    "helios-bess.localhost:3111": "helios-bess",
-    "helios-bess.siteforge.local": "helios-bess",
-    "biopure-med.example.com": "biopure-med",
-    "biopure-med.localhost:3111": "biopure-med",
-    "biopure-med.siteforge.local": "biopure-med",
-    "nordic-hvac.example.com": "nordic-hvac",
-    "nordic-hvac.localhost:3111": "nordic-hvac",
-    "nordic-hvac.siteforge.local": "nordic-hvac",
-    "voltcore-pcb.example.com": "voltcore-pcb",
-    "voltcore-pcb.localhost:3111": "voltcore-pcb",
-    "voltcore-pcb.siteforge.local": "voltcore-pcb",
-    "solstice-active.example.com": "solstice-active",
-    "solstice-active.localhost:3111": "solstice-active",
-    "solstice-active.siteforge.local": "solstice-active",
-    "formcraft-pack.example.com": "formcraft-pack",
-    "formcraft-pack.localhost:3111": "formcraft-pack",
-    "formcraft-pack.siteforge.local": "formcraft-pack",
-    "terra-ceramics.example.com": "terra-ceramics",
-    "terra-ceramics.localhost:3111": "terra-ceramics",
-    "terra-ceramics.siteforge.local": "terra-ceramics",
-    "apex-roastery.example.com": "apex-roastery",
-    "apex-roastery.localhost:3111": "apex-roastery",
-    "apex-roastery.siteforge.local": "apex-roastery",
-    "lumen-optics.example.com": "lumen-optics",
-    "lumen-optics.localhost:3111": "lumen-optics",
-    "lumen-optics.siteforge.local": "lumen-optics",
-    "llm-live-robotics.example.com": "llm-live-robotics",
-    "llm-live-robotics.localhost:3111": "llm-live-robotics",
-    "llm-live-robotics.siteforge.local": "llm-live-robotics",
-    "llm-live-biotech.example.com": "llm-live-biotech",
-    "llm-live-biotech.localhost:3111": "llm-live-biotech",
-    "llm-live-biotech.siteforge.local": "llm-live-biotech"
+    "huanyu-sensing.example.com": "huanyu-sensing",
+    "huanyu-sensing.localhost:3111": "huanyu-sensing",
+    "huanyu-sensing.siteforge.local": "huanyu-sensing"
   }
 }

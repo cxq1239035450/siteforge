@@ -6,8 +6,8 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { z } from "zod";
 import {
-  BuildRoleStepSchema, BuildVerificationSchema, CompiledTenantSiteSchema, EnterpriseDossierSchema, SiteBuildRunSchema,
-  type BuildDecision, type BuildHistoryItem, type BuildInspection, type BuildVersions, type SiteBuildRun, type TaskItem, type WorkspaceSyncResult,
+  BuildRoleStepSchema, BuildVerificationSchema, CompiledTenantSiteSchema, EnterpriseDossierSchema, HumanReviewRecordSchema, SiteBuildRunSchema,
+  type BuildDecision, type BuildFinding, type BuildHistoryItem, type BuildInspection, type BuildVersions, type CalibrationGapReport, type FindingCloseCheck, type HumanReviewSubmitRequest, type SiteBuildRun, type TaskItem, type WorkspaceSyncResult,
 } from "@siteforge/contracts";
 import { browserVerified, readWorkspaceBlueprint, resolveTenantWorkspacePaths } from "@siteforge/generator";
 import { AdminHttpError, requireTaskAdmin, resolveWorkspaceRoot } from "./admin-auth";
@@ -20,15 +20,14 @@ import {
   LEGACY_FAQ_RELEASE_META_FILE,
   readContentReleaseMeta,
 } from "./content-release";
-import { describeFinding } from "./build-gates";
 import {
-  buildFindings,
   BUILD_ROLES,
   BUILD_RUN_ARTIFACT_FILE,
-  filterBlockingFindings,
+  findingStructuredKey,
   readSiteBuildRun,
+  verifyAndReconcileCandidateBuild,
 } from "./site-build-orchestrator";
-import { readQualityRatchet, updateQualityRatchet } from "./quality-ratchet";
+import { computeCalibrationGap, readQualityRatchet, updateQualityRatchet } from "./quality-ratchet";
 import { evaluateSiteQuality, readStoredSkillQuality, SKILL_QUALITY_ARTIFACT_FILE } from "./site-designer-skill";
 import { assertSiteSlug, withSiteJobLock } from "./site-job-lock";
 import { activeBuild, listTasks } from "./task-store";
@@ -196,8 +195,14 @@ function acceptedRoleSequences(): ReadonlyArray<ReadonlyArray<string>> {
   ];
 }
 
-/** 从固化候选独立重算全部门禁，禁止用缓存的总分、通过标志或过期截图批准上线。 */
-export function verifyCandidate(slug: string, runId: string) {
+/** 发布前候选复验可选参数：允许传入本次明确通过的额外检查（如多模态视觉语义审稿或人工复核）及对应证据。 */
+export interface VerifyCandidateOptions {
+  extraPassedChecks?: ReadonlyArray<FindingCloseCheck>;
+  checkEvidence?: Partial<Record<FindingCloseCheck, string>>;
+}
+
+/** 从固化候选独立重算全部门禁并继承原运行全部未关闭问题，禁止用缓存总分、单类浏览器通过标志或过期截图消除语义/事实阻断。 */
+export function verifyCandidate(slug: string, runId: string, options?: VerifyCandidateOptions) {
   const root = resolveWorkspaceRoot();
   const files = buildFiles(root, slug, runId);
   const original = sealedRun(files, slug, runId);
@@ -223,7 +228,6 @@ export function verifyCandidate(slug: string, runId: string) {
   const score = evaluateSiteQuality({ dossier, blueprint, site, workspaceRoot: files.dir,
     appliedPreset: preservedPreset, aiRefined: metadata?.ai_refined,
     realPhotosCount: metadata?.real_photos_count, generatedVisualsCount: metadata?.generated_visuals_count });
-  const findings = buildFindings(score, blueprint, dossier, candidate, original.open_findings.filter(f => f.code === "photo-conflict"));
   const proof = join(candidate.artifactsDir, "storefront.json");
   const report = existsSync(proof) ? read(proof) : undefined;
   const verification = verificationSummary(report, runId);
@@ -239,14 +243,36 @@ export function verifyCandidate(slug: string, runId: string) {
       anonymous_checks: z.number().int().positive(), errors: z.array(z.string()).length(0), passed: z.literal(true) }),
   })
     .safeParse(report).success;
-  if (!browser && !findings.some(f => f.code === "browser-check")) findings.push(describeFinding({
-    code: "browser-check", owner: "critic-qa-agent", auto_fix: false, message: "缺少与本次候选对应的全站 SSR 和浏览器验收记录",
-  }));
-  // 与 site-build-orchestrator.ts 共用同一套阻断过滤规则（含 0 实拍图媒体未就绪阻断策略），消除双口径分裂
-  const blockingFindings = filterBlockingFindings(findings, dossier);
-  const deliverable = browser && score.deliverable && blockingFindings.length === 0 && score.totalScore >= 85;
-  const hardGatePassed = browser && blockingFindings.filter((f) => f.code !== "quality-score").length === 0;
-  const grade = !deliverable && score.deliverable ? "未放行 · 需核验" : score.grade;
+
+  // WP-01 统一复验口径：继承 original.open_findings 全部未关闭问题，仅在对应 close_check 本次明确通过时才关闭
+  const reconciled = verifyAndReconcileCandidateBuild({
+    dossier,
+    blueprint,
+    site,
+    candidatePaths: candidate,
+    quality: score,
+    previousFindings: original.open_findings,
+    browserPassed: browser,
+    visualSemanticRan: false,
+    extraPassedChecks: options?.extraPassedChecks,
+    checkEvidence: {
+      ...(browser
+        ? { "browser-check": `Playwright 全语言双视口与全站 SSR 验收通过（run_id=${runId}）` }
+        : {}),
+      ...options?.checkEvidence,
+    },
+  });
+  const findings = reconciled.openFindings;
+  const blockingFindings = reconciled.blockingFindings;
+  const closedFindingsMap = new Map<string, BuildFinding>();
+  for (const item of [...(original.closed_findings ?? []), ...reconciled.closedFindings]) {
+    closedFindingsMap.set(findingStructuredKey(item), item);
+  }
+  const closedFindings = [...closedFindingsMap.values()];
+  // WP-13 门禁与评分严格解耦：仅由硬门禁（浏览器实测通过且零未关闭阻断项）决定 deliverable，评分仅作参考
+  const hardGatePassed = reconciled.hardGatePassed;
+  const deliverable = browser && hardGatePassed && blockingFindings.length === 0;
+  const grade = !deliverable ? (score.totalScore < 70 ? "C · 未放行" : "未放行 · 需核验") : score.grade;
 
   const browserDir = join(files.dir, "browser");
   const screenshotsInspected = existsSync(browserDir)
@@ -302,10 +328,18 @@ export function verifyCandidate(slug: string, runId: string) {
     );
   }
 
+  const existingValidation = existsSync(files.validation) ? Validation.safeParse(read(files.validation)) : undefined;
+  const preservedHumanReview =
+    existingValidation?.success && existingValidation.data.run.human_review
+      ? existingValidation.data.run.human_review
+      : original.human_review;
+
   const run = SiteBuildRunSchema.parse({
     ...original,
     steps: syncedSteps,
     open_findings: findings,
+    ...(closedFindings.length ? { closed_findings: closedFindings } : {}),
+    ...(preservedHumanReview ? { human_review: preservedHumanReview } : {}),
     outcome: deliverable ? "deliverable" : "blocked",
     gate_passed: hardGatePassed,
     ...(score.dimensionScores ? { dimension_scores: score.dimensionScores } : {}),
@@ -329,14 +363,66 @@ export function verifyCandidate(slug: string, runId: string) {
   if (readSiteBuildRun(root, slug)?.run_id === runId) {
     writeJson(join(source.artifactsDir, BUILD_RUN_ARTIFACT_FILE), run);
     writeJson(join(source.artifactsDir, SKILL_QUALITY_ARTIFACT_FILE), quality);
-    if (score.dimensionScores) {
-      const priorRatchet = readQualityRatchet(source.artifactsDir);
-      if (!priorRatchet || score.totalScore >= priorRatchet.best_total) {
-        updateQualityRatchet(source.artifactsDir, score.dimensionScores, score.totalScore);
-      }
+    if (score.dimensionScores && deliverable) {
+      updateQualityRatchet(source.artifactsDir, score.dimensionScores, score.totalScore);
     }
   }
   return run;
+}
+
+/** 持久化单次构建的人工复核评分与问题清单，并计算自动分与人工分的校准差距及规则补强项（WP-13）。 */
+export function recordHumanReview(
+  slug: string,
+  runId: string,
+  reviewer: string,
+  input: Omit<HumanReviewSubmitRequest, "action" | "run_id">
+): { run: SiteBuildRun; calibration: CalibrationGapReport } {
+  assertSiteSlug(slug);
+  const root = resolveWorkspaceRoot();
+  const files = buildFiles(root, slug, runId);
+  const original = sealedRun(files, slug, runId);
+  const existingValidation = existsSync(files.validation) ? Validation.parse(read(files.validation)) : undefined;
+  const activeRun = existingValidation?.run ?? original;
+  if (activeRun.run_id !== runId || activeRun.slug !== slug) {
+    throw new AdminHttpError(409, "构建记录与租户不匹配");
+  }
+
+  const baseReview = HumanReviewRecordSchema.parse({
+    score: input.score,
+    reviewer,
+    reviewed_at: new Date().toISOString(),
+    ...(input.notes?.trim() ? { notes: input.notes.trim() } : {}),
+    issues: input.issues ?? [],
+    ...(input.dimension_scores ? { dimension_scores: input.dimension_scores } : {}),
+  });
+  const calibration = computeCalibrationGap(
+    activeRun.quality.total_score,
+    baseReview,
+    activeRun.dimension_scores
+  );
+  const humanReview = HumanReviewRecordSchema.parse({
+    ...baseReview,
+    calibration,
+  });
+
+  const updatedOriginal = SiteBuildRunSchema.parse({
+    ...original,
+    human_review: humanReview,
+  });
+  writeJson(files.result, updatedOriginal);
+
+  let updatedRun = updatedOriginal;
+  if (existingValidation) {
+    updatedRun = SiteBuildRunSchema.parse({
+      ...existingValidation.run,
+      human_review: humanReview,
+    });
+    writeJson(files.validation, { ...existingValidation, run: updatedRun });
+  }
+  if (readSiteBuildRun(root, slug)?.run_id === runId) {
+    writeJson(join(files.source.artifactsDir, BUILD_RUN_ARTIFACT_FILE), updatedRun);
+  }
+  return { run: updatedRun, calibration };
 }
 
 /** 严格校验指定封存候选工程及其验收记录（不检查可变工作区 sourceRevision），确保交付源可追溯且未篡改。 */

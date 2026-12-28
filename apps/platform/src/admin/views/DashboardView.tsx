@@ -285,8 +285,8 @@ export function DashboardView({
         unit: "项",
         tone: "danger",
         isPendingAction: true,
-        targetTab: "seo-loop",
-        targetSubTab: "fix",
+        targetTab: "maintenance",
+        targetSubTab: "seo-geo",
         targetSite: topSeoFixSite,
         affectedSitesCount: sitesWithSeoFixable.length,
         icon: <ThunderboltOutlined />,
@@ -300,8 +300,8 @@ export function DashboardView({
         unit: "条",
         tone: "sky",
         isPendingAction: true,
-        targetTab: "seo-loop",
-        targetSubTab: "maintain",
+        targetTab: "maintenance",
+        targetSubTab: "flywheel",
         targetSite: topFaqSite,
         affectedSitesCount: sitesWithPendingFaq.length,
         icon: <SyncOutlined />,
@@ -315,7 +315,7 @@ export function DashboardView({
         unit: "个站点",
         tone: "indigo",
         isPendingAction: true,
-        targetTab: "builder",
+        targetTab: "maintenance",
         targetSubTab: "studio",
         targetSite: topCandidateSite,
         affectedSitesCount: sitesWithCandidates.length,
@@ -330,7 +330,8 @@ export function DashboardView({
         unit: "篇",
         tone: "emerald",
         isPendingAction: false,
-        targetTab: "articles",
+        targetTab: "maintenance",
+        targetSubTab: "articles",
         targetSite: topArticleSite,
         affectedSitesCount: sitesWithArticles.length,
         icon: <ReadOutlined />,
@@ -376,7 +377,7 @@ export function DashboardView({
         icon: <BgColorsOutlined />,
         primaryCta: {
           label: "长期对话改版",
-          tab: "builder",
+          tab: "maintenance",
           subTab: "studio",
           targetSite: topCandidateSite,
         },
@@ -390,44 +391,47 @@ export function DashboardView({
       {
         key: "pillar-seo",
         step: "03",
-        title: "SEO/GEO 自检优化",
+        title: "站点维护 · 数据与 SEO/GEO",
         description:
-          "自动扫描 6 层搜索与 AI 引用表现，一键生成修复草案、审核 FAQ 并对比复查。",
+          "每日追踪 AI/搜索引擎爬虫抓取、L1–L8 八层评测健康度、爬虫分流策略与一键修复。",
         stats: `平均评分 ${summary?.average_geo_score ?? 0} / 100 · 可修复 ${seoFixableTotal} 项`,
         tone: "sky",
         icon: <FileSearchOutlined />,
         primaryCta: {
-          label: "自检与一键修复",
-          tab: "seo-loop",
-          subTab: "fix",
+          label: "站点数据看板",
+          tab: "maintenance",
+          subTab: "analytics",
           targetSite: topSeoFixSite,
         },
         secondaryCta: {
           label:
-            pendingFaqTotal > 0 ? `审 FAQ (${pendingFaqTotal})` : "FAQ 飞轮",
-          tab: "seo-loop",
-          subTab: "maintain",
-          targetSite: topFaqSite,
+            seoFixableTotal > 0 ? `SEO 优化 (${seoFixableTotal})` : "SEO/GEO 优化",
+          tab: "maintenance",
+          subTab: "seo-geo",
+          targetSite: topSeoFixSite,
         },
       },
       {
         key: "pillar-articles",
         step: "04",
-        title: "文章自我设计发布",
+        title: "站点维护 · 结构、文章与飞轮",
         description:
-          "基于产品实拍与客户关注点自动策划选题、选定杂志版式并一键发布多语种文章。",
-        stats: `全站已发文章 ${publishedArticlesTotal} 篇 · 多语种同步上线`,
+          "诊断网站拓扑深度与孤岛页，结合实拍资产自主发文，并持续运行巡检与 FAQ 增长飞轮。",
+        stats: `全站已发文章 ${publishedArticlesTotal} 篇 · 待审 FAQ ${pendingFaqTotal} 条`,
         tone: "emerald",
         icon: <ReadOutlined />,
         primaryCta: {
-          label: "进入文章中心",
-          tab: "articles",
+          label: "进入文章发布",
+          tab: "maintenance",
+          subTab: "articles",
           targetSite: topArticleSite,
         },
         secondaryCta: {
-          label: "去生成新文章",
-          tab: "articles",
-          targetSite: sites[0],
+          label:
+            pendingFaqTotal > 0 ? `审 FAQ (${pendingFaqTotal})` : "网站结构优化",
+          tab: "maintenance",
+          subTab: pendingFaqTotal > 0 ? "flywheel" : "structure",
+          targetSite: pendingFaqTotal > 0 ? topFaqSite : sites[0],
         },
       },
     ];
@@ -545,7 +549,7 @@ export function DashboardView({
                   }
                 : { color: "#64748b" }
             }
-            onClick={() => jumpToSitePillar(record.slug, "articles")}
+            onClick={() => jumpToSitePillar(record.slug, "maintenance", "articles")}
           >
             {articlesCount} 篇
           </Button>
@@ -599,8 +603,8 @@ export function DashboardView({
       },
     },
     {
-      title: "直达四大支柱",
-      width: 340,
+      title: "直达核心工作区",
+      width: 360,
       render: (_, record) => (
         <Space size={6} wrap>
           <SitePreview site={record} small />
@@ -616,21 +620,21 @@ export function DashboardView({
           <Button
             size="small"
             icon={<BgColorsOutlined />}
-            onClick={() => jumpToSitePillar(record.slug, "builder", "studio")}
+            onClick={() => jumpToSitePillar(record.slug, "maintenance", "studio")}
           >
             建站改版
           </Button>
           <Button
             size="small"
             icon={<FileSearchOutlined />}
-            onClick={() => jumpToSitePillar(record.slug, "seo-loop", "fix")}
+            onClick={() => jumpToSitePillar(record.slug, "maintenance", "analytics")}
           >
-            SEO优化
+            站点维护
           </Button>
           <Button
             size="small"
             icon={<ReadOutlined />}
-            onClick={() => jumpToSitePillar(record.slug, "articles")}
+            onClick={() => jumpToSitePillar(record.slug, "maintenance", "articles")}
           >
             文章
           </Button>
@@ -649,8 +653,8 @@ export function DashboardView({
           <h1>{isAdmin ? "运营总览工作台" : "我的企业站点工作台"}</h1>
           <p>
             {isAdmin
-              ? "围绕「企业画像 → 建站更新 → SEO/GEO 优化 → 文章发布」四大核心能力，一屏掌握全站待办与运行健康度。"
-              : "集中查看已授权企业独立站的客户询盘、页面更新、搜索体检与多语种文章发布情况。"}
+              ? "围绕「企业画像 → 建站更新 → 站点维护（数据看板 / SEO·GEO / 结构 / 文章 / 飞轮）」核心能力，一屏掌握全站待办与运行健康度。"
+              : "集中查看已授权企业独立站的客户询盘、页面更新、爬虫与八层健康看板、结构优化及多语种文章发布情况。"}
           </p>
         </div>
         <Space wrap>

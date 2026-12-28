@@ -671,6 +671,21 @@ export function deleteTenantSubAccount(
   );
 }
 
+/** 站点删除后同步清理所有租户账号中对该站点的授权引用，返回受影响账号数。 */
+export function removeSiteFromAccountAssignments(slug: string): number {
+  const accounts = readAccountsStore();
+  let updated = 0;
+  for (const account of accounts) {
+    if (!account.assigned_sites.includes(slug)) continue;
+    account.assigned_sites = account.assigned_sites.filter((item) => item !== slug);
+    updated += 1;
+  }
+  if (updated > 0) {
+    writeAccountsStore(accounts);
+  }
+  return updated;
+}
+
 /** 当前登录账号自助修改密码：常量时间校验原密码，重置哈希并撤销本人其他会话。 */
 export function changeOwnPassword(
   session: SessionProfile,

@@ -10,6 +10,23 @@ export { BlockLocalStyleSchema, type BlockLocalStyle };
  * - 沙箱锻造 (10%)：仅对参考站中未命中的新颖区块生成新 Block 定义并注册入库
  */
 
+/** 单一响应式断点或缩略图派生媒体条目协议。 */
+export const ResponsiveMediaVariantSchema = z.object({
+  src: z.string(),
+  width: z.number(),
+  height: z.number(),
+  format: z.string().optional(),
+});
+export type ResponsiveMediaVariant = z.infer<typeof ResponsiveMediaVariantSchema>;
+
+/** 区块多视口响应式派生资源集合（桌面、移动端与缩略图）。 */
+export const BlockMediaResponsiveSchema = z.object({
+  desktop: ResponsiveMediaVariantSchema.optional(),
+  mobile: ResponsiveMediaVariantSchema.optional(),
+  thumbnail: ResponsiveMediaVariantSchema.optional(),
+});
+export type BlockMediaResponsive = z.infer<typeof BlockMediaResponsiveSchema>;
+
 export const BlockMediaImageSchema = z.object({
   src: z.string(),
   alt: z.string(),
@@ -17,7 +34,12 @@ export const BlockMediaImageSchema = z.object({
   height: z.number(),
   mediaRole: z.enum(["cutout", "scene", "diagram", "hero"]).optional(),
   focalPoint: z.string().trim().min(1).max(40).optional(),
+  responsive: BlockMediaResponsiveSchema.optional(),
+  layoutFallback: z.enum(["fit", "stack"]).optional(),
+  isIllustration: z.boolean().optional(),
+  caption: z.string().optional(),
 });
+export type BlockMediaImage = z.infer<typeof BlockMediaImageSchema>;
 
 /** Hero 首屏轮播单帧 Banner 协议（支持语种无关稳定 slideKey）。 */
 export const HeroCarouselSlideSchema = z.object({

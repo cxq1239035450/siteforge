@@ -1,12 +1,16 @@
-import type {
-  CompiledBlock,
-  ProductEntity,
-  EnterpriseDossier,
-  IndustryKind,
-  MediaAsset,
-  RfqCopy,
-  SectionCopyEntry,
-  SectionCopyMap,
+import {
+  buildMediaSlotKey,
+  type CompiledBlock,
+  type CompiledTenantSite,
+  type ProductEntity,
+  type EnterpriseDossier,
+  type IndustryKind,
+  type MediaAsset,
+  type MediaBindingEntry,
+  type MediaBindings,
+  type RfqCopy,
+  type SectionCopyEntry,
+  type SectionCopyMap,
 } from "@siteforge/contracts";
 import { visibleMetrics } from "../factory-metrics";
 
@@ -2131,5 +2135,331 @@ export function buildComparisonBlock(
       rows,
     },
     sourceFactRefs: ["products[].specs"],
+  };
+}
+
+interface BoundBlockImageRecord {
+  src: string;
+  alt: string;
+  width: number;
+  height: number;
+  mediaRole?: "cutout" | "scene" | "diagram" | "hero";
+  focalPoint?: string;
+  responsive?: {
+    desktop?: { src: string; width: number; height: number; format?: string };
+    mobile?: { src: string; width: number; height: number; format?: string };
+    thumbnail?: { src: string; width: number; height: number; format?: string };
+  };
+  layoutFallback?: "fit" | "stack";
+  isIllustration?: boolean;
+  caption?: string;
+}
+
+function isBlockImageRecord(value: unknown): value is BoundBlockImageRecord {
+  if (!value || typeof value !== "object") return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.src === "string" &&
+    typeof candidate.alt === "string" &&
+    typeof candidate.width === "number" &&
+    typeof candidate.height === "number"
+  );
+}
+
+function stripVariantHash(
+  variant: MediaBindingEntry["desktop"]
+): { src: string; width: number; height: number; format?: string } | undefined {
+  if (!variant) return undefined;
+  return {
+    src: variant.src,
+    width: variant.width,
+    height: variant.height,
+    ...(variant.format ? { format: variant.format } : {}),
+  };
+}
+
+function mergeBindingIntoBlockImage(
+  existing: unknown,
+  binding: MediaBindingEntry | undefined,
+  locale: string
+): unknown {
+  if (!binding) return existing;
+  if (binding.action === "no-image" || binding.action === "request-reshoot") {
+    return existing;
+  }
+
+  const desktop = stripVariantHash(binding.desktop);
+  const mobile = stripVariantHash(binding.mobile);
+  const thumbnail = stripVariantHash(binding.thumbnail);
+  const hasResponsive = Boolean(desktop || mobile || thumbnail);
+  const responsive = hasResponsive
+    ? {
+        ...(desktop ? { desktop } : {}),
+        ...(mobile ? { mobile } : {}),
+        ...(thumbnail ? { thumbnail } : {}),
+      }
+    : undefined;
+
+  const localizedAlt = pickLocalized(binding.altByLocale, locale, "").trim();
+
+  if (isBlockImageRecord(existing)) {
+    if (!responsive && !binding.layoutFallback && !binding.isIllustration && !localizedAlt) {
+      return existing;
+    }
+    const next: BoundBlockImageRecord = {
+      ...existing,
+      ...(localizedAlt ? { alt: localizedAlt } : {}),
+      ...(responsive ? { responsive } : {}),
+      ...(binding.layoutFallback ? { layoutFallback: binding.layoutFallback } : {}),
+      ...(binding.isIllustration ? { isIllustration: true } : {}),
+    };
+    return next;
+  }
+
+  if (!desktop) return existing;
+  return {
+    src: desktop.src,
+    alt: localizedAlt || (binding.isIllustration ? (locale === "zh" ? "示意图" : "Illustration") : ""),
+    width: desktop.width,
+    height: desktop.height,
+    ...(responsive ? { responsive } : {}),
+    ...(binding.layoutFallback ? { layoutFallback: binding.layoutFallback } : {}),
+    ...(binding.isIllustration ? { isIllustration: true } : {}),
+  } satisfies BoundBlockImageRecord;
+}
+
+/**
+ * 将 `media-bindings.json` 中的多视口派生资源与布局降级标记绑定到已编译站点区块树上（纯函数，不修改原对象）。
+ * 仅在存在匹配绑定时写入 `responsive` / `layoutFallback` / `isIllustration`，未绑定区块保持零变化。
+ */
+export function applyMediaBindingsToCompiledSite(
+  site: CompiledTenantSite,
+  bindings: MediaBindings | null | undefined
+): CompiledTenantSite {
+  if (!bindings || bindings.bindings.length === 0) {
+    return site;
+  }
+
+  const bySlotKey = new Map<string, MediaBindingEntry>();
+  for (const entry of bindings.bindings) {
+    bySlotKey.set(entry.slotKey, entry);
+    bySlotKey.set(
+      buildMediaSlotKey({
+        route: entry.route,
+        blockId: entry.blockId,
+        itemKey: entry.itemKey,
+        slot: entry.slot,
+      }),
+      entry
+    );
+  }
+
+  const lookupBinding = (
+    route: string,
+    blockId: string,
+    itemKeys: Array<string | undefined>,
+    slotAliases: readonly string[]
+  ): MediaBindingEntry | undefined => {
+    const cleanItems = Array.from(
+      new Set(itemKeys.map((k) => k?.trim()).filter((k): k is string => Boolean(k)))
+    );
+    if (cleanItems.length > 0) {
+      for (const itemKey of cleanItems) {
+        for (const slot of slotAliases) {
+          const hit = bySlotKey.get(buildMediaSlotKey({ route, blockId, itemKey, slot }));
+          if (hit) return hit;
+        }
+      }
+      return undefined;
+    }
+    for (const slot of slotAliases) {
+      const hit = bySlotKey.get(buildMediaSlotKey({ route, blockId, slot }));
+      if (hit) return hit;
+    }
+    return undefined;
+  };
+
+  const applyToBlock = (
+    block: CompiledBlock,
+    route: string,
+    locale: string
+  ): CompiledBlock => {
+    let propsChanged = false;
+    const nextProps: Record<string, unknown> = { ...block.props };
+
+    const updateSingleField = (field: string, slotAliases: readonly string[]) => {
+      const binding = lookupBinding(route, block.blockId, [], slotAliases);
+      if (!binding) return;
+      const merged = mergeBindingIntoBlockImage(nextProps[field], binding, locale);
+      if (merged !== nextProps[field]) {
+        nextProps[field] = merged;
+        propsChanged = true;
+      }
+    };
+
+    const updateImageArrayField = (
+      field: string,
+      slotAliases: readonly string[],
+      itemKeyBuilder?: (idx: number) => Array<string | undefined>
+    ) => {
+      const list = nextProps[field];
+      if (!Array.isArray(list) || list.length === 0) return;
+      let arrayChanged = false;
+      const updated = list.map((img, idx) => {
+        const keys = itemKeyBuilder
+          ? itemKeyBuilder(idx)
+          : [`gallery-${idx}`, String(idx)];
+        const binding = lookupBinding(route, block.blockId, keys, slotAliases);
+        if (!binding) return img;
+        const merged = mergeBindingIntoBlockImage(img, binding, locale);
+        if (merged !== img) arrayChanged = true;
+        return merged;
+      });
+      if (arrayChanged) {
+        nextProps[field] = updated;
+        propsChanged = true;
+      }
+    };
+
+    const updateNestedItemField = (
+      listField: string,
+      imageField: string,
+      slotAliases: readonly string[],
+      extractKeys: (item: Record<string, unknown>, idx: number) => Array<string | undefined>
+    ) => {
+      const list = nextProps[listField];
+      if (!Array.isArray(list) || list.length === 0) return;
+      let listChanged = false;
+      const updated = list.map((rawItem, idx) => {
+        if (!rawItem || typeof rawItem !== "object") return rawItem;
+        const item = rawItem as Record<string, unknown>;
+        const binding = lookupBinding(
+          route,
+          block.blockId,
+          extractKeys(item, idx),
+          slotAliases
+        );
+        if (!binding) return rawItem;
+        const merged = mergeBindingIntoBlockImage(item[imageField], binding, locale);
+        if (merged !== item[imageField]) {
+          listChanged = true;
+          return { ...item, [imageField]: merged };
+        }
+        return rawItem;
+      });
+      if (listChanged) {
+        nextProps[listField] = updated;
+        propsChanged = true;
+      }
+    };
+
+    switch (block.blockType) {
+      case "HeroMetricsBlock":
+        updateSingleField("heroImage", ["primary", "heroImage", "hero"]);
+        updateNestedItemField("slides", "image", ["slide", "image", "primary"], (item, idx) => [
+          typeof item.slideKey === "string" ? item.slideKey : undefined,
+          typeof item.id === "string" ? item.id : undefined,
+          `slide-${idx}`,
+          String(idx),
+        ]);
+        updateImageArrayField("galleryImages", ["gallery", "galleryImages", "galleryImage", "image"], (idx) => [
+          `gallery-${idx}`,
+          String(idx),
+        ]);
+        break;
+      case "CategoryMatrixBlock":
+        updateNestedItemField("categories", "coverImage", ["cover", "coverImage", "image"], (item, idx) => [
+          typeof item.slug === "string" ? item.slug : undefined,
+          String(idx),
+        ]);
+        break;
+      case "ProductShowcaseGridBlock":
+        updateNestedItemField("products", "image", ["card", "image", "primary", "product"], (item, idx) => [
+          typeof item.slug === "string" ? item.slug : undefined,
+          typeof item.sku === "string" ? item.sku : undefined,
+          String(idx),
+        ]);
+        break;
+      case "ProductSpecTableBlock":
+        updateImageArrayField("gallery", ["primary", "gallery", "image"], (idx) => [
+          `gallery-${idx}`,
+          idx === 0 && typeof nextProps.sku === "string" ? nextProps.sku : undefined,
+          String(idx),
+        ]);
+        updateNestedItemField("relatedProducts", "image", ["related-card", "related", "image"], (item, idx) => [
+          typeof item.slug === "string" ? `related-${item.slug}` : undefined,
+          typeof item.slug === "string" ? item.slug : undefined,
+          typeof item.sku === "string" ? item.sku : undefined,
+          String(idx),
+        ]);
+        break;
+      case "FactoryProofGalleryBlock":
+        updateImageArrayField("gallery", ["gallery", "image", "factory"], (idx) => [
+          `factory-${idx}`,
+          `gallery-${idx}`,
+          String(idx),
+        ]);
+        break;
+      case "CaseStudiesBlock":
+        updateNestedItemField("items", "image", ["case-cover", "image", "case"], (item, idx) => [
+          typeof item.id === "string" ? item.id : undefined,
+          String(idx),
+        ]);
+        break;
+      case "MediaStoryBlock":
+        updateSingleField("image", ["story-media", "image", "primary", "story"]);
+        break;
+      case "BentoGridBlock":
+        updateNestedItemField("items", "image", ["bento-card", "image", "bento"], (item, idx) => [
+          typeof item.id === "string" ? item.id : undefined,
+          String(idx),
+        ]);
+        break;
+      default:
+        break;
+    }
+
+    let slotsChanged = false;
+    let nextSlots = block.slots;
+    if (block.slots) {
+      const updatedSlots: Record<string, CompiledBlock[]> = {};
+      for (const [slotName, children] of Object.entries(block.slots)) {
+        const updatedChildren = children.map((child) => {
+          const nextChild = applyToBlock(child, route, locale);
+          if (nextChild !== child) slotsChanged = true;
+          return nextChild;
+        });
+        updatedSlots[slotName] = updatedChildren;
+      }
+      if (slotsChanged) {
+        nextSlots = updatedSlots;
+      }
+    }
+
+    if (!propsChanged && !slotsChanged) return block;
+    return {
+      ...block,
+      ...(propsChanged ? { props: nextProps } : {}),
+      ...(slotsChanged && nextSlots ? { slots: nextSlots } : {}),
+    };
+  };
+
+  let anyPageChanged = false;
+  const nextPages = site.pages.map((page) => {
+    let pageChanged = false;
+    const nextBlocks = page.blocks.map((block) => {
+      const updated = applyToBlock(block, page.route, page.locale);
+      if (updated !== block) pageChanged = true;
+      return updated;
+    });
+    if (!pageChanged) return page;
+    anyPageChanged = true;
+    return { ...page, blocks: nextBlocks };
+  });
+
+  if (!anyPageChanged) return site;
+  return {
+    ...site,
+    pages: nextPages,
   };
 }

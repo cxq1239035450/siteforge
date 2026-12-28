@@ -83,6 +83,67 @@ const BASKET_EVENT = "sf:basket-change";
 const COMPARE_EVENT = "sf:compare-toggle";
 const COMPARE_SYNC_EVENT = "sf:compare-sync";
 const MAX_BASKET_ITEMS = 25;
+const AI_SOURCE_SESSION_KEY = "sf_ai_source_attribution";
+
+/** 按 UTM 参数与来源 Referrer 识别访客的 AI 搜索或渠道归因标签，并在会话内保持首触归因。 */
+export function detectInquiryAiSource(): string {
+  if (typeof window === "undefined") return "direct";
+  const classifyToken = (raw: string): string | null => {
+    const val = raw.trim().toLowerCase();
+    if (!val) return null;
+    if (val.includes("chatgpt.com") || val.includes("chat.openai.com") || val === "chatgpt" || val === "openai") {
+      return "chatgpt";
+    }
+    if (val.includes("perplexity.ai") || val === "perplexity") return "perplexity";
+    if (val.includes("claude.ai") || val.includes("anthropic.com") || val === "claude") return "claude";
+    if (val.includes("google.") || val === "google") return "google";
+    if (val.includes("bing.com") || val === "bing") return "bing";
+    if (val.includes("yandex.") || val === "yandex") return "yandex";
+    return null;
+  };
+
+  let detected: string | null = null;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const utmSource = params.get("utm_source")?.trim() ?? "";
+    if (utmSource) {
+      detected =
+        classifyToken(utmSource) ??
+        utmSource
+          .toLowerCase()
+          .replace(/[^a-z0-9_-]+/g, "-")
+          .replace(/^-+|-+$/g, "")
+          .slice(0, 40);
+    }
+  } catch {
+    // 忽略异常 URL 查询参数
+  }
+
+  if (!detected && typeof document !== "undefined" && document.referrer) {
+    try {
+      const refUrl = new URL(document.referrer);
+      const refHost = refUrl.hostname.toLowerCase();
+      if (refHost && refHost !== window.location.hostname.toLowerCase()) {
+        detected = classifyToken(refHost) ?? "referral";
+      }
+    } catch {
+      // 忽略非法 referrer
+    }
+  }
+
+  try {
+    const cached = window.sessionStorage.getItem(AI_SOURCE_SESSION_KEY)?.trim();
+    if (detected) {
+      window.sessionStorage.setItem(AI_SOURCE_SESSION_KEY, detected);
+      return detected;
+    }
+    if (cached) return cached;
+  } catch {
+    // 隐私模式静默回退
+  }
+
+  return detected ?? "direct";
+}
 
 /** 归一化站点语言代码为内置多语字典键。 */
 function resolveUiLocale(locale?: string, zh?: boolean): SupportedLocale {
@@ -315,6 +376,11 @@ export function RfqFormClient({
   const [selected, setSelected] = useState("");
   const [basketItems, setBasketItems] = useState<QuoteBasketItem[]>([]);
   const [mailtoHref, setMailtoHref] = useState<string | null>(null);
+  const [aiSource, setAiSource] = useState<string>("direct");
+
+  useEffect(() => {
+    setAiSource(detectInquiryAiSource());
+  }, []);
 
   useEffect(() => {
     if (!choices) return;
@@ -541,6 +607,9 @@ export function RfqFormClient({
     setSubmitting(true);
     const fd = new FormData(form);
     const payload = Object.fromEntries(fd.entries());
+    if (!payload.aiSource) {
+      payload.aiSource = aiSource;
+    }
     try {
       const res = await fetch(resolvedEndpoint, {
         method: "POST",
@@ -597,6 +666,7 @@ export function RfqFormClient({
       >
         <input type="hidden" name="tenantId" value={tenantId} />
         <input type="hidden" name="locale" value={locale} />
+        <input type="hidden" name="aiSource" value={aiSource} />
         {product && (
           <fieldset className="sf-inquiry-product">
             <legend>{t.productLegend}</legend>

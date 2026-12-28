@@ -1,6 +1,14 @@
 import { z } from "zod";
 import { ForgedPlacementSchema, ForgedSectionSchema } from "./forged-layout";
+import {
+  MediaProvenanceEnum,
+  MediaSubjectBBoxSchema,
+  MediaUsageEnum,
+  type MediaProvenance,
+  type MediaUsage,
+} from "./media-plan";
 export * from "./forged-layout";
+export * from "./media-plan";
 
 /**
  * 1. 企业资料单一事实源 (Enterprise Dossier — SSOT)
@@ -157,7 +165,18 @@ export const FaqItemSchema = z.object({
 export const MediaRoleEnum = z.enum(["cutout", "scene", "diagram", "hero"]);
 export type MediaRole = z.infer<typeof MediaRoleEnum>;
 
+/** 派生图片溯源元数据：回溯原始素材并记录处理步骤、输出哈希与版本，避免多尺寸重复计入实拍数。 */
+export const MediaDerivationSchema = z.object({
+  sourceAssetId: z.string().min(1),
+  sourceHash: z.string().min(1),
+  steps: z.array(z.string()),
+  outputHash: z.string().min(1),
+  version: z.string().min(1),
+});
+export type MediaDerivation = z.infer<typeof MediaDerivationSchema>;
+
 export const MediaAssetSchema = z.object({
+  id: z.string().min(1).optional(),
   verifiedSource: z.string().optional(),
   path: z.string(),
   alt: z.record(z.string(), z.string()),
@@ -166,7 +185,75 @@ export const MediaAssetSchema = z.object({
   isHero: z.boolean().default(false),
   mediaRole: MediaRoleEnum.optional(),
   focalPoint: z.string().trim().min(1).max(40).optional(),
+  subjectBBox: MediaSubjectBBoxSchema.optional(),
+  provenance: MediaProvenanceEnum.optional(),
+  usage: MediaUsageEnum.optional(),
+  derivation: MediaDerivationSchema.optional(),
 });
+
+const MEDIA_SVG_PATH_RE = /\.svg(?:[?#]|$)/i;
+const MEDIA_VALID_PATH_RE = /^(?:\/|https?:\/\/)/i;
+
+/** 按存量迁移规则解析媒体来源：显式 provenance 优先，SVG 判为 generated，有出处非 SVG 判为 legacy-verified，无出处非 SVG 判为 unknown。 */
+export function resolveMediaProvenance(
+  asset: Pick<MediaAsset, "path" | "verifiedSource" | "provenance" | "mediaRole">
+): MediaProvenance {
+  if (asset.provenance) return asset.provenance;
+  if (MEDIA_SVG_PATH_RE.test(asset.path)) return "generated";
+  if (asset.verifiedSource?.trim()) return "legacy-verified";
+  return "unknown";
+}
+
+/** 解析媒体业务用途：显式 usage 优先，SVG/generated 默认归为 decoration，其余按槽位或角色推断证据类别。 */
+export function resolveMediaUsage(
+  asset: Pick<MediaAsset, "path" | "verifiedSource" | "provenance" | "mediaRole" | "usage">,
+  slot?: "hero" | "factory" | "product" | "case" | "story"
+): MediaUsage {
+  if (asset.usage) return asset.usage;
+  const provenance = resolveMediaProvenance(asset);
+  if (MEDIA_SVG_PATH_RE.test(asset.path) || provenance === "generated") return "decoration";
+  if (provenance === "composite") return "illustration";
+  if (slot === "product") return "product-evidence";
+  if (slot === "factory" || slot === "hero") return "company-evidence";
+  if (slot === "case" || slot === "story") return "case-evidence";
+  if (asset.mediaRole === "diagram") return "illustration";
+  if (asset.mediaRole === "cutout") return "product-evidence";
+  if (asset.mediaRole === "hero") return "company-evidence";
+  if (/(?:factory|workshop|cert|plant|facility|cleanroom|atelier|line)/i.test(asset.path)) {
+    return "company-evidence";
+  }
+  if (/(?:case|project|install)/i.test(asset.path)) {
+    return "case-evidence";
+  }
+  return "product-evidence";
+}
+
+/** 判定素材是否为已核验实拍图：仅 original / derived-faithful / legacy-verified 非 SVG 位图返回 true，generated / composite / unknown 返回 false。 */
+export function isVerifiedRealPhoto(
+  asset?: Pick<MediaAsset, "path" | "verifiedSource" | "provenance" | "mediaRole"> | null
+): boolean {
+  if (!asset || !MEDIA_VALID_PATH_RE.test(asset.path) || MEDIA_SVG_PATH_RE.test(asset.path)) {
+    return false;
+  }
+  const provenance = resolveMediaProvenance(asset);
+  return (
+    provenance === "original" ||
+    provenance === "derived-faithful" ||
+    provenance === "legacy-verified"
+  );
+}
+
+/** 回溯至原始素材标识键，使同一原件的桌面/手机/缩略图派生版本去重为 1 张实拍。 */
+export function getMediaOriginKey(
+  asset: Pick<MediaAsset, "id" | "path" | "derivation">
+): string {
+  return (
+    asset.derivation?.sourceAssetId?.trim() ||
+    asset.derivation?.sourceHash?.trim() ||
+    asset.id?.trim() ||
+    asset.path.trim()
+  );
+}
 
 export const ProductEntitySchema = z.object({
   verifiedSource: z.string().optional(),
@@ -192,6 +279,8 @@ export const EnterpriseDossierSchema = z.object({
   brandName: z.record(z.string(), z.string()),
   legalName: z.string(),
   foundedYear: z.number().int().optional(),
+  taxId: z.string().trim().min(1).max(80).optional(),
+  negativeScopeExclusions: z.array(z.string().trim().min(1).max(200)).max(20).optional(),
   locales: z.array(z.string()).min(1),
   defaultLocale: z.string(),
   domain: z.string().url(),
@@ -688,6 +777,259 @@ export const InnerPageLayoutSchema = z.object({
 });
 export type InnerPageLayout = z.infer<typeof InnerPageLayoutSchema>;
 
+/** 页面区块约束规则：必需、可选或禁用。 */
+export const PageBlockConstraintRuleEnum = z.enum([
+  "required",
+  "optional",
+  "forbidden",
+]);
+export type PageBlockConstraintRule = z.infer<typeof PageBlockConstraintRuleEnum>;
+
+/** 单个区块实例的页面约束声明，含规则、可选目标位次与业务原因。 */
+export const PageBlockConstraintSchema = z.object({
+  blockType: z.string().min(1),
+  rule: PageBlockConstraintRuleEnum,
+  position: z.number().int().nonnegative().optional(),
+  reason: z.string().optional(),
+});
+export type PageBlockConstraint = z.infer<typeof PageBlockConstraintSchema>;
+
+/** 按页面类型、具体分类、具体产品或精确路由生效的页面区块约束与排布计划。 */
+export const ScopedPageConstraintSchema = z.object({
+  pageType: z.string().min(1).optional(),
+  category: z.string().min(1).optional(),
+  productSlug: z.string().min(1).optional(),
+  route: z.string().min(1).optional(),
+  blockOrder: z.array(z.string().min(1)).optional(),
+  constraints: z.array(PageBlockConstraintSchema),
+  buyerAction: z.string().optional(),
+  allowHeroHoist: z.boolean().optional(),
+});
+export type ScopedPageConstraint = z.infer<typeof ScopedPageConstraintSchema>;
+
+/** 结构候选评估摘要（用于记录被淘汰候选的结构距离与未入选理由，支持确定性复现）。 */
+export const StructuralCandidateSummarySchema = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  structural_distance: z.number().nonnegative(),
+  reason: z.string().min(1),
+});
+export type StructuralCandidateSummary = z.infer<
+  typeof StructuralCandidateSummarySchema
+>;
+
+/** 单页采购路径设计计划条目（描述访问者、首要动作、入口及区块约束）。 */
+export const PageDesignPlanEntrySchema = z.object({
+  pageType: z.string().min(1),
+  route: z.string().min(1).optional(),
+  category: z.string().min(1).optional(),
+  audience: z.string().min(1),
+  primaryAction: z.string().min(1),
+  entryPoints: z.array(z.string().min(1)),
+  constraints: z.array(PageBlockConstraintSchema),
+});
+export type PageDesignPlanEntry = z.infer<typeof PageDesignPlanEntrySchema>;
+
+/** AGT-04 产出的整站页面采购路径与结构候选决策产物契约（page-design-plan.json）。 */
+export const PageDesignPlanSchema = z.object({
+  schema_version: z.number().int().positive(),
+  tenant_id: z.string().min(1),
+  generated_at: z.string().min(1),
+  selected_candidate_id: z.string().min(1),
+  selection_reason: z.string().min(1),
+  rejected_candidates: z.array(StructuralCandidateSummarySchema),
+  compiler_convergence_notes: z.array(z.string()),
+  pages: z.array(PageDesignPlanEntrySchema),
+});
+export type PageDesignPlan = z.infer<typeof PageDesignPlanSchema>;
+
+/** 必需区块缺少档案数据时的显式降级/阻断诊断记录，防止编译器静默吞掉缺失项。 */
+export const PagePlanDiagnosticSchema = z.object({
+  blockType: z.string().min(1),
+  rule: PageBlockConstraintRuleEnum,
+  status: z.enum(["degraded", "blocked"]),
+  reason: z.string().min(1),
+  sourceScope: z.string().optional(),
+});
+export type PagePlanDiagnostic = z.infer<typeof PagePlanDiagnosticSchema>;
+
+/** 规范化路由路径（去除尾随斜杠与查询串），供跨包页面约束匹配复用。 */
+function normalizeConstraintRoute(route: string): string {
+  const clean = route.split(/[?#]/)[0].trim();
+  if (!clean || clean === "/") return "/";
+  return clean.endsWith("/") ? clean.slice(0, -1) : clean;
+}
+
+/**
+ * 按作用域优先级（route > productSlug > category > pageType）筛选并排序命中目标页面的 ScopedPageConstraint，
+ * 供编译器、交付门禁与质量评分共享同一套约束解析口径。
+ */
+export function matchScopedPageConstraints(
+  pageConstraints: readonly ScopedPageConstraint[] | undefined,
+  target: {
+    pageType: string;
+    route: string;
+    locale?: string;
+    innerKey?: string;
+    category?: string;
+    productSlug?: string;
+  }
+): Array<{ constraint: ScopedPageConstraint; specificity: number; scopeLabel: string }> {
+  if (!pageConstraints?.length) return [];
+  const normalizedRoute = normalizeConstraintRoute(target.route);
+  const segments = normalizedRoute.split("/").filter(Boolean);
+  const locale = target.locale ?? segments[0];
+  const category =
+    target.category ??
+    (segments.length >= 3 && segments[1] === "categories" ? segments[2] : undefined);
+  const productSlug =
+    target.productSlug ??
+    (segments.length >= 3 && segments[1] === "products" ? segments[2] : undefined);
+  const innerKey = target.innerKey ?? target.pageType;
+
+  const matched: Array<{
+    constraint: ScopedPageConstraint;
+    specificity: number;
+    scopeLabel: string;
+    order: number;
+  }> = [];
+
+  pageConstraints.forEach((constraint, order) => {
+    let specificity = 0;
+    const scopeParts: string[] = [];
+
+    if (constraint.pageType !== undefined) {
+      const normalizedType = constraint.pageType.trim();
+      const matchesPageType =
+        normalizedType === target.pageType ||
+        normalizedType === innerKey ||
+        (normalizedType === "category" && target.pageType === "category-index") ||
+        (normalizedType === "product" && target.pageType === "product-detail");
+      if (!matchesPageType) return;
+      specificity += 1;
+      scopeParts.push(`pageType:${normalizedType}`);
+    }
+
+    if (constraint.category !== undefined) {
+      if (!category || constraint.category.trim() !== category) return;
+      specificity += 2;
+      scopeParts.push(`category:${constraint.category.trim()}`);
+    }
+
+    if (constraint.productSlug !== undefined) {
+      if (!productSlug || constraint.productSlug.trim() !== productSlug) return;
+      specificity += 4;
+      scopeParts.push(`productSlug:${constraint.productSlug.trim()}`);
+    }
+
+    if (constraint.route !== undefined) {
+      const wantedRoute = normalizeConstraintRoute(constraint.route);
+      const localizedWanted =
+        locale &&
+        !wantedRoute.startsWith(`/${locale}/`) &&
+        wantedRoute !== `/${locale}`
+          ? normalizeConstraintRoute(
+              wantedRoute === "/" ? `/${locale}` : `/${locale}${wantedRoute}`
+            )
+          : undefined;
+      if (wantedRoute !== normalizedRoute && localizedWanted !== normalizedRoute) return;
+      specificity += 8;
+      scopeParts.push(`route:${wantedRoute}`);
+    }
+
+    matched.push({
+      constraint,
+      specificity,
+      scopeLabel: scopeParts.length > 0 ? scopeParts.join("+") : "global",
+      order,
+    });
+  });
+
+  matched.sort((a, b) =>
+    a.specificity !== b.specificity ? a.specificity - b.specificity : a.order - b.order
+  );
+
+  return matched.map(({ constraint, specificity, scopeLabel }) => ({
+    constraint,
+    specificity,
+    scopeLabel,
+  }));
+}
+
+/** 判断指定区块在目标页面的 pageConstraints 计划中是否被显式声明为 forbidden（尊重结构硬规则与 customBlocks 锁定）。 */
+export function isBlockForbiddenByPageConstraints(
+  blueprint: Pick<TemplateBlueprint, "pageConstraints" | "customBlocks">,
+  target: {
+    pageType: string;
+    route: string;
+    locale?: string;
+    innerKey?: string;
+    category?: string;
+    productSlug?: string;
+  },
+  blockType: string
+): boolean {
+  if (blockType === "RfqInquiryFormBlock") return false;
+  if (blockType === "ProductSpecTableBlock" && target.pageType === "product-detail") return false;
+  if (blockType === "HeroMetricsBlock" && target.pageType !== "category-index") return false;
+  if (
+    blueprint.customBlocks?.some(
+      (placement) =>
+        placement.pageType === target.pageType && placement.blockType === blockType
+    )
+  ) {
+    return false;
+  }
+  const matched = matchScopedPageConstraints(blueprint.pageConstraints, target);
+  if (!matched.length) return false;
+  let effectiveRule: PageBlockConstraintRule | undefined;
+  for (const { constraint } of matched) {
+    for (const item of constraint.constraints) {
+      if (item.blockType === blockType) effectiveRule = item.rule;
+    }
+  }
+  return effectiveRule === "forbidden";
+}
+
+/** 判断目标页面是否由 pageConstraints 显式接管 HeroMetricsBlock 位置（禁用默认强制置顶）。 */
+export function isHeroHoistDisabledByPageConstraints(
+  blueprint: Pick<TemplateBlueprint, "pageConstraints">,
+  target: {
+    pageType: string;
+    route: string;
+    locale?: string;
+    innerKey?: string;
+    category?: string;
+    productSlug?: string;
+  }
+): boolean {
+  const matched = matchScopedPageConstraints(blueprint.pageConstraints, target);
+  if (!matched.length) return false;
+  let explicitAllowHeroHoist: boolean | undefined;
+  let explicitBlockOrder: string[] | undefined;
+  let heroPosition: number | undefined;
+  for (const { constraint } of matched) {
+    if (constraint.allowHeroHoist !== undefined) {
+      explicitAllowHeroHoist = constraint.allowHeroHoist;
+    }
+    if (constraint.blockOrder?.length) {
+      explicitBlockOrder = constraint.blockOrder;
+    }
+    for (const item of constraint.constraints) {
+      if (item.blockType === "HeroMetricsBlock" && item.position !== undefined) {
+        heroPosition = item.position;
+      }
+    }
+  }
+  if (explicitAllowHeroHoist !== undefined) return !explicitAllowHeroHoist;
+  if (heroPosition !== undefined && heroPosition > 0) return true;
+  if (explicitBlockOrder?.length) {
+    const heroIdx = explicitBlockOrder.indexOf("HeroMetricsBlock");
+    return !(heroIdx === 0 || (heroIdx === -1 && explicitBlockOrder[0] === "HeroMetricsBlock"));
+  }
+  return false;
+}
+
 export const TemplateBlueprintSchema = z.object({
   templateId: z.string(),
   sourceUrl: z.string().url().optional(),
@@ -711,6 +1053,8 @@ export const TemplateBlueprintSchema = z.object({
   }).strict().optional(),
   /** 按内页类型（如 about / product-detail / category-index / contact / quality 等）声明的独立版式规则。 */
   innerPageLayouts: z.record(z.string().min(1), InnerPageLayoutSchema).optional(),
+  /** 按页面类型、具体分类、具体产品或精确路由声明的页面区块约束与排布计划（可选，旧蓝图无此字段保持原行为）。 */
+  pageConstraints: z.array(ScopedPageConstraintSchema).optional(),
   /** 参考站结构线索：只含类别枚举，不含第三方文字。 */
   reference: z
     .object({
@@ -934,6 +1278,9 @@ export const CompiledPageSchema = z.object({
   alternates: z.record(z.string(), z.string()), // locale or "x-default" -> full URL
   blocks: z.array(CompiledBlockSchema),
   jsonLdGraph: z.array(z.record(z.string(), z.unknown())),
+  planDiagnostics: z.array(PagePlanDiagnosticSchema).optional(),
+  forbiddenBlocks: z.array(z.string().min(1)).optional(),
+  heroHoistDisabled: z.boolean().optional(),
 });
 
 export const CompiledTenantSiteSchema = z.object({
@@ -1175,4 +1522,5 @@ export type AuditFinding = z.infer<typeof AuditFindingSchema>;
 export type SeoGeoAuditReport = z.infer<typeof SeoGeoAuditReportSchema>;
 
 export * from "./admin";
+export * from "./finding-codes";
 export * from "./intake";

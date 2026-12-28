@@ -11,25 +11,49 @@
  *   最多 2 轮定向返工 + 质量棘轮防退步 + 返工后回写 `web-designer-brief.json`，最终落盘 100% 诚实遥测的 `build-run.json`。
  */
 import { cpSync, existsSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { basename, extname, join } from "node:path";
 import {
+  createDefaultImageServiceAdapter,
+  isStaleBuildResult,
+  sha256Hex,
+  type ImageServiceAdapter,
+} from "@siteforge/adapters";
+import {
+  BuildReadinessSchema,
   BuildRoleStepSchema,
   CompiledTenantSiteSchema,
   EnterpriseDossierSchema,
+  ManifestReportSchema,
+  MediaBindingsSchema,
+  MediaInventorySchema,
+  MediaPlanSchema,
+  PageDesignPlanSchema,
   SiteBuildRunSchema,
   TemplateBlueprintSchema,
+  buildMediaSlotKey,
+  canCloseFindingWithChecks,
+  lookupFindingRule,
   normalizeBuildRoleId,
+  normalizeFindingOwner,
   type ActiveBuildRoleId,
   type AgentBuildStats,
   type BuildExecutionMode,
   type BuildFinding,
+  type BuildReadiness,
   type BuildReworkRound,
   type BuildRoleId,
   type BuildRoleStep,
   type BuildSkeletonRecord,
   type CompiledTenantSite,
   type EnterpriseDossier,
+  type FindingCloseCheck,
+  type MediaBindingEntry,
+  type MediaBindings,
+  type MediaInventory,
+  type MediaPlan,
   type MediaProfile,
+  type PageDesignPlan,
+  type ScopedPageConstraint,
   type SiteBuildRun,
   type SiteSkillQualitySummary,
   type SkeletonCandidate,
@@ -40,13 +64,19 @@ import { HOME_SKELETON_BODY_BLOCKS, fuseSkeletonCandidates, skeletonFeatures } f
 import {
   SiteGeneratorEngine,
   applyIndustryPlan,
+  applyMediaBindingsToCompiledSite,
   availableIndustryPages,
+  browserVerified,
   detectDossierIndustry,
   ensureContrastOnWhite,
   evaluateBuildReadiness,
+  evaluatePageManifest,
+  materializeMediaBindings,
+  resolveTargetDimensions,
   resolveTenantWorkspacePaths,
   writeWorkspaceBlueprint,
   type BlueprintLayer,
+  type ExternalMediaSlotHandler,
   type ProvisionWorkspaceResult,
   type TenantWorkspacePaths,
 } from "@siteforge/generator";
@@ -74,6 +104,12 @@ import {
   countUniqueRealPhotos,
   reconcileCrossSlotMedia,
 } from "./material-media";
+import {
+  buildMediaInventory,
+  buildReadOnlyMediaPlan,
+  writeMediaInventoryArtifact,
+  writeMediaPlanArtifact,
+} from "./media-inventory";
 import { checkQualityRatchet, readQualityRatchet, updateQualityRatchet } from "./quality-ratchet";
 import { pinLiveVersion } from "./release-store";
 import {
@@ -83,7 +119,7 @@ import {
   forgeStorefront,
   persistSkillArtifacts,
 } from "./site-designer-skill";
-import { lacksSourcedSpecs, syncSpecGapsToSupplement } from "./site-supplement";
+import { lacksSourcedSpecs, syncAllGapsToSupplement } from "./site-supplement";
 import { collectSkeletonSamples, type SkeletonPageFetcher, type SkeletonSampleSet } from "./skeleton-library";
 import { planReceiptSchema } from "./storefront-planning";
 import {
@@ -96,11 +132,21 @@ import {
   type DesignPlanningOptions,
 } from "./storefront-workflow";
 import { applyLongTermPreferences } from "./tenant-preferences";
-import { runVisualCritique, type VisualCritiqueResult } from "./visual-critic";
+import {
+  buildVisualReviewArtifact,
+  resolveInLoopBrowserConfig,
+  routeVisualIssueToOwner,
+  runVisualCritique,
+  writeVisualReviewArtifact,
+  type VisualCritiqueResult,
+} from "./visual-critic";
 import {
   applyWebDesignArchitecture,
+  persistPageDesignPlan,
   persistWebDesignerBrief,
+  readPersistedPageDesignPlan,
   reconcileArchitectureWithMediaProfile,
+  selectStructuralCandidate,
   syncArchitectureFromBlueprint,
   syncHeroVariantOverride,
 } from "./web-designer-agent";
@@ -169,10 +215,12 @@ export interface ReworkContext {
 /** 责任职责的返工函数，返回实际执行的动作；空数组表示无法自动处理。 */
 export type ReworkFixer = (ctx: ReworkContext, findings: BuildFinding[]) => string[];
 
-/** 设计师或参考站职责的产出：蓝图、设计师架构简报、LLM 遥测与可公开的摘要。 */
+/** 设计师或参考站职责的产出：蓝图、设计师架构简报、页面采购路径计划、LLM 遥测与可公开的摘要。 */
 export interface ReferenceStepResult {
   blueprint: TemplateBlueprint;
   architecture?: WebDesignArchitecture;
+  pageDesignPlan?: PageDesignPlan;
+  pageConstraints?: ScopedPageConstraint[];
   llmCalls?: number;
   llmEngine?: string;
   llmRunId?: string;
@@ -226,10 +274,14 @@ export interface SiteBuildRequest {
   forgeMode?: "full" | "layout-only";
   /** 是否让复核职责调用模型做规划复审，默认开启。 */
   modelReview?: boolean;
-  /** 是否在建站闭环内启用 Playwright 浏览器验收与多模态视觉审稿，默认仅当配置或显式开启时执行。 */
+  /** 是否在建站闭环内启用 Playwright 浏览器验收与多模态视觉审稿，默认在配置了生产/预览服务且 SITEFORGE_IN_LOOP_BROWSER !== "0" 时开启。 */
   inLoopBrowserCheck?: boolean;
+  /** 隔离候选生产构建服务地址（优先于开发模式预览端口）。 */
+  productionBuildUrl?: string;
   /** 覆盖默认返工函数，便于在隔离环境验证熔断。 */
   fixers?: Partial<Record<BuildRoleId, ReworkFixer>>;
+  /** 可选注入受控修图/生图服务适配器；默认使用私有本地模式（绝不未经双授权外发）。 */
+  imageService?: ImageServiceAdapter;
   /** 骨架库样本不足时实时抓取标杆站结构；不提供时只用缓存库。 */
   crawlSkeletonSample?: SkeletonPageFetcher;
 }
@@ -282,76 +334,118 @@ export function heroTextContrast(tokens: TemplateBlueprint["designTokens"]) {
   return { text, background: [background], ratio: contrastBetween(text, background) };
 }
 
+/** 按单目标去重的问题编码集合（同 code + page + product 视为同一条问题）。 */
+const SINGLE_TARGET_FINDING_CODES: ReadonlySet<string> = new Set([
+  "spec-missing",
+  "photo-missing",
+  "photo-conflict",
+  "photo-slot-collision",
+  "browser-check",
+  "quality-score",
+  "contrast-primary",
+  "contrast-accent",
+  "contrast-hero",
+  "home-featured",
+  "catalog-hero",
+  "catalog-copy",
+  "category-copy",
+  "manual-review",
+  "manual-review-summary",
+  "duplicate-product",
+  "unknown-category",
+  "catalog-empty",
+  "contact-missing",
+  "highlight-localization",
+  "seo-blocker",
+  "deadlink-hreflang",
+]);
+
+/** 生成基于结构化编码、路由页面、产品款号及子目标的稳定去重键，杜绝依赖中文正则去重。 */
+export function findingStructuredKey(item: BuildFinding): string {
+  const code = item.code.trim();
+  const page = item.page?.trim() ?? "";
+  const product = item.product?.trim() ?? "";
+  if (SINGLE_TARGET_FINDING_CODES.has(code)) {
+    return `${code}::${page}::${product}`;
+  }
+  const subTarget = (item.evidence ?? item.message).trim();
+  return `${code}::${page}::${product}::${subTarget}`;
+}
+
+/** 归一化单条问题的责任归属、生命周期状态并补充标准描述与唯一标识。 */
+function normalizeFindingItem(item: BuildFinding): BuildFinding {
+  const rule = lookupFindingRule(item.code);
+  const described = describeFinding({
+    ...item,
+    owner: normalizeFindingOwner(item.owner || rule.owner),
+    severity: item.severity ?? rule.default_severity,
+    resolution: item.resolution ?? "open",
+  });
+  return {
+    ...described,
+    resolution: item.resolution ?? "open",
+    ...(item.closed_by ? { closed_by: item.closed_by } : {}),
+    ...(item.closed_evidence ? { closed_evidence: item.closed_evidence } : {}),
+  };
+}
+
 /**
- * 将质量评估源头产生的结构化发现与总控自有的 WCAG 对比度门禁合并为带责任归属的发现清单。
- * 所有阻断项在源头即带明确 code 与现役 6-Agent owner。
+ * 将质量评估源头产生的结构化发现与总控自有的 WCAG 对比度门禁合并为带规范 6-Agent 归属的发现清单。
+ * 彻底移除按消息反查与 unstructured-gate 兜底，所有问题均在源头携带明确结构化编码。
  */
 export function classifyFindings(
-  blockers: string[],
+  _legacyBlockers: string[],
   blueprint: TemplateBlueprint,
   known: BuildFinding[] = []
 ): BuildFinding[] {
-  const knownByMessage = new Map<string, BuildFinding>();
-  for (const item of known) {
-    if (!knownByMessage.has(item.message)) knownByMessage.set(item.message, item);
-  }
-  const findings: BuildFinding[] = blockers.map((message) => {
-    const exact = knownByMessage.get(message);
-    if (exact) return { ...exact, owner: normalizeBuildRoleId(exact.owner) };
-    if (message === "质量分低于 85") {
-      return {
-        code: "quality-score",
-        owner: "critic-qa-agent",
-        severity: "blocker",
-        status: "blocked",
-        message,
-        auto_fix: false,
-      };
-    }
-    return {
-      code: "unstructured-gate",
-      owner: "critic-qa-agent",
-      severity: "blocker",
-      status: "blocked",
-      message,
-      auto_fix: false,
-    };
-  });
+  const findings: BuildFinding[] = known
+    .filter((item) => item.severity !== "warning" && item.status !== "review")
+    .map((item) => normalizeFindingItem(item));
+
   const { primaryColor, accentColor } = blueprint.designTokens;
   const primary = contrastWithWhite(primaryColor);
   const accent = contrastWithWhite(accentColor);
   if (primary < PRIMARY_MIN_CONTRAST) {
-    findings.push({
-      code: "contrast-primary",
-      owner: "ui-forge-agent",
-      severity: "blocker",
-      status: "blocked",
-      auto_fix: true,
-      message: `主色 ${primaryColor} 与白色对比度 ${primary.toFixed(2)}，低于 ${PRIMARY_MIN_CONTRAST}`,
-    });
+    findings.push(
+      normalizeFindingItem({
+        code: "contrast-primary",
+        owner: "ui-forge-agent",
+        severity: "blocker",
+        status: "blocked",
+        resolution: "open",
+        auto_fix: true,
+        message: `主色 ${primaryColor} 与白色对比度 ${primary.toFixed(2)}，低于 ${PRIMARY_MIN_CONTRAST}`,
+      })
+    );
   }
   if (accent < ACCENT_MIN_CONTRAST) {
-    findings.push({
-      code: "contrast-accent",
-      owner: "ui-forge-agent",
-      severity: "blocker",
-      status: "blocked",
-      auto_fix: true,
-      message: `强调色 ${accentColor} 与白色对比度 ${accent.toFixed(2)}，低于 ${ACCENT_MIN_CONTRAST}`,
-    });
+    findings.push(
+      normalizeFindingItem({
+        code: "contrast-accent",
+        owner: "ui-forge-agent",
+        severity: "blocker",
+        status: "blocked",
+        resolution: "open",
+        auto_fix: true,
+        message: `强调色 ${accentColor} 与白色对比度 ${accent.toFixed(2)}，低于 ${ACCENT_MIN_CONTRAST}`,
+      })
+    );
   }
   const hero = heroTextContrast(blueprint.designTokens);
   if (hero.ratio < HERO_TEXT_MIN_CONTRAST) {
-    findings.push({
-      code: "contrast-hero",
-      owner: "ui-forge-agent",
-      severity: "blocker",
-      status: "blocked",
-      auto_fix: true,
-      message: `首屏文字 ${hero.text} 与背景 ${hero.background.join("→")} 对比度 ${hero.ratio.toFixed(2)}，低于 ${HERO_TEXT_MIN_CONTRAST}`,
-    });
+    findings.push(
+      normalizeFindingItem({
+        code: "contrast-hero",
+        owner: "ui-forge-agent",
+        severity: "blocker",
+        status: "blocked",
+        resolution: "open",
+        auto_fix: true,
+        message: `首屏文字 ${hero.text} 与背景 ${hero.background.join("→")} 对比度 ${hero.ratio.toFixed(2)}，低于 ${HERO_TEXT_MIN_CONTRAST}`,
+      })
+    );
   }
-  return findings.map(describeFinding);
+  return [...new Map(findings.map((item) => [findingStructuredKey(item), item])).values()];
 }
 
 /** 统一交付阻断过滤器（编排器与 verifyCandidate 共用）：排除 warning/review 建议项，但 0 实拍图产品目录显式将 photo-missing 视为阻断。 */
@@ -363,13 +457,14 @@ export function filterBlockingFindings(
     dossier && dossier.products.length > 0 && countUniqueRealPhotos(dossier) === 0
   );
   return findings.filter((f) => {
+    if (f.resolution === "closed") return false;
     if (f.severity !== "warning" && f.status !== "review") return true;
     if (zeroPhotoCatalog && f.code === "photo-missing") return true;
     return false;
   });
 }
 
-/** 结合硬性业务门禁，已在角色阶段逐款展开的问题不再重复统计汇总项。 */
+/** 结合硬性业务门禁，严格按结构化编码与目标去重，不再依赖中文正则过滤汇总项。 */
 export function buildFindings(
   quality: ReturnType<typeof evaluateSiteQuality>,
   blueprint: TemplateBlueprint,
@@ -377,22 +472,230 @@ export function buildFindings(
   paths: TenantWorkspacePaths,
   conflicts: BuildFinding[] = []
 ) {
+  const factGapFindings = factGaps(dossier);
+  const hasPerProductManualReview = factGapFindings.some((g) => g.code === "manual-review");
   const findings = classifyFindings(quality.blockers, blueprint, quality.findings).filter(
-    (item) => !/^(缺少数值规格：|待人工核验：)/.test(item.message)
+    (item) => !(hasPerProductManualReview && item.code === "manual-review-summary")
   );
-  const copy = catalogFindings(dossier, existsSync(join(paths.dossierDir, "catalog-review.json"))).map((f) => ({
-    ...f,
-    owner: normalizeBuildRoleId(f.owner),
-  }));
+  const copy = catalogFindings(dossier, existsSync(join(paths.dossierDir, "catalog-review.json")));
   const all = [
     ...findings,
-    ...factGaps(dossier),
+    ...factGapFindings,
     ...mediaGaps(dossier, paths),
     ...copy,
     ...highlightFindings(dossier, paths.dossierDir),
-    ...conflicts.map((f) => ({ ...f, owner: normalizeBuildRoleId(f.owner) })),
-  ].map(describeFinding);
-  return [...new Map(all.map((item) => [item.id, item])).values()];
+    ...conflicts,
+  ].map(normalizeFindingItem);
+  return [...new Map(all.map((item) => [findingStructuredKey(item), item])).values()];
+}
+
+/** 问题继承与关闭证据对账输入（编排器最终复验与 build-versions 预发布复验共用）。 */
+export interface ReconcileBuildFindingsInput {
+  previousFindings: ReadonlyArray<BuildFinding>;
+  freshFindings: ReadonlyArray<BuildFinding>;
+  passedChecks: ReadonlySet<string>;
+  checkEvidence?: Partial<Record<FindingCloseCheck, string>>;
+  escalateOpenBlockersToHuman?: boolean;
+  escalationNote?: string;
+}
+
+/** 问题继承与关闭证据对账结果。 */
+export interface ReconcileBuildFindingsResult {
+  openFindings: BuildFinding[];
+  closedFindings: BuildFinding[];
+  allFindings: BuildFinding[];
+}
+
+/**
+ * 统一的问题继承与关闭证据引擎（WP-01）：
+ * - 继承上一次候选或前一轮所有未关闭问题；
+ * - 仅当问题在 FINDING_CODE_REGISTRY 中对应的 close_check 本次明确运行且通过、且 freshFindings 不再检出时，才置为 closed 并记录 closed_by / closed_evidence；
+ * - 返工无变化、视觉/语义模型未运行或达到返工上限时，保留问题为 open 并将阻断项升级为人工复核。
+ */
+export function reconcileBuildFindings(
+  input: ReconcileBuildFindingsInput
+): ReconcileBuildFindingsResult {
+  const freshMap = new Map<string, BuildFinding>();
+  for (const raw of input.freshFindings) {
+    const item = normalizeFindingItem({ ...raw, resolution: "open" });
+    freshMap.set(findingStructuredKey(item), item);
+  }
+
+  const openMap = new Map<string, BuildFinding>();
+  const closedFindings: BuildFinding[] = [];
+  const seenClosedKeys = new Set<string>();
+
+  for (const prevRaw of input.previousFindings) {
+    if (prevRaw.resolution === "closed") continue;
+    const prev = normalizeFindingItem({ ...prevRaw, resolution: "open" });
+    const key = findingStructuredKey(prev);
+    if (freshMap.has(key)) {
+      continue;
+    }
+    const rule = lookupFindingRule(prev.code);
+    if (canCloseFindingWithChecks(prev.code, input.passedChecks)) {
+      if (!seenClosedKeys.has(key)) {
+        seenClosedKeys.add(key);
+        const evidenceText = (
+          input.checkEvidence?.[rule.close_check] ??
+          `${rule.close_check} 已在当前候选明确通过，且未再检出 ${prev.code}`
+        ).slice(0, 500);
+        closedFindings.push({
+          ...prev,
+          resolution: "closed",
+          closed_by: rule.close_check,
+          closed_evidence: evidenceText,
+        });
+      }
+      continue;
+    }
+    openMap.set(key, {
+      ...prev,
+      resolution: "open",
+    });
+  }
+
+  for (const [key, fresh] of freshMap.entries()) {
+    openMap.set(key, fresh);
+  }
+
+  const escalationSuffix =
+    input.escalationNote?.trim() || "自动返工未消除或对应复验未运行，已转人工复核";
+  const openFindings = [...openMap.values()].map((item) => {
+    const isBlocker = item.severity !== "warning" && item.status !== "review";
+    if (!input.escalateOpenBlockersToHuman || !isBlocker) return item;
+    const baseAction = item.next_action ?? "";
+    const nextAction = baseAction.includes("人工")
+      ? baseAction
+      : baseAction
+        ? `${baseAction}（${escalationSuffix}）`
+        : escalationSuffix;
+    return {
+      ...item,
+      resolution: "open" as const,
+      status: item.status ?? ("blocked" as const),
+      requires_human: true,
+      next_action: nextAction.slice(0, 500),
+    };
+  });
+
+  return {
+    openFindings,
+    closedFindings,
+    allFindings: [...openFindings, ...closedFindings],
+  };
+}
+
+/** 编排器最终复验与 build-versions 预发布复验共用的统一候选复验输入。 */
+export interface UnifiedCandidateVerificationInput {
+  dossier: EnterpriseDossier;
+  blueprint: TemplateBlueprint;
+  site: CompiledTenantSite;
+  candidatePaths: TenantWorkspacePaths;
+  quality: ReturnType<typeof evaluateSiteQuality>;
+  previousFindings: ReadonlyArray<BuildFinding>;
+  extraFreshFindings?: ReadonlyArray<BuildFinding>;
+  browserPassed: boolean;
+  visualSemanticRan?: boolean;
+  extraPassedChecks?: ReadonlyArray<FindingCloseCheck>;
+  checkEvidence?: Partial<Record<FindingCloseCheck, string>>;
+  escalateOpenBlockersToHuman?: boolean;
+  escalationNote?: string;
+}
+
+/** 统一候选复验输出。 */
+export interface UnifiedCandidateVerificationResult {
+  openFindings: BuildFinding[];
+  closedFindings: BuildFinding[];
+  blockingFindings: BuildFinding[];
+  passedChecks: FindingCloseCheck[];
+  hardGatePassed: boolean;
+}
+
+/**
+ * 编排器最终复验与发布前复验（verifyCandidate）共用的单一口径复验入口：
+ * 1. 基于当前候选重算结构化门禁发现；
+ * 2. 仅将本次明确运行且通过的检查计入 passedChecks（browser-check 绝不能关闭 visual-semantic / industry-audit / content-guard / fact-audit）；
+ * 3. 调用 reconcileBuildFindings 继承全部未关闭问题并记录关闭证据。
+ */
+export function verifyAndReconcileCandidateBuild(
+  input: UnifiedCandidateVerificationInput
+): UnifiedCandidateVerificationResult {
+  const freshFindings = buildFindings(
+    input.quality,
+    input.blueprint,
+    input.dossier,
+    input.candidatePaths,
+    [...(input.extraFreshFindings ?? [])]
+  );
+
+  if (!input.browserPassed && !freshFindings.some((f) => f.code === "browser-check")) {
+    freshFindings.push(
+      normalizeFindingItem({
+        code: "browser-check",
+        owner: "critic-qa-agent",
+        severity: "blocker",
+        status: "blocked",
+        resolution: "open",
+        auto_fix: false,
+        message: "缺少与本次候选对应的全站 SSR 和浏览器验收记录",
+      })
+    );
+  }
+
+  const passedChecks = new Set<FindingCloseCheck>([
+    "compile-gate",
+    "fact-audit",
+    "media-audit",
+    "content-guard",
+    "page-manifest",
+    "delivery-gate",
+  ]);
+  if (input.browserPassed) {
+    passedChecks.add("browser-check");
+  }
+  if (input.visualSemanticRan) {
+    passedChecks.add("visual-semantic");
+  }
+  for (const extra of input.extraPassedChecks ?? []) {
+    passedChecks.add(extra);
+  }
+
+  const reconciled = reconcileBuildFindings({
+    previousFindings: input.previousFindings,
+    freshFindings,
+    passedChecks,
+    checkEvidence: {
+      "compile-gate": "当前候选编译结构与对比度门禁重算通过",
+      "fact-audit": "当前候选事实与规格门禁重算通过",
+      "media-audit": "当前候选媒体来源与实拍门禁重算通过",
+      "content-guard": "当前候选内容质量与防编造守卫重算通过",
+      "page-manifest": "当前候选页面完整性清单与产物对账通过",
+      "delivery-gate": "当前候选交付门禁重算通过",
+      ...(input.browserPassed
+        ? { "browser-check": "当前候选全语言双视口浏览器与 SSR 实测通过" }
+        : {}),
+      ...(input.visualSemanticRan
+        ? { "visual-semantic": "当前候选多模态视觉语义审稿通过" }
+        : {}),
+      ...input.checkEvidence,
+    },
+    escalateOpenBlockersToHuman: input.escalateOpenBlockersToHuman,
+    escalationNote: input.escalationNote,
+  });
+
+  const blockingFindings = filterBlockingFindings(reconciled.openFindings, input.dossier);
+  const hardGatePassed =
+    input.browserPassed &&
+    blockingFindings.filter((f) => f.code !== "quality-score").length === 0;
+
+  return {
+    openFindings: reconciled.openFindings,
+    closedFindings: reconciled.closedFindings,
+    blockingFindings,
+    passedChecks: [...passedChecks],
+    hardGatePassed,
+  };
 }
 
 /** 按对比度目标逐步压暗前景色直到满足与指定浅背景的 WCAG 对比度。 */
@@ -403,7 +706,89 @@ function ensureContrastOnBackground(hex: string, backgroundHex: string, fallback
   return contrastBetween(fallback, backgroundHex) >= HERO_TEXT_MIN_CONTRAST ? fallback : "#090D16";
 }
 
-/** AGT-02 品牌文案返工：使用全仓统一 `stripAiFluffFromDossier` 清理全字段 AI 腔，清除多余语种键并修复目录占位文案。 */
+const CROSS_INDUSTRY_TERMS_BY_INDUSTRY: Record<string, RegExp[]> = {
+  apparel: [/机加工目录|数控加工中心|工业自动化|industrial\s+(?:automation|machining|equipment)/gi],
+  industrial: [/运动鞋服|时尚针织画册|athletic\s+footwear\s+catalog/gi],
+  components: [/运动鞋服|时尚针织画册|athletic\s+footwear\s+catalog/gi],
+  general: [],
+};
+
+/** 机器人领域站点不得混入机加工/冲压等错位目录术语。 */
+const ROBOTICS_CUE_RE = /\b(?:robot|robotics|cobot|agv|amr|manipulator)\b|机器人|机械臂|协作机器人/i;
+const MACHINING_MISMATCH_RE = /机加工目录|机加工产品目录|数控机加工|cnc\s+machining\s+catalog/gi;
+
+/** 从页面约束与问题证据中提取被禁用的区块类型集合。 */
+function collectForbiddenBlocksForRework(
+  blueprint: TemplateBlueprint,
+  findings: ReadonlyArray<BuildFinding>
+): Set<string> {
+  const forbidden = new Set<string>();
+  for (const constraint of blueprint.pageConstraints ?? []) {
+    for (const item of constraint.constraints) {
+      if (item.rule === "forbidden") forbidden.add(item.blockType);
+    }
+  }
+  for (const finding of findings) {
+    const corpus = `${finding.evidence ?? ""} ${finding.message}`;
+    const matches = corpus.match(/\b[A-Z][A-Za-z0-9]+Block\b/g) ?? [];
+    for (const blockType of matches) forbidden.add(blockType);
+  }
+  return forbidden;
+}
+
+/** AGT-01 事实档案返工：清理误入证据槽位的生成/合成资产并校准档案行业画像。 */
+const factDossierFixer: ReworkFixer = ({ dossier }, findings) => {
+  const actions: string[] = [];
+  if (
+    findings.some(
+      (f) =>
+        f.code === "visual-sku-mismatch" ||
+        f.code === "photo-provenance-invalid" ||
+        f.code === "media-source" ||
+        routeVisualIssueToOwner(f.code).category === "sku-provenance"
+    )
+  ) {
+    let stripped = 0;
+    const isInvalidEvidence = (asset?: { provenance?: string; usage?: string }) =>
+      Boolean(
+        asset &&
+          (asset.provenance === "generated" || asset.provenance === "composite") &&
+          (!asset.usage ||
+            asset.usage === "product-evidence" ||
+            asset.usage === "company-evidence" ||
+            asset.usage === "case-evidence")
+      );
+    for (const product of dossier.products) {
+      const before = product.mediaAssets.length;
+      product.mediaAssets = product.mediaAssets.filter((m) => !isInvalidEvidence(m));
+      stripped += before - product.mediaAssets.length;
+    }
+    if (dossier.factoryMedia?.length) {
+      const before = dossier.factoryMedia.length;
+      dossier.factoryMedia = dossier.factoryMedia.filter((m) => !isInvalidEvidence(m));
+      stripped += before - dossier.factoryMedia.length;
+    }
+    if (stripped > 0) actions.push(`rework-fact-provenance:${stripped}`);
+  }
+  if (
+    findings.some(
+      (f) =>
+        f.code === "visual-industry-mismatch" ||
+        f.code === "industry-mismatch" ||
+        f.code === "industry-conflict" ||
+        f.code === "content-industry-conflict"
+    )
+  ) {
+    const inferred = detectDossierIndustry(dossier);
+    if (dossier.industry !== inferred) {
+      dossier.industry = inferred;
+      actions.push(`realign-dossier-industry:${inferred}`);
+    }
+  }
+  return actions;
+};
+
+/** AGT-02 品牌文案返工：清理 AI 腔、清除多余语种键、修复目录占位文案并消除跨行业错位用语。 */
 const copywriterFixer: ReworkFixer = ({ dossier }, findings) => {
   const actions: string[] = [];
   if (findings.some((f) => f.code === "content-ai-fluff" || f.code === "visual-placeholder-copy")) {
@@ -411,6 +796,52 @@ const copywriterFixer: ReworkFixer = ({ dossier }, findings) => {
     if (stripped > 0) actions.push(`strip-ai-fluff:${stripped}`);
     const pruned = pruneUnusedLocaleKeys(dossier);
     if (pruned > 0) actions.push(`prune-orphan-locales:${pruned}`);
+  }
+  if (
+    findings.some(
+      (f) =>
+        f.code === "visual-industry-mismatch" ||
+        f.code === "industry-mismatch" ||
+        f.code === "industry-conflict" ||
+        f.code === "content-industry-conflict" ||
+        f.code === "visual-placeholder-copy"
+    )
+  ) {
+    const industry = dossier.industry ?? detectDossierIndustry(dossier);
+    const corpus = [
+      ...Object.values(dossier.brandName),
+      dossier.legalName,
+      ...dossier.products.flatMap((p) => Object.values(p.names)),
+    ].join(" ");
+    const patterns = [
+      ...(CROSS_INDUSTRY_TERMS_BY_INDUSTRY[industry] ?? []),
+      ...(ROBOTICS_CUE_RE.test(corpus) ? [MACHINING_MISMATCH_RE] : []),
+    ];
+    let cleaned = 0;
+    const sanitizeRecord = (record?: Record<string, string>) => {
+      if (!record) return;
+      for (const key of Object.keys(record)) {
+        const original = record[key];
+        if (!original) continue;
+        let next = original;
+        for (const re of patterns) next = next.replace(re, "").replace(/\s{2,}/g, " ").trim();
+        if (next !== original && next.length > 0) {
+          record[key] = next;
+          cleaned += 1;
+        }
+      }
+    };
+    sanitizeRecord(dossier.valueProposition?.headline);
+    sanitizeRecord(dossier.valueProposition?.subheadline);
+    for (const cat of dossier.categories) {
+      sanitizeRecord(cat.names);
+      sanitizeRecord(cat.descriptions);
+    }
+    for (const prod of dossier.products) {
+      sanitizeRecord(prod.names);
+      sanitizeRecord(prod.summaries);
+    }
+    if (cleaned > 0) actions.push(`rework-industry-copy:${cleaned}`);
   }
   if (findings.some((f) => f.code === "catalog-copy" || f.code === "category-copy")) {
     actions.push(...repairCatalogCopy(dossier, findings));
@@ -421,31 +852,84 @@ const copywriterFixer: ReworkFixer = ({ dossier }, findings) => {
   return actions;
 };
 
-/** AGT-03 媒体艺术指导返工：自动消解跨槽位撞图，并为裁切异常的产品图调整焦点坐标与抠图呈现模式。 */
-const mediaFixer: ReworkFixer = ({ dossier, rawMediaDir }, findings) => {
+/** AGT-03 媒体艺术指导返工：按槽位精准返工（消解撞图、核验 SKU/出处、按主体框与比例调整焦点而非盲目强制 cutout）。 */
+const mediaFixer: ReworkFixer = ({ dossier, blueprint, rawMediaDir }, findings) => {
   const actions: string[] = [];
   if (findings.some((f) => f.code === "photo-slot-collision")) {
     const res = reconcileCrossSlotMedia(dossier, rawMediaDir);
     if (res.reconciled > 0) actions.push(`reconcile-slot-collision:${res.reconciled}`);
   }
-  if (findings.some((f) => f.code === "visual-image-crop")) {
+  if (
+    findings.some(
+      (f) =>
+        f.code === "visual-sku-mismatch" ||
+        f.code === "photo-provenance-invalid" ||
+        routeVisualIssueToOwner(f.code).category === "sku-provenance"
+    )
+  ) {
+    let fixedProvenance = 0;
+    for (const product of dossier.products) {
+      const before = product.mediaAssets.length;
+      product.mediaAssets = product.mediaAssets.filter(
+        (m) => !(m.provenance === "generated" || m.provenance === "composite")
+      );
+      fixedProvenance += before - product.mediaAssets.length;
+    }
+    if (fixedProvenance > 0) actions.push(`rework-sku-provenance:${fixedProvenance}`);
+  }
+  const cropFindings = findings.filter(
+    (f) =>
+      f.code === "visual-image-crop" ||
+      f.code === "visual-subject-crop" ||
+      f.code === "visual-image-distortion"
+  );
+  if (cropFindings.length > 0) {
+    const affectedProducts = new Set(
+      cropFindings.map((f) => f.product?.toLowerCase()).filter((v): v is string => Boolean(v))
+    );
     let adjusted = 0;
     for (const p of dossier.products) {
+      if (
+        affectedProducts.size > 0 &&
+        !affectedProducts.has(p.slug.toLowerCase()) &&
+        !affectedProducts.has((p.sku ?? "").toLowerCase())
+      ) {
+        continue;
+      }
       for (const m of p.mediaAssets) {
-        if (!/\.svg(?:[?#]|$)/i.test(m.path)) {
-          const ratio = m.height > 0 ? m.width / m.height : 1;
-          m.focalPoint = ratio < 0.95 ? "50% 22%" : "50% 50%";
+        if (/\.svg(?:[?#]|$)/i.test(m.path)) continue;
+        const ratio = m.height > 0 ? m.width / m.height : 1;
+        // 优先依据主体边界框 subjectBBox 居中焦点，其次按方向调整；仅极端比例畸变时切换 cutout，杜绝一刀切强改 mediaRole
+        const nextFocal = m.subjectBBox
+          ? `${Math.round((m.subjectBBox.x + m.subjectBBox.width / 2) * 100)}% ${Math.round((m.subjectBBox.y + m.subjectBBox.height / 2) * 100)}%`
+          : ratio < 0.95
+            ? "50% 22%"
+            : "50% 50%";
+        if (m.focalPoint !== nextFocal) {
+          m.focalPoint = nextFocal;
+          adjusted += 1;
+        }
+        if ((ratio < 0.72 || ratio > 2.2) && m.mediaRole !== "cutout") {
           m.mediaRole = "cutout";
           adjusted += 1;
         }
       }
     }
-    if (adjusted > 0) actions.push(`adjust-crop-framing:${adjusted}`);
+    if (blueprint.blockVariants) {
+      for (const key of Object.keys(blueprint.blockVariants)) {
+        const variant = blueprint.blockVariants[key];
+        if (variant && variant.mediaRatio && variant.mediaRatio !== "auto") {
+          variant.mediaRatio = "auto";
+          adjusted += 1;
+        }
+      }
+    }
+    if (adjusted > 0) actions.push(`rework-slot-crop:${adjusted}`);
   }
   return actions;
 };
 
-/** AGT-04 全站架构师返工：换用试编译后更优骨架（同步清理残留隐藏/自定义区块）、把行业必备区块提前并自动移出 hiddenBlocks 杜绝返工死锁。 */
+/** AGT-04 全站架构师返工：切换更优骨架、解除隐藏死锁、修复标题压图/页头重叠/手机首屏与行业专题错位。 */
 const architectFixer: ReworkFixer = ({ dossier, blueprint, skeleton }, findings) => {
   const actions = findings.some((f) => f.code === "catalog-hero") ? repairCatalogHero(dossier) : [];
   const next = skeleton?.next ? skeleton.candidates.find((c) => c.id === skeleton.next) : undefined;
@@ -458,6 +942,55 @@ const architectFixer: ReworkFixer = ({ dossier, blueprint, skeleton }, findings)
     delete blueprint.customBlocks;
     actions.push("skeleton:" + next.id);
   }
+
+  // WP-12 类别 3：标题压图 / 按钮遮挡 / 手机首屏不可用 -> 改为图文分栏安全首屏
+  if (
+    findings.some(
+      (f) =>
+        f.code === "visual-text-overlap" ||
+        f.code === "visual-button-occlusion" ||
+        f.code === "visual-mobile-hero-broken"
+    )
+  ) {
+    if (
+      blueprint.designTokens.heroVariant === "banner" ||
+      blueprint.designTokens.heroVariant === "editorial-fullbleed" ||
+      blueprint.designTokens.heroVariant !== "split"
+    ) {
+      blueprint.designTokens.heroVariant = "split";
+      syncHeroVariantOverride(blueprint);
+      actions.push("rework-hero-split-layout");
+    }
+  }
+
+  // WP-12 类别 3：页头重叠 / 导航栏过高 -> 切换紧凑页头并收敛导航
+  if (findings.some((f) => f.code === "visual-header-overlap" || f.code === "visual-header-height")) {
+    if (blueprint.designTokens.headerLayout !== "clean-floating") {
+      blueprint.designTokens.headerLayout = "clean-floating";
+      actions.push("rework-compact-header");
+    }
+  }
+
+  // WP-12 类别 4：行业判断错误 -> 对齐行业专题计划
+  if (
+    findings.some(
+      (f) =>
+        f.code === "visual-industry-mismatch" ||
+        f.code === "industry-mismatch" ||
+        f.code === "industry-conflict"
+    )
+  ) {
+    const targetIndustry = dossier.industry ?? detectDossierIndustry(dossier);
+    if (blueprint.industryPlan?.industry !== targetIndustry) {
+      applyIndustryPlan(blueprint, {
+        industry: targetIndustry,
+        pages: availableIndustryPages(dossier, targetIndustry),
+        chosenBy: "fallback",
+      });
+      actions.push(`rework-industry-plan:${targetIndustry}`);
+    }
+  }
+
   if (!findings.some((f) => f.code === "home-featured")) return actions;
   const wanted =
     dossier.industry === "apparel"
@@ -489,27 +1022,27 @@ const architectFixer: ReworkFixer = ({ dossier, blueprint, skeleton }, findings)
   return [...actions, ...(unhidden ? ["unhide:" + wanted] : []), ...(reordered ? ["feature:" + wanted] : [])];
 };
 
-/** AGT-05 前端锻造返工：跨全部首屏变体自动修复对比度，并用共享 `stripAiFluffFromDossier` 清理全档案 AI 腔与目录占位文案。 */
+/** AGT-05 前端锻造返工：修复对比度、布局溢出/遮挡、主体画框适配，以及精准剔除被重新加入的禁用区块（WP-12）。 */
 const forgeFixer: ReworkFixer = ({ dossier, blueprint }, findings) => {
   const actions = findings.some((f) => f.code === "catalog-copy" || f.code === "category-copy")
     ? repairCatalogCopy(dossier, findings)
     : [];
   const tokens = blueprint.designTokens;
-  if (findings.some((f) => f.code === "contrast-primary")) {
+  if (findings.some((f) => f.code === "contrast-primary" || f.code === "visual-contrast")) {
     const next = ensureContrastOnWhite(tokens.primaryColor, tokens.primaryColor);
     if (next !== tokens.primaryColor) {
       tokens.primaryColor = next;
       actions.push("darken-primary");
     }
   }
-  if (findings.some((f) => f.code === "contrast-accent")) {
+  if (findings.some((f) => f.code === "contrast-accent" || f.code === "visual-contrast")) {
     const next = ensureContrastOnWhite(tokens.accentColor, tokens.accentColor);
     if (next !== tokens.accentColor) {
       tokens.accentColor = next;
       actions.push("darken-accent");
     }
   }
-  if (findings.some((f) => f.code === "contrast-hero")) {
+  if (findings.some((f) => f.code === "contrast-hero" || f.code === "visual-contrast")) {
     if (tokens.heroVariant === "banner") {
       for (const key of ["primaryColor", "accentColor"] as const) {
         const next = ensureContrastOnWhite(tokens[key], tokens[key]);
@@ -534,13 +1067,104 @@ const forgeFixer: ReworkFixer = ({ dossier, blueprint }, findings) => {
       }
     }
   }
+
+  // WP-12 类别 2：主体裁切/变形 -> 切换完整留边框画幅保护
+  if (
+    findings.some(
+      (f) =>
+        f.code === "visual-image-crop" ||
+        f.code === "visual-subject-crop" ||
+        f.code === "visual-image-distortion"
+    )
+  ) {
+    if (tokens.mediaFrame !== "framed-border") {
+      tokens.mediaFrame = "framed-border";
+      actions.push("rework-media-frame");
+    }
+  }
+
+  // WP-12 类别 3：布局溢出 / 按钮遮挡 / 标题压图 -> 收敛密度与分栏布局
+  if (
+    findings.some(
+      (f) =>
+        f.code === "visual-layout-overflow" ||
+        f.code === "visual-text-overlap" ||
+        f.code === "visual-button-occlusion" ||
+        f.code === "visual-mobile-hero-broken"
+    )
+  ) {
+    let layoutChanged = false;
+    if (tokens.density !== "balanced") {
+      tokens.density = "balanced";
+      layoutChanged = true;
+    }
+    if (tokens.cardStyle !== "bordered") {
+      tokens.cardStyle = "bordered";
+      layoutChanged = true;
+    }
+    if (
+      (tokens.heroVariant === "banner" || tokens.heroVariant === "editorial-fullbleed") &&
+      findings.some((f) => f.code !== "visual-layout-overflow")
+    ) {
+      tokens.heroVariant = "split";
+      syncHeroVariantOverride(blueprint);
+      layoutChanged = true;
+    }
+    if (layoutChanged) actions.push("rework-layout-occlusion");
+  }
+
+  // WP-12 类别 5：已禁用区块被重新加入 -> 强制从页面布局与自定义区块中剔除并写入 hiddenBlocks
+  const forbiddenFindings = findings.filter(
+    (f) =>
+      f.code === "visual-forbidden-block" ||
+      f.code === "forbidden-block" ||
+      f.code === "structure-forbidden-block" ||
+      f.code === "manifest-forbidden-block" ||
+      routeVisualIssueToOwner(f.code).category === "forbidden-block"
+  );
+  if (forbiddenFindings.length > 0) {
+    const forbiddenBlocks = collectForbiddenBlocksForRework(blueprint, forbiddenFindings);
+    let pruned = 0;
+    if (forbiddenBlocks.size > 0) {
+      for (const layout of blueprint.pageLayouts) {
+        const before = layout.sections.length;
+        layout.sections = layout.sections.filter((sec) => !forbiddenBlocks.has(sec));
+        pruned += before - layout.sections.length;
+      }
+      if (blueprint.innerPageLayouts) {
+        for (const inner of Object.values(blueprint.innerPageLayouts)) {
+          if (!inner?.sections) continue;
+          const before = inner.sections.length;
+          inner.sections = inner.sections.filter((sec) => !forbiddenBlocks.has(sec));
+          pruned += before - inner.sections.length;
+        }
+      }
+      if (blueprint.customBlocks?.length) {
+        const before = blueprint.customBlocks.length;
+        blueprint.customBlocks = blueprint.customBlocks.filter((cb) => !forbiddenBlocks.has(cb.blockType));
+        pruned += before - blueprint.customBlocks.length;
+      }
+      const hidden = new Set(blueprint.hiddenBlocks ?? []);
+      for (const blk of forbiddenBlocks) {
+        if (!hidden.has(blk)) {
+          hidden.add(blk);
+          pruned += 1;
+        }
+      }
+      blueprint.hiddenBlocks = [...hidden];
+    }
+    if (pruned > 0) actions.push(`prune-forbidden-blocks:${pruned}`);
+  }
+
   if (findings.some((f) => f.code === "content-ai-fluff") && stripAiFluffFromDossier(dossier) > 0) {
     actions.push("strip-ai-fluff");
   }
   return actions;
 };
 
-const DEFAULT_FIXERS: Partial<Record<BuildRoleId, ReworkFixer>> = {
+/** 面向五类 WP-12 视觉与门禁问题的默认定向返工处理器表。 */
+export const DEFAULT_FIXERS: Partial<Record<BuildRoleId, ReworkFixer>> = {
+  "fact-dossier-agent": factDossierFixer,
   "brand-copywriter-agent": copywriterFixer,
   "media-art-director-agent": mediaFixer,
   "site-architect-agent": architectFixer,
@@ -692,6 +1316,156 @@ function mediaOutputs(dossier: EnterpriseDossier): StepOutputs {
   };
 }
 
+/** 为生成/示意槽位生成带“示意图”/“Illustration”标注的多语种 Alt 文本。 */
+function ensureIllustrationAltByLocale(
+  locales: readonly string[],
+  purpose: string,
+  baseAlt: Record<string, string>
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const locale of locales) {
+    const raw = baseAlt[locale]?.trim() || purpose;
+    const isZh = locale.toLowerCase().startsWith("zh");
+    const suffix = isZh ? "（示意图）" : " (Illustration)";
+    if (isZh ? raw.includes("示意图") : /illustration/i.test(raw)) {
+      out[locale] = raw;
+    } else {
+      out[locale] = `${raw}${suffix}`;
+    }
+  }
+  return out;
+}
+
+/** 构造受 WP-11 隐私/预算/版本护栏保护的外部槽位处理器，所有产出仅写入私有构建候选目录。 */
+function createControlledExternalSlotHandler(params: {
+  imageService: ImageServiceAdapter;
+  slug: string;
+  buildDir: string;
+  candidateWorkspaceDir: string;
+  sourceWorkspaceDir: string;
+  dossier: EnterpriseDossier;
+  blueprint: TemplateBlueprint;
+  expectedRevision: string;
+  getCurrentRevision: () => string;
+}): ExternalMediaSlotHandler {
+  return async ({ slot, sourceItem, outputDir, publicUrlPrefix }): Promise<MediaBindingEntry | null> => {
+    const slotKey = buildMediaSlotKey({
+      route: slot.route,
+      blockId: slot.blockId,
+      itemKey: slot.itemKey,
+      slot: slot.slot,
+    });
+    const evidence = slot.evidence === "none" ? "decoration" : slot.evidence;
+    const usage = slot.evidence === "decoration" ? "decoration" : "illustration";
+    const res = await params.imageService.generate({
+      tenantId: params.slug,
+      workspaceRoot: params.buildDir,
+      tenantWorkspaceDir: params.candidateWorkspaceDir,
+      cacheWorkspaceDir: params.sourceWorkspaceDir,
+      outputDir,
+      page: slot.page,
+      slot: slot.slot,
+      sku: slot.reshootSpec?.sku,
+      purpose: slot.purpose,
+      aspectRatio: slot.desktop.ratio,
+      evidence,
+      usage,
+      required: slot.required,
+      brandColors: [
+        params.blueprint.designTokens.primaryColor,
+        params.blueprint.designTokens.accentColor,
+      ],
+      textSafeArea: slot.desktop.textSafeArea,
+      expectedBuildRevision: params.expectedRevision,
+      getCurrentBuildRevision: params.getCurrentRevision,
+    });
+
+    if (
+      res.staleRejected ||
+      (res.buildRevision && isStaleBuildResult(params.getCurrentRevision(), res.buildRevision))
+    ) {
+      return {
+        slotKey,
+        page: slot.page,
+        route: slot.route,
+        blockId: slot.blockId,
+        ...(slot.itemKey ? { itemKey: slot.itemKey } : {}),
+        slot: slot.slot,
+        action: slot.action,
+        ...(sourceItem ? { sourceAssetId: sourceItem.assetId, sourceHash: sourceItem.sha256 } : {}),
+        provenance: "unknown",
+        usage,
+        isIllustration: false,
+        altByLocale: sourceItem?.localizedAlt ?? {},
+        steps: ["image-service-stale-rejected"],
+        costUsd: res.costUsd,
+        fallbackReason: res.fallbackReason ?? "stale-build-revision",
+      };
+    }
+
+    if (res.status === "completed" && res.assetPath && existsSync(res.assetPath)) {
+      const dims = resolveTargetDimensions(slot.desktop.ratio, "desktop");
+      const fileBuf = readFileSync(res.assetPath);
+      const fileHash = sha256Hex(fileBuf);
+      const format = extname(res.assetPath).replace(/^\./, "").toLowerCase() || "png";
+      const fileName = basename(res.assetPath);
+      const src = `${publicUrlPrefix}/${fileName}`;
+      return {
+        slotKey,
+        page: slot.page,
+        route: slot.route,
+        blockId: slot.blockId,
+        ...(slot.itemKey ? { itemKey: slot.itemKey } : {}),
+        slot: slot.slot,
+        action: slot.action,
+        sourceAssetId: res.derivation?.sourceAssetId ?? `generated:${res.taskKey.slice(0, 12)}`,
+        sourceHash: res.derivation?.sourceHash ?? res.taskKey,
+        provenance: "generated",
+        usage: res.usage ?? usage,
+        isIllustration: true,
+        altByLocale: ensureIllustrationAltByLocale(
+          params.dossier.locales,
+          slot.purpose,
+          sourceItem?.localizedAlt ?? {}
+        ),
+        desktop: {
+          src,
+          width: dims.width,
+          height: dims.height,
+          format,
+          hash: fileHash,
+        },
+        steps: [
+          res.cacheHit ? "image-service-cache-hit" : "image-service-generate",
+          "stamp-generated-illustration",
+        ],
+        costUsd: res.costUsd,
+      };
+    }
+
+    return {
+      slotKey,
+      page: slot.page,
+      route: slot.route,
+      blockId: slot.blockId,
+      ...(slot.itemKey ? { itemKey: slot.itemKey } : {}),
+      slot: slot.slot,
+      action: slot.action,
+      ...(sourceItem ? { sourceAssetId: sourceItem.assetId, sourceHash: sourceItem.sha256 } : {}),
+      provenance: res.provenance ?? (res.refused ? "unknown" : "generated"),
+      usage,
+      isIllustration: !res.refused,
+      altByLocale: sourceItem?.localizedAlt ?? {},
+      steps: [
+        res.refused ? "image-service-anti-fabrication-refused" : "image-service-fallback",
+        ...(res.fallback ? [res.fallback] : []),
+      ],
+      costUsd: res.costUsd,
+      fallbackReason: res.fallbackReason ?? res.refusalReason ?? "privacy-local-only",
+    };
+  };
+}
+
 /** 按 6-Agent 单写入者并行 DAG 调度建站、定向返工并落盘运行记录。 */
 export async function runSiteBuild(request: SiteBuildRequest): Promise<SiteBuildResult> {
   const journal = new BuildJournal(request, BUILD_ROLES);
@@ -718,8 +1492,13 @@ async function executeBuild(request: SiteBuildRequest, journal: BuildJournal): P
   let skeletonState: SkeletonReworkState | undefined;
   let conflicts: BuildFinding[] = [];
   let activeArchitecture: WebDesignArchitecture | undefined;
+  let activePageDesignPlan: PageDesignPlan | undefined;
   let referenceRecord: ReferenceStepResult["record"] | undefined;
   let mediaProfile: MediaProfile | undefined;
+  let mediaInventory: MediaInventory | undefined;
+  let mediaPlan: MediaPlan | undefined;
+  let mediaBindings: MediaBindings | undefined;
+  const imageService = request.imageService ?? createDefaultImageServiceAdapter();
   const engines: Array<{ stage: string; engine: string; run_id: string }> = [];
   const parallelGroups = new Set<string>();
 
@@ -730,8 +1509,10 @@ async function executeBuild(request: SiteBuildRequest, journal: BuildJournal): P
     skeletonPrep?: SkeletonPrep;
     skeletonState?: SkeletonReworkState;
     activeArchitecture?: WebDesignArchitecture;
+    activePageDesignPlan?: PageDesignPlan;
     referenceRecord?: ReferenceStepResult["record"];
     mediaProfile?: MediaProfile;
+    mediaInventory?: MediaInventory;
     conflicts: BuildFinding[];
     value: T;
   };
@@ -758,8 +1539,10 @@ async function executeBuild(request: SiteBuildRequest, journal: BuildJournal): P
         skeletonPrep = saved.skeletonPrep;
         skeletonState = saved.skeletonState;
         activeArchitecture = saved.activeArchitecture;
+        activePageDesignPlan = saved.activePageDesignPlan;
         referenceRecord = saved.referenceRecord;
         mediaProfile = saved.mediaProfile;
+        mediaInventory = saved.mediaInventory;
         conflicts = saved.conflicts;
         await journal.progress(label + " · 复用检查点");
         return saved.value;
@@ -791,8 +1574,10 @@ async function executeBuild(request: SiteBuildRequest, journal: BuildJournal): P
           skeletonPrep,
           skeletonState,
           activeArchitecture,
+          activePageDesignPlan,
           referenceRecord,
           mediaProfile,
+          mediaInventory,
           conflicts,
           value: result.value,
         }
@@ -818,10 +1603,12 @@ async function executeBuild(request: SiteBuildRequest, journal: BuildJournal): P
   // ═══════════════════════════════════════════════════════════════════════════
   // STAGE 1 (Serial): AGT-01 事实与证据解析（独占 dossier.facts）
   // ═══════════════════════════════════════════════════════════════════════════
+  let readinessReport: BuildReadiness | undefined;
   const readiness = await step("fact-dossier-agent", 0, () => {
     const parsed = EnterpriseDossierSchema.safeParse(dossier);
     if (!parsed.success) throw new Error("企业档案未通过契约校验");
     const precheck = evaluateBuildReadiness(dossier, { workspacePaths: paths, checkCatalogReview: false });
+    readinessReport = precheck;
     const gaps = factGaps(dossier);
     const hardGaps = gaps.filter((g) => g.severity !== "warning" && g.status !== "review");
     const skus = dossier.products.filter((p) => p.sku).length;
@@ -863,6 +1650,14 @@ async function executeBuild(request: SiteBuildRequest, journal: BuildJournal): P
   mediaProfile = await step<MediaProfile>("media-art-director-agent", 0, async () => {
     if (layoutOnlyOptimize) {
       const profile = computeMediaProfile(dossier, paths.rawMediaDir);
+      mediaInventory = await buildMediaInventory({
+        dossier,
+        rawMediaDir: paths.rawMediaDir,
+        publicMediaDir: paths.sitePublicMediaDir,
+        artifactsDir: source.artifactsDir,
+        signal,
+      });
+      writeMediaInventoryArtifact(journal.files.dir, mediaInventory);
       return {
         value: profile,
         status: "skipped",
@@ -873,6 +1668,7 @@ async function executeBuild(request: SiteBuildRequest, journal: BuildJournal): P
         summary: "仅局部样式优化，沿用现有媒体资产",
         outputs: {
           ...mediaOutputs(dossier),
+          inventory_items: mediaInventory.items.length,
           media_orientation: profile.productOrientation,
           dominant_product_ratio: profile.dominantProductRatio ?? 0,
         },
@@ -885,6 +1681,14 @@ async function executeBuild(request: SiteBuildRequest, journal: BuildJournal): P
     if (!EnterpriseDossierSchema.safeParse(dossier).success) {
       throw new Error("素材艺术指导后企业档案未通过契约校验");
     }
+    mediaInventory = await buildMediaInventory({
+      dossier,
+      rawMediaDir: paths.rawMediaDir,
+      publicMediaDir: paths.sitePublicMediaDir,
+      artifactsDir: source.artifactsDir,
+      signal,
+    });
+    writeMediaInventoryArtifact(journal.files.dir, mediaInventory);
     const gaps = mediaGaps(dossier, paths);
     const hardMediaGaps = filterBlockingFindings(gaps, dossier);
     const outputs = mediaOutputs(dossier);
@@ -897,6 +1701,7 @@ async function executeBuild(request: SiteBuildRequest, journal: BuildJournal): P
     outputs.assets_inspected = artDirected.inspectedAssets;
     outputs.assets_framed = artDirected.updatedAssets;
     outputs.collisions_reconciled = artDirected.reconciledCollisions;
+    outputs.inventory_items = mediaInventory.items.length;
     outputs.media_blockers = hardMediaGaps.length + conflicts.length;
     outputs.media_orientation = artDirected.mediaProfile.productOrientation;
     outputs.dominant_product_ratio = artDirected.mediaProfile.dominantProductRatio ?? 0;
@@ -914,7 +1719,7 @@ async function executeBuild(request: SiteBuildRequest, journal: BuildJournal): P
             : "passed",
       executionModeUsed: "deterministic",
       llmCalls: 0,
-      summary: `${skus.length ? withPhotos + "/" + skus.length + " 个款号有实拍图" : outputs.products_with_photos + " 个系列有实拍图"}，去重实拍 ${artDirected.uniqueRealPhotos} 张（画幅：${artDirected.mediaProfile.productOrientation}${artDirected.mediaProfile.dominantProductRatio ? ` ${artDirected.mediaProfile.dominantProductRatio}` : ""}），焦距校准 ${artDirected.inspectedAssets} 项${artDirected.reconciledCollisions ? `，消解撞图 ${artDirected.reconciledCollisions} 处` : ""}`,
+      summary: `${skus.length ? withPhotos + "/" + skus.length + " 个款号有实拍图" : outputs.products_with_photos + " 个系列有实拍图"}，去重实拍 ${artDirected.uniqueRealPhotos} 张（画幅：${artDirected.mediaProfile.productOrientation}${artDirected.mediaProfile.dominantProductRatio ? ` ${artDirected.mediaProfile.dominantProductRatio}` : ""}），盘点 ${mediaInventory.items.length} 项，焦距校准 ${artDirected.inspectedAssets} 项${artDirected.reconciledCollisions ? `，消解撞图 ${artDirected.reconciledCollisions} 处` : ""}`,
       outputs,
     };
   });
@@ -942,14 +1747,20 @@ async function executeBuild(request: SiteBuildRequest, journal: BuildJournal): P
     skeletonPrep = restoredAgt4.skeletonPrep;
     skeletonState = restoredAgt4.skeletonState;
     activeArchitecture = restoredAgt4.activeArchitecture;
+    activePageDesignPlan = restoredAgt4.activePageDesignPlan;
     referenceRecord = restoredAgt4.referenceRecord;
     mediaProfile = restoredAgt4.mediaProfile ?? mediaProfile;
+    mediaInventory = restoredAgt4.mediaInventory ?? mediaInventory;
     conflicts = restoredAgt4.conflicts;
     parallelGroups.add(STAGE_2_PARALLEL_GROUP);
+    if (activePageDesignPlan && !existsSync(journal.files.pageDesignPlan)) {
+      writeJson(journal.files.pageDesignPlan, PageDesignPlanSchema.parse(activePageDesignPlan));
+    }
   } else {
     if (restoredAgt2) {
       restoreInPlace(dossier, EnterpriseDossierSchema.parse(restoredAgt2.dossier));
       mediaProfile = restoredAgt2.mediaProfile ?? mediaProfile;
+      mediaInventory = restoredAgt2.mediaInventory ?? mediaInventory;
       conflicts = restoredAgt2.conflicts;
     }
     await journal.progress("阶段 2 媒体感知并行协同 · 品牌文案 ∥ 全站架构");
@@ -1033,6 +1844,8 @@ async function executeBuild(request: SiteBuildRequest, journal: BuildJournal): P
       let branchIndustry: IndustryDecision | undefined;
       let branchSkeletonPrep: SkeletonPrep | undefined;
       let branchSkeletonState: SkeletonReworkState | undefined;
+      let branchPageDesignPlan: PageDesignPlan | undefined = reference.pageDesignPlan;
+      const previousPagePlan = readPersistedPageDesignPlan(source.artifactsDir);
       let llmCalls = !refRecord && reference.llmCalls ? reference.llmCalls : 0;
       const branchEngines: Array<{ stage: string; engine: string; run_id: string }> = [];
       if (!refRecord && reference.llmEngine && reference.llmRunId) {
@@ -1049,7 +1862,22 @@ async function executeBuild(request: SiteBuildRequest, journal: BuildJournal): P
       };
 
       if (arch) {
-        applyWebDesignArchitecture(bp, arch, archDossier, request.designOverrides, activeMediaProfile);
+        applyWebDesignArchitecture(bp, arch, archDossier, request.designOverrides, activeMediaProfile, {
+          pageConstraints: reference.pageConstraints,
+          previousCandidateId: previousPagePlan?.selected_candidate_id,
+        });
+        if (!branchPageDesignPlan) {
+          const selected = selectStructuralCandidate(archDossier, bp, {
+            mediaProfile: activeMediaProfile,
+            designBrief: request.designBrief,
+            previousCandidateId: previousPagePlan?.selected_candidate_id,
+            overrides: request.designOverrides,
+          });
+          branchPageDesignPlan = selected.pageDesignPlan;
+          if (!bp.pageConstraints?.length && selected.blueprint.pageConstraints?.length) {
+            bp.pageConstraints = structuredClone(selected.blueprint.pageConstraints);
+          }
+        }
         const keptPages = bp.industryPlan?.pages ?? [];
         const faqInHome = !arch.home_architecture.hidden_blocks.includes("home:BuyerFaqAccordionBlock");
         const faqDesc = arch.navigation_strategy.enable_faq_page
@@ -1066,6 +1894,7 @@ async function executeBuild(request: SiteBuildRequest, journal: BuildJournal): P
           hero_variant: arch.design_tokens.heroVariant,
           footer_layout: arch.design_tokens.footerLayout,
           designer_engine: arch.engine,
+          selected_candidate: branchPageDesignPlan.selected_candidate_id,
           industry: bp.industryPlan?.industry ?? (archDossier.industry ?? detectDossierIndustry(archDossier)),
           industry_pages: keptPages.length,
           home_sections: arch.home_architecture.sections.length,
@@ -1083,6 +1912,13 @@ async function executeBuild(request: SiteBuildRequest, journal: BuildJournal): P
           llmCalls += 1;
           branchEngines.push({ stage: "planning", engine: branchPlan.engine, run_id: branchPlan.runId });
         }
+        branchPageDesignPlan =
+          branchPageDesignPlan ??
+          previousPagePlan ??
+          selectStructuralCandidate(archDossier, bp, {
+            mediaProfile: activeMediaProfile,
+            designBrief: request.designBrief,
+          }).pageDesignPlan;
         summary = decided.summary ?? "按对话决定调整版式与配色";
         Object.assign(outputs, {
           planning: branchPlan.planning,
@@ -1094,6 +1930,13 @@ async function executeBuild(request: SiteBuildRequest, journal: BuildJournal): P
         status = reference.skipped ? "skipped" : "passed";
         contract = reference.skipped ? "skipped" : "passed";
         summary = reference.summary || "重编沿用已存视觉令牌与页面结构";
+        branchPageDesignPlan =
+          branchPageDesignPlan ??
+          previousPagePlan ??
+          selectStructuralCandidate(archDossier, bp, {
+            mediaProfile: activeMediaProfile,
+            designBrief: request.designBrief,
+          }).pageDesignPlan;
       } else {
         branchIndustry = await planIndustryStructure(archDossier, {
           aiMode: request.planning?.aiMode,
@@ -1136,6 +1979,23 @@ async function executeBuild(request: SiteBuildRequest, journal: BuildJournal): P
             current: branchPlan.skeleton.chosen,
           };
         }
+        if (!branchPageDesignPlan) {
+          const selected = selectStructuralCandidate(archDossier, bp, {
+            mediaProfile: activeMediaProfile,
+            designBrief: request.designBrief,
+            previousCandidateId: previousPagePlan?.selected_candidate_id,
+            overrides: request.designOverrides,
+          });
+          branchPageDesignPlan = selected.pageDesignPlan;
+          if (!bp.sourceUrl && !bp.reference && !bp.pageConstraints?.length && selected.blueprint.pageConstraints?.length) {
+            const innerConstraints = selected.blueprint.pageConstraints.filter(
+              (c) => c.pageType !== "home"
+            );
+            if (innerConstraints.length > 0) {
+              bp.pageConstraints = structuredClone(innerConstraints);
+            }
+          }
+        }
         const pages = branchIndustry.plan.pages;
         summary = [
           refRecord ? `参考站 ${refRecord.url}` : `行业 ${branchIndustry.plan.industry}`,
@@ -1149,6 +2009,7 @@ async function executeBuild(request: SiteBuildRequest, journal: BuildJournal): P
           industry_pages: pages.length,
           planning: branchPlan.planning,
           layout_editable: branchPlan.layoutEditable,
+          ...(branchPageDesignPlan ? { selected_candidate: branchPageDesignPlan.selected_candidate_id } : {}),
           ...(branchPlan.skeleton ? { skeleton: branchPlan.skeleton.chosen, skeleton_by: branchPlan.skeleton.chosenBy } : {}),
           ...(branchSkeletonPrep ? { skeleton_samples: branchSkeletonPrep.library_samples, skeleton_live: branchSkeletonPrep.live_samples } : {}),
         });
@@ -1166,6 +2027,7 @@ async function executeBuild(request: SiteBuildRequest, journal: BuildJournal): P
         duration: Date.now() - at,
         blueprint: bp,
         architecture: arch,
+        pageDesignPlan: branchPageDesignPlan,
         record: refRecord,
         plan: branchPlan,
         skeletonPrep: branchSkeletonPrep,
@@ -1197,10 +2059,16 @@ async function executeBuild(request: SiteBuildRequest, journal: BuildJournal): P
     }
     blueprint = archBranch.blueprint;
     activeArchitecture = archBranch.architecture;
+    activePageDesignPlan = archBranch.pageDesignPlan;
     referenceRecord = archBranch.record;
     plan = archBranch.plan;
     skeletonPrep = archBranch.skeletonPrep;
     skeletonState = archBranch.skeletonState;
+
+    // AGT-04 阶段立即将 page-design-plan.json 落盘至 builds/<runId>/，确保纳入 candidateRevision 哈希
+    if (activePageDesignPlan) {
+      writeJson(journal.files.pageDesignPlan, PageDesignPlanSchema.parse(activePageDesignPlan));
+    }
 
     if (copyBranch?.stepResult.value?.engine && copyBranch.stepResult.value.runId) {
       engines.push({
@@ -1244,8 +2112,10 @@ async function executeBuild(request: SiteBuildRequest, journal: BuildJournal): P
           skeletonPrep,
           skeletonState,
           activeArchitecture,
+          activePageDesignPlan,
           referenceRecord,
           mediaProfile,
+          mediaInventory,
           conflicts,
           value: res.value,
         }
@@ -1258,6 +2128,136 @@ async function executeBuild(request: SiteBuildRequest, journal: BuildJournal): P
   }
 
   request.preflight?.();
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // STAGE 2.5 (AGT-03 Pass 2): 内存试编译 -> 只读用图计划 media-plan.json ->
+  // 本地图片派生与受控图片服务执行 media-bindings.json（所有产出严格留在私有构建候选内）
+  // ═══════════════════════════════════════════════════════════════════════════
+  let currentMediaRevision = digest({ dossier, blueprint });
+  let lastMaterializedMediaFingerprint = "";
+  const computeMediaFingerprint = () =>
+    digest({
+      hero: dossier.heroMedia,
+      factory: dossier.factoryMedia,
+      products: dossier.products.map((p) => ({ slug: p.slug, sku: p.sku, media: p.mediaAssets })),
+      cases: dossier.caseStudies?.map((c) => c.image),
+      stories: dossier.stories?.map((s) => s.image),
+    });
+
+  const runMediaPass2AndBind = async (
+    compiledSite: CompiledTenantSite,
+    forceRematerialize = false
+  ): Promise<CompiledTenantSite> => {
+    signal?.throwIfAborted();
+    const fingerprint = computeMediaFingerprint();
+    if (
+      !forceRematerialize &&
+      mediaBindings &&
+      mediaPlan &&
+      lastMaterializedMediaFingerprint === fingerprint
+    ) {
+      return applyMediaBindingsToCompiledSite(compiledSite, mediaBindings);
+    }
+
+    if (!mediaInventory || !existsSync(journal.files.mediaInventory) || forceRematerialize) {
+      mediaInventory = await buildMediaInventory({
+        dossier,
+        rawMediaDir: paths.rawMediaDir,
+        publicMediaDir: paths.sitePublicMediaDir,
+        artifactsDir: source.artifactsDir,
+        signal,
+      });
+      writeMediaInventoryArtifact(journal.files.dir, MediaInventorySchema.parse(mediaInventory));
+    }
+    const nextPlan = MediaPlanSchema.parse(
+      buildReadOnlyMediaPlan(compiledSite, dossier, mediaInventory)
+    );
+    mediaPlan = nextPlan;
+    writeMediaPlanArtifact(journal.files.dir, nextPlan);
+
+    const planRevision = digest({
+      dossierHash: digest(dossier),
+      blueprintHash: digest(blueprint),
+      slots: nextPlan.summary,
+    });
+    currentMediaRevision = planRevision;
+
+    const derivedOutputDir = join(paths.sitePublicMediaDir, "derived");
+    let bindings: MediaBindings;
+    try {
+      bindings = MediaBindingsSchema.parse(
+        await materializeMediaBindings({
+          mediaPlan: nextPlan,
+          mediaInventory,
+          mediaRootDir: paths.rawMediaDir,
+          fallbackMediaDirs: [paths.sitePublicMediaDir, source.rawMediaDir, source.sitePublicMediaDir],
+          outputDir: derivedOutputDir,
+          publicUrlPrefix: "/media/derived",
+          buildRunId: journal.data.run_id,
+          bindingsOutputFile: journal.files.mediaBindings,
+          externalSlotHandler: createControlledExternalSlotHandler({
+            imageService,
+            slug,
+            buildDir: journal.files.dir,
+            candidateWorkspaceDir: paths.workspaceDir,
+            sourceWorkspaceDir: source.workspaceDir,
+            dossier,
+            blueprint,
+            expectedRevision: planRevision,
+            getCurrentRevision: () => currentMediaRevision,
+          }),
+        })
+      );
+    } catch (error) {
+      // 若局部损坏/占位图片触发底层解码异常，降级为只读原件引用绑定，绝不中断建站流程
+      const reason = error instanceof Error ? error.message.slice(0, 160) : "local-media-processing-failed";
+      const invById = new Map(mediaInventory.items.map((item) => [item.assetId, item]));
+      bindings = MediaBindingsSchema.parse({
+        schema_version: 1,
+        tenant_id: nextPlan.tenant_id,
+        build_run_id: journal.data.run_id,
+        generated_at: new Date().toISOString(),
+        total_cost_usd: 0,
+        bindings: nextPlan.slots.map((slot) => {
+          const srcItem = slot.sourceAssetId ? invById.get(slot.sourceAssetId) : undefined;
+          return {
+            slotKey: buildMediaSlotKey({
+              route: slot.route,
+              blockId: slot.blockId,
+              itemKey: slot.itemKey,
+              slot: slot.slot,
+            }),
+            page: slot.page,
+            route: slot.route,
+            blockId: slot.blockId,
+            ...(slot.itemKey ? { itemKey: slot.itemKey } : {}),
+            slot: slot.slot,
+            action: slot.action,
+            ...(srcItem ? { sourceAssetId: srcItem.assetId, sourceHash: srcItem.sha256 } : {}),
+            provenance: srcItem?.provenance ?? "unknown",
+            usage: srcItem?.usage ?? (slot.evidence === "decoration" ? "decoration" : "illustration"),
+            isIllustration: srcItem?.provenance === "generated" || slot.action === "generate-illustration",
+            altByLocale: srcItem?.localizedAlt ?? {},
+            steps: ["fallback-source-reference"],
+            costUsd: 0,
+            fallbackReason: `local-image-decode-failed:${reason}`,
+          };
+        }),
+      });
+    }
+    mediaBindings = bindings;
+    lastMaterializedMediaFingerprint = fingerprint;
+    writeJson(journal.files.mediaBindings, bindings);
+    return applyMediaBindingsToCompiledSite(compiledSite, bindings);
+  };
+
+  await journal.progress("阶段 2.5 试编译与用图绑定 · 执行");
+  const trialCompiledForMedia = generator.compileSiteManifest(
+    structuredClone(dossier),
+    structuredClone(blueprint)
+  );
+  await runMediaPass2AndBind(trialCompiledForMedia, true);
+  await journal.progress("阶段 2.5 试编译与用图绑定 · 完成");
 
   // ═══════════════════════════════════════════════════════════════════════════
   // STAGE 3 (Forge): AGT-05 双态编译与前端锻造（独占 site.json + site/）
@@ -1376,6 +2376,25 @@ async function executeBuild(request: SiteBuildRequest, journal: BuildJournal): P
     blueprint,
     forceTemplateSync: request.forceTemplateSync,
   });
+  // 若 AGT-05 锻造新增了合成图版，才刷新只读素材清单并重新执行 Pass 2；否则直接零开销复用已生成的绑定
+  const boundStagedSite = await runMediaPass2AndBind(
+    stagedWritten.site,
+    forged.generatedVisualsCount > 0
+  );
+  if (boundStagedSite !== stagedWritten.site) {
+    stagedWritten.site = boundStagedSite;
+    writeJson(paths.siteCompiledJsonFile, boundStagedSite);
+  }
+  const forgeStep = steps.findLast((s) => s.role === "ui-forge-agent" && s.round === 0);
+  if (forgeStep && mediaPlan && mediaBindings) {
+    forgeStep.outputs = {
+      ...forgeStep.outputs,
+      media_plan_slots: mediaPlan.summary.totalSlots,
+      media_plan_coverage: mediaPlan.summary.coverageRate,
+      media_bindings_count: mediaBindings.bindings.length,
+      media_cost_usd: mediaBindings.total_cost_usd,
+    };
+  }
   forged.draft = stagedWritten.site;
   writeJson(journal.files.previewReady, {
     run_id: journal.data.run_id,
@@ -1385,7 +2404,11 @@ async function executeBuild(request: SiteBuildRequest, journal: BuildJournal): P
     site_hash: digest(stagedWritten.site),
   });
   const stage3Snapshot = JSON.stringify({ dossier, blueprint });
-  const inLoopBrowserEnabled = request.inLoopBrowserCheck ?? process.env.SITEFORGE_IN_LOOP_BROWSER === "1";
+  const browserConfig = resolveInLoopBrowserConfig({
+    inLoopBrowserCheck: request.inLoopBrowserCheck,
+    productionBuildUrl: request.productionBuildUrl,
+  });
+  const inLoopBrowserEnabled = browserConfig.enabled;
 
   const review = (
     quality: ReturnType<typeof evaluateSiteQuality>,
@@ -1429,7 +2452,11 @@ async function executeBuild(request: SiteBuildRequest, journal: BuildJournal): P
         runId: journal.data.run_id,
         candidatePaths: paths,
         browserDir: join(journal.files.dir, "browser"),
+        buildDir: journal.files.dir,
+        locales: dossier.locales,
         inLoopBrowserCheck: inLoopBrowserEnabled,
+        productionBuildUrl: request.productionBuildUrl,
+        port: browserConfig.port,
         aiMode: request.planning?.aiMode,
         signal,
         beforeModel: journal.control.beforeModel,
@@ -1484,6 +2511,7 @@ async function executeBuild(request: SiteBuildRequest, journal: BuildJournal): P
   };
 
   const reworkEnabled = request.reworkEnabled ?? (mode === "create" || mode === "replan");
+  const persistedRatchet = readQualityRatchet(source.artifactsDir);
   const switches: BuildSkeletonRecord["switches"] = [];
   const trials: BuildSkeletonRecord["trials"] = [];
 
@@ -1516,19 +2544,26 @@ async function executeBuild(request: SiteBuildRequest, journal: BuildJournal): P
 
   for (let round = 1; reworkEnabled && round <= MAX_REWORK_ROUNDS; round++) {
     let fixable = findings.filter((f) => f.auto_fix && Boolean(resolveFixer(f.owner)));
-    // 定向返工优先；没有可直接修复的问题而质量分仍不达标时，才换用试编译后更好的骨架候选。
+    // 定向返工优先；没有可直接修复的问题而质量参考分仍低于 85 时，才换用试编译后更好的骨架候选。
     if (
       !fixable.length &&
       skeletonState &&
       resolveFixer("site-architect-agent") &&
-      findings.some((f) => f.code === "quality-score")
+      (findings.some((f) => f.code === "quality-score") || evaluated.totalScore < 85)
     ) {
       const best = trialSkeletons(skeletonState);
       if (best) {
         skeletonState.next = best.id;
-        fixable = findings
-          .filter((f) => f.code === "quality-score")
-          .map((f) => ({ ...f, owner: "site-architect-agent" as const, auto_fix: true }));
+        fixable = [
+          describeFinding({
+            code: "quality-score",
+            owner: "site-architect-agent",
+            severity: "warning",
+            status: "review",
+            message: `质量参考分 ${evaluated.totalScore} 低于 85，尝试切换更优首页骨架`,
+            auto_fix: true,
+          }),
+        ];
       }
     }
     if (!fixable.length) break;
@@ -1595,7 +2630,21 @@ async function executeBuild(request: SiteBuildRequest, journal: BuildJournal): P
       const compiled = generator.compileSiteManifest(dossier, blueprint);
       if (!CompiledTenantSiteSchema.safeParse(compiled).success) throw new Error("返工后编译清单未通过契约校验");
       const quality = evaluate(compiled);
-      const found = review(quality);
+      const staticFresh = review(quality);
+      // 返工轮次只重跑静态编译门禁，未重跑的视觉语义问题必须继续继承，绝不在此静默丢失
+      const reconciledRound = reconcileBuildFindings({
+        previousFindings: findings,
+        freshFindings: staticFresh,
+        passedChecks: new Set<FindingCloseCheck>([
+          "compile-gate",
+          "fact-audit",
+          "media-audit",
+          "content-guard",
+          "page-manifest",
+          "delivery-gate",
+        ]),
+      });
+      const found = reconciledRound.openFindings;
       return {
         quality: found.length ? "blocked" : "passed",
         executionModeUsed: "deterministic",
@@ -1612,10 +2661,13 @@ async function executeBuild(request: SiteBuildRequest, journal: BuildJournal): P
             prev.id === f.id || ((f.code === "quality-score" || f.code.startsWith("contrast-")) && prev.code === f.code)
         )
     );
-    const ratchetDrops =
-      next.findings.length >= findings.length
-        ? checkQualityRatchet(next.evaluated.dimensionScores ?? {}, evaluated.dimensionScores)
-        : [];
+    // WP-13 租户级只升不降质量棘轮：始终比对已持久化的租户底线（quality-ratchet.json）与本轮基准，
+    // 即使问题数下降，只要任一维度跌破租户历史底线，立即拒绝并回滚返工候选！
+    const ratchetFloors: Record<string, number> = { ...(evaluated.dimensionScores ?? {}) };
+    for (const [dim, floor] of Object.entries(persistedRatchet?.floors ?? {})) {
+      ratchetFloors[dim] = Math.max(ratchetFloors[dim] ?? 0, floor);
+    }
+    const ratchetDrops = checkQualityRatchet(next.evaluated.dimensionScores ?? {}, ratchetFloors);
     const worse =
       newRisk ||
       next.findings.length > findings.length ||
@@ -1672,6 +2724,23 @@ async function executeBuild(request: SiteBuildRequest, journal: BuildJournal): P
       })
     : stagedWritten;
   if (mutatedAfterStage3) {
+    // 返工修改后同步刷新或复用媒体绑定并写回私有候选 site.json
+    const mediaChangedInRework = computeMediaFingerprint() !== lastMaterializedMediaFingerprint;
+    const boundWrittenSite = await runMediaPass2AndBind(written.site, mediaChangedInRework);
+    if (boundWrittenSite !== written.site) {
+      written.site = boundWrittenSite;
+      writeJson(paths.siteCompiledJsonFile, boundWrittenSite);
+    }
+  }
+  const inheritedBeforeFinal = [
+    ...findings,
+    ...(visualCritique?.findings ?? []),
+  ];
+  let freshVisualFindings: BuildFinding[] = [];
+  let finalBrowserPassed = false;
+  let finalVisualSemanticRan = false;
+
+  if (mutatedAfterStage3) {
     writeJson(journal.files.previewReady, {
       run_id: journal.data.run_id,
       slug,
@@ -1688,28 +2757,115 @@ async function executeBuild(request: SiteBuildRequest, journal: BuildJournal): P
         runId: journal.data.run_id,
         candidatePaths: paths,
         browserDir: join(journal.files.dir, "browser"),
+        buildDir: journal.files.dir,
+        locales: dossier.locales,
         inLoopBrowserCheck: true,
+        productionBuildUrl: request.productionBuildUrl,
+        port: browserConfig.port,
         aiMode: request.planning?.aiMode,
         signal,
         beforeModel: journal.control.beforeModel,
       });
-    } else if (visualCritique?.findings.length) {
-      // 返工已改动站点但未启用闭环重抓图时，清空过期 DOM 视觉发现，等待正式浏览器复验
-      visualCritique = { ...visualCritique, browserChecked: false, browserPassed: false, findings: [] };
+      freshVisualFindings = visualCritique.findings;
+      finalBrowserPassed = visualCritique.browserChecked && visualCritique.browserPassed && browserVerified(written.site, paths);
+      finalVisualSemanticRan =
+        visualCritique.executed &&
+        visualCritique.executionModeUsed === "llm" &&
+        visualCritique.llmCalls > 0 &&
+        visualCritique.screenshotsInspected > 0;
+    } else if (visualCritique) {
+      // WP-01 硬规则：返工修改站点但未重跑浏览器/视觉模型时，绝不清空既有视觉/语义发现，交由对账引擎继续继承并升级人工复核
+      visualCritique = {
+        ...visualCritique,
+        browserChecked: false,
+        browserPassed: false,
+      };
     }
+  } else {
+    freshVisualFindings = visualCritique?.findings ?? [];
+    finalBrowserPassed = visualCritique?.browserChecked
+      ? visualCritique.browserPassed && browserVerified(written.site, paths)
+      : browserVerified(written.site, paths);
+    finalVisualSemanticRan = Boolean(
+      visualCritique?.executed &&
+        visualCritique.executionModeUsed === "llm" &&
+        visualCritique.llmCalls > 0 &&
+        visualCritique.screenshotsInspected > 0
+    );
   }
+
   evaluated = evaluate(written.site);
-  findings = review(evaluated, blueprint, visualCritique?.findings ?? []);
-  const blockingFindings = filterBlockingFindings(findings, dossier);
+  const reworkStalledOrCapped =
+    rework.some((r) => r.outcome === "unchanged" || r.outcome === "rolled-back") ||
+    rework.length >= MAX_REWORK_ROUNDS;
+  const unverifiedVisualAfterMutation =
+    mutatedAfterStage3 &&
+    !inLoopBrowserEnabled &&
+    inheritedBeforeFinal.some((f) => {
+      const closeCheck = lookupFindingRule(f.code).close_check;
+      return closeCheck === "visual-semantic" || closeCheck === "browser-check";
+    });
+  const finalVerification = verifyAndReconcileCandidateBuild({
+    dossier,
+    blueprint,
+    site: written.site,
+    candidatePaths: paths,
+    quality: evaluated,
+    previousFindings: inheritedBeforeFinal,
+    extraFreshFindings: [...conflicts, ...freshVisualFindings],
+    browserPassed: finalBrowserPassed,
+    visualSemanticRan: finalVisualSemanticRan,
+    escalateOpenBlockersToHuman: reworkStalledOrCapped || unverifiedVisualAfterMutation,
+    escalationNote: unverifiedVisualAfterMutation
+      ? "返工改动后未重新执行多模态视觉/浏览器复验，原问题保留并转人工复核"
+      : "自动返工未消除或达到返工上限，已转人工复核",
+  });
+  findings = finalVerification.openFindings;
+  const closedFindings = finalVerification.closedFindings;
+  const blockingFindings = finalVerification.blockingFindings;
   const specGaps = dossier.products.filter(lacksSourcedSpecs).map((p) => p.sku || p.slug);
-  const outcome = blockingFindings.length === 0 && evaluated.deliverable ? "deliverable" : "blocked";
-  const grade = outcome === "blocked" && evaluated.deliverable ? "未放行 · 需核验" : evaluated.grade;
+  // WP-13 门禁与评分严格解耦：仅由硬门禁（零未关闭阻断项）决定 deliverable，评分仅作参考
+  const outcome = blockingFindings.length === 0 && finalVerification.hardGatePassed ? "deliverable" : "blocked";
+  const grade = outcome === "blocked" ? (evaluated.totalScore < 70 ? "C · 未放行" : "未放行 · 需核验") : evaluated.grade;
   const quality = {
     ...evaluated.contractSummary,
     grade,
     deliverable: outcome === "deliverable",
     delivery_blockers: blockingFindings.map((f) => f.message),
   };
+
+  // 将 WP-04 就绪度、WP-05 页面清单与 WP-12 视觉实测产物落盘至 builds/<runId>/，纳入封存前 candidateRevision 哈希
+  const finalReadiness =
+    readinessReport ?? evaluateBuildReadiness(dossier, { workspacePaths: paths, checkCatalogReview: false });
+  writeJson(journal.files.readiness, BuildReadinessSchema.parse(finalReadiness));
+  const sitemapFile = join(paths.siteDir, "public", "sitemap.xml");
+  const sitemapXml = existsSync(sitemapFile)
+    ? readFileSync(sitemapFile, "utf8")
+    : generator.generateSitemapXml(written.site);
+  const manifestReport = ManifestReportSchema.parse({
+    schema_version: 1,
+    tenant_id: written.site.tenantId,
+    generated_at: new Date().toISOString(),
+    ...evaluatePageManifest(dossier, written.site, sitemapXml),
+  });
+  writeJson(journal.files.manifestReport, manifestReport);
+
+  const visualReviewReport =
+    visualCritique?.visualReviewReport ??
+    buildVisualReviewArtifact({
+      tenantId: slug,
+      buildRunId: journal.data.run_id,
+      buildMode: browserConfig.buildMode,
+      localesChecked: dossier.locales,
+      pagesChecked: written.site.pages.map((p) => p.route),
+      screenshots: [],
+      findings: freshVisualFindings,
+      browserChecked: visualCritique?.browserChecked ?? false,
+      browserPassed: finalBrowserPassed,
+      lighthouseBudget: visualCritique?.lighthouseBudget,
+      visualScoreReference: visualCritique?.visualScore ?? null,
+    });
+  writeVisualReviewArtifact(journal.files.dir, visualReviewReport);
 
   // 同步末尾 QA 步骤遥测，保障顶层 outcome 与 steps[last] 始终一致（保留契约失败审计步不覆盖）
   const lastStep = steps.at(-1);
@@ -1802,12 +2958,17 @@ async function executeBuild(request: SiteBuildRequest, journal: BuildJournal): P
     } else if (mode === "optimize") {
       writeWorkspaceBlueprint(source, blueprint, request.editedLayers);
     }
-    if (mode !== "optimize") syncSpecGapsToSupplement(source, dossier);
+    if (mode !== "optimize") syncAllGapsToSupplement(source, dossier);
     const priorRatchet = readQualityRatchet(source.artifactsDir);
-    if (evaluated.dimensionScores && (!priorRatchet || evaluated.totalScore >= priorRatchet.best_total)) {
+    // WP-13：仅当候选通过门禁且被采纳（且未触碰已有底线）时，才单调提升 quality-ratchet.json 底线
+    if (
+      evaluated.dimensionScores &&
+      outcome === "deliverable" &&
+      checkQualityRatchet(evaluated.dimensionScores, priorRatchet?.floors).length === 0
+    ) {
       updateQualityRatchet(source.artifactsDir, evaluated.dimensionScores, evaluated.totalScore);
     }
-    const hardGatePassed = blockingFindings.filter((f) => f.code !== "quality-score").length === 0;
+    const hardGatePassed = finalVerification.hardGatePassed;
     const run = SiteBuildRunSchema.parse({
       schema_version: 1,
       run_id: journal.data.run_id,
@@ -1831,6 +2992,7 @@ async function executeBuild(request: SiteBuildRequest, journal: BuildJournal): P
       steps,
       rework,
       open_findings: findings,
+      ...(closedFindings.length ? { closed_findings: closedFindings } : {}),
       ...(skeletonRecord ? { skeleton: skeletonRecord } : {}),
       ...(specGaps ? { spec_gaps: specGaps.slice(0, 500) } : {}),
       readiness_status: readiness,
@@ -1857,6 +3019,9 @@ async function executeBuild(request: SiteBuildRequest, journal: BuildJournal): P
       const syncedArchitecture = syncArchitectureFromBlueprint(activeArchitecture, blueprint);
       persistWebDesignerBrief(paths.artifactsDir, syncedArchitecture);
       persistWebDesignerBrief(source.artifactsDir, syncedArchitecture);
+    }
+    if (activePageDesignPlan) {
+      persistPageDesignPlan(source.artifactsDir, activePageDesignPlan);
     }
     writeJson(join(source.artifactsDir, BUILD_RUN_ARTIFACT_FILE), run);
     journal.finish(run);

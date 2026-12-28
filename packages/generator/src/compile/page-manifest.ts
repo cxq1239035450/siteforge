@@ -1,20 +1,27 @@
 /**
- * @file 统一页面完整性清单与产物级对账（P1）
- * @description 与 registry.ts 的 7 种页面模块一一对应，声明每种页面的生成前提、必需区块、必需 Schema 与人工确认项，
- * 并统一执行 sitemap 逐条比对、canonical 唯一性、hreflang 双向回链与站内零死链检查，产出 blocked/review/unchecked 三级结果。
+ * @file 统一页面完整性清单与产物级对账（WP-05）
+ * @description 与 compile/registry.ts 注册的全部页面模块一一对应（含可选文章专栏页与文章详情页），
+ * 声明每种页面的生成前提、必需区块、必需 Schema 与人工确认项，
+ * 并统一执行 sitemap 逐条比对、canonical 唯一性、hreflang 双向回链与站内/导航零死链检查，产出 blocked/review/unchecked 三级结果。
  */
-import type {
-  BuildFinding,
-  CompiledPage,
-  CompiledTenantSite,
-  EnterpriseDossier,
-  PageManifestCheck,
-  PageManifestReport,
-  PageType,
+import {
+  ManifestReportSchema,
+  normalizeFindingOwner,
+  type BuildFinding,
+  type CompiledPage,
+  type CompiledTenantSite,
+  type EnterpriseDossier,
+  type ManifestReport,
+  type PageManifestCheck,
+  type PageManifestReport,
+  type PageType,
 } from "@siteforge/contracts";
 import { availableIndustryPages } from "../industry-pages";
 import { flattenPageBlocks } from "../structure-rules";
 import { detectDossierIndustry } from "./shared";
+
+/** 每次构建落盘至 builds/<runId>/ 的页面完整性清单产物文件名。 */
+export const MANIFEST_REPORT_ARTIFACT_FILE = "manifest-report.json";
 
 export interface PageManifestSpec {
   pageType: PageType;
@@ -26,7 +33,7 @@ export interface PageManifestSpec {
   precondition: (dossier: EnterpriseDossier, site: CompiledTenantSite) => { satisfied: boolean; reason?: string };
 }
 
-/** 7 类标准页面完整性清单，顺序与 PAGE_COMPILERS 完全一致。 */
+/** 全量页面完整性清单，顺序与 compile/registry.ts 中 PAGE_COMPILERS 完全一致。 */
 export const PAGE_MANIFEST: readonly PageManifestSpec[] = [
   {
     pageType: "home",
@@ -94,6 +101,28 @@ export const PAGE_MANIFEST: readonly PageManifestSpec[] = [
     },
   },
   {
+    pageType: "articles",
+    label: "行业洞察与文章列表页",
+    requiredBlocks: ["ArticleListBlock", "RfqInquiryFormBlock"],
+    requiredSchemas: ["CollectionPage", "BreadcrumbList"],
+    manualChecks: ["核对已发布文章列表的分类、封面图与多语种摘要"],
+    precondition: (_dossier, site) =>
+      site.pages.some((p) => p.pageType === "articles")
+        ? { satisfied: true }
+        : { satisfied: false, reason: "站点暂无已发布文章，跳过文章列表页检查" },
+  },
+  {
+    pageType: "article-detail",
+    label: "行业文章详情页",
+    requiredBlocks: ["ArticleDetailBlock", "RfqInquiryFormBlock"],
+    requiredSchemas: ["Article", "BreadcrumbList"],
+    manualChecks: ["核对文章正文引用出处、关联产品链接与封面图"],
+    precondition: (_dossier, site) =>
+      site.pages.some((p) => p.pageType === "article-detail")
+        ? { satisfied: true }
+        : { satisfied: false, reason: "站点暂无已发布文章，跳过文章详情页检查" },
+  },
+  {
     pageType: "contact",
     label: "联系与工程询盘页",
     requiredBlocks: ["RfqInquiryFormBlock"],
@@ -114,6 +143,35 @@ export function extractSitemapLocs(sitemapXml: string): string[] {
   return locs;
 }
 
+/** 按编译后的站点页面列表合成标准 XML Sitemap，供未提供磁盘 sitemap 文件时执行产物对账。 */
+function buildSitemapXmlFromSite(site: CompiledTenantSite): string {
+  const entries = site.pages
+    .map((page) => {
+      const altTags = Object.entries(page.alternates)
+        .map(
+          ([lang, href]) =>
+            `    <xhtml:link rel="alternate" hreflang="${lang}" href="${href}" />`
+        )
+        .join("\n");
+      return [
+        "  <url>",
+        `    <loc>${page.canonicalUrl}</loc>`,
+        `    <lastmod>${site.generatedAt}</lastmod>`,
+        altTags,
+        "  </url>",
+      ].join("\n");
+    })
+    .join("\n");
+
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">',
+    entries,
+    "</urlset>",
+    "",
+  ].join("\n");
+}
+
 /** 递归收集页面区块 props 中的全部站内相对链接。 */
 function collectInternalHrefs(value: unknown, out: Set<string>) {
   if (!value || typeof value !== "object") return;
@@ -126,7 +184,8 @@ function collectInternalHrefs(value: unknown, out: Set<string>) {
       (key === "href" ||
         key === "primaryCtaHref" ||
         key === "secondaryCtaHref" ||
-        key === "ctaHref") &&
+        key === "ctaHref" ||
+        key === "backHref") &&
       typeof val === "string"
     ) {
       if (val.startsWith("/") && !val.startsWith("//") && !val.startsWith("/api/") && !val.startsWith("/media/")) {
@@ -140,8 +199,9 @@ function collectInternalHrefs(value: unknown, out: Set<string>) {
 
 /**
  * 执行统一页面完整性清单与产物级对账：
- * - 按 7 类页面声明检查前提、必需区块、必需 Schema（FAIL -> blocked / WARN -> review / SKIP -> unchecked）
- * - 校验 canonical 唯一性、双向 hreflang、站内零死链以及 sitemap.xml 与实际页面 1:1 对账
+ * - 按注册表全部页面声明检查前提、必需区块、必需 Schema（FAIL -> blocked / WARN -> review / SKIP -> unchecked）
+ * - 校验 canonical 唯一性、双向 hreflang、站内与导航零死链以及 sitemap.xml 与实际页面 1:1 对账
+ * - 全部责任归属统一归一化为现役 6-Agent 规范角色标识
  */
 export function evaluatePageManifest(
   dossier: EnterpriseDossier,
@@ -152,6 +212,13 @@ export function evaluatePageManifest(
   const pagesByType = new Map<PageType, CompiledPage[]>();
   const pageByRoute = new Map<string, CompiledPage>();
   const domain = site.domain.replace(/\/$/, "");
+
+  const pushCheck = (check: PageManifestCheck) => {
+    checks.push({
+      ...check,
+      owner: normalizeFindingOwner(check.owner),
+    });
+  };
 
   for (const page of site.pages) {
     pageByRoute.set(page.route, page);
@@ -164,11 +231,11 @@ export function evaluatePageManifest(
   for (const spec of PAGE_MANIFEST) {
     const pre = spec.precondition(dossier, site);
     if (!pre.satisfied) {
-      checks.push({
+      pushCheck({
         code: `manifest-skip-${spec.pageType}`,
         page_type: spec.pageType,
         status: "unchecked",
-        owner: spec.pageType === "industry-feature" ? "industry-architect-agent" : "ia-cro-planner-agent",
+        owner: "site-architect-agent",
         reason: pre.reason ?? `前提不满足，跳过 ${spec.label}`,
         next_action: "如需开启该页面，请在企业档案补充对应前提资料后重建",
       });
@@ -177,7 +244,7 @@ export function evaluatePageManifest(
 
     const rendered = pagesByType.get(spec.pageType) ?? [];
     if (!rendered.length) {
-      checks.push({
+      pushCheck({
         code: `manifest-missing-page-${spec.pageType}`,
         page_type: spec.pageType,
         status: "blocked",
@@ -192,7 +259,7 @@ export function evaluatePageManifest(
       const blockTypes = new Set(flattenPageBlocks(page.blocks).map((b) => b.blockType));
       for (const reqBlock of spec.requiredBlocks) {
         if (!blockTypes.has(reqBlock)) {
-          checks.push({
+          pushCheck({
             code: "manifest-missing-block",
             page_type: spec.pageType,
             page: page.route,
@@ -211,7 +278,7 @@ export function evaluatePageManifest(
       );
       for (const reqSchema of spec.requiredSchemas) {
         if (!schemaTypes.has(reqSchema)) {
-          checks.push({
+          pushCheck({
             code: "manifest-missing-schema",
             page_type: spec.pageType,
             page: page.route,
@@ -232,7 +299,7 @@ export function evaluatePageManifest(
   for (const page of site.pages) {
     const expectedCanonical = `${domain}${page.route}`;
     if (page.canonicalUrl !== expectedCanonical) {
-      checks.push({
+      pushCheck({
         code: "manifest-canonical-mismatch",
         page_type: page.pageType,
         page: page.route,
@@ -242,7 +309,7 @@ export function evaluatePageManifest(
         next_action: "按站点发布域名与页面路由重新生成 canonicalUrl",
       });
     } else if (seenCanonical.has(page.canonicalUrl)) {
-      checks.push({
+      pushCheck({
         code: "manifest-canonical-duplicate",
         page_type: page.pageType,
         page: page.route,
@@ -263,7 +330,7 @@ export function evaluatePageManifest(
       const targetUrl = `${domain}${targetRoute}`;
       const peer = pageByRoute.get(targetRoute);
       if (page.alternates[key] !== targetUrl || !peer) {
-        checks.push({
+        pushCheck({
           code: "manifest-hreflang-broken",
           page_type: page.pageType,
           page: page.route,
@@ -273,7 +340,7 @@ export function evaluatePageManifest(
           next_action: "确保各语种路由对称生成并补全双向 hreflang 与 x-default",
         });
       } else if (key !== "x-default" && peer.alternates[page.locale] !== page.canonicalUrl) {
-        checks.push({
+        pushCheck({
           code: "manifest-hreflang-asymmetric",
           page_type: page.pageType,
           page: page.route,
@@ -293,7 +360,7 @@ export function evaluatePageManifest(
         const key = `${page.route}->${target}`;
         if (!seenDeadlinks.has(key)) {
           seenDeadlinks.add(key);
-          checks.push({
+          pushCheck({
             code: "manifest-internal-deadlink",
             page_type: page.pageType,
             page: page.route,
@@ -312,12 +379,12 @@ export function evaluatePageManifest(
     for (const link of links) {
       const target = link.href.split(/[?#]/)[0];
       if (target.startsWith("/") && !pageByRoute.has(target)) {
-        checks.push({
+        pushCheck({
           code: "manifest-nav-deadlink",
           page_type: "site",
           page: `/${locale}`,
           status: "blocked",
-          owner: "ia-cro-planner-agent",
+          owner: "site-architect-agent",
           reason: `${locale} 主导航「${link.label}」指向不存在页面：${link.href}`,
           next_action: "修正导航目标路由，确保导航项与已编译页面严格一致",
         });
@@ -334,7 +401,7 @@ export function evaluatePageManifest(
     for (const url of expectedUrls) {
       if (!actualUrls.has(url)) {
         sitemapMissing.push(url);
-        checks.push({
+        pushCheck({
           code: "manifest-sitemap-missing",
           page_type: "site",
           page: url.replace(domain, "") || "/",
@@ -348,7 +415,7 @@ export function evaluatePageManifest(
     for (const url of actualUrls) {
       if (!expectedUrls.has(url)) {
         sitemapExtra.push(url);
-        checks.push({
+        pushCheck({
           code: "manifest-sitemap-extra",
           page_type: "site",
           page: url.replace(domain, "") || "/",
@@ -376,15 +443,36 @@ export function evaluatePageManifest(
   };
 }
 
-/** 将页面清单中的阻断项转为标准 BuildFinding，直接附带结构化 code 与 owner，不再依赖正则分类。 */
+/**
+ * 执行完整页面完整性清单与产物级检查并产出符合 ManifestReportSchema 契约的落盘对象，
+ * 供建站编排器写入 builds/<runId>/manifest-report.json。
+ */
+export function evaluateAndBuildManifestReport(
+  site: CompiledTenantSite,
+  dossier: EnterpriseDossier,
+  sitemapXml?: string
+): ManifestReport {
+  const effectiveSitemap =
+    typeof sitemapXml === "string" ? sitemapXml : buildSitemapXmlFromSite(site);
+  const report = evaluatePageManifest(dossier, site, effectiveSitemap);
+  return ManifestReportSchema.parse({
+    schema_version: 1,
+    tenant_id: site.tenantId,
+    generated_at: new Date().toISOString(),
+    ...report,
+  });
+}
+
+/** 将页面清单中的阻断项转为标准 BuildFinding，直接附带结构化 code 与规范 6-Agent owner，不再依赖正则分类。 */
 export function manifestChecksToFindings(report: PageManifestReport): BuildFinding[] {
   return report.checks
     .filter((c) => c.status === "blocked")
     .map((c) => ({
       code: c.code,
-      owner: c.owner,
+      owner: normalizeFindingOwner(c.owner),
       severity: "blocker" as const,
       status: "blocked" as const,
+      resolution: "open" as const,
       page: c.page,
       message: c.reason,
       evidence: c.reason,

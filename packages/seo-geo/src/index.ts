@@ -14,6 +14,15 @@ export {
   type AiFluffPatternRule,
   type DossierFluffScanField,
 } from "./content-guard";
+export {
+  SEO_EIGHT_LAYER_SPECS,
+  analyzeSiteStructure,
+  evaluateEightLayerSeoGeo,
+  evaluateRobotsComplianceRules,
+  resolveSiteLifecycleState,
+  type EvaluateEightLayerInput,
+  type ResolveSiteLifecycleInput,
+} from "./l8-evaluator";
 import { findAiFluffMatches } from "./content-guard";
 
 export type ScoringVersion = "v1" | "v2";

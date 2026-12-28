@@ -5,9 +5,15 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { HumanReviewRecord } from "@siteforge/contracts";
+import {
+  CalibrationGapReportSchema,
+  type CalibrationDimensionGap,
+  type CalibrationGapReport,
+  type HumanReviewRecord,
+} from "@siteforge/contracts";
 
 const RATCHET_FILE = "quality-ratchet.json";
+const CALIBRATION_TOLERANCE = 5;
 
 export interface QualityRatchetState {
   schema_version: 1;
@@ -75,14 +81,61 @@ export function updateQualityRatchet(
   return next;
 }
 
-/** 计算自动质量分与人工复核分的校准差距，用于追踪评分规则失真。 */
-export function computeCalibrationGap(autoScore: number, human: HumanReviewRecord) {
+/** 计算自动质量分与人工复核分的校准差距，并为任何 |auto - human| > 5 的维度输出规则补强清单。 */
+export function computeCalibrationGap(
+  autoScore: number,
+  human: HumanReviewRecord,
+  autoDimensions?: Record<string, number>
+): CalibrationGapReport {
   const delta = Number((autoScore - human.score).toFixed(1));
-  return {
+  const absGap = Number(Math.abs(delta).toFixed(1));
+  const dimensionGaps: CalibrationDimensionGap[] = [];
+  const ruleHardeningItems: string[] = [];
+
+  if (human.dimension_scores && autoDimensions) {
+    for (const [dim, humanDimScore] of Object.entries(human.dimension_scores)) {
+      const rawAuto = autoDimensions[dim];
+      if (typeof rawAuto !== "number") continue;
+      // 兼容 20 分制分维与 100 分制人工打分：仅当自动分为 0..20 且人工分 > 20 时按 5 倍对齐至 100 分制
+      const comparableAuto =
+        dim !== "templateFeel" && rawAuto <= 20 && humanDimScore > 20
+          ? Number((rawAuto * 5).toFixed(1))
+          : Number(rawAuto.toFixed(1));
+      const dimDelta = Number((comparableAuto - humanDimScore).toFixed(1));
+      const needsHardening = Math.abs(dimDelta) > CALIBRATION_TOLERANCE;
+      const direction = dimDelta > 0 ? "自动偏高" : "自动偏低";
+      const suggestedRule = needsHardening
+        ? `维度「${dim}」${direction} ${Math.abs(dimDelta)} 分（自动 ${comparableAuto} vs 人工 ${humanDimScore}），需补强对应扣分规则与门禁校验`
+        : `维度「${dim}」差距 ${Math.abs(dimDelta)} 分，处于 ±${CALIBRATION_TOLERANCE} 分校准容差内`;
+      dimensionGaps.push({
+        dimension: dim,
+        auto_score: comparableAuto,
+        human_score: humanDimScore,
+        delta: dimDelta,
+        needs_hardening: needsHardening,
+        suggested_rule: suggestedRule,
+      });
+      if (needsHardening) {
+        ruleHardeningItems.push(suggestedRule);
+      }
+    }
+  }
+
+  if (absGap > CALIBRATION_TOLERANCE && ruleHardeningItems.length === 0) {
+    const direction = delta > 0 ? "自动总分虚高" : "自动总分偏低";
+    ruleHardeningItems.push(
+      `${direction} ${absGap} 分（自动 ${autoScore} vs 人工 ${human.score}），需对照人工问题清单补强评分扣分项`
+    );
+  }
+
+  return CalibrationGapReportSchema.parse({
     auto_score: autoScore,
     human_score: human.score,
     delta,
-    within_tolerance: Math.abs(delta) <= 5,
+    abs_gap: absGap,
+    within_tolerance: absGap <= CALIBRATION_TOLERANCE,
+    dimension_gaps: dimensionGaps,
+    rule_hardening_items: ruleHardeningItems,
     unmatched_human_issues: human.issues,
-  };
+  });
 }

@@ -2,7 +2,16 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { isDeepStrictEqual as same } from "node:util";
-import type { BuildFinding, CompiledTenantSite, EnterpriseDossier, ProductEntity } from "@siteforge/contracts";
+import {
+  normalizeFindingOwner,
+  type BuildFinding,
+  type CompiledPage,
+  type CompiledTenantSite,
+  type EnterpriseDossier,
+  type ProductEntity,
+  type TemplateBlueprint,
+} from "@siteforge/contracts";
+import { resolveFinalPagePlan } from "./compile/layout";
 import { classifyProductTier } from "./readiness";
 import { siteStructureIssues } from "./structure-rules";
 import type { TenantWorkspacePaths } from "./workspace-layout";
@@ -146,12 +155,29 @@ function isPolishedSummaryGrounded(
   return true;
 }
 
-/** 将原件复核、生成内容与浏览器结果分别判定，评分不能抵消阻断项。 */
-export function checkDelivery(dossier: EnterpriseDossier, site: CompiledTenantSite, paths?: TenantWorkspacePaths, findings?: BuildFinding[]) {
+/** 将原件复核、生成内容与浏览器结果分别判定，评分不能抵消阻断项；尊重页面计划中显式声明的 forbidden 约束。 */
+export function checkDelivery(
+  dossier: EnterpriseDossier,
+  site: CompiledTenantSite,
+  paths?: TenantWorkspacePaths,
+  findings?: BuildFinding[],
+  blueprint?: TemplateBlueprint
+) {
   const blockers = new Set<string>();
-  /** 直接在产生问题处记录归属，中文提示可以独立调整。 */
+  /** 直接在产生问题处记录规范化 6-Agent 归属，中文提示可以独立调整。 */
   function report(code: string, owner: BuildFinding["owner"], message: string, product?: string, page?: string, auto = false) {
-    if (!blockers.has(message)) findings?.push({ code, owner, message, product, page, auto_fix: auto });
+    const canonicalOwner = normalizeFindingOwner(owner);
+    if (!blockers.has(message)) {
+      findings?.push({
+        code,
+        owner: canonicalOwner,
+        resolution: "open",
+        message,
+        product,
+        page,
+        auto_fix: auto,
+      });
+    }
     blockers.add(message);
   }
   const reportFacts = (message: string, product?: string) => report("facts", "fact-dossier-agent", message, product);
@@ -215,7 +241,7 @@ export function checkDelivery(dossier: EnterpriseDossier, site: CompiledTenantSi
       if (row.images.length !== p.mediaAssets.length || row.images.some((img, i) =>
         !img.source || !img.sha256 || img.path !== p.mediaAssets[i]?.path || img.source !== p.mediaAssets[i]?.verifiedSource ||
         !/^\/media\/[^/\\]+$/.test(img.path) || [paths.rawMediaDir, paths.sitePublicMediaDir].some((dir) =>
-          hash(join(dir, basename(img.path))) !== img.sha256))) report("media-source", "media-curator-agent", id + " 商品图片或图片来源不符", id);
+          hash(join(dir, basename(img.path))) !== img.sha256))) report("media-source", "media-art-director-agent", id + " 商品图片或图片来源不符", id);
     }
     for (const locale of site.locales) {
       const route = "/" + locale + "/products/" + p.slug;
@@ -246,18 +272,72 @@ export function checkDelivery(dossier: EnterpriseDossier, site: CompiledTenantSi
         render(route + " 询盘入口或预填内容不完整", route);
     }
   }
-  if (pending.length) reportFacts("待人工核验：" + pending.join("、"));
+  const storedStructure = !blueprint && paths
+    ? evidence<Partial<TemplateBlueprint>>(paths.structureFile) ??
+      evidence<Partial<TemplateBlueprint>>(paths.blueprintFile)
+    : undefined;
+  const effectiveConstraintsBlueprint: TemplateBlueprint | undefined = blueprint
+    ? blueprint
+    : storedStructure?.pageConstraints?.length
+      ? ({
+          templateId: storedStructure.templateId ?? "stored",
+          stack: storedStructure.stack ?? "nextjs-payload",
+          designTokens: site.designTokens,
+          pageLayouts: storedStructure.pageLayouts ?? [],
+          innerPageLayouts: storedStructure.innerPageLayouts,
+          hiddenBlocks: storedStructure.hiddenBlocks,
+          customBlocks: storedStructure.customBlocks,
+          pageConstraints: storedStructure.pageConstraints,
+        } as TemplateBlueprint)
+      : undefined;
+
+  const isForbiddenOnPage = (page: CompiledPage | undefined, blockType: string): boolean => {
+    if (!page) return false;
+    if (page.forbiddenBlocks?.includes(blockType)) return true;
+    if (!effectiveConstraintsBlueprint?.pageConstraints?.length) return false;
+    return resolveFinalPagePlan(
+      { pageType: page.pageType, route: page.route, locale: page.locale },
+      effectiveConstraintsBlueprint
+    ).isBlockForbidden(blockType);
+  };
+
+  if (pending.length) report("manual-review-summary", "fact-dossier-agent", "待人工核验：" + pending.join("、"));
   for (const locale of site.locales) {
     rfq("/" + locale + "/contact", locale);
-    const home = pages.get("/" + locale)?.blocks ?? [];
+    const homePage = pages.get("/" + locale);
+    const home = homePage?.blocks ?? [];
     const featured = home.slice(0, 3).map((b) => b.blockType);
-    if (dossier.industry === "apparel" && !featured.includes("ProductShowcaseGridBlock"))
-      report("home-featured", "ia-cro-planner-agent", locale + " 首页未突出服装系列", undefined, "/" + locale, true);
-    if (dossier.industry === "components" && !featured.includes("ComparisonMatrixBlock"))
-      report("home-featured", "ia-cro-planner-agent", locale + " 首页缺少参数选型入口", undefined, "/" + locale, true);
+    if (
+      dossier.industry === "apparel" &&
+      !featured.includes("ProductShowcaseGridBlock") &&
+      !isForbiddenOnPage(homePage, "ProductShowcaseGridBlock")
+    )
+      report("home-featured", "site-architect-agent", locale + " 首页未突出服装系列", undefined, "/" + locale, true);
+    if (
+      dossier.industry === "components" &&
+      !featured.includes("ComparisonMatrixBlock") &&
+      !isForbiddenOnPage(homePage, "ComparisonMatrixBlock")
+    )
+      report("home-featured", "site-architect-agent", locale + " 首页缺少参数选型入口", undefined, "/" + locale, true);
   }
   for (const issue of siteStructureIssues(site)) {
-    const owner = issue.code === "topic-empty" ? "industry-architect-agent" : "ia-cro-planner-agent";
+    if (issue.code === "hero-order" && issue.page) {
+      const targetPage = pages.get(issue.page);
+      const heroControlledByPlan =
+        Boolean(targetPage?.heroHoistDisabled) ||
+        Boolean(
+          targetPage &&
+            effectiveConstraintsBlueprint?.pageConstraints?.length &&
+            !resolveFinalPagePlan(
+              { pageType: targetPage.pageType, route: targetPage.route, locale: targetPage.locale },
+              effectiveConstraintsBlueprint
+            ).allowHeroHoist
+        );
+      if (heroControlledByPlan) continue;
+    }
+    const owner = normalizeFindingOwner(
+      issue.code === "topic-empty" ? "industry-architect-agent" : "ia-cro-planner-agent"
+    );
     report("structure-" + issue.code, owner, issue.message, undefined, issue.page);
   }
   if (!paths || !browserVerified(site, paths)) report("browser-check", "critic-qa-agent", "缺少当前版本完整的移动端、桌面端询盘与可见性实测，或实测未通过");

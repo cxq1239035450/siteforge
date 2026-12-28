@@ -1,12 +1,21 @@
 /**
- * @file 内容质量与防编造守卫（P2）
- * @description 在建站与复验阶段对编译后页面执行四类硬性质量检查：
+ * @file 内容质量与防编造守卫（WP-08）
+ * @description 在建站与复验阶段对编译后页面执行六类硬性质量与防编造检查：
  * 1. 中英文 AI 腔与无依据夸大词黑名单拦截；
  * 2. 同质化产品摘要阈值阻断；
  * 3. CTA 真实可用性检查（路由/邮箱/电话/WhatsApp）；
- * 4. Proof Guard 数值/年份/认证溯源防编造 + 禁止无依据 Offer / AggregateRating Schema。
+ * 4. 跨行业语义冲突拦截（industry-conflict）；
+ * 5. 全页面表面 Proof Guard（数字/认证/买家引语溯源至带 verifiedSource 的档案事实）；
+ * 6. 禁止无依据 Offer / AggregateRating Schema，以及禁止生成图/合成图进入 Product.image 或主图证据槽。
  */
-import type { BuildFinding, CompiledTenantSite, EnterpriseDossier } from "@siteforge/contracts";
+import {
+  isVerifiedRealPhoto,
+  normalizeFindingOwner,
+  type BuildFinding,
+  type CompiledTenantSite,
+  type EnterpriseDossier,
+  type MediaAsset,
+} from "@siteforge/contracts";
 
 /** 单条 AI 腔或夸大宣传违禁模式规则。 */
 export interface AiFluffPatternRule {
@@ -263,8 +272,298 @@ export function normalizeNumericToken(raw: string): string {
 /** 常见国际与行业认证编号模式，用于校验正文是否出现未登记认证。 */
 const CERT_CLAIM_RE = /\b(?:ISO\s*\d{4,5}(?::\d{4})?|API\s*\d+[A-Z]?|ASME\s*[A-Z]\d+(?:\.\d+)?|IATF\s*\d{4,5}|OEKO-TEX|BSCI|WRAP|SIL\s*[1-4]|ATEX|PED\s*\d{4}\/\d+\/EU|FDA\s+Laser\s+Class\s*\d)\b/gi;
 
-/** 正文中的显式量化声明（百分比、年限、带明确物理单位的数字）。 */
-const QUANT_CLAIM_RE = /\b(?:\d+(?:,\d{3})*(?:\.\d+)?\s*(?:%|years?\s+(?:of\s+)?experience|mm|cm|m²|sqm|kW|MW|MPa|bar|rpm|ton|tons|kg|gsm|pcs\/(?:hr|year|month))|PN\s*\d+|DN\s*\d+|Class\s*\d{2,4}|\d+\s*年(?:制造|行业|生产|研发)?经验)\b/gi;
+/** 全页面可见文本中的显式量化声明（百分比、年限、物理单位、规模/客户/专利计数等）。 */
+const QUANT_CLAIM_RE =
+  /(?:\b\d+(?:,\d{3})*(?:\.\d+)?\+?\s*(?:%|years?(?:\s+of)?(?:\s+[A-Za-z]+){0,2}\s*(?:experience|history|expertise|manufacturing|in\s+business)|years?\+|years?\b|mm|cm|m²|m2|sqm|sq\.?\s*(?:m|ft)|kW|MW|GW|kWh|MWh|MPa|kPa|bar|psi|rpm|tons?|kg|gsm|pcs\/(?:hr|year|month|day)|units\/(?:hr|year|month|day)|countries|clients|customers|patents|engineers|employees|staff|production\s+lines?|factories|facilities)\b|\b(?:PN\s*\d+|DN\s*\d+|Class\s*\d{2,4})\b|\d+(?:,\d{3})*(?:\.\d+)?\+?\s*(?:%|年(?:以上)?(?:制造|行业|生产|研发|出口|外贸|专注|深耕|历史)?(?:经验)?|平方米|平米|㎡|m²|余?个国家|家客户|名员工|名工程师|条产线|项专利))/gi;
+
+/** 用于识别行业冲突的细分领域标识集合。 */
+type ContentDomainId =
+  | "apparel"
+  | "robotics"
+  | "optics"
+  | "valve-fluid"
+  | "cnc-machining"
+  | "food-beverage"
+  | "medical-biotech"
+  | "electronics-pcb"
+  | "packaging"
+  | "ceramics-stone"
+  | "energy-bess"
+  | "hvac-filtration";
+
+const DOMAIN_LABELS: Readonly<Record<ContentDomainId, string>> = {
+  apparel: "服装与针织制造",
+  robotics: "工业机器人与自动化",
+  optics: "光电、光学与激光系统",
+  "valve-fluid": "阀门、流体控制与工业仪表",
+  "cnc-machining": "精密数控与机加工",
+  "food-beverage": "食品与饮品加工装备",
+  "medical-biotech": "医疗耗材与生物工程",
+  "electronics-pcb": "电子制造与 PCBA",
+  packaging: "礼盒与工业包装",
+  "ceramics-stone": "建筑岩板与陶瓷饰面",
+  "energy-bess": "新能源储能与变流系统",
+  "hvac-filtration": "洁净过滤与暖通空调",
+};
+
+interface ForeignDomainLeakRule {
+  foreignDomain: ContentDomainId;
+  pattern: RegExp;
+}
+
+/** 跨行业语义泄露特征库：仅匹配强行业归属表述，避免误伤正当下游应用场景（如机器人用于 CNC 上下料）。 */
+const FOREIGN_DOMAIN_LEAK_RULES: ReadonlyArray<ForeignDomainLeakRule> = [
+  {
+    foreignDomain: "cnc-machining",
+    pattern:
+      /\b(?:cnc\s+machining\s+catalog|machined\s+(?:parts|hardware)(?:\s+catalog)?|5[- ]axis\s+cnc\s+components?|multi[- ]axis\s+machining\s+centers?|lathe\s+parts)\b|机加工目录|精密机加件目录|机加件目录|五轴精密加工件|五轴加工中心|车削零部件/gi,
+  },
+  {
+    foreignDomain: "apparel",
+    pattern:
+      /\b(?:apparel\s+knitwear|seamless\s+knitwear|activewear|athleisure|sportswear\s+catalog|garment\s+factory|yoga\s+wear|knitwear)\b|针织成衣|运动服目录|服装目录|针织服装/gi,
+  },
+  {
+    foreignDomain: "valve-fluid",
+    pattern:
+      /\b(?:industrial\s+valves?|ball\s+valves?|gate\s+valves?|control\s+valves?|pressure\s+transmitters?|industrial\s+flowmeters?)\b|工业阀门|球阀|闸阀|调节阀|压力变送器|工业流量计/gi,
+  },
+  {
+    foreignDomain: "food-beverage",
+    pattern:
+      /\b(?:bakery\s+ovens?|commercial\s+coffee\s+roasters?|coffee\s+roasters?|bread\s+ovens?|dough\s+mixers?)\b|烘焙烤箱|面包烤炉|咖啡烘焙机|食品烘焙设备/gi,
+  },
+  {
+    foreignDomain: "robotics",
+    pattern:
+      /\b(?:industrial\s+cobots?|6[- ]axis\s+cobots?|robotic\s+welding\s+cells?)\b|工业协作机器人|六轴协作机器人/gi,
+  },
+  {
+    foreignDomain: "medical-biotech",
+    pattern:
+      /\b(?:ivd\s+diagnostics?|gmp\s+lyophilizers?|sterile\s+biobanking)\b|体外诊断耗材|冻干机目录/gi,
+  },
+  {
+    foreignDomain: "packaging",
+    pattern:
+      /\b(?:luxury\s+rigid\s+gift\s+boxes?|rigid\s+gift\s+boxes?|molded[- ]pulp\s+inserts?)\b|精装礼盒目录|纸塑内托/gi,
+  },
+  {
+    foreignDomain: "ceramics-stone",
+    pattern:
+      /\b(?:sintered\s+stone\s+slabs?|architectural\s+porcelain\s+slabs?)\b|建筑岩板目录|大板瓷砖/gi,
+  },
+  {
+    foreignDomain: "electronics-pcb",
+    pattern:
+      /\b(?:automotive\s+ev\s+pcba|high[- ]frequency\s+pcba|smt\s+pcba\s+assembly)\b|高频\s*pcba|汽车电子电路板/gi,
+  },
+  {
+    foreignDomain: "energy-bess",
+    pattern:
+      /\b(?:liquid[- ]cooled\s+bess|utility\s+bess\s+container|grid[- ]forming\s+pcs)\b|液冷储能集装箱|构网型变流器/gi,
+  },
+  {
+    foreignDomain: "optics",
+    pattern:
+      /\b(?:telecentric\s+lenses?|fiber\s+laser\s+cutters?|machine[- ]vision\s+cameras?)\b|远心镜头目录|光纤激光切割机/gi,
+  },
+  {
+    foreignDomain: "hvac-filtration",
+    pattern:
+      /\b(?:cleanroom\s+hepa\s+filter\s+(?:catalog|manufacturer|supplier|factory)|hvac\s+filtration\s+(?:catalog|manufacturer)|eurovent\s+hvac\s+heat\s+recovery)\b|洁净室高效过滤器目录|暖通过滤设备目录/gi,
+  },
+];
+
+/** 仅依据企业档案的事实身份（品牌、法定名、主行业、分类与产品名）推断真实归属行业集合，避免受污染文案误导。 */
+function inferDossierDomains(dossier: EnterpriseDossier): {
+  domains: Set<ContentDomainId>;
+  taxonomyCorpus: string;
+} {
+  const taxonomyParts: string[] = [
+    dossier.legalName,
+    ...Object.values(dossier.brandName),
+    ...dossier.categories.flatMap((c) => [c.slug, ...Object.values(c.names)]),
+    ...dossier.products.flatMap((p) => [p.slug, ...Object.values(p.names)]),
+  ];
+  const taxonomyCorpus = normalizeToken(taxonomyParts.filter(Boolean).join(" \n "));
+  const domains = new Set<ContentDomainId>();
+
+  if (
+    dossier.industry === "apparel" ||
+    /\b(?:activewear|athleisure|knitwear|sportswear|apparel|garments?|leggings?|yoga\s+(?:wear|clothing)|teamwear|footwear)\b|服装|针织|运动服|瑜伽服|成衣|球队服装/i.test(
+      taxonomyCorpus
+    )
+  ) {
+    domains.add("apparel");
+  }
+  if (
+    /\b(?:cobot|cobots|robotic|robotics|robot\s+vision|welding\s+cell)\b|协作机器人|工业机器人|机械臂|机器人视觉/i.test(
+      taxonomyCorpus
+    )
+  ) {
+    domains.add("robotics");
+  }
+  if (
+    /\b(?:optics|optical|photonics|telecentric|machine[- ]vision|laser|collimator|aspheric)\b|光学|光电|镜头|激光|机器视觉/i.test(
+      taxonomyCorpus
+    )
+  ) {
+    domains.add("optics");
+  }
+  if (
+    /\b(?:valves?|flow\s+control|pressure\s+transmitters?|flowmeters?|temperature\s+transmitters?|level\s+transmitters?|sensing)\b|阀门|调节阀|球阀|闸阀|压力变送器|流量计|液位/i.test(
+      taxonomyCorpus
+    )
+  ) {
+    domains.add("valve-fluid");
+  }
+  if (
+    /\b(?:cnc\s+(?:machining|polisher|polishing|turning|milling)|5[- ]axis|impellers?|blisks?|machined\s+(?:parts|components?)|turbomachinery)\b|数控抛光|五轴精密数控|五轴加工|叶盘|涡轮壳体|机加工/i.test(
+      taxonomyCorpus
+    ) &&
+    !domains.has("robotics")
+  ) {
+    domains.add("cnc-machining");
+  }
+  if (
+    /\b(?:coffee\s+roasters?|roastery|bakery\s+ovens?|beverage\s+processing|food\s+machinery|cold[- ]brew)\b|咖啡烘焙|烘焙机|食品机械|饮品加工/i.test(
+      taxonomyCorpus
+    )
+  ) {
+    domains.add("food-beverage");
+  }
+  if (
+    /\b(?:medical|ivd|microfluidics?|lyophilizers?|cryogenic|biobanking|sterile|pipette|biotech)\b|医疗|医用|体外诊断|冻干|无菌|微流控/i.test(
+      taxonomyCorpus
+    )
+  ) {
+    domains.add("medical-biotech");
+  }
+  if (
+    /\b(?:pcba?|smt|ems|rf\s+transceiver|mmwave|heavy[- ]copper)\b|电路板|印制板/i.test(
+      taxonomyCorpus
+    )
+  ) {
+    domains.add("electronics-pcb");
+  }
+  if (
+    /\b(?:rigid\s+(?:gift\s+)?box(?:es)?|molded[- ]pulp|packaging|gift\s+box(?:es)?|folding\s+carton)\b|礼盒|纸塑|包装/i.test(
+      taxonomyCorpus
+    )
+  ) {
+    domains.add("packaging");
+  }
+  if (
+    /\b(?:sintered\s+stone|porcelain\s+slabs?|architectural\s+porcelain|ceramic\s+tiles?|ceramics)\b|岩板|瓷砖|建筑陶瓷/i.test(
+      taxonomyCorpus
+    )
+  ) {
+    domains.add("ceramics-stone");
+  }
+  if (
+    /\b(?:bess|energy\s+storage|grid[- ]forming|pcs\s+skid|battery\s+(?:cluster|rack|container))\b|储能|电池簇|变流器/i.test(
+      taxonomyCorpus
+    )
+  ) {
+    domains.add("energy-bess");
+  }
+  if (
+    /\b(?:hepa|ulpa|hvac|filter\s*frames?|air\s*filters?|heat\s+recovery|ffus?)\b|过滤器|滤框|热回收|暖通/i.test(
+      taxonomyCorpus
+    )
+  ) {
+    domains.add("hvac-filtration");
+  }
+
+  // 若分类与产品名未命中细分领域，再参考档案显式 subVertical（避免被污染 subVertical 覆盖已明确的机器人产品线）
+  if (domains.size === 0 && dossier.subVertical) {
+    const sub = dossier.subVertical.toLowerCase();
+    if (sub.includes("valve") || sub.includes("fluid")) domains.add("valve-fluid");
+    else if (sub.includes("laser") || sub.includes("optic") || sub.includes("photonics")) domains.add("optics");
+    else if (sub.includes("cnc")) domains.add("cnc-machining");
+    else if (sub.includes("bess") || sub.includes("energy")) domains.add("energy-bess");
+    else if (sub.includes("medical")) domains.add("medical-biotech");
+    else if (sub.includes("hvac") || sub.includes("filtration")) domains.add("hvac-filtration");
+    else if (sub.includes("electronics") || sub.includes("pcb")) domains.add("electronics-pcb");
+    else if (sub.includes("packaging")) domains.add("packaging");
+    else if (sub.includes("ceramic") || sub.includes("stone") || sub.includes("architectural")) domains.add("ceramics-stone");
+    else if (sub.includes("food") || sub.includes("beverage") || sub.includes("roaster")) domains.add("food-beverage");
+    else if (sub.includes("activewear") || sub.includes("knitwear") || sub.includes("apparel")) domains.add("apparel");
+  }
+
+  return { domains, taxonomyCorpus };
+}
+
+/** 从企业档案汇总全部媒体资产查找表（同时支持相对路径与带域名的规范 URL）。 */
+function buildDossierMediaIndex(dossier: EnterpriseDossier): Map<string, MediaAsset> {
+  const index = new Map<string, MediaAsset>();
+  const baseDomain = dossier.domain.replace(/\/$/, "");
+  const register = (asset?: MediaAsset) => {
+    if (!asset?.path) return;
+    const trimmed = asset.path.trim();
+    if (!trimmed) return;
+    index.set(trimmed, asset);
+    if (trimmed.startsWith("/")) {
+      index.set(`${baseDomain}${trimmed}`, asset);
+    }
+  };
+  register(dossier.heroMedia);
+  for (const m of dossier.factoryMedia ?? []) register(m);
+  for (const p of dossier.products) {
+    for (const m of p.mediaAssets) register(m);
+  }
+  for (const cs of dossier.caseStudies ?? []) register(cs.image);
+  for (const st of dossier.stories ?? []) register(st.image);
+  return index;
+}
+
+/** 判断一条引用文本是否呈现买家评价或背书引语特征（过滤纯型号名或短术语引号）。 */
+function isEndorsementQuoteSpan(inner: string, surrounding: string): boolean {
+  const trimmed = inner.trim();
+  if (!trimmed) return false;
+  const hasCjk = /[\u4e00-\u9fff]/.test(trimmed);
+  if (hasCjk) {
+    if (trimmed.length < 12) return false;
+    return (
+      /(?:我们|贵司|合作|交付|品质|质量|非常|一直|信赖|推荐|满意|良率|合格率|零故障|缩短|提升|稳定)/.test(
+        trimmed
+      ) ||
+      /(?:总监|经理|工程师|采购|客户|表示|评价|反馈|——|—)/.test(surrounding)
+    );
+  }
+  const words = trimmed.split(/\s+/).filter(Boolean);
+  if (trimmed.length < 24 || words.length < 4) return false;
+  return (
+    /\b(?:we|our|us|their|reliable|delivered|improved|reduced|increased|partner|supplier|quality|service|recommend|exceeded|consistent|zero\s+defect|on[- ]time|pass\s+rate|downtime|saved)\b/i.test(
+      trimmed
+    ) ||
+    /(?:—|--|\b(?:said|says|notes|reported|director|manager|engineer|buyer|procurement|vp|ceo|cto|head\s+of|client|customer)\b)/i.test(
+      surrounding
+    )
+  );
+}
+
+/** 提取文本中的双引号/中文直角引号片段及其上下文，用于引语出处溯源检查。 */
+function extractQuotedSpans(text: string): Array<{ quote: string; surrounding: string }> {
+  const spans: Array<{ quote: string; surrounding: string }> = [];
+  const patterns = [
+    /“([^”\n]{10,400})”/g,
+    /"([^"\n]{10,400})"/g,
+    /「([^」\n]{10,400})」/g,
+    /『([^』\n]{10,400})』/g,
+  ];
+  for (const re of patterns) {
+    for (const match of text.matchAll(re)) {
+      const quote = match[1]?.trim();
+      if (!quote) continue;
+      const start = Math.max(0, (match.index ?? 0) - 40);
+      const end = Math.min(text.length, (match.index ?? 0) + match[0].length + 60);
+      spans.push({ quote, surrounding: text.slice(start, end) });
+    }
+  }
+  return spans;
+}
 
 function normalizeToken(value: string): string {
   return value.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
@@ -303,6 +602,9 @@ function buildVerifiedFactCorpus(dossier: EnterpriseDossier): {
   }
   numbers.add(String(dossier.products.length));
   numbers.add(String(dossier.categories.length));
+  if (dossier.trustSignals.clientRegions.length > 0) {
+    numbers.add(String(dossier.trustSignals.clientRegions.length));
+  }
 
   for (const cert of dossier.trustSignals.certifications) registerText(cert);
   for (const metric of dossier.trustSignals.factoryMetrics) {
@@ -605,9 +907,15 @@ export function auditContentQuality(
   const findings: BuildFinding[] = [];
   const routes = new Set(site.pages.map((p) => p.route));
 
+  const verified = buildVerifiedFactCorpus(dossier);
+  const publicEntries = collectPublicCopy(site);
+  const copywriterOwner = normalizeFindingOwner("brand-copywriter-agent");
+  const factOwner = normalizeFindingOwner("fact-dossier-agent");
+  const mediaOwner = normalizeFindingOwner("media-art-director-agent");
+
   // 1. 中英文 AI 腔与夸大词检测
   const seenFluff = new Set<string>();
-  for (const entry of collectPublicCopy(site)) {
+  for (const entry of publicEntries) {
     for (const rule of AI_FLUFF_PATTERNS) {
       const matches = entry.text.match(rule.pattern);
       if (!matches?.length) continue;
@@ -617,7 +925,7 @@ export function auditContentQuality(
       seenFluff.add(dedupeKey);
       findings.push({
         code: "content-ai-fluff",
-        owner: "brand-copywriter-agent",
+        owner: copywriterOwner,
         severity: "blocker",
         status: "blocked",
         page: entry.page,
@@ -723,7 +1031,32 @@ export function auditContentQuality(
     }
   }
 
-  // 4. Schema 防编造检查（禁止无依据 Offer / AggregateRating）
+  // 4. Schema 防编造与真实图片证据检查（禁止无依据 Offer / AggregateRating，禁止生成图/合成图进入 Product.image 或主图证据槽）
+  const mediaIndex = buildDossierMediaIndex(dossier);
+  const seenMediaViolations = new Set<string>();
+  const recordInvalidEvidenceImage = (
+    pageRoute: string,
+    slotLabel: string,
+    imageSrc: string,
+    reason: string
+  ) => {
+    const key = `${pageRoute}::${slotLabel}::${imageSrc}`;
+    if (seenMediaViolations.has(key)) return;
+    seenMediaViolations.add(key);
+    findings.push({
+      code: "photo-provenance-invalid",
+      owner: mediaOwner,
+      severity: "blocker",
+      status: "blocked",
+      page: pageRoute,
+      message: `${pageRoute} ${slotLabel}引用了非核验实拍素材（${reason}）：${imageSrc}`,
+      evidence: `${slotLabel}=${imageSrc} (${reason})`,
+      next_action: "仅允许使用 original / derived-faithful / legacy-verified 实拍图进入 Product JSON-LD 与主图证据槽，移除生成图或合成图",
+      requires_human: false,
+      auto_fix: false,
+    });
+  };
+
   for (const page of site.pages) {
     for (const entity of page.jsonLdGraph) {
       if (entity.offers) {
@@ -754,14 +1087,115 @@ export function auditContentQuality(
           auto_fix: false,
         });
       }
+      if (entity["@type"] === "Product" && entity.image !== undefined) {
+        const rawImages = Array.isArray(entity.image) ? entity.image : [entity.image];
+        for (const candidate of rawImages) {
+          if (typeof candidate !== "string" || !candidate.trim()) continue;
+          const imgUrl = candidate.trim();
+          const matchedAsset = mediaIndex.get(imgUrl);
+          if (/\.svg(?:[?#]|$)/i.test(imgUrl)) {
+            recordInvalidEvidenceImage(page.route, "Product JSON-LD image", imgUrl, "svg/generated");
+          } else if (matchedAsset && !isVerifiedRealPhoto(matchedAsset)) {
+            recordInvalidEvidenceImage(
+              page.route,
+              "Product JSON-LD image",
+              imgUrl,
+              matchedAsset.provenance ?? "unverified"
+            );
+          }
+        }
+      }
+    }
+
+    // 检查首屏主图与产品画廊证据槽是否误用合成图或非装饰用途生成图
+    const inspectMediaBlock = (block: CompiledTenantSite["pages"][number]["blocks"][number]) => {
+      const props = block.props as Record<string, unknown>;
+      const checkEvidenceSrc = (slotLabel: string, rawSrc: unknown) => {
+        if (typeof rawSrc !== "string" || !rawSrc.trim()) return;
+        const asset = mediaIndex.get(rawSrc.trim());
+        if (!asset) return;
+        if (asset.provenance === "composite") {
+          recordInvalidEvidenceImage(page.route, slotLabel, rawSrc.trim(), "composite");
+        } else if (
+          asset.provenance === "generated" &&
+          (asset.usage === "product-evidence" ||
+            asset.usage === "company-evidence" ||
+            asset.usage === "case-evidence" ||
+            (!asset.usage && !/\.svg(?:[?#]|$)/i.test(asset.path)))
+        ) {
+          recordInvalidEvidenceImage(page.route, slotLabel, rawSrc.trim(), "generated");
+        }
+      };
+
+      if (block.blockType === "HeroMetricsBlock") {
+        const heroImg = props.heroImage as { src?: unknown } | undefined;
+        checkEvidenceSrc("首屏主图", heroImg?.src);
+      } else if (block.blockType === "ProductSpecTableBlock" && Array.isArray(props.gallery)) {
+        for (const item of props.gallery as Array<{ src?: unknown }>) {
+          checkEvidenceSrc("产品详情图集", item?.src);
+        }
+      }
+      if (block.slots) {
+        for (const children of Object.values(block.slots)) {
+          for (const child of children) inspectMediaBlock(child);
+        }
+      }
+    };
+    for (const block of page.blocks) inspectMediaBlock(block);
+  }
+
+  // 5. 跨行业语义冲突检测（industry-conflict）：阻断渲染标题、导航、眉标与摘要中的异行业术语串味
+  const { domains: dossierDomains, taxonomyCorpus } = inferDossierDomains(dossier);
+  if (dossierDomains.size > 0) {
+    const primaryDomainLabel = [...dossierDomains].map((d) => DOMAIN_LABELS[d]).join(" / ");
+    const seenIndustryConflicts = new Set<string>();
+    const industrySurfaces: Array<{ page: string; kind: string; text: string }> = [
+      ...site.pages.map((page) => ({
+        page: page.route,
+        kind: "title",
+        text: page.title,
+      })),
+      ...Object.entries(site.navigation).flatMap(([loc, items]) =>
+        items.map((item) => ({
+          page: `/${loc}`,
+          kind: "nav",
+          text: item.label,
+        }))
+      ),
+      ...publicEntries,
+    ];
+
+    for (const surface of industrySurfaces) {
+      for (const rule of FOREIGN_DOMAIN_LEAK_RULES) {
+        if (dossierDomains.has(rule.foreignDomain)) continue;
+        for (const match of surface.text.matchAll(rule.pattern)) {
+          const hit = match[0].trim();
+          const normHit = normalizeToken(hit);
+          if (!normHit || taxonomyCorpus.includes(normHit)) continue;
+          const dedupeKey = `${surface.page}::${rule.foreignDomain}::${normHit}`;
+          if (seenIndustryConflicts.has(dedupeKey)) continue;
+          seenIndustryConflicts.add(dedupeKey);
+          findings.push({
+            code: "industry-conflict",
+            owner: copywriterOwner,
+            severity: "blocker",
+            status: "blocked",
+            page: surface.page,
+            message: `${surface.page} 出现与档案行业（${primaryDomainLabel}）冲突的表述「${hit}」`,
+            evidence: `${surface.kind}: ${hit} (conflict=${rule.foreignDomain})`,
+            next_action: "删除跨行业错位标题、导航或目录术语，改写为本行业已核验的产品与应用场景表述",
+            requires_human: false,
+            auto_fix: false,
+          });
+        }
+      }
     }
   }
 
-  // 5. Proof Guard：首屏与核心叙述中的认证与量化数字必须可追溯至档案已核验事实
-  const verified = buildVerifiedFactCorpus(dossier);
+  // 6. 全页面表面 Proof Guard：认证、量化数字与买家引语必须可追溯至档案中带 verifiedSource 的已核验事实
   const seenClaims = new Set<string>();
-  for (const entry of collectPublicCopy(site)) {
-    // 5a. 检查认证声明是否都在认证白名单或已核验原文中
+  for (const entry of publicEntries) {
+    // 6a. 检查认证声明是否都在认证白名单或已核验原文中
     for (const match of entry.text.matchAll(CERT_CLAIM_RE)) {
       const claim = match[0].trim();
       const norm = normalizeToken(claim);
@@ -772,7 +1206,7 @@ export function auditContentQuality(
         seenClaims.add(`cert::${norm}`);
         findings.push({
           code: "content-unverified-claim",
-          owner: "fact-dossier-agent",
+          owner: factOwner,
           severity: "blocker",
           status: "blocked",
           page: entry.page,
@@ -785,35 +1219,114 @@ export function auditContentQuality(
       }
     }
 
-    // 5b. 检查显式量化声明（年限/百分比/带物理单位数字）是否能回溯到档案已核验数字（按数值归一化比对）
-    if (entry.kind === "hero") {
-      for (const match of entry.text.matchAll(QUANT_CLAIM_RE)) {
-        const phrase = match[0].trim();
-        const rawNum = phrase.match(/\d+(?:,\d{3})*(?:\.\d+)?/)?.[0];
-        if (!rawNum) continue;
-        const cleanedNum = rawNum.replace(/,/g, "");
-        const normalizedNum = normalizeNumericToken(cleanedNum);
-        const grounded =
-          verified.numbers.has(cleanedNum) ||
-          verified.numbers.has(normalizedNum) ||
-          verified.corpus.includes(normalizeToken(phrase));
-        if (!grounded && !seenClaims.has(`quant::${entry.page}::${normalizedNum}`)) {
-          seenClaims.add(`quant::${entry.page}::${normalizedNum}`);
+    // 6b. 全表面检查显式量化声明（覆盖首屏、产品卡片、品牌故事、优势亮点、FAQ、对比说明及全部正文）
+    for (const match of entry.text.matchAll(QUANT_CLAIM_RE)) {
+      const phrase = match[0].trim();
+      const rawNum = phrase.match(/\d+(?:,\d{3})*(?:\.\d+)?/)?.[0];
+      if (!rawNum) continue;
+      const cleanedNum = rawNum.replace(/,/g, "");
+      const normalizedNum = normalizeNumericToken(cleanedNum);
+      const grounded =
+        verified.numbers.has(cleanedNum) ||
+        verified.numbers.has(normalizedNum) ||
+        verified.corpus.includes(normalizeToken(phrase));
+      if (!grounded && !seenClaims.has(`quant::${entry.page}::${normalizedNum}`)) {
+        seenClaims.add(`quant::${entry.page}::${normalizedNum}`);
+        findings.push({
+          code: "content-unverified-claim",
+          owner: factOwner,
+          severity: "blocker",
+          status: "blocked",
+          page: entry.page,
+          message: `${entry.page} 出现无法追溯到已核验事实的量化声明「${phrase}」`,
+          evidence: `${entry.kind}: ${phrase}`,
+          next_action: "对照企业原件核实该数字并写入带 verifiedSource 的参数或工厂指标，严禁编造数字",
+          requires_human: true,
+          auto_fix: false,
+        });
+      }
+    }
+
+    // 6c. 检查正文中内嵌的买家引语/背书引言是否能追溯至带 verifiedSource 的档案事实
+    if (entry.kind !== "testimonial") {
+      for (const span of extractQuotedSpans(entry.text)) {
+        if (!isEndorsementQuoteSpan(span.quote, span.surrounding)) continue;
+        const normQuote = normalizeToken(span.quote);
+        const grounded = verified.corpus.includes(normQuote);
+        if (!grounded && !seenClaims.has(`quote::${entry.page}::${normQuote.slice(0, 60)}`)) {
+          seenClaims.add(`quote::${entry.page}::${normQuote.slice(0, 60)}`);
           findings.push({
             code: "content-unverified-claim",
-            owner: "fact-dossier-agent",
+            owner: factOwner,
             severity: "blocker",
             status: "blocked",
             page: entry.page,
-            message: `${entry.page} 出现无法追溯到已核验事实的量化声明「${phrase}」`,
-            evidence: `${entry.kind}: ${phrase}`,
-            next_action: "对照企业原件核实该数字并写入带 verifiedSource 的参数或工厂指标，严禁编造数字",
+            message: `${entry.page} 出现无法追溯到带出处档案事实的买家引语「${span.quote.slice(0, 80)}」`,
+            evidence: `${entry.kind}: "${span.quote.slice(0, 120)}"`,
+            next_action: "将真实买家评价或案例引语登记到带 verifiedSource 的 dossier.testimonials / caseStudies 后再引用，严禁编造客户证言",
             requires_human: true,
             auto_fix: false,
           });
         }
       }
     }
+  }
+
+  // 6d. 结构化 TestimonialsBlock 引语出处校验：每条客户评价都必须命中档案中带 verifiedSource 的真实评价
+  const verifiedTestimonialQuotes = new Set<string>();
+  for (const t of dossier.testimonials ?? []) {
+    if (!t.verifiedSource?.trim()) continue;
+    for (const q of Object.values(t.quote)) {
+      const norm = normalizeToken(q);
+      if (norm) verifiedTestimonialQuotes.add(norm);
+    }
+  }
+  const inspectTestimonialBlock = (
+    pageRoute: string,
+    block: CompiledTenantSite["pages"][number]["blocks"][number]
+  ) => {
+    if (block.blockType === "TestimonialsBlock") {
+      const items = (block.props as { items?: unknown }).items;
+      if (Array.isArray(items)) {
+        for (const rawItem of items as Array<{
+          quote?: unknown;
+          author?: unknown;
+          verifiedSource?: unknown;
+        }>) {
+          const quote = typeof rawItem?.quote === "string" ? rawItem.quote.trim() : "";
+          if (!quote) continue;
+          const normQuote = normalizeToken(quote);
+          const itemSource =
+            typeof rawItem?.verifiedSource === "string" ? rawItem.verifiedSource.trim() : "";
+          const grounded =
+            Boolean(itemSource) &&
+            (verifiedTestimonialQuotes.has(normQuote) || verified.corpus.includes(normQuote));
+          if (!grounded && !seenClaims.has(`testimonial::${pageRoute}::${normQuote.slice(0, 60)}`)) {
+            seenClaims.add(`testimonial::${pageRoute}::${normQuote.slice(0, 60)}`);
+            findings.push({
+              code: "content-unverified-claim",
+              owner: factOwner,
+              severity: "blocker",
+              status: "blocked",
+              page: pageRoute,
+              message: `${pageRoute} 客户评价区块包含缺少 verifiedSource 出处的引语「${quote.slice(0, 80)}」`,
+              evidence: `testimonial: "${quote.slice(0, 120)}"`,
+              next_action: "仅展示已在 dossier.testimonials 中登记且附有 verifiedSource 原件出处的真实买家评价",
+              requires_human: true,
+              auto_fix: false,
+            });
+          }
+        }
+      }
+    }
+    if (block.slots) {
+      for (const children of Object.values(block.slots)) {
+        for (const child of children) inspectTestimonialBlock(pageRoute, child);
+      }
+    }
+  };
+  for (const page of site.pages) {
+    for (const block of page.blocks) inspectTestimonialBlock(page.route, block);
   }
 
   return findings;

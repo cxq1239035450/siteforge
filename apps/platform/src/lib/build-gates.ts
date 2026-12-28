@@ -2,7 +2,15 @@
 import { existsSync, lstatSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { createHash } from "node:crypto";
-import type { BuildFinding, BuildRoleId, EnterpriseDossier } from "@siteforge/contracts";
+import {
+  getMediaOriginKey,
+  isVerifiedRealPhoto,
+  resolveMediaProvenance,
+  type BuildFinding,
+  type BuildRoleId,
+  type EnterpriseDossier,
+  type MediaAsset,
+} from "@siteforge/contracts";
 import { classifyProductTier, detectDossierIndustry, metricIssue, type TenantWorkspacePaths } from "@siteforge/generator";
 import { digest } from "./build-files";
 import { extractImagesFromPdfBuffer, isUsableRasterBuffer } from "./material-media";
@@ -24,6 +32,11 @@ const instructions: Record<BuildRoleId, string> = {
   "ia-cro-planner-agent": "调整信息架构后重新编译，并复查首页入口",
 };
 
+/** 判断构建流水线是否默认自动触发生产构建浏览器实测（WP-12：仅当 SITEFORGE_IN_LOOP_BROWSER=0 时关闭）。 */
+export function isBrowserCheckAutoTriggered(): boolean {
+  return process.env.SITEFORGE_IN_LOOP_BROWSER !== "0";
+}
+
 /** 生成适合去重和跨轮次比较的稳定标识，保留问题证据与明确下一步。 */
 export function describeFinding(item: BuildFinding): BuildFinding {
   const message = item.message.slice(0, 500);
@@ -34,7 +47,7 @@ export function describeFinding(item: BuildFinding): BuildFinding {
     evidence: (item.evidence ?? message).slice(0, 500),
     requires_human: !item.auto_fix,
     next_action: item.next_action ?? (item.code === "browser-check"
-      ? "对该候选的全部语言运行双视口实测，再重新验收" : instructions[item.owner]),
+      ? "由构建流水线自动对隔离候选的生产构建执行全语言双视口与改图页面实测，再重新验收" : instructions[item.owner]),
   };
 }
 
@@ -77,7 +90,7 @@ export function factGaps(d: EnterpriseDossier): BuildFinding[] {
   return result;
 }
 
-/** 对照文件内容与 SKU 交叉检查，同图多款、跨槽位撞图、非实拍图和无来源分别记录。 */
+/** 对照文件内容与 SKU 交叉检查，按素材 provenance 区分已核验实拍、未知存量（警告）与生成/合成图（不得充当实拍证据）。 */
 export function mediaGaps(d: EnterpriseDossier, paths: TenantWorkspacePaths): BuildFinding[] {
   const result: BuildFinding[] = [];
   const seen = new Map<string, string>();
@@ -91,18 +104,86 @@ export function mediaGaps(d: EnterpriseDossier, paths: TenantWorkspacePaths): Bu
     }
     return assetPath;
   };
-  const factoryKeys = new Set(
-    (d.factoryMedia ?? [])
-      .filter((m) => !/\.svg([?#]|$)/i.test(m.path))
-      .map((m) => hashOf(m.path))
-  );
+  const EVIDENCE_USAGES = new Set(["product-evidence", "company-evidence", "case-evidence"]);
+  const checkNonProductAsset = (asset: MediaAsset | undefined, slotLabel: string) => {
+    if (!asset) return;
+    const provenance = resolveMediaProvenance(asset);
+    if (provenance === "unknown") {
+      result.push({
+        code: "photo-provenance-unknown",
+        message: `${slotLabel}图片缺少原件出处，已进入待核验队列 (${asset.path})`,
+        owner: media,
+        severity: "warning",
+        status: "review",
+        auto_fix: false,
+      });
+    } else if (
+      (provenance === "generated" || provenance === "composite") &&
+      asset.usage &&
+      EVIDENCE_USAGES.has(asset.usage)
+    ) {
+      result.push({
+        code: "photo-provenance-invalid",
+        message: `${slotLabel}使用生成/合成图充当真实证据 (${asset.path})`,
+        owner: media,
+        severity: "blocker",
+        status: "blocked",
+        auto_fix: false,
+      });
+    }
+  };
+  checkNonProductAsset(d.heroMedia, "首屏主图");
+  for (const m of d.factoryMedia ?? []) checkNonProductAsset(m, "工厂图集");
+  for (const cs of d.caseStudies ?? []) checkNonProductAsset(cs.image, `案例 ${cs.id}`);
+  for (const st of d.stories ?? []) checkNonProductAsset(st.image, `制造故事 ${st.id}`);
+
+  const factoryKeys = new Set<string>();
+  for (const m of d.factoryMedia ?? []) {
+    if (!isVerifiedRealPhoto(m)) continue;
+    factoryKeys.add(hashOf(m.path));
+    if (m.derivation?.sourceHash) factoryKeys.add(m.derivation.sourceHash);
+    if (m.derivation?.sourceAssetId) factoryKeys.add(m.derivation.sourceAssetId);
+  }
   for (const p of d.products) {
     const id = p.sku || p.slug;
     const tier = classifyProductTier(p, industry);
     const add = (code: string, message: string, autoFix = false) =>
       result.push({ code, product: id, message: id + " " + message, owner: media, auto_fix: autoFix });
-    const photos = p.mediaAssets.filter(m => !/\.svg([?#]|$)/i.test(m.path));
-    if (!photos.length && p.sku) {
+    const verifiedPhotos: MediaAsset[] = [];
+    const unknownPhotos: MediaAsset[] = [];
+    for (const asset of p.mediaAssets) {
+      const provenance = resolveMediaProvenance(asset);
+      if (isVerifiedRealPhoto(asset)) {
+        verifiedPhotos.push(asset);
+      } else if (provenance === "unknown") {
+        unknownPhotos.push(asset);
+        result.push({
+          code: "photo-provenance-unknown",
+          product: id,
+          message: `${id} 产品图来源未知，待核验原件出处 (${asset.path})`,
+          owner: media,
+          severity: "warning",
+          status: "review",
+          auto_fix: false,
+        });
+      } else if (
+        (provenance === "generated" || provenance === "composite") &&
+        asset.usage &&
+        EVIDENCE_USAGES.has(asset.usage)
+      ) {
+        result.push({
+          code: "photo-provenance-invalid",
+          product: id,
+          message: `${id} 不得使用生成/合成图充当产品实拍证据 (${asset.path})`,
+          owner: media,
+          severity: "blocker",
+          status: "blocked",
+          auto_fix: false,
+        });
+      }
+    }
+    // 生成图与合成图绝不能满足产品实拍要求；存量 unknown 图片仅按警告入核验队列，不新增阻断。
+    if (!verifiedPhotos.length && !unknownPhotos.length && p.sku) {
       // 遵循三档就绪契约：inquiry-detail 缺单款实拍图自动降级为规格卡片，记为非阻断审阅提示。
       result.push({
         code: "photo-missing",
@@ -114,9 +195,13 @@ export function mediaGaps(d: EnterpriseDossier, paths: TenantWorkspacePaths): Bu
         auto_fix: false,
       });
     }
-    const primary = photos.find((m) => m.isHero) ?? photos[0];
-    for (const photo of photos) {
-      if (!photo.verifiedSource?.trim()) add("photo-source", "产品图缺少来源");
+    const candidatePhotos = [...verifiedPhotos, ...unknownPhotos];
+    const primary = verifiedPhotos.find((m) => m.isHero) ?? verifiedPhotos[0];
+    for (const photo of candidatePhotos) {
+      const provenance = resolveMediaProvenance(photo);
+      if (provenance !== "unknown" && !photo.verifiedSource?.trim() && provenance !== "original" && provenance !== "derived-faithful") {
+        add("photo-source", "产品图缺少来源");
+      }
       let key = photo.path;
       if (/^\/media\/[^/\\]+$/.test(photo.path)) {
         const file = join(paths.rawMediaDir, basename(photo.path));
@@ -127,10 +212,20 @@ export function mediaGaps(d: EnterpriseDossier, paths: TenantWorkspacePaths): Bu
         }
         key = createHash("sha256").update(bytes).digest("hex");
       } else if (!/^https?:\/\//i.test(photo.path)) add("photo-path", "图片路径不能在站点使用");
-      const other = seen.get(key);
-      if (other && other !== id) add("photo-duplicate", "与 " + other + " 共用相同产品图");
-      else seen.set(key, id);
-      if (primary && photo === primary && factoryKeys.has(key)) {
+      const originKey = photo.derivation ? getMediaOriginKey(photo) : key;
+      const otherByHash = seen.get(key);
+      const otherByOrigin = seen.get(originKey);
+      const other = otherByHash && otherByHash !== id ? otherByHash : otherByOrigin && otherByOrigin !== id ? otherByOrigin : undefined;
+      if (other) add("photo-duplicate", "与 " + other + " 共用相同产品图");
+      else {
+        seen.set(key, id);
+        seen.set(originKey, id);
+      }
+      if (
+        primary &&
+        photo === primary &&
+        (factoryKeys.has(key) || (photo.derivation && factoryKeys.has(originKey)))
+      ) {
         add("photo-slot-collision", "主图与工厂图集重复，需由媒体艺术指导自动消解", true);
       }
     }
@@ -167,7 +262,7 @@ export async function reconcileProductPhotos(d: EnterpriseDossier, paths: Tenant
         const name = "product-" + image.sha256.slice(0, 20) + image.ext;
         writeFileSync(join(paths.rawMediaDir, name), image.buffer);
         p.mediaAssets.push({ path: "/media/" + name, width: image.width, height: image.height,
-          isHero: true, alt: p.names, verifiedSource: ref });
+          isHero: true, alt: p.names, verifiedSource: ref, provenance: "original", usage: "product-evidence" });
         bound++;
       }
     }

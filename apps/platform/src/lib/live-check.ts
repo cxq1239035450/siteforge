@@ -20,8 +20,93 @@ const Site = z.object({
 export interface LiveTarget {
   slug: string; origin: string; locale: string; home: string; release: string; urls: string[];
 }
-interface LiveResponse { status: number; text: string; release?: string }
-type LiveTransport = (url: string, probe?: ReturnType<typeof createInquiryProbe>) => Promise<LiveResponse>;
+export interface LiveResponse { status: number; text: string; release?: string }
+export type LiveTransport = (url: string, probe?: ReturnType<typeof createInquiryProbe>) => Promise<LiveResponse>;
+
+export interface LiveCheckSummary {
+  checked_at: string;
+  release: string;
+  ok: boolean;
+  failures: string[];
+  inquiry: LiveReport["inquiry"];
+  mail: LiveReport["mail"];
+  mail_delivery_status: "confirmed" | "unconfirmed";
+  mail_label: string;
+  probe_id?: string;
+  rollback: LiveReport["rollback"];
+  summary: string;
+}
+
+interface RobotsGroup {
+  agents: string[];
+  allows: string[];
+  disallows: string[];
+}
+
+/** 发布后自检失败时默认启用自动原子回滚，仅当显式配置 SITEFORGE_AUTO_ROLLBACK=0 时关闭。 */
+export function autoRollbackEnabled(): boolean {
+  return process.env.SITEFORGE_AUTO_ROLLBACK?.trim() !== "0";
+}
+
+/** 将邮件探测状态格式化为诚实标签：未通过收件箱确认码闭环时一律标为未确认（unconfirmed），绝不虚报已送达。 */
+export function formatLiveMailLabel(mail: LiveReport["mail"]): {
+  status: "confirmed" | "unconfirmed";
+  label: string;
+} {
+  if (mail === "confirmed") {
+    return { status: "confirmed", label: "已确认（测试收件箱确认码已核验）" };
+  }
+  const detail: Record<Exclude<LiveReport["mail"], "confirmed">, string> = {
+    accepted: "SMTP 已接收，尚未通过测试收件箱确认码核验",
+    unconfirmed: "已配置测试收件箱，邮件投递尚未确认",
+    "not-configured": "未配置邮件通知服务",
+    failed: "测试邮件未被 SMTP 接收",
+  };
+  return { status: "unconfirmed", label: `未确认（unconfirmed：${detail[mail]}）` };
+}
+
+/** 生成面向交付报告的发布后线上检查摘要，显式区分询盘验证、邮件确认与自动回滚状态。 */
+export function formatLiveCheckSummary(report: LiveReport): LiveCheckSummary {
+  const mailInfo = formatLiveMailLabel(report.mail);
+  const inquiryLabel: Record<LiveReport["inquiry"], string> = {
+    verified: "询盘探测通过",
+    failed: "询盘探测失败",
+    skipped: "询盘探测已跳过",
+  };
+  const rollbackLabel: Record<LiveReport["rollback"], string> = {
+    none: "",
+    restored: "已自动回滚至上一版本",
+    "no-previous": "首发无上一版本未回滚",
+    superseded: "已有后续版本未回滚",
+    failed: "自动回滚失败",
+  };
+  const headline = report.ok
+    ? "发布后线上自检通过"
+    : `发布后线上自检失败（${report.failures.join("；") || "未知原因"}）`;
+  const summary = [
+    headline,
+    inquiryLabel[report.inquiry],
+    `邮件通知：${mailInfo.label}`,
+    rollbackLabel[report.rollback],
+  ]
+    .filter(Boolean)
+    .join("；")
+    .slice(0, 500);
+
+  return {
+    checked_at: report.checked_at,
+    release: report.release,
+    ok: report.ok,
+    failures: [...report.failures],
+    inquiry: report.inquiry,
+    mail: report.mail,
+    mail_delivery_status: mailInfo.status,
+    mail_label: mailInfo.label,
+    ...(report.probe_id ? { probe_id: report.probe_id } : {}),
+    rollback: report.rollback,
+    summary,
+  };
+}
 
 /** 每个租户必须显式授权，空配置不会发出任何网络请求。 */
 export function configuredOrigin(slug: string): string | undefined {
@@ -91,6 +176,70 @@ const fetchLive: LiveTransport = (url, probe) => new Promise((resolve, reject) =
   req.end(probe ? JSON.stringify(probe.body) : undefined);
 });
 
+/** 解析 robots.txt 规则分组，剥离行内注释并收集 Sitemap 声明。 */
+function parseRobotsGroups(text: string): { groups: RobotsGroup[]; sitemaps: string[] } {
+  const groups: RobotsGroup[] = [];
+  const sitemaps: string[] = [];
+  let current: RobotsGroup | null = null;
+  let seenRule = false;
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.replace(/#.*$/, "").trim();
+    if (!line) continue;
+    const colon = line.indexOf(":");
+    if (colon < 0) continue;
+    const key = line.slice(0, colon).trim().toLowerCase();
+    const value = line.slice(colon + 1).trim();
+    if (key === "sitemap") {
+      if (value) sitemaps.push(value);
+      continue;
+    }
+    if (key === "user-agent") {
+      if (!current || seenRule) {
+        current = { agents: [], allows: [], disallows: [] };
+        groups.push(current);
+        seenRule = false;
+      }
+      if (value) current.agents.push(value.toLowerCase());
+    } else if (key === "disallow" && current) {
+      seenRule = true;
+      if (value) current.disallows.push(value);
+    } else if (key === "allow" && current) {
+      seenRule = true;
+      if (value) current.allows.push(value);
+    }
+  }
+  return { groups, sitemaps };
+}
+
+/** 判断指定爬虫在根路径是否放行（优先匹配精确 User-agent 组，否则回退通配符 *）。 */
+function isCrawlerAllowedRoot(groups: RobotsGroup[], botName: string): boolean {
+  const lower = botName.toLowerCase();
+  const exact = groups.filter((group) => group.agents.includes(lower));
+  const active = exact.length > 0 ? exact : groups.filter((group) => group.agents.includes("*"));
+  if (active.length === 0) return false;
+  return !active.some((group) => group.disallows.includes("/") && !group.allows.includes("/"));
+}
+
+/** 核验 robots.txt 可达、允许检索与 AI 引用爬虫（RULE-2026-001/007）且 Sitemap 地址精确匹配。 */
+function validRobotsTxt(text: string, mapUrl: string): boolean {
+  const { groups, sitemaps } = parseRobotsGroups(text);
+  if (!groups.some((group) => group.agents.includes("*"))) return false;
+  if (!sitemaps.includes(mapUrl)) return false;
+  const requiredSearchBots = ["*", "Googlebot", "OAI-SearchBot", "ChatGPT-User", "OAI-AdsBot"];
+  if (requiredSearchBots.some((bot) => !isCrawlerAllowedRoot(groups, bot))) return false;
+  const mixedBlocking = groups.some(
+    (group) =>
+      group.disallows.includes("/") &&
+      !group.allows.includes("/") &&
+      ((group.agents.includes("googlebot") && group.agents.includes("google-extended")) ||
+        (group.agents.includes("gptbot") &&
+          (group.agents.includes("oai-searchbot") ||
+            group.agents.includes("chatgpt-user") ||
+            group.agents.includes("oai-adsbot"))))
+  );
+  return !mixedBlocking;
+}
+
 /** 对账正式页面清单，避免只检查 sitemap 存在却漏掉产品页。 */
 function validSitemap(xml: string, target: LiveTarget) {
   if (!/<urlset\b/i.test(xml) || !/<\/urlset>/i.test(xml)) return false;
@@ -114,8 +263,16 @@ export async function inspectLive(target: LiveTarget, transport: LiveTransport =
     if (home.release !== target.release) failures.push("线上响应未确认当前发布版本");
     const page = parse(home.text);
     const links = page.querySelectorAll('link[rel="canonical"]');
-    if (links.length !== 1 || links[0].getAttribute("href") !== target.home)
-      failures.push("首页 canonical 与正式地址不一致");
+    const canonicalHref = links.length === 1 ? links[0].getAttribute("href")?.trim() : undefined;
+    let canonicalMatches = false;
+    if (canonicalHref) {
+      try {
+        canonicalMatches = new URL(canonicalHref).origin === target.origin && canonicalHref === target.home;
+      } catch {
+        canonicalMatches = false;
+      }
+    }
+    if (!canonicalMatches) failures.push("首页 canonical 与正式地址不一致");
     const internal = page.querySelectorAll("a[href]").some(link => {
       try {
         const url = new URL(link.getAttribute("href")!, target.home);
@@ -125,9 +282,7 @@ export async function inspectLive(target: LiveTarget, transport: LiveTransport =
     });
     if (internal) failures.push("首页导航包含平台内部预览路径");
   }
-  if (robots?.status !== 200 || !/^\s*User-agent:\s*\*\s*$/im.test(robots.text) ||
-      /^\s*Disallow:\s*\/\s*(?:#.*)?$/im.test(robots.text) ||
-      !robots.text.split(/\r?\n/).some(line => line.replace(/^\s*Sitemap:\s*/i, "").trim() === mapUrl && /^\s*Sitemap:/i.test(line)))
+  if (robots?.status !== 200 || !validRobotsTxt(robots.text, mapUrl))
     failures.push("robots 缺失、禁止收录或站点地图地址不符");
   if (sitemap?.status !== 200 || !validSitemap(sitemap.text, target)) failures.push("站点地图与正式页面清单不一致");
   if (probeEnabled() && home?.status === 200 && home.release === target.release) {
@@ -135,14 +290,18 @@ export async function inspectLive(target: LiveTarget, transport: LiveTransport =
     report.probe_id = probe.body.probe_id;
     try {
       const response = await transport(target.origin + "/api/inquiries", probe);
-      const receipt = z.object({
-        ok: z.literal(true), release: z.literal(target.release), probe: z.literal(probe.body.probe_id),
-        mail: z.enum(["not-configured", "unconfirmed", "accepted", "failed"]),
-      }).parse(JSON.parse(response.text));
-      if (response.status !== 200) throw new Error();
-      report.inquiry = "verified";
-      report.mail = receipt.mail;
-      if (receipt.mail === "failed") failures.push("测试邮件未被 SMTP 接收");
+      if (response.status < 200 || response.status >= 300) {
+        report.inquiry = "failed";
+        failures.push(`询盘接口返回 HTTP ${response.status}，未返回有效的当次探测回执`);
+      } else {
+        const receipt = z.object({
+          ok: z.literal(true), release: z.literal(target.release), probe: z.literal(probe.body.probe_id),
+          mail: z.enum(["not-configured", "unconfirmed", "accepted", "failed"]),
+        }).parse(JSON.parse(response.text));
+        report.inquiry = "verified";
+        report.mail = receipt.mail;
+        if (receipt.mail === "failed") failures.push("测试邮件未被 SMTP 接收");
+      }
     } catch {
       report.inquiry = "failed";
       failures.push("询盘接口未返回有效的当次探测回执");
@@ -173,7 +332,7 @@ export async function guardLiveRelease(
     report.rollback = "superseded";
     report.ok = false;
     report.failures.push("发布指针已变化，未执行回滚");
-  } else if (!report.ok && process.env.SITEFORGE_AUTO_ROLLBACK === "1") {
+  } else if (!report.ok && autoRollbackEnabled()) {
     if (!previous) report.rollback = "no-previous";
     else {
       try { rollbackVersion(paths, previous, "system:check-live"); report.rollback = "restored"; }

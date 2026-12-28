@@ -48,7 +48,25 @@ export interface StorefrontBlock {
 /** 独立站向后兼容别名。 */
 export type StandaloneBlock = StorefrontBlock;
 
-type BlockImage = GalleryImageItem;
+export interface ResponsiveImageVariant {
+  src: string;
+  width: number;
+  height: number;
+  format?: string;
+}
+
+export interface BlockResponsiveMedia {
+  desktop?: ResponsiveImageVariant;
+  mobile?: ResponsiveImageVariant;
+  thumbnail?: ResponsiveImageVariant;
+}
+
+type BlockImage = GalleryImageItem & {
+  responsive?: BlockResponsiveMedia;
+  layoutFallback?: "fit" | "stack";
+  isIllustration?: boolean;
+  caption?: string;
+};
 type SupportedLocale = "en" | "zh" | "vi";
 
 interface HeroProps {
@@ -797,6 +815,200 @@ function isValidMediaPath(src?: string): src is string {
   return Boolean(
     typeof src === "string" &&
       (src.startsWith("/") || src.startsWith("http://") || src.startsWith("https://"))
+  );
+}
+
+/** 将响应式派生图片格式映射为 `<source type>` MIME 类型，未知格式返回 undefined。 */
+function responsiveVariantMimeType(variant?: ResponsiveImageVariant): string | undefined {
+  if (!variant) return undefined;
+  const raw = (variant.format ?? "").trim().toLowerCase();
+  const ext = variant.src.split(/[?#]/)[0]?.split(".").pop()?.toLowerCase() ?? "";
+  const token = raw || ext;
+  if (token === "webp") return "image/webp";
+  if (token === "avif") return "image/avif";
+  if (token === "jpeg" || token === "jpg") return "image/jpeg";
+  if (token === "png") return "image/png";
+  return undefined;
+}
+
+/** 构造 `<img>` 的宽度描述符 `srcSet` 列表，按宽度升序去重供浏览器择优加载。 */
+function buildResponsiveSrcSet(
+  image: BlockImage,
+  resolveMedia: (path: string) => string
+): string | undefined {
+  const responsive = image.responsive;
+  if (!responsive) return undefined;
+  const candidates: Array<{ src: string; width: number }> = [];
+  const push = (src: string | undefined, width: number | undefined) => {
+    if (!isValidMediaPath(src) || typeof width !== "number" || width <= 0) return;
+    const resolved = resolveMedia(src);
+    if (candidates.some((entry) => entry.src === resolved)) return;
+    candidates.push({ src: resolved, width: Math.round(width) });
+  };
+  push(responsive.thumbnail?.src, responsive.thumbnail?.width);
+  push(responsive.mobile?.src, responsive.mobile?.width);
+  push(responsive.desktop?.src, responsive.desktop?.width);
+  push(image.src, image.width);
+  if (candidates.length === 0) return undefined;
+  candidates.sort((a, b) => a.width - b.width);
+  return candidates.map((entry) => `${entry.src} ${entry.width}w`).join(", ");
+}
+
+/** 按页面语种返回统一的示意图徽章文案，防止装饰/生成图被误读为现场实拍。 */
+function illustrationBadgeText(locale: SupportedLocale): string {
+  if (locale === "zh") return "示意图";
+  if (locale === "vi") return "Minh họa";
+  return "Illustration";
+}
+
+interface ResponsivePictureProps {
+  image: BlockImage;
+  resolveMedia: (path: string) => string;
+  locale: SupportedLocale;
+  className?: string;
+  sizes?: string;
+  fetchPriority?: "high" | "low";
+  loading?: "eager" | "lazy";
+}
+
+/**
+ * 响应式媒体渲染辅助组件：
+ * - 绑定 `responsive.mobile` 或 `responsive.desktop` 时输出语义化 `<picture>` + `<source>` + `srcSet`；
+ * - 支持 `layoutFallback === "fit"` 无裁切适配与 `isIllustration` 示意图轻量标注；
+ * - 未绑定响应式派生字段时完全透明回退到原始 `<img>`，保障存量站点零回归。
+ */
+function ResponsivePicture({
+  image,
+  resolveMedia,
+  locale,
+  className,
+  sizes,
+  fetchPriority,
+  loading,
+}: ResponsivePictureProps) {
+  const mediaAttrs = imageMediaAttrs(image);
+  const mobile =
+    image.responsive?.mobile && isValidMediaPath(image.responsive.mobile.src)
+      ? image.responsive.mobile
+      : undefined;
+  const desktop =
+    image.responsive?.desktop && isValidMediaPath(image.responsive.desktop.src)
+      ? image.responsive.desktop
+      : undefined;
+  const hasResponsive = Boolean(mobile || desktop);
+  const isFit = image.layoutFallback === "fit";
+  const imgClassName = [className, isFit ? "object-contain sf-media-fit" : ""]
+    .filter(Boolean)
+    .join(" ") || undefined;
+  const imgStyle: React.CSSProperties | undefined =
+    mediaAttrs.style || isFit
+      ? {
+          ...(mediaAttrs.style ?? {}),
+          ...(isFit ? { objectFit: "contain" as const } : {}),
+        }
+      : undefined;
+
+  const fallbackAttrs = image.layoutFallback
+    ? { "data-layout-fallback": image.layoutFallback }
+    : {};
+  const roleAttr = mediaAttrs["data-media-role"]
+    ? { "data-media-role": mediaAttrs["data-media-role"] }
+    : {};
+
+  const srcSet = hasResponsive ? buildResponsiveSrcSet(image, resolveMedia) : undefined;
+  const resolvedSizes = hasResponsive
+    ? (sizes ?? "(max-width: 767px) 100vw, 50vw")
+    : undefined;
+  const fallbackSrc = resolveMedia(desktop?.src ?? image.src);
+  const fallbackWidth = desktop?.width ?? image.width;
+  const fallbackHeight = desktop?.height ?? image.height;
+
+  const imgElement = (
+    <img
+      className={imgClassName}
+      src={hasResponsive ? fallbackSrc : resolveMedia(image.src)}
+      srcSet={srcSet}
+      sizes={resolvedSizes}
+      alt={image.alt}
+      width={hasResponsive ? fallbackWidth : image.width}
+      height={hasResponsive ? fallbackHeight : image.height}
+      fetchPriority={fetchPriority}
+      loading={loading}
+      style={imgStyle}
+      {...roleAttr}
+      {...fallbackAttrs}
+    />
+  );
+
+  const mediaNode = hasResponsive ? (
+    <picture className="sf-responsive-picture" style={{ display: "contents" }}>
+      {mobile ? (
+        <source
+          media="(max-width: 767px)"
+          srcSet={resolveMedia(mobile.src)}
+          width={mobile.width}
+          height={mobile.height}
+          type={responsiveVariantMimeType(mobile)}
+        />
+      ) : null}
+      {desktop ? (
+        <source
+          media="(min-width: 768px)"
+          srcSet={resolveMedia(desktop.src)}
+          width={desktop.width}
+          height={desktop.height}
+          type={responsiveVariantMimeType(desktop)}
+        />
+      ) : null}
+      {imgElement}
+    </picture>
+  ) : (
+    imgElement
+  );
+
+  if (!image.isIllustration && !image.caption) {
+    return mediaNode;
+  }
+
+  return (
+    <>
+      {mediaNode}
+      {image.isIllustration ? (
+        <span
+          className="sf-illustration-badge"
+          data-illustration="true"
+          style={{
+            position: "absolute",
+            right: "0.5rem",
+            bottom: "0.5rem",
+            zIndex: 2,
+            padding: "0.15rem 0.5rem",
+            fontSize: "0.72rem",
+            lineHeight: 1.35,
+            borderRadius: "999px",
+            background: "rgba(15, 23, 42, 0.72)",
+            color: "#F8FAFC",
+            backdropFilter: "blur(4px)",
+            pointerEvents: "none",
+          }}
+        >
+          {illustrationBadgeText(locale)}
+        </span>
+      ) : null}
+      {image.caption ? (
+        <span
+          className="sf-media-caption"
+          style={{
+            display: "block",
+            marginTop: "0.35rem",
+            fontSize: "0.78rem",
+            opacity: 0.78,
+          }}
+        >
+          {image.caption}
+        </span>
+      ) : null}
+    </>
   );
 }
 
@@ -1611,15 +1823,17 @@ export function BlockRenderer({
 
                       <div className="sf-hero-bento-side">
                         {hasValidImage && p.heroImage ? (
-                          <div className="sf-hero-bento-visual sf-hero-media">
-                            <img
-                              src={resolveMedia(p.heroImage.src)}
-                              alt={p.heroImage.alt}
-                              width={p.heroImage.width}
-                              height={p.heroImage.height}
+                          <div
+                            className="sf-hero-bento-visual sf-hero-media"
+                            data-layout-fallback={p.heroImage.layoutFallback}
+                          >
+                            <ResponsivePicture
+                              image={p.heroImage}
+                              resolveMedia={resolveMedia}
+                              locale={pageLocale}
+                              sizes="(max-width: 767px) 100vw, 50vw"
                               fetchPriority={index === 0 ? "high" : undefined}
                               loading={index === 0 ? undefined : "lazy"}
-                              {...imageMediaAttrs(p.heroImage)}
                             />
                             {p.featuredLink ? (
                               <a
@@ -1700,15 +1914,14 @@ export function BlockRenderer({
                   {...blockStyleProp}
                   {...presAttrs}
                 >
-                  <img
+                  <ResponsivePicture
+                    image={p.heroImage}
+                    resolveMedia={resolveMedia}
+                    locale={pageLocale}
                     className="sf-fullbleed-bg"
-                    src={resolveMedia(p.heroImage.src)}
-                    alt={p.heroImage.alt}
-                    width={p.heroImage.width}
-                    height={p.heroImage.height}
+                    sizes="100vw"
                     fetchPriority={index === 0 ? "high" : undefined}
                     loading={index === 0 ? undefined : "lazy"}
-                    {...imageMediaAttrs(p.heroImage)}
                   />
                   <div className="sf-fullbleed-scrim" aria-hidden="true" />
                   <div className="sf-container sf-fullbleed-inner">
@@ -1832,15 +2045,17 @@ export function BlockRenderer({
                     </div>
 
                     {hasValidImage && p.heroImage ? (
-                      <div className="sf-hero-panorama sf-hero-media">
-                        <img
-                          src={resolveMedia(p.heroImage.src)}
-                          alt={p.heroImage.alt}
-                          width={p.heroImage.width}
-                          height={p.heroImage.height}
+                      <div
+                        className="sf-hero-panorama sf-hero-media"
+                        data-layout-fallback={p.heroImage.layoutFallback}
+                      >
+                        <ResponsivePicture
+                          image={p.heroImage}
+                          resolveMedia={resolveMedia}
+                          locale={pageLocale}
+                          sizes="100vw"
                           fetchPriority={index === 0 ? "high" : undefined}
                           loading={index === 0 ? undefined : "lazy"}
-                          {...imageMediaAttrs(p.heroImage)}
                         />
                         {p.featuredLink ? (
                           <a
@@ -1971,15 +2186,17 @@ export function BlockRenderer({
                         />
                       </div>
                     ) : hasValidImage && p.heroImage ? (
-                      <div className="sf-hero-media">
-                        <img
-                          src={resolveMedia(p.heroImage.src)}
-                          alt={p.heroImage.alt}
-                          width={p.heroImage.width}
-                          height={p.heroImage.height}
+                      <div
+                        className="sf-hero-media"
+                        data-layout-fallback={p.heroImage.layoutFallback}
+                      >
+                        <ResponsivePicture
+                          image={p.heroImage}
+                          resolveMedia={resolveMedia}
+                          locale={pageLocale}
+                          sizes="(max-width: 767px) 100vw, 50vw"
                           fetchPriority={index === 0 ? "high" : undefined}
                           loading={index === 0 ? undefined : "lazy"}
-                          {...imageMediaAttrs(p.heroImage)}
                         />
                         {p.featuredLink ? (
                           <a
@@ -2248,14 +2465,13 @@ export function BlockRenderer({
                           className={hasCover ? "sf-card has-cover" : "sf-card"}
                         >
                           {hasCover && cat.coverImage ? (
-                            <img
+                            <ResponsivePicture
+                              image={cat.coverImage}
+                              resolveMedia={resolveMedia}
+                              locale={pageLocale}
                               className="sf-card-cover"
-                              src={resolveMedia(cat.coverImage.src)}
-                              alt={cat.coverImage.alt}
-                              width={cat.coverImage.width}
-                              height={cat.coverImage.height}
+                              sizes="(max-width: 767px) 100vw, 33vw"
                               loading="lazy"
-                              {...imageMediaAttrs(cat.coverImage)}
                             />
                           ) : null}
                           <h3>
@@ -2396,15 +2612,14 @@ export function BlockRenderer({
                           }
                         >
                           {hasImg && prod.image ? (
-                            <img
+                            <ResponsivePicture
+                              image={prod.image}
+                              resolveMedia={resolveMedia}
+                              locale={pageLocale}
                               className="sf-product-img"
-                              src={resolveMedia(prod.image.src)}
-                              alt={prod.image.alt}
-                              width={prod.image.width}
-                              height={prod.image.height}
+                              sizes="(max-width: 767px) 100vw, 33vw"
                               fetchPriority={firstCard ? "high" : undefined}
                               loading={firstCard ? "eager" : "lazy"}
-                              {...imageMediaAttrs(prod.image)}
                             />
                           ) : (
                             <div
@@ -2568,14 +2783,13 @@ export function BlockRenderer({
                   {unrenderedGallery.length > 1 ? (
                     <div className="sf-spec-gallery">
                       {unrenderedGallery.map((img) => (
-                        <img
+                        <ResponsivePicture
                           key={img.src}
-                          src={resolveMedia(img.src)}
-                          alt={img.alt}
-                          width={img.width}
-                          height={img.height}
+                          image={img}
+                          resolveMedia={resolveMedia}
+                          locale={pageLocale}
+                          sizes="(max-width: 767px) 100vw, 33vw"
                           loading="lazy"
-                          {...imageMediaAttrs(img)}
                         />
                       ))}
                     </div>
@@ -2639,14 +2853,13 @@ export function BlockRenderer({
                               className={hasRelImg ? "sf-product-card has-image" : "sf-product-card"}
                             >
                               {hasRelImg && rel.image ? (
-                                <img
+                                <ResponsivePicture
+                                  image={rel.image}
+                                  resolveMedia={resolveMedia}
+                                  locale={pageLocale}
                                   className="sf-product-img"
-                                  src={resolveMedia(rel.image.src)}
-                                  alt={rel.image.alt}
-                                  width={rel.image.width}
-                                  height={rel.image.height}
+                                  sizes="(max-width: 767px) 100vw, 25vw"
                                   loading="lazy"
-                                  {...imageMediaAttrs(rel.image)}
                                 />
                               ) : null}
                               <header className="sf-product-head">
@@ -2809,13 +3022,12 @@ export function BlockRenderer({
                     <div className="sf-factory-gallery">
                       {validGallery.slice(0, 3).map((img) => (
                         <figure key={img.src} className="sf-factory-photo">
-                          <img
-                            src={resolveMedia(img.src)}
-                            alt={img.alt}
-                            width={img.width}
-                            height={img.height}
+                          <ResponsivePicture
+                            image={img}
+                            resolveMedia={resolveMedia}
+                            locale={pageLocale}
+                            sizes="(max-width: 767px) 100vw, 33vw"
                             loading="lazy"
-                            {...imageMediaAttrs(img)}
                           />
                         </figure>
                       ))}
@@ -3104,13 +3316,12 @@ export function BlockRenderer({
                         >
                           {hasImg && item.image ? (
                             <div className="sf-case-media">
-                              <img
-                                src={resolveMedia(item.image.src)}
-                                alt={item.image.alt}
-                                width={item.image.width}
-                                height={item.image.height}
+                              <ResponsivePicture
+                                image={item.image}
+                                resolveMedia={resolveMedia}
+                                locale={pageLocale}
+                                sizes="(max-width: 767px) 100vw, 33vw"
                                 loading="lazy"
-                                {...imageMediaAttrs(item.image)}
                               />
                             </div>
                           ) : null}
@@ -3309,14 +3520,16 @@ export function BlockRenderer({
                       ) : null}
                     </div>
                     {hasImg && p.image ? (
-                      <div className="sf-media-story-visual">
-                        <img
-                          src={resolveMedia(p.image.src)}
-                          alt={p.image.alt}
-                          width={p.image.width}
-                          height={p.image.height}
+                      <div
+                        className="sf-media-story-visual"
+                        data-layout-fallback={p.image.layoutFallback}
+                      >
+                        <ResponsivePicture
+                          image={p.image}
+                          resolveMedia={resolveMedia}
+                          locale={pageLocale}
+                          sizes="(max-width: 767px) 100vw, 50vw"
                           loading="lazy"
-                          {...imageMediaAttrs(p.image)}
                         />
                       </div>
                     ) : null}
@@ -3418,13 +3631,12 @@ export function BlockRenderer({
                           >
                             {hasImg && item.image ? (
                               <div className="sf-bento-cell-media">
-                                <img
-                                  src={resolveMedia(item.image.src)}
-                                  alt={item.image.alt}
-                                  width={item.image.width}
-                                  height={item.image.height}
+                                <ResponsivePicture
+                                  image={item.image}
+                                  resolveMedia={resolveMedia}
+                                  locale={pageLocale}
+                                  sizes="(max-width: 767px) 100vw, 33vw"
                                   loading="lazy"
-                                  {...imageMediaAttrs(item.image)}
                                 />
                               </div>
                             ) : null}

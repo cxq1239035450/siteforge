@@ -370,6 +370,32 @@
   font-weight: 600;
 }
 
+.admin-sidebar .ant-menu-submenu-title {
+  font-weight: 500;
+}
+
+.admin-sidebar .ant-menu-submenu-selected > .ant-menu-submenu-title {
+  color: var(--adm-primary);
+  font-weight: 600;
+}
+
+.admin-sidebar .ant-menu-sub.ant-menu-inline {
+  background: transparent;
+}
+
+.admin-sidebar .ant-menu-sub.ant-menu-inline .ant-menu-item {
+  height: 36px;
+  line-height: 36px;
+  font-size: 13px;
+}
+
+.sf-menu-page-icon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--adm-primary);
+  margin-inline-end: 2px;
+}
+
 .admin-sidebar-footer {
   margin: 10px 12px 14px;
   padding: 10px 12px;

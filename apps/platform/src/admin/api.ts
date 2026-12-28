@@ -13,6 +13,7 @@ import type {
   CreateSiteFromDossierInput,
   CreateSiteFromMaterialsInput,
   CreateTenantAccountInput,
+  DeleteSiteResult,
   DesignStudioSaveRequest,
   DesignStudioState,
   EnterpriseProfile,
@@ -40,6 +41,7 @@ import type {
   SeoFixOverride,
   SeoFixWorkspaceResponse,
   SessionProfile,
+  SiteAnalyticsDashboardResponse,
   SiteArticle,
   SiteArticlesWorkspaceResponse,
   SiteAuditPayload,
@@ -56,6 +58,7 @@ import type {
   TenantAccountItem,
   TenantSiteItem,
   UpdateAccountRequest,
+  UpdateBotPolicyRequest,
   WebDesignArchitectRequest,
   WebDesignArchitecture,
   WorkspaceSnapshot,
@@ -482,6 +485,16 @@ export function createSiteFromMaterials(
     method: "POST",
     body: JSON.stringify(input),
   });
+}
+
+/** 管理员永久删除指定企业站点工作区、域名注册及租户授权引用。 */
+export function deleteSite(slug: string): Promise<DeleteSiteResult> {
+  return requestAdmin<DeleteSiteResult>(
+    `/api/admin/sites/${encodeURIComponent(slug)}`,
+    {
+      method: "DELETE",
+    }
+  );
 }
 
 /** 按受管文件 SHA-256 指纹增量同步目标工作区内的双态企业独立站工程。 */
@@ -1029,6 +1042,79 @@ export function dismissSeoFixProposals(
         action: "dismiss",
         proposal_ids: proposalIds,
       }),
+    }
+  );
+}
+
+/** 获取指定站点的每日爬虫抓取、L1–L8 八层评测趋势、网站拓扑结构与询盘 AI 归因数据看板。 */
+export function fetchSiteAnalytics(
+  slug: string,
+  days = 30
+): Promise<SiteAnalyticsDashboardResponse> {
+  const qs = new URLSearchParams({ days: String(days) });
+  return requestAdmin<SiteAnalyticsDashboardResponse>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/analytics?${qs.toString()}`,
+    { cache: "no-store" }
+  );
+}
+
+/** 执行指定站点的今日多爬虫探针拨测与 L1–L8 八层实时体检，并返回最新数据看板。 */
+export function runSiteAnalyticsProbe(
+  slug: string,
+  days = 30
+): Promise<SiteAnalyticsDashboardResponse> {
+  const qs = new URLSearchParams({ days: String(days) });
+  return requestAdmin<SiteAnalyticsDashboardResponse>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/analytics?${qs.toString()}`,
+    {
+      method: "POST",
+      body: JSON.stringify({ action: "probe" }),
+    }
+  );
+}
+
+/** 仅刷新指定站点的 L1–L8 八层评测与网站结构诊断快照，不发起外部探针拨测。 */
+export function refreshSiteEightLayerAudit(
+  slug: string,
+  days = 30
+): Promise<SiteAnalyticsDashboardResponse> {
+  const qs = new URLSearchParams({ days: String(days) });
+  return requestAdmin<SiteAnalyticsDashboardResponse>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/analytics?${qs.toString()}`,
+    {
+      method: "POST",
+      body: JSON.stringify({ action: "refresh_l8" }),
+    }
+  );
+}
+
+/** 一键回滚指定站点上一次保存的 robots.txt 爬虫分流策略快照。 */
+export function rollbackSiteRobotsPolicy(
+  slug: string,
+  days = 30
+): Promise<SiteAnalyticsDashboardResponse> {
+  const qs = new URLSearchParams({ days: String(days) });
+  return requestAdmin<SiteAnalyticsDashboardResponse>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/analytics?${qs.toString()}`,
+    {
+      method: "POST",
+      body: JSON.stringify({ action: "rollback_robots" }),
+    }
+  );
+}
+
+/** 更新指定站点的 AI 训练爬虫分流策略、生命周期阶段覆写或负面业务边界声明。 */
+export function updateSiteBotPolicy(
+  slug: string,
+  payload: UpdateBotPolicyRequest,
+  days = 30
+): Promise<SiteAnalyticsDashboardResponse> {
+  const qs = new URLSearchParams({ days: String(days) });
+  return requestAdmin<SiteAnalyticsDashboardResponse>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/analytics?${qs.toString()}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(payload),
     }
   );
 }

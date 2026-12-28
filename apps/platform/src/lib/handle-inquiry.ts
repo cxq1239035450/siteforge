@@ -21,6 +21,78 @@ interface ValidatedLineItem {
   sourcePage?: string;
 }
 
+const ALLOWED_AI_SOURCES = [
+  "chatgpt",
+  "perplexity",
+  "claude",
+  "google",
+  "bing",
+  "yandex",
+  "direct",
+  "referral",
+] as const;
+
+export type InquiryAiSource = (typeof ALLOWED_AI_SOURCES)[number];
+
+/** 从显式标记、UTM 参数或来源主机名识别询盘的搜索与 AI 归因渠道。 */
+function matchAttributionKeyword(raw: string): InquiryAiSource | null {
+  const lower = raw.trim().toLowerCase();
+  if (!lower) return null;
+  if ((ALLOWED_AI_SOURCES as readonly string[]).includes(lower)) {
+    return lower as InquiryAiSource;
+  }
+  if (lower.includes("chatgpt") || lower.includes("openai")) return "chatgpt";
+  if (lower.includes("perplexity")) return "perplexity";
+  if (lower.includes("claude") || lower.includes("anthropic")) return "claude";
+  if (lower.includes("google")) return "google";
+  if (lower.includes("bing") || lower.includes("copilot")) return "bing";
+  if (lower.includes("yandex")) return "yandex";
+  return null;
+}
+
+/** 归一化询盘来源渠道（aiSource / utmSource / referrer），同源站内跳转归为 direct。 */
+export function resolveInquiryAttribution(params: {
+  aiSource?: string;
+  utmSource?: string;
+  referrer?: string;
+  headerReferer?: string | null;
+  siteDomain?: string;
+  requestHost?: string | null;
+}): { aiSource: InquiryAiSource; referrer?: string; utmSource?: string } {
+  const utmSource = params.utmSource?.trim().slice(0, 80) || undefined;
+  const rawReferrer = (params.referrer?.trim() || params.headerReferer?.trim() || "").slice(0, 300);
+  const referrer = rawReferrer || undefined;
+
+  const fromExplicit = params.aiSource ? matchAttributionKeyword(params.aiSource) : null;
+  if (fromExplicit) {
+    return { aiSource: fromExplicit, ...(referrer ? { referrer } : {}), ...(utmSource ? { utmSource } : {}) };
+  }
+
+  const fromUtm = utmSource ? matchAttributionKeyword(utmSource) : null;
+  if (fromUtm) {
+    return { aiSource: fromUtm, ...(referrer ? { referrer } : {}), ...(utmSource ? { utmSource } : {}) };
+  }
+
+  if (referrer && URL.canParse(referrer)) {
+    const parsed = new URL(referrer);
+    const refHost = parsed.hostname.toLowerCase().replace(/^www\./, "");
+    const fromRef = matchAttributionKeyword(refHost);
+    if (fromRef) {
+      return { aiSource: fromRef, referrer, ...(utmSource ? { utmSource } : {}) };
+    }
+    const siteHost =
+      params.siteDomain && URL.canParse(params.siteDomain)
+        ? new URL(params.siteDomain).hostname.toLowerCase().replace(/^www\./, "")
+        : "";
+    const reqHost = (params.requestHost ?? "").split(":")[0].toLowerCase().replace(/^www\./, "");
+    if (refHost && refHost !== siteHost && refHost !== reqHost && refHost !== "localhost" && refHost !== "127.0.0.1") {
+      return { aiSource: "referral", referrer, ...(utmSource ? { utmSource } : {}) };
+    }
+  }
+
+  return { aiSource: "direct", ...(referrer ? { referrer } : {}), ...(utmSource ? { utmSource } : {}) };
+}
+
 /** 校验并清洗多型号询价清单（支持 FormData JSON 字符串或原生数组格式），拦截跨租户路径伪造。 */
 function parseAndValidateLineItems(
   raw: unknown,
@@ -162,6 +234,15 @@ async function receiveInquiry(req: NextRequest, input: unknown, preview?: Compil
     { recursive: true }
   );
 
+  const attribution = resolveInquiryAttribution({
+    aiSource: body.aiSource || body.ai_source,
+    utmSource: body.utmSource || body.utm_source,
+    referrer: body.referrer,
+    headerReferer: req.headers.get("referer"),
+    siteDomain: site.domain,
+    requestHost: req.headers.get("host"),
+  });
+
   const id = randomUUID();
   const record = {
     id,
@@ -172,6 +253,9 @@ async function receiveInquiry(req: NextRequest, input: unknown, preview?: Compil
     ...(lineItems.length > 0 ? { lineItems } : {}),
     ...(body.requestType?.trim() ? { requestType: body.requestType.trim().slice(0, 60) } : {}),
     ...(body.quantity?.trim() ? { quantity: body.quantity.trim().slice(0, 60) } : {}),
+    aiSource: attribution.aiSource,
+    ...(attribution.referrer ? { referrer: attribution.referrer } : {}),
+    ...(attribution.utmSource ? { utmSource: attribution.utmSource } : {}),
     fullName,
     email,
     phone: body.phone || "",
