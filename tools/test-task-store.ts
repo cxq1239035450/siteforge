@@ -111,6 +111,106 @@ async function verifyVitals(admin: InstanceType<typeof Client>) {
   }
 }
 
+/** 验证自运营任务的迁移、幂等创建、计量、心跳、超时失败与防入队隔离。 */
+async function verifyOperateTasks(admin: InstanceType<typeof Client>): Promise<void> {
+  const migrationCheck = await admin.query<{ count: number }>(
+    "SELECT COUNT(*)::int AS count FROM sf_task_migrations WHERE version = 5",
+  );
+  assert.equal(migrationCheck.rows[0].count, 1);
+
+  const opTenant = schema + "_op";
+  const opPrices = { crawl: 0.01, mastra: 0.25, bot: 1.5 };
+  await setUsage(opTenant, actor, 5, opPrices);
+
+  const created = await Promise.all(
+    Array.from({ length: 6 }, () =>
+      createTask({
+        tenant: opTenant,
+        actor: "system:scheduler",
+        kind: "operate",
+        revision,
+        key: "cycle-2026-w52",
+      }),
+    ),
+  );
+  const op = created[0];
+  assert.ok(created.every((item) => item.id === op.id && item.state === "running" && item.attempts === 1));
+  assert.equal(op.stage, "开始自运营周期");
+  assert.equal(await claimTask(opTenant, op.id), null);
+  await assert.rejects(cancelTask(opTenant, op.id, actor), { status: 409 });
+  await assert.rejects(chargeTask(opTenant, op.id, 1, "crawl"), { status: 400 });
+
+  await chargeTask(opTenant, op.id, 1, "mastra");
+  assert.equal(await updateTask(opTenant, op.id, 1, {}), true);
+  assert.equal(await updateTask(opTenant, op.id, 2, {}), false);
+  await chargeTask(opTenant, op.id, 1, "mastra");
+  assert.equal((await pendingTasks()).some((item) => item.id === op.id), false);
+
+  const usage = await getUsage(opTenant);
+  assert.equal(usage.used, 2);
+  assert.equal(usage.cost, 0.5);
+
+  assert.equal(await updateTask(opTenant, op.id, 1, { state: "complete", stage: "自运营周期完成" }), true);
+  const reused = await createTask({
+    tenant: opTenant,
+    actor: "system:scheduler",
+    kind: "operate",
+    revision,
+    key: "cycle-2026-w52",
+  });
+  assert.equal(reused.id, op.id);
+  assert.equal(reused.state, "complete");
+  assert.equal(reused.units, 2);
+  assert.equal(reused.cost, 0.5);
+
+  const requeueDenied = await createTask({
+    tenant: opTenant,
+    actor: "system:scheduler",
+    kind: "operate",
+    revision,
+    key: "cycle-requeue-denied",
+  });
+  assert.equal(await updateTask(opTenant, requeueDenied.id, 1, { state: "queued", stage: "尝试重试" }), true);
+  const failedRequeue = await getTask(opTenant, requeueDenied.id);
+  assert.equal(failedRequeue?.state, "failed");
+  assert.equal(failedRequeue?.stage, "自运营失败");
+  assert.equal((await pendingTasks()).some((item) => item.id === requeueDenied.id), false);
+
+  const expiring = await createTask({
+    tenant: opTenant,
+    actor: "system:scheduler",
+    kind: "operate",
+    revision,
+    key: "cycle-lease-expire",
+  });
+  await admin.query("UPDATE sf_tasks SET updated_at = now() - interval '5 minutes' WHERE id = $1", [expiring.id]);
+  const afterExpiry = await pendingTasks();
+  assert.equal(afterExpiry.some((item) => item.id === expiring.id), false);
+  const timedOut = await getTask(opTenant, expiring.id);
+  assert.equal(timedOut?.state, "failed");
+  assert.equal(timedOut?.stage, "自运营超时");
+  assert.equal(timedOut?.error, "自运营超时");
+  assert.equal(await updateTask(opTenant, expiring.id, 1, {}), false);
+
+  await admin.query("UPDATE sf_tasks SET state = 'queued', attempts = 0, error = NULL WHERE id = $1", [expiring.id]);
+  assert.equal((await pendingTasks()).some((item) => item.id === expiring.id), false);
+  const claimed = await claimTask(opTenant, expiring.id);
+  assert.equal(claimed?.state, "running");
+  assert.equal(claimed?.stage, "执行自运营周期");
+
+  await setUsage(opTenant, actor, 2, opPrices);
+  await assert.rejects(
+    createTask({
+      tenant: opTenant,
+      actor: "system:scheduler",
+      kind: "operate",
+      revision,
+      key: "cycle-over-quota",
+    }),
+    { status: 429 },
+  );
+}
+
 /** 在隔离的数据库命名空间中检查真实并发和中断恢复。 */
 async function verify(): Promise<void> {
   const url = new URL(process.env.SITEFORGE_DATABASE_URL ?? "");
@@ -124,7 +224,8 @@ async function verify(): Promise<void> {
     process.env.SITEFORGE_DATABASE_URL = url.href;
     await Promise.all([dbReady(), dbReady()]);
     await verifyVitals(admin);
-    assert.ok((await admin.query("SELECT COUNT(*)::int AS count FROM sf_task_migrations")).rows[0].count >= 1);
+    assert.ok((await admin.query("SELECT COUNT(*)::int AS count FROM sf_task_migrations")).rows[0].count >= 5);
+    await verifyOperateTasks(admin);
     const defaults = await getUsage(tenant);
     assert.deepEqual(defaults, {
       limit: 100, day: new Date().toISOString().slice(0, 10), used: 0,

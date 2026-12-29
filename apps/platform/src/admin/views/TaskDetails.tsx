@@ -54,7 +54,7 @@ export function taskTime(value: string) {
   return new Date(value).toLocaleString("zh-CN", { hour12: false });
 }
 
-/** 在列表、详情与二次确认中标明原始复核范围与现役 6-Agent 建站步骤总数。 */
+/** 在列表、详情与二次确认中标明原始复核范围、站点自运营与现役 6-Agent 建站步骤总数。 */
 export function taskTitle({ kind, run, build }: TaskItem) {
   if (build) {
     const name = build.mode === "forge" ? "源码建站" : build.mode === "forge-edit" ? "源码改版"
@@ -64,6 +64,7 @@ export function taskTitle({ kind, run, build }: TaskItem) {
     }`;
   }
   if (kind === "crawl") return "网页抓取";
+  if (kind === "operate") return "站点自运营";
   return run ? `${areas[run.area]} · ${modes[run.mode]}` : "智能复核";
 }
 
@@ -228,11 +229,19 @@ export function TaskDetails({
             { tab: "seo-geo", label: "前往 SEO 体检" },
             { tab: "review", label: "前往复核中心" },
           ]
-        : [
-            { tab: "review", label: "前往复核中心" },
-            { tab: "seo-geo", label: "前往 SEO 体检" },
-            { tab: "profile", label: "前往企业档案" },
-          ];
+        : task.kind === "operate"
+          ? [
+              ...(isAdmin
+                ? [{ tab: "maintenance/self-operate", label: "前往运营提案" }]
+                : []),
+              { tab: "maintain", label: "前往巡检飞轮" },
+              { tab: "seo-geo", label: "前往 SEO 体检" },
+            ]
+          : [
+              { tab: "review", label: "前往复核中心" },
+              { tab: "seo-geo", label: "前往 SEO 体检" },
+              { tab: "profile", label: "前往企业档案" },
+            ];
 
   return (
     <Drawer

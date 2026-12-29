@@ -4,15 +4,18 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Card, Empty, Space, Tag } from "antd";
 import {
   ApartmentOutlined,
+  AuditOutlined,
   BarChartOutlined,
   BgColorsOutlined,
   CalendarOutlined,
   FileSearchOutlined,
   PlusOutlined,
   ReadOutlined,
+  RobotOutlined,
   SyncOutlined,
 } from "@ant-design/icons";
 import type {
+  MaintenanceDrawerModule,
   SessionProfile,
   SiteAnalyticsDashboardResponse,
   TenantSiteItem,
@@ -22,10 +25,7 @@ import type {
   ArticleTopicPrefill,
 } from "../SiteForgeAdminApp";
 import { fetchSiteAnalytics } from "../api";
-import {
-  SiteAnalyticsDashboardView,
-  type MaintenanceSubTab,
-} from "./SiteAnalyticsDashboardView";
+import { SiteAnalyticsDashboardView } from "./SiteAnalyticsDashboardView";
 import { DesignStudioView } from "./DesignStudioView";
 import { ForgeStudioView } from "./ForgeStudioView";
 import { BlockForgePanel } from "./BlockForgePanel";
@@ -33,7 +33,12 @@ import { SeoGeoOptimizationHubView } from "./SeoGeoOptimizationHubView";
 import { SiteStructureOptimizationView } from "./SiteStructureOptimizationView";
 import { ArticlesStudioView } from "./ArticlesStudioView";
 import { MaintenanceFlywheelView } from "./MaintenanceFlywheelView";
+import { SelfOperateProposalsView } from "./SelfOperateProposalsView";
+import { SiteMissionControlView } from "./SiteMissionControlView";
 import "./maintenance-hub.css";
+
+/** 站点维护支柱支持的一级子视图键（统一指挥塔 + 7 个专项工作区）。 */
+export type MaintenanceHubMenuKey = "mission-control" | MaintenanceDrawerModule;
 
 export interface SiteMaintenanceHubViewProps {
   selectedSiteSlug: string;
@@ -50,13 +55,15 @@ export interface SiteMaintenanceHubViewProps {
   onSiteChanged?: () => void;
 }
 
-const VALID_MAINTENANCE_SUBTABS = new Set<MaintenanceSubTab>([
+const VALID_MAINTENANCE_SUBTABS = new Set<MaintenanceHubMenuKey>([
+  "mission-control",
   "analytics",
   "studio",
   "seo-geo",
   "structure",
   "articles",
   "flywheel",
+  "self-operate",
 ]);
 
 interface MaintenanceMenuMeta {
@@ -65,11 +72,17 @@ interface MaintenanceMenuMeta {
   icon: React.ReactNode;
 }
 
-const MAINTENANCE_MENU_META: Record<MaintenanceSubTab, MaintenanceMenuMeta> = {
+const MAINTENANCE_MENU_META: Record<MaintenanceHubMenuKey, MaintenanceMenuMeta> = {
+  "mission-control": {
+    title: "AI 运营看板",
+    description:
+      "双模式站点运营看板：首屏整合实时预览与健康趋势，主体四列泳道看板流转今日阻断与审批，6 大板块页内全宽直切。",
+    icon: <RobotOutlined />,
+  },
   analytics: {
     title: "站点数据看板",
     description:
-      "按日追踪搜索引擎与 AI 爬虫抓取分层、L1–L8 八层健康走势、RULE-2026-001/007 策略控制与询盘 AI 来源归因。",
+      "一屏看懂网站体检总分、谷歌和 AI 每天来不来看、客户询盘从哪来，以及今天最该先改什么。",
     icon: <BarChartOutlined />,
   },
   studio: {
@@ -101,6 +114,12 @@ const MAINTENANCE_MENU_META: Record<MaintenanceSubTab, MaintenanceMenuMeta> = {
     description:
       "定期执行死链与 hreflang 自动巡检，审阅并上线基于买家询盘沉淀的多语种 FAQ 草案，落实日/周/月/季四周期运维。",
     icon: <SyncOutlined />,
+  },
+  "self-operate": {
+    title: "运营提案队列",
+    description:
+      "集中审阅站点自运营周期自动汇总的 SEO 修复、文章选题与 FAQ 草案提案，按风险档位分级审批并追踪上线结果。",
+    icon: <AuditOutlined />,
   },
 };
 
@@ -157,17 +176,24 @@ const FOUR_CYCLE_MAINTENANCE_CALENDAR: ReadonlyArray<{
   },
 ];
 
-/** 将外部子菜单键安全归一化为站点维护支柱支持的 6 个子菜单之一。 */
-function resolveMaintenanceSubTab(raw?: string): MaintenanceSubTab {
-  if (raw && VALID_MAINTENANCE_SUBTABS.has(raw as MaintenanceSubTab)) {
-    return raw as MaintenanceSubTab;
+/** 将外部子菜单键安全归一化为站点维护支柱支持的子菜单之一，并拦截非管理员访问运营提案队列。 */
+function resolveMaintenanceSubTab(
+  raw?: string,
+  isAdmin = false
+): MaintenanceHubMenuKey {
+  if (raw === "self-operate") {
+    return isAdmin ? "self-operate" : "mission-control";
+  }
+  if (raw === "copilot") return "mission-control";
+  if (raw && VALID_MAINTENANCE_SUBTABS.has(raw as MaintenanceHubMenuKey)) {
+    return raw as MaintenanceHubMenuKey;
   }
   if (raw === "fix" || raw === "audit" || raw === "review") return "seo-geo";
   if (raw === "maintain") return "flywheel";
-  return "analytics";
+  return "mission-control";
 }
 
-/** 渲染「站点维护」工作台：配合左侧多级菜单直接呈现当前选中的独立子功能页面（含长期对话与选区改版）。 */
+/** 渲染「站点维护」工作台：默认呈现 5 专家 AI 运营指挥塔并支持一屏下挂 7 大专项工作区，同时 100% 兼容独立子页直链。 */
 export function SiteMaintenanceHubView({
   selectedSiteSlug,
   site,
@@ -183,15 +209,24 @@ export function SiteMaintenanceHubView({
   onSiteChanged,
 }: SiteMaintenanceHubViewProps) {
   const isAdmin = session.role === "admin";
-  const activeMenu = resolveMaintenanceSubTab(activeSubTab);
+  const activeMenu = resolveMaintenanceSubTab(activeSubTab, isAdmin);
   const menuMeta = MAINTENANCE_MENU_META[activeMenu];
 
   const [days, setDays] = useState<number>(30);
   const [analyticsData, setAnalyticsData] =
     useState<SiteAnalyticsDashboardResponse | null>(null);
-  const [analyticsLoading, setAnalyticsLoading] = useState<boolean>(true);
+  const [analyticsLoading, setAnalyticsLoading] = useState<boolean>(
+    activeMenu !== "mission-control"
+  );
   const [analyticsError, setAnalyticsError] = useState<string>("");
+  const [activeBoardModule, setActiveBoardModule] =
+    useState<MaintenanceDrawerModule | null>(null);
   const reqSeqRef = useRef(0);
+
+  const visibleBoardModule: MaintenanceDrawerModule | null =
+    activeBoardModule === "self-operate" && !isAdmin
+      ? null
+      : activeBoardModule;
 
   /** 拉取当前站点的数据看板、L1–L8 八层评测与网站结构拓扑统一快照。 */
   const loadAnalytics = useCallback(
@@ -219,20 +254,69 @@ export function SiteMaintenanceHubView({
   );
 
   useEffect(() => {
+    setActiveBoardModule(null);
     setAnalyticsData(null);
+    setAnalyticsError("");
+  }, [selectedSiteSlug]);
+
+  useEffect(() => {
+    if (activeMenu === "mission-control") {
+      return;
+    }
     void loadAnalytics(days);
     return () => {
       reqSeqRef.current += 1;
     };
-  }, [days, loadAnalytics, selectedSiteSlug]);
+  }, [activeMenu, days, loadAnalytics, selectedSiteSlug]);
+
+  useEffect(() => {
+    if (
+      activeMenu === "mission-control" &&
+      (visibleBoardModule === "analytics" ||
+        visibleBoardModule === "structure" ||
+        visibleBoardModule === "seo-geo") &&
+      !analyticsData &&
+      !analyticsLoading &&
+      !analyticsError
+    ) {
+      void loadAnalytics(days);
+    }
+  }, [
+    activeMenu,
+    analyticsData,
+    analyticsError,
+    analyticsLoading,
+    days,
+    loadAnalytics,
+    visibleBoardModule,
+  ]);
+
+  /** 在指挥塔中央主画布中原地切换指定专项板块或返回总览（不触发路由跳转，保留非管理员权限边界）。 */
+  const handleSelectBoardModule = useCallback(
+    (moduleKey: MaintenanceDrawerModule | null) => {
+      if (moduleKey === "self-operate" && !isAdmin) return;
+      setActiveBoardModule(moduleKey);
+    },
+    [isAdmin]
+  );
 
   /** 切换站点维护子菜单并回传外层路由壳层，同步左侧多级菜单高亮与地址栏。 */
   const handleSwitchMaintenanceMenu = useCallback(
     (nextKey: string) => {
-      const normalized = resolveMaintenanceSubTab(nextKey);
+      const normalized = resolveMaintenanceSubTab(nextKey, isAdmin);
       onSubTabChange?.(normalized);
     },
-    [onSubTabChange]
+    [isAdmin, onSubTabChange]
+  );
+
+  /** 接收指挥塔拉取回来的统一分析快照，避免同屏重复请求数据看板接口。 */
+  const handleAnalyticsSynced = useCallback(
+    (next: SiteAnalyticsDashboardResponse) => {
+      setAnalyticsData(next);
+      setAnalyticsLoading(false);
+      setAnalyticsError("");
+    },
+    []
   );
 
   /** 同步探针或策略变更后的最新数据看板响应并触发外层站点汇总刷新。 */
@@ -251,76 +335,17 @@ export function SiteMaintenanceHubView({
     onSiteChanged?.();
   }, [days, loadAnalytics, onSiteChanged]);
 
-  const publishedArticlesCount = site?.published_articles_count ?? 0;
-  const hasPendingCandidate = Boolean(site?.candidate_id || site?.forge_candidate);
+  /** 渲染指定的 7 大专项维护模块，统一服务于独立路由页与指挥塔右侧主画布原地切换。 */
+  const renderMaintenanceModule = (
+    moduleKey: MaintenanceDrawerModule,
+    embeddedInMissionControl: boolean
+  ): React.ReactNode => {
+    const switchTargetHandler = embeddedInMissionControl
+      ? (target: MaintenanceDrawerModule) => handleSelectBoardModule(target)
+      : handleSwitchMaintenanceMenu;
 
-  if (!selectedSiteSlug) {
-    return (
-      <Card className="panel-card">
-        <Empty description="请先选择已授权的企业站点" />
-      </Card>
-    );
-  }
-
-  return (
-    <div className="pillar-hub-view">
-      <div className="pillar-hub-header">
-        <div className="pillar-hub-copy">
-          <div className="pillar-hub-title-row">
-            <span className="pillar-step-badge">站点维护</span>
-            <h2>
-              <span className="sf-menu-page-icon" aria-hidden="true">
-                {menuMeta.icon}
-              </span>{" "}
-              {menuMeta.title}
-            </h2>
-            {site ? (
-              <Tag color="geekblue" style={{ marginInlineEnd: 0 }}>
-                {site.name}
-              </Tag>
-            ) : null}
-            {activeMenu === "studio" && hasPendingCandidate ? (
-              <Tag color="warning" style={{ marginInlineEnd: 0 }}>
-                有待发布改版草稿
-              </Tag>
-            ) : null}
-            {analyticsData ? (
-              <span
-                className={`sf-stage-pill is-${analyticsData.lifecycle.stage}`}
-              >
-                {analyticsData.lifecycle.label}
-              </span>
-            ) : null}
-          </div>
-          <p>{menuMeta.description}</p>
-        </div>
-
-        <Space size={8} wrap className="pillar-hub-meta">
-          {activeMenu === "studio" && isAdmin && site && !site.forge_candidate ? (
-            <BlockForgePanel key={site.slug} slug={site.slug} />
-          ) : null}
-          {analyticsData ? (
-            <Tag
-              color={
-                analyticsData.eightLayer.weightedScore >= 85
-                  ? "success"
-                  : analyticsData.eightLayer.weightedScore >= 65
-                    ? "warning"
-                    : "error"
-              }
-              style={{ marginInlineEnd: 0 }}
-            >
-              八层加权 {analyticsData.eightLayer.weightedScore} 分（
-              {analyticsData.eightLayer.grade} 级）
-            </Tag>
-          ) : null}
-          <Tag style={{ marginInlineEnd: 0 }}>
-            已发文章 {publishedArticlesCount} 篇
-          </Tag>
-        </Space>
-      </div>
-
-      {activeMenu === "analytics" ? (
+    if (moduleKey === "analytics") {
+      return (
         <SiteAnalyticsDashboardView
           key={`${selectedSiteSlug}-analytics`}
           selectedSiteSlug={selectedSiteSlug}
@@ -334,34 +359,14 @@ export function SiteMaintenanceHubView({
           onReload={() => loadAnalytics(days)}
           onDataUpdated={handleDataUpdated}
           onNavigate={onNavigate}
-          onSwitchMaintenanceTab={handleSwitchMaintenanceMenu}
+          onSwitchMaintenanceTab={switchTargetHandler}
         />
-      ) : null}
+      );
+    }
 
-      {activeMenu === "studio" ? (
-        site ? (
-          site.forge_candidate ? (
-            isAdmin ? (
-              <ForgeStudioView
-                key={selectedSiteSlug}
-                slug={selectedSiteSlug}
-                onChanged={handleMaintenanceMutated}
-              />
-            ) : (
-              <Card className="panel-card">
-                <Empty description="源码候选由管理员进行改版与验收" />
-              </Card>
-            )
-          ) : (
-            <DesignStudioView
-              key={selectedSiteSlug}
-              slug={selectedSiteSlug}
-              initialRoute={initialRoute}
-              onNavigate={onNavigate}
-              onSiteChanged={handleMaintenanceMutated}
-            />
-          )
-        ) : (
+    if (moduleKey === "studio") {
+      if (!site) {
+        return (
           <Card className="panel-card">
             <Empty
               image={Empty.PRESENTED_IMAGE_SIMPLE}
@@ -392,10 +397,34 @@ export function SiteMaintenanceHubView({
               </Space>
             </Empty>
           </Card>
-        )
-      ) : null}
+        );
+      }
+      if (site.forge_candidate) {
+        return isAdmin ? (
+          <ForgeStudioView
+            key={selectedSiteSlug}
+            slug={selectedSiteSlug}
+            onChanged={handleMaintenanceMutated}
+          />
+        ) : (
+          <Card className="panel-card">
+            <Empty description="源码候选由管理员进行改版与验收" />
+          </Card>
+        );
+      }
+      return (
+        <DesignStudioView
+          key={selectedSiteSlug}
+          slug={selectedSiteSlug}
+          initialRoute={initialRoute}
+          onNavigate={onNavigate}
+          onSiteChanged={handleMaintenanceMutated}
+        />
+      );
+    }
 
-      {activeMenu === "seo-geo" ? (
+    if (moduleKey === "seo-geo") {
+      return (
         <SeoGeoOptimizationHubView
           key={`${selectedSiteSlug}-seogeo`}
           selectedSiteSlug={selectedSiteSlug}
@@ -407,9 +436,11 @@ export function SiteMaintenanceHubView({
           onNavigate={onNavigate}
           onSiteChanged={handleMaintenanceMutated}
         />
-      ) : null}
+      );
+    }
 
-      {activeMenu === "structure" ? (
+    if (moduleKey === "structure") {
+      return (
         <SiteStructureOptimizationView
           key={`${selectedSiteSlug}-structure`}
           selectedSiteSlug={selectedSiteSlug}
@@ -420,11 +451,13 @@ export function SiteMaintenanceHubView({
           error={analyticsError}
           onReload={() => loadAnalytics(days)}
           onNavigate={onNavigate}
-          onSwitchMaintenanceTab={handleSwitchMaintenanceMenu}
+          onSwitchMaintenanceTab={switchTargetHandler}
         />
-      ) : null}
+      );
+    }
 
-      {activeMenu === "articles" ? (
+    if (moduleKey === "articles") {
+      return (
         <ArticlesStudioView
           key={`${selectedSiteSlug}-articles`}
           selectedSiteSlug={selectedSiteSlug}
@@ -435,9 +468,11 @@ export function SiteMaintenanceHubView({
           onNavigate={onNavigate}
           onSiteChanged={handleMaintenanceMutated}
         />
-      ) : null}
+      );
+    }
 
-      {activeMenu === "flywheel" ? (
+    if (moduleKey === "flywheel") {
+      return (
         <div className="sf-maint-stack">
           <MaintenanceFlywheelView
             key={`${selectedSiteSlug}-flywheel`}
@@ -453,7 +488,7 @@ export function SiteMaintenanceHubView({
             <div className="sf-an-card-head">
               <div>
                 <div className="sf-an-card-title">
-                  <CalendarOutlined style={{ color: "#4f46e5" }} />
+                  <CalendarOutlined style={{ color: "#2563eb" }} />
                   <span>四周期长效站点维护日历（日 / 周 / 月 / 季）</span>
                 </div>
                 <div className="sf-an-card-sub">
@@ -483,7 +518,124 @@ export function SiteMaintenanceHubView({
             </div>
           </Card>
         </div>
+      );
+    }
+
+    if (moduleKey === "self-operate" && isAdmin) {
+      return (
+        <SelfOperateProposalsView
+          key={`${selectedSiteSlug}-self-operate`}
+          selectedSiteSlug={selectedSiteSlug}
+          site={site}
+          session={session}
+          onNavigate={onNavigate}
+          onSiteChanged={handleMaintenanceMutated}
+        />
+      );
+    }
+
+    return null;
+  };
+
+  const publishedArticlesCount = site?.published_articles_count ?? 0;
+  const hasPendingCandidate = Boolean(site?.candidate_id || site?.forge_candidate);
+
+  if (!selectedSiteSlug) {
+    return (
+      <Card className="panel-card">
+        <Empty description="请先选择已授权的企业站点" />
+      </Card>
+    );
+  }
+
+  return (
+    <div className="pillar-hub-view" style={{ minInlineSize: 0 }}>
+      {activeMenu !== "mission-control" ? (
+        <div className="pillar-hub-header">
+          <div className="pillar-hub-copy">
+            <div className="pillar-hub-title-row">
+              <span className="pillar-step-badge">站点维护</span>
+              <h2>
+                <span className="sf-menu-page-icon" aria-hidden="true">
+                  {menuMeta.icon}
+                </span>{" "}
+                {menuMeta.title}
+              </h2>
+              {site ? (
+                <Tag color="geekblue" style={{ marginInlineEnd: 0 }}>
+                  {site.name}
+                </Tag>
+              ) : null}
+              {activeMenu === "studio" && hasPendingCandidate ? (
+                <Tag color="warning" style={{ marginInlineEnd: 0 }}>
+                  有待发布改版草稿
+                </Tag>
+              ) : null}
+              {analyticsData ? (
+                <span
+                  className={`sf-stage-pill is-${analyticsData.lifecycle.stage}`}
+                >
+                  {analyticsData.lifecycle.label}
+                </span>
+              ) : null}
+            </div>
+            <p>{menuMeta.description}</p>
+          </div>
+
+          <Space size={8} wrap className="pillar-hub-meta">
+            {activeMenu === "studio" &&
+            isAdmin &&
+            site &&
+            !site.forge_candidate ? (
+              <BlockForgePanel key={site.slug} slug={site.slug} />
+            ) : null}
+            {analyticsData ? (
+              <Tag
+                color={
+                  analyticsData.eightLayer.weightedScore >= 85
+                    ? "success"
+                    : analyticsData.eightLayer.weightedScore >= 65
+                      ? "warning"
+                      : "error"
+                }
+                style={{ marginInlineEnd: 0 }}
+              >
+                八层加权 {analyticsData.eightLayer.weightedScore} 分（
+                {analyticsData.eightLayer.grade} 级）
+              </Tag>
+            ) : null}
+            <Tag style={{ marginInlineEnd: 0 }}>
+              已发文章 {publishedArticlesCount} 篇
+            </Tag>
+          </Space>
+        </div>
       ) : null}
+
+      {activeMenu === "mission-control" ? (
+        <SiteMissionControlView
+          key={selectedSiteSlug}
+          selectedSiteSlug={selectedSiteSlug}
+          site={site}
+          session={session}
+          days={days}
+          onDaysChange={setDays}
+          activeModule={visibleBoardModule}
+          onSelectModule={handleSelectBoardModule}
+          renderWorkspacePanel={(modKey) => renderMaintenanceModule(modKey, true)}
+          panelToolbarExtra={
+            visibleBoardModule === "studio" &&
+            isAdmin &&
+            site &&
+            !site.forge_candidate ? (
+              <BlockForgePanel key={site.slug} slug={site.slug} />
+            ) : null
+          }
+          onAnalyticsSynced={handleAnalyticsSynced}
+          onSiteChanged={onSiteChanged}
+        />
+      ) : (
+        renderMaintenanceModule(activeMenu, false)
+      )}
     </div>
   );
 }

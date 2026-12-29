@@ -12,7 +12,24 @@ import {
 } from "@siteforge/contracts";
 import { INDUSTRY_PAGE_SLUGS } from "../industry-pages";
 
-const HOME_ONLY_HERO_VARIANTS = new Set(["bento-showcase", "industrial-spec"]);
+const HOME_ONLY_HERO_VARIANTS = new Set([
+  "bento-showcase",
+  "industrial-spec",
+  "industry-pathway",
+  "inline-rfq",
+  "asymmetric-proof",
+  "catalog-search",
+  "oem-dual-track",
+  "video-factory-tour",
+  "tabbed-category",
+  "lookbook-editorial",
+  "product-demo-split",
+  "carousel-fullbleed",
+  "carousel-thumbs",
+  "carousel-split-product",
+  "carousel-tradeshow-promo",
+  "split-video-carousel",
+]);
 const VALID_BLOCK_TONES = new Set<BlockTone>(["default", "tinted", "dark", "brand"]);
 
 const SLUG_TO_INDUSTRY_KIND = new Map<string, string>(

@@ -456,8 +456,8 @@ export function AccountsView({ session }: AccountsViewProps) {
             <Avatar
               size={34}
               style={{
-                background: item.role === "admin" ? "#eef2ff" : "#f1f5f9",
-                color: item.role === "admin" ? "#4f46e5" : "#334155",
+                background: item.role === "admin" ? "#eff6ff" : "#f1f5f9",
+                color: item.role === "admin" ? "#1d4ed8" : "#334155",
                 fontWeight: 700,
                 fontSize: 12,
                 opacity: item.is_active === false ? 0.55 : 1,

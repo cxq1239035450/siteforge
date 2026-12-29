@@ -14,8 +14,18 @@ const rollbackLabels = {
 };
 const inquiryLabels = { skipped: "询盘未测", verified: "测试询盘已核对", failed: "测试询盘失败" };
 
+interface OperationsPanelProps {
+  slug: string;
+  buttonLabel?: string;
+  onScheduleSaved?: () => void;
+}
+
 /** 管理员运维入口。未保存的时间表与最近一次真实测量分开展示。 */
-export function OperationsPanel({ slug }: { slug: string }) {
+export function OperationsPanel({
+  slug,
+  buttonLabel = "线上检查与定时任务",
+  onScheduleSaved,
+}: OperationsPanelProps) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<SiteOperations>();
@@ -26,6 +36,7 @@ export function OperationsPanel({ slug }: { slug: string }) {
   const live = result?.live;
   const budget = result?.budget;
   const config = result?.configured;
+  const selfOperate = result?.self_operate;
 
   /** 统一处理加载、保存、即时检查与邮件确认，实际失败详情保留在报告中。 */
   async function refresh(input?: OpsAction) {
@@ -37,14 +48,29 @@ export function OperationsPanel({ slug }: { slug: string }) {
         input ? { method: "POST", body: JSON.stringify(input) } : { cache: "no-store" });
       setResult(data);
       if (!input || input.action === "configure") form.setFieldsValue(data.schedule);
-      if (input?.action === "configure") setNotice("已保存本站周期和预算");
+      if (input?.action === "configure") {
+        setNotice("已保存本站周期和预算");
+        onScheduleSaved?.();
+      }
       if (input?.action === "confirm-mail" || input?.action === "live") setCode("");
     } catch (err) { setError(err instanceof Error ? err.message : "无法加载运维数据"); }
     finally { setBusy(false); }
   }
 
+  /** 提交定时任务与自运营周期配置，确保新开关字段完整回传。 */
+  function handleSaveSchedule(schedule: OpsSchedule) {
+    void refresh({
+      action: "configure",
+      schedule: {
+        ...schedule,
+        self_operate: Boolean(schedule.self_operate),
+        self_operate_interval_days: schedule.self_operate_interval_days ?? 7,
+      },
+    });
+  }
+
   return <>
-    <Button onClick={() => { setOpen(true); void refresh(); }}>线上检查与定时任务</Button>
+    <Button onClick={() => { setOpen(true); void refresh(); }}>{buttonLabel}</Button>
     <Drawer width={610} open={open} title={"线上运维 · " + slug} onClose={() => setOpen(false)}
       extra={<Button loading={busy} onClick={() => void refresh()}>刷新</Button>}>
       <Space direction="vertical" size="middle" style={{ width: "100%" }}>
@@ -99,9 +125,33 @@ export function OperationsPanel({ slug }: { slug: string }) {
             </Space> : <Typography.Text type="secondary">{!config.field ? "需要配置正式域名、PostgreSQL 和指标签名密钥" :
               result.schedule.field_vitals ? "当前版本尚无可用报告，请检查发布状态和数据库" : "未开启采集"}</Typography.Text>}
           </Card>
+          {selfOperate && (
+            <Card size="small" title="站点自运营周期">
+              <Space direction="vertical" size={6} style={{ width: "100%" }}>
+                <Space wrap size={6}>
+                  <Tag color={result.schedule.self_operate ? "green" : "default"}>
+                    {result.schedule.self_operate
+                      ? `自动周期已开启（每 ${result.schedule.self_operate_interval_days} 天）`
+                      : "自动周期未开启"}
+                  </Tag>
+                  <Tag color={selfOperate.pending_count > 0 ? "orange" : "default"}>
+                    待审提案 {selfOperate.pending_count} 条
+                  </Tag>
+                </Space>
+                <Typography.Text type="secondary">
+                  {selfOperate.last_cycle_at
+                    ? "上次自运营 " + new Date(selfOperate.last_cycle_at).toLocaleString("zh-CN", { hour12: false })
+                    : "尚无自运营周期记录"}
+                </Typography.Text>
+                {selfOperate.last_error && (
+                  <Alert type="warning" showIcon message={selfOperate.last_error} />
+                )}
+              </Space>
+            </Card>
+          )}
           <Card size="small" title="定时任务与预算">
             <Form form={form} layout="vertical" disabled={busy} initialValues={result.schedule}
-              onFinish={schedule => void refresh({ action: "configure", schedule })}>
+              onFinish={handleSaveSchedule}>
               <Space wrap>
                 <Form.Item name="maintenance" valuePropName="checked"><Checkbox>整站巡检</Checkbox></Form.Item>
                 <Form.Item name="live" valuePropName="checked"><Checkbox>线上检查</Checkbox></Form.Item>
@@ -109,9 +159,15 @@ export function OperationsPanel({ slug }: { slug: string }) {
                 <Form.Item name="field_vitals" valuePropName="checked">
                   <Checkbox disabled={!config.field && !result.schedule.field_vitals}>采集正式站访客体验指标</Checkbox>
                 </Form.Item>
+                <Form.Item name="self_operate" valuePropName="checked">
+                  <Checkbox>开启自运营周期</Checkbox>
+                </Form.Item>
               </Space>
               <Space wrap>
                 <Form.Item label="间隔（小时）" name="interval_hours" rules={[{ required: true }]}><InputNumber min={1} max={720} precision={0} /></Form.Item>
+                <Form.Item label="自运营间隔（天）" name="self_operate_interval_days" rules={[{ required: true }]}>
+                  <InputNumber min={1} max={90} precision={0} suffix="天" />
+                </Form.Item>
                 <Form.Item label="LCP 上限（ms）" name="max_lcp_ms" rules={[{ required: true }]}><InputNumber min={500} max={30000} precision={0} /></Form.Item>
                 <Form.Item label="INP 上限（ms）" name="max_inp_ms" rules={[{ required: true }]}><InputNumber min={50} max={5000} precision={0} /></Form.Item>
                 <Form.Item label="CLS 上限" name="max_cls" rules={[{ required: true }]}><InputNumber min={0} max={1} step={0.01} /></Form.Item>

@@ -68,6 +68,7 @@ import type { BuildControl } from "./build-journal";
 import { republishLiveContentRelease } from "./content-release";
 import { deployment, pinLiveVersion } from "./release-store";
 import { countSiteSeoFixableProposals } from "./seo-self-optimizer";
+import { countPendingOpsProposals } from "./site-self-operate";
 import { readSiteBuildRun, runSiteBuild } from "./site-build-orchestrator";
 import {
   SITE_SLUG_PATTERN,
@@ -619,6 +620,14 @@ export async function listAuthorizedSites(
         audit,
         articles,
       });
+      let pendingOpsProposalsCount: number | undefined;
+      if (session.role === "admin") {
+        try {
+          pendingOpsProposalsCount = await countPendingOpsProposals(slug);
+        } catch {
+          pendingOpsProposalsCount = 0;
+        }
+      }
       const standaloneReady = existsSync(join(paths.siteDir, "package.json"));
       const customizedCount = standaloneReady
         ? inspectCustomizedSiteFiles(paths.siteDir).length
@@ -656,6 +665,9 @@ export async function listAuthorizedSites(
         seo_blockers_count: forge ? 0 : seoBlockersCount,
         published_articles_count: publishedArticlesCount,
         seo_fixable_count: forge ? 0 : seoFixableCount,
+        ...(pendingOpsProposalsCount !== undefined
+          ? { pending_ops_proposals_count: pendingOpsProposalsCount }
+          : {}),
         ...(supplement
           ? { pending_facts: supplement.gaps.map((gap) => gap.label) }
           : {}),
@@ -700,6 +712,7 @@ export async function listAuthorizedSites(
         seo_blockers_count: 0,
         published_articles_count: 0,
         seo_fixable_count: 0,
+        ...(session.role === "admin" ? { pending_ops_proposals_count: 0 } : {}),
         degraded: true,
         degraded_reason: "站点工作区数据损坏或发布记录异常，请前往排查",
       });
@@ -737,6 +750,10 @@ export async function buildAdminDashboard(
     (sum, s) => sum + (s.seo_fixable_count ?? 0),
     0
   );
+  const pendingOpsProposalsTotal =
+    session.role === "admin"
+      ? sites.reduce((sum, s) => sum + (s.pending_ops_proposals_count ?? 0), 0)
+      : undefined;
   const unpublishedCandidatesTotal = healthySites.filter((s) =>
     Boolean(s.candidate_id || s.forge_candidate)
   ).length;
@@ -762,6 +779,9 @@ export async function buildAdminDashboard(
     seo_blockers_total: seoBlockersTotal,
     published_articles_total: publishedArticlesTotal,
     seo_fixable_total: seoFixableTotal,
+    ...(pendingOpsProposalsTotal !== undefined
+      ? { pending_ops_proposals_total: pendingOpsProposalsTotal }
+      : {}),
     unpublished_candidates_total: unpublishedCandidatesTotal,
     degraded_sites: degradedSites,
     sites,

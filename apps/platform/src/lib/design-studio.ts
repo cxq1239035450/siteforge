@@ -20,6 +20,7 @@ import {
   deriveCanonicalBlockKey,
   deriveCanonicalSlideKey,
   type BlockContentOverride,
+  type BlockLocalStyle,
   type BlockPresentation,
   type ChromeOverrides,
   type CompiledBlock,
@@ -27,10 +28,16 @@ import {
   type CompiledPage,
   type CompiledTenantSite,
   type CustomBlockPlacement,
+  type Density,
+  type DesignStudioAssemblyPreset,
+  type DesignStudioAssemblyPresetId,
   type DesignStudioBlockItem,
   type DesignStudioBlockSubitem,
+  type DesignStudioBlockVariantOption,
   type DesignStudioContrastReport,
+  type DesignStudioDeleteBlockRequest,
   type DesignStudioLibraryBlock,
+  type DesignStudioModularOperation,
   type DesignStudioPageSummary,
   type DesignStudioSaveRequest,
   type DesignStudioSlotMediaItem,
@@ -42,6 +49,8 @@ import {
   type MediaBindings,
   type MediaInventory,
   type MediaPlan,
+  type ModularBlockCopyOverride,
+  type PageType,
   type SessionProfile,
   type TemplateBlueprint,
 } from "@siteforge/contracts";
@@ -225,7 +234,238 @@ function hardContrastFindings(tokens: DesignTokens): Array<{ code: string; messa
   return issues;
 }
 
-/** 根据租户核验档案动态生成设计台「+ 添加区块」组件库清单，保证所有插入区块有据可依。 */
+const CUSTOM_INSERTABLE_BLOCK_TYPES = new Set([
+  "BentoGridBlock",
+  "SplitLayoutBlock",
+  "CaseStudiesBlock",
+  "ResourceDownloadsBlock",
+  "TestimonialsBlock",
+  "MediaStoryBlock",
+  "FeatureHighlightsBlock",
+  "ProcessTimelineBlock",
+  "FactoryProofGalleryBlock",
+]);
+
+/** 与 @siteforge/blocks BLOCK_VARIANT_CATALOG 对齐的中文版式变体名称映射。 */
+const BLOCK_VARIANT_LABELS: Readonly<Record<string, string>> = {
+  split: "左右分栏",
+  centered: "居中构图",
+  banner: "主色渐变通栏",
+  "editorial-fullbleed": "全幅画册深底",
+  "bento-showcase": "拼盘网格首屏",
+  "industrial-spec": "工业规格总览",
+  "industry-pathway": "行业场景分流首屏",
+  "inline-rfq": "首屏嵌入式快速询价",
+  "asymmetric-proof": "非对称主图与浮动背书",
+  "catalog-search": "SKU 与参数直搜型",
+  "oem-dual-track": "OEM/ODM 双轨分流型",
+  "video-factory-tour": "云探厂视频沉浸型",
+  "tabbed-category": "交互分类切屏型",
+  "lookbook-editorial": "B2B 品牌画册热点型",
+  "product-demo-split": "产品即演示交互型",
+  "carousel-fullbleed": "全屏多图轮播 Banner",
+  "carousel-thumbs": "缩略图导航轮播 Banner",
+  "carousel-split-product": "左文右产品轮播 Banner",
+  "carousel-tradeshow-promo": "外贸展会与新品双帧轮播",
+  "split-video-carousel": "视频与实拍混合轮播",
+  "spec-cards": "标准参数卡",
+  "lookbook-grid": "3:4 画册网格",
+  "asymmetric-feature": "首款主推不对称",
+  "compact-list": "紧凑工程目录行",
+  cards: "标准等宽卡",
+  "bento-grid": "错落 Bento 网格",
+  "numbered-editorial": "编号杂志横栏",
+  "editorial-tiles": "大图叠层砖块",
+  "compact-directory": "双栏紧凑索引",
+  mosaic: "标准画廊双栏",
+  "split-showcase": "左大右双拼贴",
+  "editorial-dossier": "杂志左栏档案",
+  grid: "等宽步骤卡",
+  "connected-rail": "顶线贯穿轨道",
+  "vertical-editorial": "左黏性右纵列",
+  "editorial-split": "编辑双栏案例",
+  "compact-strip": "紧凑案例横条",
+  table: "工程资料清单",
+  "card-grid": "下载卡片网格",
+  "quotes-grid": "多列评价网格",
+  "featured-quote": "大字领衔引语",
+  "split-left": "左文右图叙事",
+  "split-right": "左图右文叙事",
+  "cinema-band": "宽银幕叙事横幅",
+  "50-50": "50 / 50 等宽双栏",
+  "60-40": "60 / 40 左宽右窄",
+  "40-60": "40 / 60 左窄右宽",
+  "sticky-left": "左侧吸顶双栏",
+  asymmetric: "错落 Bento 网格",
+  "metrics-first": "指标领衔网格",
+  "magazine-grid": "杂志卡片网格",
+  "editorial-list": "编辑纵列清单",
+  "card-rows": "横向摘要行",
+};
+
+/** 三套 AI 智能拼接预设：高转化短节奏 / 采购参数优先 / B2B 旗舰标准。 */
+const DESIGN_STUDIO_ASSEMBLY_PRESETS: readonly DesignStudioAssemblyPreset[] = [
+  {
+    id: "high-conversion-short",
+    label: "高转化短节奏（5 屏）",
+    description:
+      "暗夜 Bento 首屏直出核心价值，紧接不对称主推产品、交付案例、买家问答与品牌色询盘，隐藏中段冗余模块。",
+    target_pace: "4-5 屏短节奏",
+    sections: [
+      "HeroMetricsBlock",
+      "ProductShowcaseGridBlock",
+      "CaseStudiesBlock",
+      "FactoryProofGalleryBlock",
+      "BuyerFaqAccordionBlock",
+      "RfqInquiryFormBlock",
+    ],
+    hidden_block_types: [
+      "BrandLogoWallBlock",
+      "FeatureHighlightsBlock",
+      "CategoryMatrixBlock",
+      "ComparisonMatrixBlock",
+      "ProcessTimelineBlock",
+      "TopicIndexBlock",
+    ],
+    block_variants: {
+      "home:HeroMetricsBlock": { variant: "bento-showcase", tone: "dark" },
+      "home:ProductShowcaseGridBlock": {
+        variant: "asymmetric-feature",
+        tone: "default",
+        columns: "2",
+        mediaRatio: "4:3",
+      },
+      "home:FactoryProofGalleryBlock": { variant: "split-showcase", tone: "tinted" },
+      "home:RfqInquiryFormBlock": { tone: "brand" },
+    },
+    design_tokens_patch: {
+      heroVariant: "bento-showcase",
+      density: "airy",
+      sectionRhythm: "high-contrast-bands",
+    },
+  },
+  {
+    id: "spec-first",
+    label: "采购参数优先（6 屏）",
+    description:
+      "强化工业规格总览首屏、认证背书、紧凑目录行、横向参数对比表与贯穿工艺轨道，便于采购工程师快速选型。",
+    target_pace: "6 屏参数选型",
+    sections: [
+      "HeroMetricsBlock",
+      "BrandLogoWallBlock",
+      "ProductShowcaseGridBlock",
+      "ComparisonMatrixBlock",
+      "ProcessTimelineBlock",
+      "BuyerFaqAccordionBlock",
+      "RfqInquiryFormBlock",
+    ],
+    hidden_block_types: [
+      "FeatureHighlightsBlock",
+      "CategoryMatrixBlock",
+      "FactoryProofGalleryBlock",
+      "TopicIndexBlock",
+    ],
+    block_variants: {
+      "home:HeroMetricsBlock": { variant: "industrial-spec", tone: "default" },
+      "home:BrandLogoWallBlock": { tone: "tinted" },
+      "home:ProductShowcaseGridBlock": { variant: "compact-list", tone: "default" },
+      "home:ComparisonMatrixBlock": { tone: "tinted" },
+      "home:ProcessTimelineBlock": { variant: "connected-rail", tone: "default" },
+      "home:BuyerFaqAccordionBlock": { tone: "tinted" },
+      "home:RfqInquiryFormBlock": { tone: "brand" },
+    },
+    design_tokens_patch: {
+      heroVariant: "industrial-spec",
+      density: "compact",
+      sectionRhythm: "alternating-tint",
+    },
+  },
+  {
+    id: "b2b-flagship",
+    label: "B2B 旗舰标准（8 屏）",
+    description:
+      "完整呈现首屏定位、认证墙、核心优势、分类矩阵、产品目录、工厂实景、交付流程、买家问答与询盘。",
+    target_pace: "7-8 屏旗舰标准",
+    sections: [
+      "HeroMetricsBlock",
+      "BrandLogoWallBlock",
+      "FeatureHighlightsBlock",
+      "CategoryMatrixBlock",
+      "ProductShowcaseGridBlock",
+      "ComparisonMatrixBlock",
+      "FactoryProofGalleryBlock",
+      "ProcessTimelineBlock",
+      "BuyerFaqAccordionBlock",
+      "RfqInquiryFormBlock",
+    ],
+    hidden_block_types: [],
+    block_variants: {
+      "home:HeroMetricsBlock": { variant: "split", tone: "default" },
+      "home:BrandLogoWallBlock": { tone: "tinted" },
+      "home:FeatureHighlightsBlock": { variant: "bento-grid", tone: "default", columns: "3" },
+      "home:CategoryMatrixBlock": { variant: "cards", tone: "tinted", columns: "3" },
+      "home:ProductShowcaseGridBlock": {
+        variant: "spec-cards",
+        tone: "default",
+        columns: "3",
+        mediaRatio: "4:3",
+      },
+      "home:FactoryProofGalleryBlock": { variant: "split-showcase", tone: "tinted" },
+      "home:ProcessTimelineBlock": { variant: "grid", tone: "default", columns: "4" },
+      "home:BuyerFaqAccordionBlock": { tone: "tinted" },
+      "home:RfqInquiryFormBlock": { tone: "brand" },
+    },
+    design_tokens_patch: {
+      heroVariant: "split",
+      density: "balanced",
+      sectionRhythm: "alternating-tint",
+    },
+  },
+];
+
+/** 按 BLOCK_VARIANT_CATALOG 白名单生成某区块类型的版式变体选项列表。 */
+function resolveBlockVariantOptions(blockType: string): DesignStudioBlockVariantOption[] {
+  const allowed = BLOCK_VARIANT_CATALOG[blockType] ?? [];
+  return allowed.map((id) => ({
+    id,
+    label: BLOCK_VARIANT_LABELS[id] ?? id,
+  }));
+}
+
+/** 将设计台留白密度枚举映射为单区块受控样式 paddingScale。 */
+function densityToPaddingScale(density: Density): NonNullable<BlockLocalStyle["paddingScale"]> {
+  if (density === "compact") return "compact";
+  if (density === "airy") return "spacious";
+  return "normal";
+}
+
+/** 将单区块受控样式 paddingScale 反向映射为设计台留白密度枚举。 */
+function paddingScaleToDensity(
+  scale?: BlockLocalStyle["paddingScale"]
+): Density | undefined {
+  if (scale === "compact") return "compact";
+  if (scale === "spacious") return "airy";
+  if (scale === "normal") return "balanced";
+  return undefined;
+}
+
+/** 按标识查找对应的 AI 智能拼接预设配置。 */
+function resolveAssemblyPreset(
+  presetId: DesignStudioAssemblyPresetId
+): DesignStudioAssemblyPreset {
+  const preset = DESIGN_STUDIO_ASSEMBLY_PRESETS.find((item) => item.id === presetId);
+  if (!preset) {
+    throw new AdminHttpError(400, `未知的 AI 智能拼接预设：${presetId}`);
+  }
+  return preset;
+}
+
+/** 返回可视化设计台可用的三套 AI 智能拼接预设清单。 */
+export function listDesignStudioAssemblyPresets(): DesignStudioAssemblyPreset[] {
+  return DESIGN_STUDIO_ASSEMBLY_PRESETS.map((preset) => structuredClone(preset));
+}
+
+/** 根据租户核验档案动态生成设计台模块积木库清单，补充分类、线框标识、合法变体与默认视觉表现。 */
 function buildAvailableLibraryBlocks(dossier: EnterpriseDossier): DesignStudioLibraryBlock[] {
   const hasCases = (dossier.caseStudies?.length ?? 0) > 0;
   const hasResources = (dossier.resources?.length ?? 0) > 0;
@@ -233,81 +473,336 @@ function buildAvailableLibraryBlocks(dossier: EnterpriseDossier): DesignStudioLi
   const hasStories = (dossier.stories?.length ?? 0) > 0;
   const hasHighlights = (dossier.highlights?.length ?? 0) > 0;
   const hasProcess = (dossier.processSteps?.length ?? 0) > 0;
+  const hasCategories = dossier.categories.length > 0;
+  const hasProducts = dossier.products.length > 0;
+  const hasTrustLogos =
+    (dossier.partnerBrands?.length ?? 0) > 0 ||
+    dossier.trustSignals.certifications.length > 0 ||
+    dossier.trustSignals.clientRegions.length > 0;
+  const hasApplications = dossier.products.some((product) => product.applications.length > 0);
+  const hasFaqs = dossier.products.some((product) => product.faqs.length > 0);
   const hasBentoData =
-    dossier.categories.length > 0 ||
+    hasCategories ||
     dossier.trustSignals.factoryMetrics.length > 0 ||
     hasHighlights;
 
   return [
     {
-      block_type: "BentoGridBlock",
-      label: "非对称 Bento 亮点网格",
-      category: "layout",
-      description: "自动聚合核验分类、核心指标与工厂亮点组成错落 Bento 网格，不虚构任何数据。",
-      available: hasBentoData,
-      ...(hasBentoData ? {} : { reason: "请先补充产品分类、工厂指标或核心优势" }),
-    },
-    {
-      block_type: "SplitLayoutBlock",
-      label: "双栏槽位分栏容器",
-      category: "layout",
-      description: "将两个现有业务区块并排组合为 50/50、60/40 或左吸顶双栏，打破单列垂直堆叠。",
+      block_type: "HeroMetricsBlock",
+      label: "首屏价值主张 (Hero)",
+      category: "首屏与引导",
+      wireframe_kind: "hero-split",
+      description: "品牌核心定位、行动按钮、轮播主图与关键产能指标位。",
       available: true,
+      required: true,
+      can_insert_custom: false,
+      variants: resolveBlockVariantOptions("HeroMetricsBlock"),
+      default_presentation: {
+        variant: "split",
+        tone: "default",
+        density: "balanced",
+        columns: "2",
+        mediaRatio: "4:3",
+      },
     },
     {
-      block_type: "CaseStudiesBlock",
-      label: "工程交付案例展示",
-      category: "content",
-      description: "展示客户工况、交付成效与核验指标，支持关联产品型号直达。",
-      available: hasCases,
-      ...(hasCases ? {} : { reason: "请在企业档案补充 caseStudies 核验案例" }),
-    },
-    {
-      block_type: "ResourceDownloadsBlock",
-      label: "技术型录与资料下载中心",
-      category: "conversion",
-      description: "集中呈现 PDF 型录、规格书、CAD 图纸与认证证书下载入口。",
-      available: hasResources,
-      ...(hasResources ? {} : { reason: "请在企业档案补充 resources 技术文档" }),
-    },
-    {
-      block_type: "TestimonialsBlock",
-      label: "核验采购方评价",
-      category: "conversion",
-      description: "展示来自真实合作采购与工程负责人的实名背书评价。",
-      available: hasTestimonials,
-      ...(hasTestimonials ? {} : { reason: "请在企业档案补充 testimonials 客户评价" }),
-    },
-    {
-      block_type: "MediaStoryBlock",
-      label: "产线与制造叙事区",
-      category: "content",
-      description: "图文叙事与核验要点列表结合，立体呈现制造实力与品牌故事。",
-      available: hasStories,
-      ...(hasStories ? {} : { reason: "请在企业档案补充 stories 图文故事" }),
+      block_type: "BrandLogoWallBlock",
+      label: "品牌与认证背书墙",
+      category: "信任与背书",
+      wireframe_kind: "brand-logos",
+      description: "集中展示核验国际认证徽章、服务区域与合作客户背书。",
+      available: hasTrustLogos,
+      ...(hasTrustLogos ? {} : { reason: "请在企业档案补充认证资质、服务区域或合作品牌" }),
+      can_insert_custom: false,
+      variants: resolveBlockVariantOptions("BrandLogoWallBlock"),
+      default_presentation: {
+        tone: "tinted",
+        density: "compact",
+        columns: "4",
+        mediaRatio: "16:9",
+      },
     },
     {
       block_type: "FeatureHighlightsBlock",
-      label: "核心优势（可多实例）",
-      category: "content",
+      label: "核心制造优势",
+      category: "信任与背书",
+      wireframe_kind: "feature-highlights",
       description: "复用核验制造优势卡片，可配合不同色调与 Bento/编号杂志变体穿插页面。",
       available: hasHighlights,
       ...(hasHighlights ? {} : { reason: "请在企业档案补充 highlights 优势条" }),
-    },
-    {
-      block_type: "ProcessTimelineBlock",
-      label: "制造与交付流程",
-      category: "content",
-      description: "展示标准打样、量产与质检交付步骤。",
-      available: hasProcess,
-      ...(hasProcess ? {} : { reason: "请在企业档案补充 processSteps 工艺步骤" }),
+      can_insert_custom: true,
+      variants: resolveBlockVariantOptions("FeatureHighlightsBlock"),
+      default_presentation: {
+        variant: "cards",
+        tone: "default",
+        density: "balanced",
+        columns: "3",
+        mediaRatio: "4:3",
+      },
     },
     {
       block_type: "FactoryProofGalleryBlock",
       label: "工厂与资质实景",
-      category: "content",
+      category: "信任与背书",
+      wireframe_kind: "factory-proof",
       description: "呈现制造方法论、国际认证与工厂实拍图库。",
       available: true,
+      can_insert_custom: true,
+      variants: resolveBlockVariantOptions("FactoryProofGalleryBlock"),
+      default_presentation: {
+        variant: "mosaic",
+        tone: "tinted",
+        density: "balanced",
+        columns: "2",
+        mediaRatio: "16:9",
+      },
+    },
+    {
+      block_type: "ProcessTimelineBlock",
+      label: "生产与品控流程",
+      category: "信任与背书",
+      wireframe_kind: "process-timeline",
+      description: "展示标准打样、量产与质检交付步骤。",
+      available: hasProcess,
+      ...(hasProcess ? {} : { reason: "请在企业档案补充 processSteps 工艺步骤" }),
+      can_insert_custom: true,
+      variants: resolveBlockVariantOptions("ProcessTimelineBlock"),
+      default_presentation: {
+        variant: "grid",
+        tone: "default",
+        density: "balanced",
+        columns: "4",
+        mediaRatio: "4:3",
+      },
+    },
+    {
+      block_type: "CaseStudiesBlock",
+      label: "工程交付案例展示",
+      category: "信任与背书",
+      wireframe_kind: "case-studies",
+      description: "展示客户工况、交付成效与核验指标，支持关联产品型号直达。",
+      available: hasCases,
+      ...(hasCases ? {} : { reason: "请在企业档案补充 caseStudies 核验案例" }),
+      can_insert_custom: true,
+      variants: resolveBlockVariantOptions("CaseStudiesBlock"),
+      default_presentation: {
+        variant: "cards",
+        tone: "tinted",
+        density: "balanced",
+        columns: "2",
+        mediaRatio: "16:9",
+      },
+    },
+    {
+      block_type: "TestimonialsBlock",
+      label: "核验采购方评价",
+      category: "信任与背书",
+      wireframe_kind: "testimonials",
+      description: "展示来自真实合作采购与工程负责人的实名背书评价。",
+      available: hasTestimonials,
+      ...(hasTestimonials ? {} : { reason: "请在企业档案补充 testimonials 客户评价" }),
+      can_insert_custom: true,
+      variants: resolveBlockVariantOptions("TestimonialsBlock"),
+      default_presentation: {
+        variant: "quotes-grid",
+        tone: "default",
+        density: "balanced",
+        columns: "3",
+        mediaRatio: "16:9",
+      },
+    },
+    {
+      block_type: "CategoryMatrixBlock",
+      label: "产品分类导航矩阵",
+      category: "产品与转化",
+      wireframe_kind: "category-matrix",
+      description: "按产品大类引导买家快速进入细分目录与技术选型页。",
+      available: hasCategories,
+      ...(hasCategories ? {} : { reason: "请在企业档案补充产品分类 categories" }),
+      can_insert_custom: false,
+      variants: resolveBlockVariantOptions("CategoryMatrixBlock"),
+      default_presentation: {
+        variant: "cards",
+        tone: "tinted",
+        density: "balanced",
+        columns: "3",
+        mediaRatio: "4:3",
+      },
+    },
+    {
+      block_type: "ProductShowcaseGridBlock",
+      label: "核心产品矩阵",
+      category: "产品与转化",
+      wireframe_kind: "product-grid",
+      description: "自动绑定已核验 SKU、实拍图、产品摘要与关键技术参数。",
+      available: hasProducts,
+      ...(hasProducts ? {} : { reason: "请在企业档案补充核验产品列表" }),
+      can_insert_custom: false,
+      variants: resolveBlockVariantOptions("ProductShowcaseGridBlock"),
+      default_presentation: {
+        variant: "spec-cards",
+        tone: "default",
+        density: "balanced",
+        columns: "3",
+        mediaRatio: "4:3",
+      },
+    },
+    {
+      block_type: "ComparisonMatrixBlock",
+      label: "型号参数对比表",
+      category: "产品与转化",
+      wireframe_kind: "comparison-matrix",
+      description: "便于采购工程师与 AI 搜索直接提取对比的结构化规格矩阵。",
+      available: hasProducts,
+      ...(hasProducts ? {} : { reason: "请在企业档案补充核验产品规格" }),
+      can_insert_custom: false,
+      variants: resolveBlockVariantOptions("ComparisonMatrixBlock"),
+      default_presentation: {
+        tone: "tinted",
+        density: "balanced",
+        columns: "3",
+        mediaRatio: "16:9",
+      },
+    },
+    {
+      block_type: "ProductSpecTableBlock",
+      label: "单品规格参数表",
+      category: "产品与转化",
+      wireframe_kind: "spec-table",
+      description: "展示带原件溯源标注的完整工程规格参数与应用场景。",
+      available: hasProducts,
+      ...(hasProducts ? {} : { reason: "请在企业档案补充核验产品规格" }),
+      required: true,
+      can_insert_custom: false,
+      variants: resolveBlockVariantOptions("ProductSpecTableBlock"),
+      default_presentation: {
+        tone: "default",
+        density: "balanced",
+        columns: "2",
+        mediaRatio: "4:3",
+      },
+    },
+    {
+      block_type: "ResourceDownloadsBlock",
+      label: "技术型录与资料下载中心",
+      category: "产品与转化",
+      wireframe_kind: "resource-downloads",
+      description: "集中呈现 PDF 型录、规格书、CAD 图纸与认证证书下载入口。",
+      available: hasResources,
+      ...(hasResources ? {} : { reason: "请在企业档案补充 resources 技术文档" }),
+      can_insert_custom: true,
+      variants: resolveBlockVariantOptions("ResourceDownloadsBlock"),
+      default_presentation: {
+        variant: "table",
+        tone: "tinted",
+        density: "compact",
+        columns: "2",
+        mediaRatio: "16:9",
+      },
+    },
+    {
+      block_type: "RfqInquiryFormBlock",
+      label: "工程询盘表单 (RFQ)",
+      category: "产品与转化",
+      wireframe_kind: "rfq-form",
+      description: "绑定核验联络方式与防垃圾蜜罐校验的 B2B 询价转化入口。",
+      available: true,
+      required: true,
+      can_insert_custom: false,
+      variants: resolveBlockVariantOptions("RfqInquiryFormBlock"),
+      default_presentation: {
+        tone: "brand",
+        density: "balanced",
+        columns: "2",
+        mediaRatio: "16:9",
+      },
+    },
+    {
+      block_type: "MediaStoryBlock",
+      label: "产线与制造叙事区",
+      category: "内容与 GEO",
+      wireframe_kind: "media-story",
+      description: "图文叙事与核验要点列表结合，立体呈现制造实力与品牌故事。",
+      available: hasStories,
+      ...(hasStories ? {} : { reason: "请在企业档案补充 stories 图文故事" }),
+      can_insert_custom: true,
+      variants: resolveBlockVariantOptions("MediaStoryBlock"),
+      default_presentation: {
+        variant: "split-left",
+        tone: "default",
+        density: "balanced",
+        columns: "2",
+        mediaRatio: "16:9",
+      },
+    },
+    {
+      block_type: "TopicIndexBlock",
+      label: "行业应用专题索引",
+      category: "内容与 GEO",
+      wireframe_kind: "topic-index",
+      description: "按行业工况或材质维度归集在册产品并串联详情内链。",
+      available: hasApplications,
+      ...(hasApplications ? {} : { reason: "请在企业档案产品中补充 applications 应用场景" }),
+      can_insert_custom: false,
+      variants: resolveBlockVariantOptions("TopicIndexBlock"),
+      default_presentation: {
+        tone: "tinted",
+        density: "balanced",
+        columns: "3",
+        mediaRatio: "16:9",
+      },
+    },
+    {
+      block_type: "BuyerFaqAccordionBlock",
+      label: "买家高频问答 (FAQ)",
+      category: "内容与 GEO",
+      wireframe_kind: "faq-accordion",
+      description: "直接回答起订量、打样周期、认证与交期，兼顾 GEO/AEO 问答提取。",
+      available: hasFaqs,
+      ...(hasFaqs ? {} : { reason: "请在企业档案产品中补充核验问答 faqs" }),
+      can_insert_custom: false,
+      variants: resolveBlockVariantOptions("BuyerFaqAccordionBlock"),
+      default_presentation: {
+        tone: "default",
+        density: "balanced",
+        columns: "2",
+        mediaRatio: "16:9",
+      },
+    },
+    {
+      block_type: "BentoGridBlock",
+      label: "非对称 Bento 亮点网格",
+      category: "布局容器",
+      wireframe_kind: "bento-grid",
+      description: "自动聚合核验分类、核心指标与工厂亮点组成错落 Bento 网格，不虚构任何数据。",
+      available: hasBentoData,
+      ...(hasBentoData ? {} : { reason: "请先补充产品分类、工厂指标或核心优势" }),
+      can_insert_custom: true,
+      variants: resolveBlockVariantOptions("BentoGridBlock"),
+      default_presentation: {
+        variant: "asymmetric",
+        tone: "tinted",
+        density: "balanced",
+        columns: "3",
+        mediaRatio: "4:3",
+      },
+    },
+    {
+      block_type: "SplitLayoutBlock",
+      label: "双栏槽位分栏容器",
+      category: "布局容器",
+      wireframe_kind: "split-layout",
+      description: "将两个现有业务区块并排组合为 50/50、60/40 或左吸顶双栏，打破单列垂直堆叠。",
+      available: true,
+      can_insert_custom: true,
+      variants: resolveBlockVariantOptions("SplitLayoutBlock"),
+      default_presentation: {
+        variant: "50-50",
+        tone: "default",
+        density: "balanced",
+        columns: "2",
+        mediaRatio: "16:9",
+      },
     },
   ];
 }
@@ -511,16 +1006,27 @@ function buildPageOutlineBlocks(
         hiddenSet.has(block.blockType) ||
         hiddenSet.has(`${page.pageType}:${block.blockType}`));
 
+    const matchedCustom = (blueprint.customBlocks ?? []).find(
+      (placement) =>
+        placement.pageType === page.pageType &&
+        (placement.id === block.blockId ||
+          `${page.pageType}-${page.locale}-${placement.id}` === block.blockId ||
+          `${page.pageType}-${placement.id}` === canonicalKey)
+    );
+    const derivedDensity = paddingScaleToDensity(block.localStyle?.paddingScale);
+
     items.push({
       block_id: block.blockId,
       canonical_key: canonicalKey,
       block_type: block.blockType,
       heading: extractBlockHeading(block),
       presentation: block.presentation ?? {},
+      ...(derivedDensity ? { density: derivedDensity } : {}),
       ...(block.localStyle ? { local_style: block.localStyle } : {}),
       hidden,
       locked: REQUIRED_BLOCK_TYPES.has(block.blockType),
       allowed_variants: [...(BLOCK_VARIANT_CATALOG[block.blockType] ?? [])],
+      ...(matchedCustom ? { custom_block_id: matchedCustom.id } : {}),
       ...(parentBlockId ? { parent_block_id: parentBlockId } : {}),
       ...(slotName ? { slot_name: slotName } : {}),
       depth,
@@ -548,12 +1054,14 @@ function buildPageOutlineBlocks(
   return items;
 }
 
-/** 汇总所有页面递归区块的精确 ID、去语种 canonical_key 及槽位限定键到区块类型的映射表。 */
+/** 汇总所有页面递归区块的精确 ID、去语种 canonical_key、页面作用域类型键及槽位限定键到区块类型的映射表。 */
 function collectKnownBlockTypesByKey(pages: CompiledPage[]): Map<string, string> {
   const map = new Map<string, string>();
   for (const page of pages) {
     for (const b of flattenPageBlocks(page.blocks)) {
       map.set(b.blockId, b.blockType);
+      map.set(b.blockType, b.blockType);
+      map.set(`${page.pageType}:${b.blockType}`, b.blockType);
       const canonical = b.canonicalKey?.trim() || deriveCanonicalBlockKey(b.blockId, page.locale);
       if (canonical) map.set(canonical, b.blockType);
     }
@@ -833,6 +1341,7 @@ export async function readDesignStudioState(
     candidateRunId,
   });
 
+  const libraryBlocks = buildAvailableLibraryBlocks(dossier);
   return {
     slug,
     revision: digest(effectiveBlueprint),
@@ -853,7 +1362,9 @@ export async function readDesignStudioState(
     chrome_overrides: effectiveBlueprint.chromeOverrides ?? {},
     hidden_blocks: effectiveBlueprint.hiddenBlocks ?? [],
     custom_blocks: effectiveBlueprint.customBlocks ?? [],
-    available_library_blocks: buildAvailableLibraryBlocks(dossier),
+    available_library_blocks: libraryBlocks,
+    library_blocks: libraryBlocks,
+    assembly_presets: listDesignStudioAssemblyPresets(),
     page_layouts: effectiveBlueprint.pageLayouts.map((l) => ({
       pageType: l.pageType,
       sections: [...l.sections],
@@ -979,6 +1490,772 @@ function validateChromeOverrides(raw: ChromeOverrides): ChromeOverrides | undefi
   return Object.keys(next).length > 0 ? next : undefined;
 }
 
+/** 将区块类型名转换为符合 placement_id 规范的短标识前缀。 */
+function slugifyBlockType(blockType: string): string {
+  return blockType
+    .replace(/Block$/, "")
+    .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/^-+|-+$/g, "") || "block";
+}
+
+/** 为指定页面生成唯一且合法的自定义模块 placementId。 */
+function allocateCustomPlacementId(
+  blueprint: TemplateBlueprint,
+  pageType: PageType,
+  blockType: string,
+  preferredId?: string
+): string {
+  const existingIds = new Set(
+    (blueprint.customBlocks ?? [])
+      .filter((item) => item.pageType === pageType)
+      .map((item) => item.id)
+  );
+  if (preferredId) {
+    if (existingIds.has(preferredId)) {
+      throw new AdminHttpError(409, `自定义模块标识 "${preferredId}" 已存在`);
+    }
+    return preferredId;
+  }
+  const base = `mod-${slugifyBlockType(blockType)}`;
+  for (let index = 1; index <= 99; index += 1) {
+    const candidate = `${base}-${index}`;
+    if (!existingIds.has(candidate)) return candidate;
+  }
+  throw new AdminHttpError(400, "单页自定义模块数量已达上限");
+}
+
+/** 在指定页面上查找区块实例对应的自定义放置定义（非自定义核心区块返回 undefined）。 */
+function findCustomPlacementForBlock(
+  blueprint: TemplateBlueprint,
+  pageType: PageType,
+  locale: string,
+  block: CompiledBlock
+): CustomBlockPlacement | undefined {
+  const canonicalKey =
+    block.canonicalKey?.trim() || deriveCanonicalBlockKey(block.blockId, locale);
+  return (blueprint.customBlocks ?? []).find(
+    (placement) =>
+      placement.pageType === pageType &&
+      (placement.id === block.blockId ||
+        `${pageType}-${locale}-${placement.id}` === block.blockId ||
+        `${pageType}-${placement.id}` === canonicalKey)
+  );
+}
+
+/** 按 blockId、canonicalKey、自定义 placementId 或区块类型在页面大纲中定位目标区块。 */
+function findOutlineBlockByQuery(
+  page: CompiledPage,
+  blueprint: TemplateBlueprint,
+  query: string
+): CompiledBlock | undefined {
+  const trimmed = query.trim();
+  const scopedPrefix = `${page.pageType}:`;
+  const strippedType = trimmed.startsWith(scopedPrefix)
+    ? trimmed.slice(scopedPrefix.length)
+    : undefined;
+  return page.blocks.find((block) => {
+    const canonical =
+      block.canonicalKey?.trim() || deriveCanonicalBlockKey(block.blockId, page.locale);
+    const placement = findCustomPlacementForBlock(blueprint, page.pageType, page.locale, block);
+    return (
+      block.blockId === trimmed ||
+      canonical === trimmed ||
+      placement?.id === trimmed ||
+      `${page.pageType}-${placement?.id ?? ""}` === trimmed ||
+      (strippedType !== undefined && block.blockType === strippedType) ||
+      block.blockType === trimmed
+    );
+  });
+}
+
+/** 校验并归一化单区块表现参数，确保 variant 严格命中 BLOCK_VARIANT_CATALOG 白名单。 */
+function sanitizeBlockPresentationForType(
+  blockType: string,
+  raw?: BlockPresentation
+): BlockPresentation | undefined {
+  if (!raw) return undefined;
+  const parsed = BlockPresentationSchema.safeParse(raw);
+  if (!parsed.success) {
+    throw new AdminHttpError(400, `区块 ${blockType} 样式参数无效`);
+  }
+  if (parsed.data.variant) {
+    const allowed = BLOCK_VARIANT_CATALOG[blockType];
+    if (!allowed?.includes(parsed.data.variant)) {
+      throw new AdminHttpError(400, `区块 ${blockType} 不支持变体 "${parsed.data.variant}"`);
+    }
+  }
+  const next: BlockPresentation = {
+    ...(parsed.data.variant ? { variant: parsed.data.variant } : {}),
+    ...(parsed.data.tone && parsed.data.tone !== "default" ? { tone: parsed.data.tone } : {}),
+    ...(parsed.data.columns ? { columns: parsed.data.columns } : {}),
+    ...(parsed.data.mediaRatio && parsed.data.mediaRatio !== "auto"
+      ? { mediaRatio: parsed.data.mediaRatio }
+      : {}),
+  };
+  return Object.keys(next).length > 0 ? next : undefined;
+}
+
+/** 将受控文案覆写与留白密度合并写入蓝图 blockOverrides（不修改 dossier.json 核验事实）。 */
+function mergeModularOverrideEntry(
+  blueprint: TemplateBlueprint,
+  writeKey: string,
+  options: {
+    density?: Density;
+    copyOverride?: ModularBlockCopyOverride;
+  }
+): void {
+  const { density, copyOverride } = options;
+  if (!density && !copyOverride) return;
+  const overrides = (blueprint.blockOverrides ??= {});
+  const existing: BlockContentOverride = overrides[writeKey]
+    ? structuredClone(overrides[writeKey])
+    : {};
+  const merged: BlockContentOverride = {
+    ...existing,
+    ...(copyOverride ?? {}),
+    ...(density
+      ? {
+          localStyle: {
+            ...(existing.localStyle ?? {}),
+            paddingScale: densityToPaddingScale(density),
+          },
+        }
+      : {}),
+  };
+  const parsed = BlockContentOverrideSchema.safeParse(merged);
+  if (!parsed.success) {
+    throw new AdminHttpError(
+      400,
+      parsed.error.issues[0]?.message ?? `区块 ${writeKey} 内容或密度覆写无效`
+    );
+  }
+  overrides[writeKey] = parsed.data;
+}
+
+/** 计算给定页面在当前蓝图下的默认语种完整大纲页（包含隐藏区块以维持索引一致性）。 */
+function compileOutlinePageForType(
+  engine: SiteGeneratorEngine,
+  dossier: EnterpriseDossier,
+  blueprint: TemplateBlueprint,
+  pageType: PageType
+): CompiledPage {
+  const compiled = engine.compileSiteManifest(dossier, {
+    ...blueprint,
+    hiddenBlocks: [],
+  });
+  const page =
+    compiled.pages.find((p) => p.pageType === pageType && p.locale === dossier.defaultLocale) ??
+    compiled.pages.find((p) => p.pageType === pageType);
+  if (!page) {
+    throw new AdminHttpError(404, `当前站点不存在页面类型：${pageType}`);
+  }
+  return page;
+}
+
+/** 为自定义模块计算跨语种稳定的 insertAfter 锚点（优先使用页面唯一区块类型）。 */
+function resolveInsertAfterAnchor(
+  blocks: readonly CompiledBlock[],
+  prevIndex: number
+): string | undefined {
+  if (prevIndex < 0 || prevIndex >= blocks.length) return undefined;
+  const prev = blocks[prevIndex];
+  const sameTypeCount = blocks.filter((b) => b.blockType === prev.blockType).length;
+  return sameTypeCount === 1 ? prev.blockType : prev.blockId;
+}
+
+/** 将选定的 AI 智能拼接预设结构化应用到目标页面蓝图（保持必选区块与原 pageLayouts 完整）。 */
+function applyAssemblyPresetToBlueprint(
+  nextBlueprint: TemplateBlueprint,
+  currentBlueprint: TemplateBlueprint,
+  dossier: EnterpriseDossier,
+  presetId: DesignStudioAssemblyPresetId,
+  pageType: PageType
+): { touchedDesign: boolean; touchedStructure: boolean } {
+  if (!isLayoutEditable(currentBlueprint)) {
+    throw new AdminHttpError(409, "参考站蓝图受授权约束，禁止套用结构拼接预设");
+  }
+  const preset = resolveAssemblyPreset(presetId);
+  const engine = new SiteGeneratorEngine();
+  const outlinePage = compileOutlinePageForType(engine, dossier, nextBlueprint, pageType);
+  const targetLayout = nextBlueprint.pageLayouts.find((layout) => layout.pageType === pageType);
+  if (!targetLayout) {
+    throw new AdminHttpError(404, `蓝图缺少页面布局配置：${pageType}`);
+  }
+
+  // 1. 按预设推荐顺序重排 pageLayouts，同时保留全部原有区块并保证首屏置顶
+  const allowedSet = new Set<string>(targetLayout.sections);
+  for (const block of outlinePage.blocks) {
+    allowedSet.add(block.blockType);
+  }
+  const ordered: string[] = [];
+  const pushUnique = (blockType: string) => {
+    if (allowedSet.has(blockType) && !ordered.includes(blockType)) {
+      ordered.push(blockType);
+    }
+  };
+  if (pageType === "home" || targetLayout.sections[0] === "HeroMetricsBlock") {
+    pushUnique("HeroMetricsBlock");
+  }
+  for (const blockType of preset.sections) {
+    pushUnique(blockType);
+  }
+  for (const blockType of targetLayout.sections) {
+    pushUnique(blockType);
+  }
+  targetLayout.sections = ordered;
+
+  // 2. 按预设更新目标页面的非必选显隐配置（严禁隐藏必选区块或不存在于当前页的区块）
+  const pageBlockTypes = new Set(outlinePage.blocks.map((block) => block.blockType));
+  const presetHiddenSet = new Set(
+    preset.hidden_block_types.filter(
+      (blockType) => !REQUIRED_BLOCK_TYPES.has(blockType) && pageBlockTypes.has(blockType)
+    )
+  );
+  const existingHidden = new Set(nextBlueprint.hiddenBlocks ?? []);
+  for (const block of outlinePage.blocks) {
+    if (REQUIRED_BLOCK_TYPES.has(block.blockType)) continue;
+    const canonical =
+      block.canonicalKey?.trim() || deriveCanonicalBlockKey(block.blockId, outlinePage.locale);
+    const shouldHide = presetHiddenSet.has(block.blockType);
+    if (shouldHide) {
+      existingHidden.add(`${pageType}:${block.blockType}`);
+    } else {
+      existingHidden.delete(block.blockId);
+      existingHidden.delete(canonical);
+      existingHidden.delete(block.blockType);
+      existingHidden.delete(`${pageType}:${block.blockType}`);
+    }
+  }
+  if (existingHidden.size > 0) {
+    nextBlueprint.hiddenBlocks = [...existingHidden];
+  } else {
+    delete nextBlueprint.hiddenBlocks;
+  }
+
+  // 3. 应用预设的设计令牌与各区块推荐版式变体
+  const prevHero = nextBlueprint.designTokens.heroVariant;
+  nextBlueprint.designTokens = DesignTokensSchema.parse({
+    ...nextBlueprint.designTokens,
+    ...preset.design_tokens_patch,
+  });
+  if (
+    preset.design_tokens_patch.heroVariant &&
+    preset.design_tokens_patch.heroVariant !== prevHero
+  ) {
+    syncHeroVariantOverride(nextBlueprint);
+  }
+
+  const mergedVariants: Record<string, BlockPresentation> = {
+    ...(nextBlueprint.blockVariants ?? {}),
+  };
+  for (const [rawKey, rawPresentation] of Object.entries(preset.block_variants)) {
+    const colonIdx = rawKey.indexOf(":");
+    const blockType = colonIdx >= 0 ? rawKey.slice(colonIdx + 1) : rawKey;
+    if (!pageBlockTypes.has(blockType) && !allowedSet.has(blockType)) continue;
+    const sanitized = sanitizeBlockPresentationForType(blockType, rawPresentation);
+    const scopedKey = `${pageType}:${blockType}`;
+    if (sanitized) {
+      mergedVariants[scopedKey] = sanitized;
+    }
+  }
+  if (Object.keys(mergedVariants).length > 0) {
+    nextBlueprint.blockVariants = mergedVariants;
+  }
+
+  return { touchedDesign: true, touchedStructure: true };
+}
+
+/** 按顺序在工作蓝图上执行模块拼接原子操作（插入、拖拽重排、复制、显隐、删除与样式文案微调）。 */
+function applyModularOperationsToBlueprint(
+  nextBlueprint: TemplateBlueprint,
+  currentBlueprint: TemplateBlueprint,
+  dossier: EnterpriseDossier,
+  operations: readonly DesignStudioModularOperation[],
+  localeScope?: "current-locale" | "all-locales"
+): { touchedDesign: boolean; touchedStructure: boolean } {
+  const engine = new SiteGeneratorEngine();
+  const libraryByType = new Map(
+    buildAvailableLibraryBlocks(dossier).map((item) => [item.block_type, item])
+  );
+  let touchedDesign = false;
+  let touchedStructure = false;
+
+  for (const op of operations) {
+    if (op.op === "insert") {
+      const libItem = libraryByType.get(op.block_type);
+      if (!libItem) {
+        throw new AdminHttpError(400, `未知的模块类型：${op.block_type}`);
+      }
+      if (!libItem.available) {
+        throw new AdminHttpError(
+          422,
+          libItem.reason ?? `企业档案缺少 ${op.block_type} 所需的核验资料`
+        );
+      }
+      if (REQUIRED_BLOCK_TYPES.has(op.block_type)) {
+        throw new AdminHttpError(422, "首屏、规格表和询盘等必选区块不可重复插入");
+      }
+
+      const outlinePage = compileOutlinePageForType(engine, dossier, nextBlueprint, op.page_type);
+      const isHeroFirstPage =
+        op.page_type === "home" || outlinePage.blocks[0]?.blockType === "HeroMetricsBlock";
+      if (op.insert_index === 0 && isHeroFirstPage) {
+        throw new AdminHttpError(422, "首屏必须排在第一位，不能在首屏之前插入模块");
+      }
+
+      if (CUSTOM_INSERTABLE_BLOCK_TYPES.has(op.block_type)) {
+        const placementId = allocateCustomPlacementId(
+          nextBlueprint,
+          op.page_type,
+          op.block_type,
+          op.placement_id
+        );
+        let insertAfter: string | undefined;
+        if (op.insert_after) {
+          const anchor = findOutlineBlockByQuery(outlinePage, nextBlueprint, op.insert_after);
+          if (!anchor) {
+            throw new AdminHttpError(404, `未找到插入锚点模块：${op.insert_after}`);
+          }
+          const anchorIdx = outlinePage.blocks.findIndex((b) => b.blockId === anchor.blockId);
+          insertAfter = resolveInsertAfterAnchor(outlinePage.blocks, anchorIdx);
+        } else if (op.insert_index !== undefined) {
+          const clampedPrev = Math.min(
+            Math.max(0, op.insert_index - 1),
+            Math.max(0, outlinePage.blocks.length - 1)
+          );
+          insertAfter = resolveInsertAfterAnchor(outlinePage.blocks, clampedPrev);
+        }
+
+        const defaultPres: BlockPresentation = {
+          ...(libItem.default_presentation.variant
+            ? { variant: libItem.default_presentation.variant }
+            : {}),
+          ...(libItem.default_presentation.tone !== "default"
+            ? { tone: libItem.default_presentation.tone }
+            : {}),
+          ...(libItem.default_presentation.columns
+            ? { columns: libItem.default_presentation.columns }
+            : {}),
+          ...(libItem.default_presentation.mediaRatio &&
+          libItem.default_presentation.mediaRatio !== "auto"
+            ? { mediaRatio: libItem.default_presentation.mediaRatio }
+            : {}),
+        };
+        const mergedPresentation = sanitizeBlockPresentationForType(op.block_type, {
+          ...defaultPres,
+          ...(op.presentation ?? {}),
+        });
+
+        let slotBlocks = op.slot_blocks;
+        if (op.block_type === "SplitLayoutBlock" && !slotBlocks) {
+          const movable = outlinePage.blocks.filter(
+            (b) =>
+              !REQUIRED_BLOCK_TYPES.has(b.blockType) &&
+              b.blockType !== "SplitLayoutBlock" &&
+              b.blockType !== "BentoGridBlock"
+          );
+          if (movable.length >= 2) {
+            slotBlocks = { left: [movable[0].blockType], right: [movable[1].blockType] };
+          } else if (movable.length === 1) {
+            slotBlocks = { left: [movable[0].blockType] };
+          }
+        }
+
+        const placement: CustomBlockPlacement = CustomBlockPlacementSchema.parse({
+          id: placementId,
+          pageType: op.page_type,
+          blockType: op.block_type,
+          ...(insertAfter ? { insertAfter } : {}),
+          ...(slotBlocks ? { slotBlocks } : {}),
+          ...(op.config ? { config: op.config } : {}),
+          ...(mergedPresentation ? { presentation: mergedPresentation } : {}),
+        });
+
+        nextBlueprint.customBlocks = [...(nextBlueprint.customBlocks ?? []), placement];
+        touchedStructure = true;
+
+        const canonicalKey = `${op.page_type}-${placementId}`;
+        if (op.presentation && mergedPresentation) {
+          nextBlueprint.blockVariants = {
+            ...(nextBlueprint.blockVariants ?? {}),
+            [canonicalKey]: mergedPresentation,
+          };
+          touchedDesign = true;
+        }
+        if (op.density || op.copy_override) {
+          mergeModularOverrideEntry(nextBlueprint, canonicalKey, {
+            density: op.density,
+            copyOverride: op.copy_override,
+          });
+          touchedDesign = true;
+        }
+        if (mergedPresentation) {
+          touchedDesign = true;
+        }
+      } else {
+        // 核心内置区块：取消隐藏，并在允许重排时移动到目标索引位置
+        const targetLayout = nextBlueprint.pageLayouts.find((l) => l.pageType === op.page_type);
+        const existingBlock = outlinePage.blocks.find((b) => b.blockType === op.block_type);
+        if (!existingBlock && !targetLayout?.sections.includes(op.block_type)) {
+          throw new AdminHttpError(422, `当前页面暂不支持直接插入核心模块 ${op.block_type}`);
+        }
+        const canonical = existingBlock
+          ? existingBlock.canonicalKey?.trim() ||
+            deriveCanonicalBlockKey(existingBlock.blockId, outlinePage.locale)
+          : undefined;
+        if (nextBlueprint.hiddenBlocks?.length) {
+          const filtered = nextBlueprint.hiddenBlocks.filter(
+            (key) =>
+              key !== op.block_type &&
+              key !== `${op.page_type}:${op.block_type}` &&
+              key !== existingBlock?.blockId &&
+              key !== canonical
+          );
+          if (filtered.length > 0) nextBlueprint.hiddenBlocks = filtered;
+          else delete nextBlueprint.hiddenBlocks;
+        }
+        if (
+          op.insert_index !== undefined &&
+          targetLayout &&
+          targetLayout.sections.includes(op.block_type)
+        ) {
+          if (!isLayoutEditable(currentBlueprint)) {
+            throw new AdminHttpError(409, "参考站蓝图受授权约束，禁止重排区块顺序");
+          }
+          const nextSections = targetLayout.sections.filter((s) => s !== op.block_type);
+          const minIdx = isHeroFirstPage ? 1 : 0;
+          const clampedIdx = Math.min(Math.max(minIdx, op.insert_index), nextSections.length);
+          nextSections.splice(clampedIdx, 0, op.block_type);
+          targetLayout.sections = nextSections;
+        }
+        touchedStructure = true;
+
+        if (op.presentation) {
+          const sanitized = sanitizeBlockPresentationForType(op.block_type, op.presentation);
+          if (sanitized) {
+            nextBlueprint.blockVariants = {
+              ...(nextBlueprint.blockVariants ?? {}),
+              [`${op.page_type}:${op.block_type}`]: sanitized,
+            };
+            touchedDesign = true;
+          }
+        }
+        if ((op.density || op.copy_override) && canonical) {
+          mergeModularOverrideEntry(nextBlueprint, canonical, {
+            density: op.density,
+            copyOverride: op.copy_override,
+          });
+          touchedDesign = true;
+        }
+      }
+      continue;
+    }
+
+    if (op.op === "reorder") {
+      if (!isLayoutEditable(currentBlueprint)) {
+        throw new AdminHttpError(409, "参考站蓝图受授权约束，禁止重排区块顺序");
+      }
+      const outlinePage = compileOutlinePageForType(engine, dossier, nextBlueprint, op.page_type);
+      const blocks = [...outlinePage.blocks];
+      let reordered: CompiledBlock[];
+
+      if (op.ordered_block_ids) {
+        const picked: CompiledBlock[] = [];
+        const pickedIds = new Set<string>();
+        for (const query of op.ordered_block_ids) {
+          const matched = findOutlineBlockByQuery(outlinePage, nextBlueprint, query);
+          if (!matched) {
+            throw new AdminHttpError(422, `重排包含不存在的模块标识：${query}`);
+          }
+          if (pickedIds.has(matched.blockId)) {
+            throw new AdminHttpError(422, `重排包含重复的模块标识：${query}`);
+          }
+          pickedIds.add(matched.blockId);
+          picked.push(matched);
+        }
+        for (const block of blocks) {
+          if (!pickedIds.has(block.blockId)) picked.push(block);
+        }
+        reordered = picked;
+      } else {
+        const fromIdx = op.from_index!;
+        const toIdx = op.to_index!;
+        if (
+          fromIdx < 0 ||
+          fromIdx >= blocks.length ||
+          toIdx < 0 ||
+          toIdx >= blocks.length
+        ) {
+          throw new AdminHttpError(400, "拖拽重排索引超出当前页面模块数量范围");
+        }
+        reordered = [...blocks];
+        const [moved] = reordered.splice(fromIdx, 1);
+        reordered.splice(toIdx, 0, moved);
+      }
+
+      const isHeroFirstPage =
+        op.page_type === "home" || blocks[0]?.blockType === "HeroMetricsBlock";
+      if (isHeroFirstPage && reordered[0]?.blockType !== "HeroMetricsBlock") {
+        throw new AdminHttpError(422, "首屏必须排在第一位");
+      }
+
+      // 分离基础区块与自定义区块：基础区块写入 pageLayouts，自定义区块更新 insertAfter 与声明顺序
+      const targetLayout = nextBlueprint.pageLayouts.find((l) => l.pageType === op.page_type);
+      const orderedBaseTypes: string[] = [];
+      const reorderedCustomPlacements: CustomBlockPlacement[] = [];
+
+      reordered.forEach((block, index) => {
+        const placement = findCustomPlacementForBlock(
+          nextBlueprint,
+          op.page_type,
+          outlinePage.locale,
+          block
+        );
+        if (placement) {
+          const prevAnchor = resolveInsertAfterAnchor(reordered, index - 1);
+          const cloned = structuredClone(placement);
+          if (prevAnchor) cloned.insertAfter = prevAnchor;
+          else delete cloned.insertAfter;
+          reorderedCustomPlacements.push(cloned);
+        } else if (!orderedBaseTypes.includes(block.blockType)) {
+          orderedBaseTypes.push(block.blockType);
+        }
+      });
+
+      if (targetLayout) {
+        const nextSections = [...orderedBaseTypes];
+        for (const existingSection of targetLayout.sections) {
+          if (!nextSections.includes(existingSection)) {
+            nextSections.push(existingSection);
+          }
+        }
+        targetLayout.sections = nextSections;
+      }
+
+      if (reorderedCustomPlacements.length > 0 && nextBlueprint.customBlocks) {
+        const otherPagesCustom = nextBlueprint.customBlocks.filter(
+          (item) => item.pageType !== op.page_type
+        );
+        nextBlueprint.customBlocks = [...otherPagesCustom, ...reorderedCustomPlacements];
+      }
+      touchedStructure = true;
+      continue;
+    }
+
+    if (op.op === "duplicate") {
+      const outlinePage = compileOutlinePageForType(engine, dossier, nextBlueprint, op.page_type);
+      const target = findOutlineBlockByQuery(outlinePage, nextBlueprint, op.block_id);
+      if (!target) {
+        throw new AdminHttpError(404, `未找到要复制的模块：${op.block_id}`);
+      }
+      if (REQUIRED_BLOCK_TYPES.has(target.blockType)) {
+        throw new AdminHttpError(422, "首屏、规格表和询盘等必选区块不可复制");
+      }
+      if (!CUSTOM_INSERTABLE_BLOCK_TYPES.has(target.blockType)) {
+        throw new AdminHttpError(
+          422,
+          `区块 ${target.blockType} 为核心单实例模块，暂不支持复制多实例`
+        );
+      }
+
+      const sourceIdx = outlinePage.blocks.findIndex((b) => b.blockId === target.blockId);
+      const isHeroFirstPage =
+        op.page_type === "home" || outlinePage.blocks[0]?.blockType === "HeroMetricsBlock";
+      if (op.insert_index === 0 && isHeroFirstPage) {
+        throw new AdminHttpError(422, "首屏必须排在第一位，不能在首屏之前复制模块");
+      }
+
+      const newId = allocateCustomPlacementId(nextBlueprint, op.page_type, target.blockType);
+      const anchorIdx =
+        op.insert_index !== undefined
+          ? Math.min(Math.max(0, op.insert_index - 1), outlinePage.blocks.length - 1)
+          : sourceIdx;
+      const insertAfter = resolveInsertAfterAnchor(outlinePage.blocks, anchorIdx);
+      const sourcePlacement = findCustomPlacementForBlock(
+        nextBlueprint,
+        op.page_type,
+        outlinePage.locale,
+        target
+      );
+      const clonedPresentation = sanitizeBlockPresentationForType(
+        target.blockType,
+        sourcePlacement?.presentation ?? target.presentation
+      );
+
+      const createdPlacement: CustomBlockPlacement = CustomBlockPlacementSchema.parse({
+        id: newId,
+        pageType: op.page_type,
+        blockType: target.blockType,
+        ...(insertAfter ? { insertAfter } : {}),
+        ...(sourcePlacement?.config ? { config: structuredClone(sourcePlacement.config) } : {}),
+        ...(clonedPresentation ? { presentation: clonedPresentation } : {}),
+      });
+      nextBlueprint.customBlocks = [...(nextBlueprint.customBlocks ?? []), createdPlacement];
+      touchedStructure = true;
+
+      const sourceCanonical =
+        target.canonicalKey?.trim() || deriveCanonicalBlockKey(target.blockId, outlinePage.locale);
+      const sourceOverride =
+        nextBlueprint.blockOverrides?.[target.blockId] ??
+        nextBlueprint.blockOverrides?.[sourceCanonical];
+      if (sourceOverride) {
+        nextBlueprint.blockOverrides = {
+          ...(nextBlueprint.blockOverrides ?? {}),
+          [`${op.page_type}-${newId}`]: structuredClone(sourceOverride),
+        };
+        touchedDesign = true;
+      }
+      continue;
+    }
+
+    if (op.op === "toggle-visibility") {
+      const outlinePage = compileOutlinePageForType(engine, dossier, nextBlueprint, op.page_type);
+      const target = findOutlineBlockByQuery(outlinePage, nextBlueprint, op.block_id);
+      if (!target) {
+        throw new AdminHttpError(404, `未找到目标模块：${op.block_id}`);
+      }
+      if (REQUIRED_BLOCK_TYPES.has(target.blockType)) {
+        throw new AdminHttpError(422, "首屏、规格表和询盘区块不可隐藏");
+      }
+      const canonical =
+        target.canonicalKey?.trim() || deriveCanonicalBlockKey(target.blockId, outlinePage.locale);
+      const currentHidden = new Set(nextBlueprint.hiddenBlocks ?? []);
+      const wasHidden =
+        currentHidden.has(target.blockId) ||
+        currentHidden.has(canonical) ||
+        currentHidden.has(target.blockType) ||
+        currentHidden.has(`${op.page_type}:${target.blockType}`);
+      const nextHidden = op.hidden ?? !wasHidden;
+
+      if (nextHidden) {
+        currentHidden.add(canonical);
+      } else {
+        currentHidden.delete(target.blockId);
+        currentHidden.delete(canonical);
+        currentHidden.delete(target.blockType);
+        currentHidden.delete(`${op.page_type}:${target.blockType}`);
+      }
+
+      if (currentHidden.size > 0) nextBlueprint.hiddenBlocks = [...currentHidden];
+      else delete nextBlueprint.hiddenBlocks;
+      touchedStructure = true;
+      continue;
+    }
+
+    if (op.op === "delete") {
+      const outlinePage = compileOutlinePageForType(engine, dossier, nextBlueprint, op.page_type);
+      const target = findOutlineBlockByQuery(outlinePage, nextBlueprint, op.block_id);
+      if (!target) {
+        throw new AdminHttpError(404, `未找到要删除的模块：${op.block_id}`);
+      }
+      if (REQUIRED_BLOCK_TYPES.has(target.blockType)) {
+        throw new AdminHttpError(422, "首屏、规格表和询盘等必选区块不可删除");
+      }
+      const canonical =
+        target.canonicalKey?.trim() || deriveCanonicalBlockKey(target.blockId, outlinePage.locale);
+      const placement = findCustomPlacementForBlock(
+        nextBlueprint,
+        op.page_type,
+        outlinePage.locale,
+        target
+      );
+      if (placement) {
+        const remaining = (nextBlueprint.customBlocks ?? []).filter(
+          (item) => !(item.pageType === op.page_type && item.id === placement.id)
+        );
+        if (remaining.length > 0) nextBlueprint.customBlocks = remaining;
+        else delete nextBlueprint.customBlocks;
+
+        const keysToClean = new Set([
+          target.blockId,
+          canonical,
+          placement.id,
+          `${op.page_type}-${placement.id}`,
+        ]);
+        if (nextBlueprint.blockVariants) {
+          for (const key of keysToClean) delete nextBlueprint.blockVariants[key];
+          if (Object.keys(nextBlueprint.blockVariants).length === 0) {
+            delete nextBlueprint.blockVariants;
+          }
+          touchedDesign = true;
+        }
+        if (nextBlueprint.blockOverrides) {
+          for (const key of keysToClean) delete nextBlueprint.blockOverrides[key];
+          if (Object.keys(nextBlueprint.blockOverrides).length === 0) {
+            delete nextBlueprint.blockOverrides;
+          }
+          touchedDesign = true;
+        }
+        if (nextBlueprint.hiddenBlocks) {
+          const filteredHidden = nextBlueprint.hiddenBlocks.filter((key) => !keysToClean.has(key));
+          if (filteredHidden.length > 0) nextBlueprint.hiddenBlocks = filteredHidden;
+          else delete nextBlueprint.hiddenBlocks;
+        }
+      } else {
+        const currentHidden = new Set(nextBlueprint.hiddenBlocks ?? []);
+        currentHidden.add(canonical);
+        nextBlueprint.hiddenBlocks = [...currentHidden];
+      }
+      touchedStructure = true;
+      continue;
+    }
+
+    if (op.op === "update-style") {
+      const targetPageType: PageType = op.page_type ?? "home";
+      const outlinePage = compileOutlinePageForType(engine, dossier, nextBlueprint, targetPageType);
+      const target = findOutlineBlockByQuery(outlinePage, nextBlueprint, op.block_id);
+      if (!target) {
+        throw new AdminHttpError(404, `未找到目标模块：${op.block_id}`);
+      }
+      const canonical =
+        target.canonicalKey?.trim() || deriveCanonicalBlockKey(target.blockId, outlinePage.locale);
+      const writeKey = localeScope === "current-locale" ? target.blockId : canonical;
+
+      if (op.presentation) {
+        const existingPres =
+          nextBlueprint.blockVariants?.[writeKey] ??
+          nextBlueprint.blockVariants?.[target.blockId] ??
+          nextBlueprint.blockVariants?.[canonical] ??
+          {};
+        const mergedPres = sanitizeBlockPresentationForType(target.blockType, {
+          ...existingPres,
+          ...op.presentation,
+        });
+        const variants = { ...(nextBlueprint.blockVariants ?? {}) };
+        if (mergedPres) variants[writeKey] = mergedPres;
+        else delete variants[writeKey];
+        if (Object.keys(variants).length > 0) nextBlueprint.blockVariants = variants;
+        else delete nextBlueprint.blockVariants;
+
+        const placement = findCustomPlacementForBlock(
+          nextBlueprint,
+          targetPageType,
+          outlinePage.locale,
+          target
+        );
+        if (placement) {
+          if (mergedPres) placement.presentation = mergedPres;
+          else delete placement.presentation;
+          touchedStructure = true;
+        }
+        touchedDesign = true;
+      }
+
+      if (op.density || op.copy_override) {
+        mergeModularOverrideEntry(nextBlueprint, writeKey, {
+          density: op.density,
+          copyOverride: op.copy_override,
+        });
+        touchedDesign = true;
+      }
+    }
+  }
+
+  return { touchedDesign, touchedStructure };
+}
+
 /** 在可视化设计台保存样式、内容/壳体覆写与区块调整，经对比度门禁校验后生成隔离候选（不覆写线上正式站）。 */
 export async function saveDesignStudioDraft(
   slug: string,
@@ -994,22 +2271,25 @@ export async function saveDesignStudioDraft(
     if (input.base_revision && input.base_revision !== digest(currentBlueprint)) {
       throw new AdminHttpError(409, "页面结构或样式已变化，请刷新设计台后重试");
     }
-    const layers: BlueprintLayer[] = [];
+    const layerSet = new Set<BlueprintLayer>();
     if (
       input.design_tokens ||
       input.theme_overrides !== undefined ||
       input.block_variants !== undefined ||
+      input.block_densities !== undefined ||
       input.block_overrides !== undefined ||
-      input.chrome_overrides !== undefined
+      input.chrome_overrides !== undefined ||
+      input.assembly_preset !== undefined
     ) {
-      layers.push("design");
+      layerSet.add("design");
     }
     if (
       input.hidden_blocks !== undefined ||
       input.page_layouts !== undefined ||
-      input.custom_blocks !== undefined
+      input.custom_blocks !== undefined ||
+      input.assembly_preset !== undefined
     ) {
-      layers.push("structure");
+      layerSet.add("structure");
     }
 
     const nextBlueprint = structuredClone(currentBlueprint);
@@ -1026,6 +2306,40 @@ export async function saveDesignStudioDraft(
       }
       if (validatedCustom.length > 0) nextBlueprint.customBlocks = validatedCustom;
       else delete nextBlueprint.customBlocks;
+    }
+
+    // 0b. 若指定 AI 智能拼接预设，结构化更新首页模块顺序、显隐与变体
+    let presetTouchedStructure = false;
+    if (input.assembly_preset !== undefined) {
+      const res = applyAssemblyPresetToBlueprint(
+        nextBlueprint,
+        currentBlueprint,
+        dossier,
+        input.assembly_preset,
+        "home"
+      );
+      if (res.touchedDesign) layerSet.add("design");
+      if (res.touchedStructure) {
+        layerSet.add("structure");
+        presetTouchedStructure = true;
+      }
+    }
+
+    // 0c. 若指定结构化模块拼接操作（插入/重排/复制/显隐/删除/样式与受控文案覆写），按序原子应用
+    let modularTouchedStructure = false;
+    if (input.modular_operations?.length) {
+      const res = applyModularOperationsToBlueprint(
+        nextBlueprint,
+        currentBlueprint,
+        dossier,
+        input.modular_operations,
+        input.locale_scope
+      );
+      if (res.touchedDesign) layerSet.add("design");
+      if (res.touchedStructure) {
+        layerSet.add("structure");
+        modularTouchedStructure = true;
+      }
     }
 
     // 1. 合并并校验全局 Design Tokens（显式传 null 的可选令牌删除键以恢复自动/默认策略）
@@ -1059,7 +2373,7 @@ export async function saveDesignStudioDraft(
       }
     }
 
-    // 3. 校验并更新区块变体、区块内容覆写与壳体通栏覆写（归属 design.json 层）
+    // 3. 校验并更新区块变体、区块留白密度、区块内容覆写与壳体通栏覆写（归属 design.json 层）
     const previewCompiled = new SiteGeneratorEngine().compileSiteManifest(dossier, {
       ...nextBlueprint,
       hiddenBlocks: [],
@@ -1083,6 +2397,15 @@ export async function saveDesignStudioDraft(
         delete nextBlueprint.blockOverrides;
       }
     }
+    if (input.block_densities !== undefined) {
+      for (const [key, density] of Object.entries(input.block_densities)) {
+        const blockType = resolveKnownBlockTypeForKey(key, knownBlockTypesByKey);
+        if (!blockType) {
+          throw new AdminHttpError(400, `留白密度目标区块 "${key}" 不存在，请刷新设计台`);
+        }
+        mergeModularOverrideEntry(nextBlueprint, key, { density });
+      }
+    }
     if (input.chrome_overrides !== undefined) {
       const validatedChrome = validateChromeOverrides(input.chrome_overrides);
       if (validatedChrome) nextBlueprint.chromeOverrides = validatedChrome;
@@ -1096,10 +2419,6 @@ export async function saveDesignStudioDraft(
     if (input.page_layouts && !isLayoutEditable(currentBlueprint)) {
       throw new AdminHttpError(409, "参考站蓝图受授权约束，禁止重排区块顺序");
     }
-    const issue = structureEditIssue(currentBlueprint, previewCompiled, {
-      pageLayouts: input.page_layouts, hiddenBlocks: input.hidden_blocks,
-    });
-    if (issue) throw new AdminHttpError(422, issue);
     if (input.hidden_blocks) {
       if (input.hidden_blocks.length) nextBlueprint.hiddenBlocks = [...new Set(input.hidden_blocks)];
       else delete nextBlueprint.hiddenBlocks;
@@ -1108,6 +2427,33 @@ export async function saveDesignStudioDraft(
       const target = nextBlueprint.pageLayouts.find(l => l.pageType === incoming.pageType);
       if (target) target.sections = incoming.sections;
     }
+    const prevHiddenSet = new Set(currentBlueprint.hiddenBlocks ?? []);
+    const newlyAddedHidden = (nextBlueprint.hiddenBlocks ?? []).filter(
+      (key) => !prevHiddenSet.has(key)
+    );
+    const changedLayouts = nextBlueprint.pageLayouts
+      .filter((layout) => {
+        const prev = currentBlueprint.pageLayouts.find((p) => p.pageType === layout.pageType);
+        return !prev || prev.sections.join(",") !== layout.sections.join(",");
+      })
+      .map((l) => ({ pageType: l.pageType, sections: l.sections }));
+    const effectiveLayoutsForCheck =
+      input.page_layouts ??
+      ((presetTouchedStructure || modularTouchedStructure) && changedLayouts.length > 0
+        ? changedLayouts
+        : undefined);
+    const effectiveHiddenForCheck =
+      input.hidden_blocks ??
+      ((presetTouchedStructure || modularTouchedStructure) && newlyAddedHidden.length > 0
+        ? newlyAddedHidden
+        : undefined);
+    const issue = structureEditIssue(currentBlueprint, previewCompiled, {
+      pageLayouts: effectiveLayoutsForCheck,
+      hiddenBlocks: effectiveHiddenForCheck,
+    });
+    if (issue) throw new AdminHttpError(422, issue);
+
+    const layers: BlueprintLayer[] = [...layerSet];
 
     // 若引入新的硬性对比度阻断项则拒绝保存（与前端暗夜模式 dark-tech 判定规则完全对齐）。
     const engine = new SiteGeneratorEngine();
@@ -1157,6 +2503,7 @@ export async function saveDesignStudioDraft(
         outputs: {
           source: "design-studio",
           ...(input.locale_scope ? { locale_scope: input.locale_scope } : {}),
+          ...(input.assembly_preset ? { assembly_preset: input.assembly_preset } : {}),
         },
       }),
     });
@@ -1172,13 +2519,17 @@ export async function saveDesignStudioDraft(
     if (typeof input.design_tokens?.heroCarousel === "boolean" && input.design_tokens.heroCarousel !== currentBlueprint.designTokens.heroCarousel) {
       prefChanges.push({ field: "hero_carousel", before: String(currentBlueprint.designTokens.heroCarousel ?? "auto"), after: String(input.design_tokens.heroCarousel) });
     }
-    if (input.theme_overrides !== undefined || input.block_variants !== undefined || prefChanges.length > 0) {
+    const variantsUpdated =
+      input.block_variants !== undefined ||
+      input.assembly_preset !== undefined ||
+      Boolean(input.modular_operations?.some((op) => op.op === "update-style" && op.presentation));
+    if (input.theme_overrides !== undefined || variantsUpdated || prefChanges.length > 0) {
       recordTenantPreference(paths.dossierDir, {
         id: run.run_id,
         message: "可视化设计台样式与壳体骨架定制",
         changes: prefChanges,
         longTerm: true,
-        ...(input.block_variants !== undefined ? { blockVariants: nextBlueprint.blockVariants ?? {} } : {}),
+        ...(variantsUpdated ? { blockVariants: nextBlueprint.blockVariants ?? {} } : {}),
         ...(input.theme_overrides !== undefined ? { themeOverrides: nextBlueprint.designTokens.themeOverrides ?? {} } : {}),
       });
     }
@@ -1202,6 +2553,74 @@ export async function saveDesignStudioDraft(
       score_after: run.quality.total_score,
     };
   });
+}
+
+/** 一键套用 AI 智能拼接预设（高转化短节奏 / 采购参数优先 / B2B 旗舰标准）并生成隔离候选与撤销点。 */
+export async function applyDesignStudioAssemblyPreset(
+  slug: string,
+  input: {
+    preset_id: DesignStudioAssemblyPresetId;
+    page_type?: PageType;
+    base_revision?: string;
+  },
+  session: SessionProfile
+) {
+  if (input.page_type && input.page_type !== "home") {
+    const preset = resolveAssemblyPreset(input.preset_id);
+    const root = resolveWorkspaceRoot();
+    const dossier = loadTenantDossier(slug);
+    const { blueprint } = await readEditorDesign(slug);
+    const engine = new SiteGeneratorEngine();
+    const outlinePage = compileOutlinePageForType(engine, dossier, blueprint, input.page_type);
+    const hiddenSet = new Set(preset.hidden_block_types);
+    const operations: DesignStudioModularOperation[] = outlinePage.blocks
+      .filter((block) => !REQUIRED_BLOCK_TYPES.has(block.blockType))
+      .map((block) => ({
+        op: "toggle-visibility",
+        page_type: input.page_type!,
+        block_id: block.blockId,
+        hidden: hiddenSet.has(block.blockType),
+      }));
+    return saveDesignStudioDraft(
+      slug,
+      {
+        ...(input.base_revision ? { base_revision: input.base_revision } : {}),
+        design_tokens: preset.design_tokens_patch,
+        modular_operations: operations,
+      },
+      session
+    );
+  }
+  return saveDesignStudioDraft(
+    slug,
+    {
+      ...(input.base_revision ? { base_revision: input.base_revision } : {}),
+      assembly_preset: input.preset_id,
+    },
+    session
+  );
+}
+
+/** 删除设计台指定非必选模块（自定义模块物理移除，内置非核心模块转为跨语种隐藏；必选模块拒绝删除）。 */
+export async function deleteDesignStudioBlock(
+  slug: string,
+  input: DesignStudioDeleteBlockRequest,
+  session: SessionProfile
+) {
+  return saveDesignStudioDraft(
+    slug,
+    {
+      ...(input.base_revision ? { base_revision: input.base_revision } : {}),
+      modular_operations: [
+        {
+          op: "delete",
+          page_type: input.page_type,
+          block_id: input.block_id,
+        },
+      ],
+    },
+    session
+  );
 }
 
 /** 撤销最近一次可视化设计台保存并重新生成隔离候选。 */

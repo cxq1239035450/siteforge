@@ -84,6 +84,99 @@ const COMPARE_EVENT = "sf:compare-toggle";
 const COMPARE_SYNC_EVENT = "sf:compare-sync";
 const MAX_BASKET_ITEMS = 25;
 const AI_SOURCE_SESSION_KEY = "sf_ai_source_attribution";
+const GENERIC_SUBMIT_LABEL_RE =
+  /^(?:submit(?:\s+inquiry)?|send(?:\s+inquiry)?|提交(?:在线)?询盘|立即提交|gửi\s+yêu\s+cầu(?:\s+báo\s+giá)?)$/i;
+
+/** 允许客户端选择的图纸与规格书附件扩展名白名单。 */
+export const RFQ_ATTACHMENT_ALLOWED_EXTENSIONS = [
+  "pdf",
+  "step",
+  "stp",
+  "dxf",
+  "dwg",
+  "xlsx",
+  "csv",
+  "png",
+  "jpg",
+  "jpeg",
+] as const;
+
+/** 表单文件域 accept 属性字符串。 */
+export const RFQ_ATTACHMENT_ACCEPT = RFQ_ATTACHMENT_ALLOWED_EXTENSIONS.map(
+  (ext) => `.${ext}`
+).join(",");
+
+/** 客户端单附件体积上限（10 MB）。 */
+export const RFQ_ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
+
+/** 将 URL query `?intent=` 参数映射为标准 RFQ 咨询分流项值，支持英文别名与精确值。 */
+export function resolveIntentRequestType(intent?: string | null): string | null {
+  const token = (intent ?? "").trim().toLowerCase();
+  if (!token) return null;
+  switch (token) {
+    case "quote":
+    case "quotation":
+    case "rfq":
+    case "pricing":
+    case "selection-quotation":
+      return "selection-quotation";
+    case "oem":
+    case "odm":
+    case "custom":
+    case "oem-odm-project":
+      return "oem-odm-project";
+    case "sample":
+    case "samples":
+    case "support":
+    case "parts-support":
+      return "parts-support";
+    case "datasheet":
+    case "datasheets":
+    case "documents":
+    case "document":
+    case "spec":
+    case "cad":
+    case "iso":
+    case "documents-datasheets":
+      return "documents-datasheets";
+    case "reseller":
+    case "distributor":
+    case "partner":
+    case "dealer":
+    case "reseller-distributor":
+      return "reseller-distributor";
+    default:
+      return null;
+  }
+}
+
+/** 校验客户端选择的附件扩展名与大小上限（<= 10MB），返回错误码或 null。 */
+export function validateClientAttachment(
+  file: Pick<File, "name" | "size">
+): "empty" | "invalid-type" | "too-large" | null {
+  const dotIdx = file.name.lastIndexOf(".");
+  const ext = dotIdx > 0 ? file.name.slice(dotIdx + 1).toLowerCase() : "";
+  if (
+    !ext ||
+    !(RFQ_ATTACHMENT_ALLOWED_EXTENSIONS as readonly string[]).includes(ext)
+  ) {
+    return "invalid-type";
+  }
+  if (file.size <= 0) return "empty";
+  if (file.size > RFQ_ATTACHMENT_MAX_BYTES) return "too-large";
+  return null;
+}
+
+/** 将字节数格式化为面向买家的轻量可读大小标签。 */
+function formatAttachmentSize(bytes: number): string {
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(bytes >= 5 * 1024 * 1024 ? 1 : 2)} MB`;
+  }
+  if (bytes >= 1024) {
+    return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  }
+  return `${bytes} B`;
+}
 
 /** 按 UTM 参数与来源 Referrer 识别访客的 AI 搜索或渠道归因标签，并在会话内保持首触归因。 */
 export function detectInquiryAiSource(): string {
@@ -237,6 +330,7 @@ const LABELS: Record<
     requirementsError: string;
     nameError: string;
     submit: string;
+    submitByType: Record<string, string>;
     submitting: string;
     success: string;
     failure: string;
@@ -254,6 +348,12 @@ const LABELS: Record<
     requestTypes: Array<{ value: string; label: string }>;
     quantity: string;
     quantityPlaceholder: string;
+    attachmentLabel: string;
+    attachmentHint: string;
+    attachmentRemove: string;
+    attachmentTypeError: string;
+    attachmentSizeError: string;
+    attachmentEmptyError: string;
   }
 > = {
   en: {
@@ -267,8 +367,15 @@ const LABELS: Record<
       "Share target models, material or specifications, customization needs, and delivery timeline.",
     requirementsError: "Describe your request in at least 10 characters.",
     nameError: "Please enter your name or company name.",
-    submit: "Submit Inquiry",
-    submitting: "Submitting inquiry...",
+    submit: "Get Engineering Quote",
+    submitByType: {
+      "selection-quotation": "Get Engineering Quote",
+      "oem-odm-project": "Request Custom OEM Proposal",
+      "parts-support": "Request Sample & Quote",
+      "documents-datasheets": "Request Technical Package",
+      "reseller-distributor": "Apply as Distributor",
+    },
+    submitting: "Sending request...",
     success: "Thank you. Your inquiry has been recorded.",
     failure: "Could not submit online right now. Please keep your details and retry.",
     staticNotice: "Direct online submission is not configured on this static host. Send your details directly via email:",
@@ -285,11 +392,19 @@ const LABELS: Record<
     requestTypes: [
       { value: "selection-quotation", label: "Product selection & quotation" },
       { value: "oem-odm-project", label: "Custom OEM / ODM project" },
-      { value: "documents-datasheets", label: "Technical datasheets & compliance" },
       { value: "parts-support", label: "Samples & after-sales support" },
+      { value: "documents-datasheets", label: "Technical datasheets & compliance" },
+      { value: "reseller-distributor", label: "Become a Reseller / Distributor" },
     ],
     quantity: "Estimated Quantity (Optional)",
     quantityPlaceholder: "e.g. 50 units / sets",
+    attachmentLabel: "Technical Drawing / BOM Attachment (Optional)",
+    attachmentHint: "Accepted: PDF, STEP, STP, DXF, DWG, XLSX, CSV, PNG, JPG (max 10 MB).",
+    attachmentRemove: "Remove file",
+    attachmentTypeError:
+      "Unsupported file type. Upload PDF, STEP, STP, DXF, DWG, XLSX, CSV, PNG, or JPG.",
+    attachmentSizeError: "File exceeds the 10 MB limit. Please compress or split your drawing.",
+    attachmentEmptyError: "Selected file is empty. Please choose a valid document.",
   },
   zh: {
     fullName: "您的姓名与企业名称",
@@ -301,8 +416,15 @@ const LABELS: Record<
     requirementsHint: "请简要说明意向型号、材质或工艺要求、定制细节及期望交期。",
     requirementsError: "请用至少 10 个字符说明您的采购需求。",
     nameError: "请填写您的姓名或公司名称。",
-    submit: "提交在线询盘",
-    submitting: "正在提交询盘...",
+    submit: "获取工程报价单",
+    submitByType: {
+      "selection-quotation": "获取工程报价单",
+      "oem-odm-project": "获取 OEM / ODM 定制方案",
+      "parts-support": "申请样品与阶梯报价",
+      "documents-datasheets": "获取规格书与认证资料包",
+      "reseller-distributor": "提交区域代理商合作申请",
+    },
+    submitting: "正在提交请求...",
     success: "感谢联系，您的询盘已成功登记。",
     failure: "当前无法在线提交，请保留表单内容并稍后重试。",
     staticNotice: "当前静态站点未配置在线收件网关，您可以直接通过邮件发送已填写的询盘内容：",
@@ -319,11 +441,18 @@ const LABELS: Record<
     requestTypes: [
       { value: "selection-quotation", label: "选型与产品报价" },
       { value: "oem-odm-project", label: "OEM / ODM 定制合作" },
-      { value: "documents-datasheets", label: "技术资料与资质文件" },
       { value: "parts-support", label: "打样与售后支持" },
+      { value: "documents-datasheets", label: "技术资料与资质文件" },
+      { value: "reseller-distributor", label: "成为代理商 / 区域经销合作" },
     ],
     quantity: "预计采购数量（选填）",
     quantityPlaceholder: "例如：50 件/套",
+    attachmentLabel: "图纸 / 规格单 / BOM 附件（选填）",
+    attachmentHint: "支持 PDF、STEP、STP、DXF、DWG、XLSX、CSV、PNG、JPG，单文件不超过 10 MB。",
+    attachmentRemove: "移除附件",
+    attachmentTypeError: "不支持的文件格式，请上传 PDF、STEP、STP、DXF、DWG、XLSX、CSV、PNG 或 JPG。",
+    attachmentSizeError: "附件超过 10 MB 上限，请压缩后再上传。",
+    attachmentEmptyError: "所选文件为空，请重新选择有效文件。",
   },
   vi: {
     fullName: "Họ tên & Tên công ty",
@@ -336,8 +465,15 @@ const LABELS: Record<
       "Ghi rõ mã sản phẩm, vật liệu/thông số, yêu cầu tùy chỉnh và tiến độ giao hàng.",
     requirementsError: "Vui lòng nhập ít nhất 10 ký tự mô tả yêu cầu của bạn.",
     nameError: "Vui lòng nhập họ tên hoặc tên công ty.",
-    submit: "Gửi yêu cầu báo giá",
-    submitting: "Đang gửi...",
+    submit: "Nhận báo giá kỹ thuật",
+    submitByType: {
+      "selection-quotation": "Nhận báo giá kỹ thuật",
+      "oem-odm-project": "Nhận đề xuất gia công OEM / ODM",
+      "parts-support": "Yêu cầu mẫu thử & báo giá",
+      "documents-datasheets": "Nhận bộ tài liệu kỹ thuật",
+      "reseller-distributor": "Đăng ký làm Đại lý phân phối",
+    },
+    submitting: "Đang gửi yêu cầu...",
     success: "Đã ghi nhận yêu cầu của bạn. Đội ngũ phụ trách sẽ sớm phản hồi.",
     failure: "Chưa thể gửi trực tuyến lúc này. Vui lòng giữ lại thông tin và thử lại.",
     staticNotice: "Bản tĩnh này chưa cấu hình cổng nhận trực tuyến. Bạn có thể gửi trực tiếp qua email:",
@@ -354,13 +490,38 @@ const LABELS: Record<
     requestTypes: [
       { value: "selection-quotation", label: "Tư vấn chọn mẫu & báo giá" },
       { value: "oem-odm-project", label: "Dự án OEM / ODM theo yêu cầu" },
-      { value: "documents-datasheets", label: "Tài liệu kỹ thuật & chứng nhận" },
       { value: "parts-support", label: "Yêu cầu mẫu & hỗ trợ kỹ thuật" },
+      { value: "documents-datasheets", label: "Tài liệu kỹ thuật & chứng nhận" },
+      { value: "reseller-distributor", label: "Trở thành Đại lý / Nhà phân phối" },
     ],
     quantity: "Số lượng dự kiến (Tùy chọn)",
     quantityPlaceholder: "VD: 50 bộ",
+    attachmentLabel: "Bản vẽ kỹ thuật / Danh mục BOM đính kèm (Tùy chọn)",
+    attachmentHint: "Hỗ trợ PDF, STEP, STP, DXF, DWG, XLSX, CSV, PNG, JPG (tối đa 10 MB).",
+    attachmentRemove: "Xóa tệp",
+    attachmentTypeError:
+      "Định dạng tệp không được hỗ trợ. Vui lòng tải lên PDF, STEP, STP, DXF, DWG, XLSX, CSV, PNG hoặc JPG.",
+    attachmentSizeError: "Tệp vượt quá giới hạn 10 MB. Vui lòng nén nhỏ trước khi gửi.",
+    attachmentEmptyError: "Tệp được chọn đang trống. Vui lòng chọn tệp hợp lệ.",
   },
 };
+
+/** 按当前语种与用户所选分流类型返回行动导向提交按钮文案，自动过滤历史泛化占位词。 */
+export function resolveRfqSubmitLabel(
+  locale: string,
+  requestType: string,
+  customSubmitLabel?: string
+): string {
+  const uiLocale = resolveUiLocale(locale);
+  const dict = LABELS[uiLocale];
+  if (requestType === "selection-quotation") {
+    const trimmed = customSubmitLabel?.trim();
+    if (trimmed && !GENERIC_SUBMIT_LABEL_RE.test(trimmed)) {
+      return trimmed;
+    }
+  }
+  return dict.submitByType[requestType] ?? dict.submit;
+}
 
 /** 渲染遵循交互后校验、ARIA 动态播报、多型号询价清单与防垃圾蜜罐保护的多语种询盘表单，托管端与独立站共用。 */
 export function RfqFormClient({
@@ -377,9 +538,29 @@ export function RfqFormClient({
   const [basketItems, setBasketItems] = useState<QuoteBasketItem[]>([]);
   const [mailtoHref, setMailtoHref] = useState<string | null>(null);
   const [aiSource, setAiSource] = useState<string>("direct");
+  const [requestType, setRequestType] = useState<string>("selection-quotation");
+  const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
+  const [attachmentError, setAttachmentError] = useState<string | null>(null);
 
   useEffect(() => {
     setAiSource(detectInquiryAiSource());
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const rawIntent = params.get("intent");
+    const mappedIntent = resolveIntentRequestType(rawIntent);
+    if (mappedIntent) {
+      setRequestType(mappedIntent);
+      if (rawIntent) {
+        for (const link of document.querySelectorAll<HTMLAnchorElement>(".sf-lang-switch a")) {
+          const url = new URL(link.href);
+          url.searchParams.set("intent", rawIntent);
+          link.href = url.href;
+        }
+      }
+    }
   }, []);
 
   useEffect(() => {
@@ -422,8 +603,9 @@ export function RfqFormClient({
     (choices && Object.hasOwn(choices, selected) ? choices[selected] : undefined);
   const uid = useId();
   const formRef = useRef<HTMLFormElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const announcerRef = useRef<HTMLDivElement | null>(null);
-  // 服务端只接受 JSON，事件绑定前禁止浏览器以原生表单格式提前提交。
+  // 事件绑定前禁止浏览器以原生表单格式提前提交。
   const [ready, setReady] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: "success" | "error"; text: string } | null>(null);
@@ -445,8 +627,12 @@ export function RfqFormClient({
     ...(customLabels?.requirementsHint
       ? { requirementsHint: customLabels.requirementsHint }
       : {}),
-    ...(customLabels?.submitLabel ? { submit: customLabels.submitLabel } : {}),
   };
+  const submitButtonLabel = resolveRfqSubmitLabel(
+    uiLocale,
+    requestType,
+    customLabels?.submitLabel
+  );
 
   useEffect(() => {
     const form = formRef.current;
@@ -544,14 +730,56 @@ export function RfqFormClient({
     );
   }
 
+  /** 处理图纸/规格单附件选择并执行客户端扩展名与 10 MB 体积前置校验。 */
+  function handleAttachmentChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.currentTarget.files?.[0] ?? null;
+    if (!file) {
+      setAttachmentFile(null);
+      setAttachmentError(null);
+      return;
+    }
+    const errCode = validateClientAttachment(file);
+    if (errCode) {
+      e.currentTarget.value = "";
+      setAttachmentFile(null);
+      const errText =
+        errCode === "too-large"
+          ? t.attachmentSizeError
+          : errCode === "empty"
+            ? t.attachmentEmptyError
+            : t.attachmentTypeError;
+      setAttachmentError(errText);
+      if (announcerRef.current) {
+        announcerRef.current.textContent = errText;
+      }
+      return;
+    }
+    setAttachmentError(null);
+    setAttachmentFile(file);
+  }
+
+  /** 清空已选择的图纸/规格单附件及关联校验提示。 */
+  function handleClearAttachment() {
+    setAttachmentFile(null);
+    setAttachmentError(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  }
+
   /** 构造静态托管无后端时的邮件回退链接，确保访客不丢失已填写的询盘与 BOM 清单。 */
-  function buildMailtoFallback(payload: Record<string, FormDataEntryValue>): string | null {
+  function buildMailtoFallback(
+    payload: Record<string, string>,
+    attachedFileName?: string
+  ): string | null {
     if (!contactEmail) return null;
     const lines = [
-      `Name / Company: ${String(payload.fullName ?? "")}`,
-      `Email: ${String(payload.email ?? "")}`,
-      payload.phone ? `Phone / WhatsApp: ${String(payload.phone)}` : "",
-      payload.quantity ? `Quantity: ${String(payload.quantity)}` : "",
+      `Name / Company: ${payload.fullName ?? ""}`,
+      `Email: ${payload.email ?? ""}`,
+      payload.requestType ? `Request Type: ${payload.requestType}` : "",
+      payload.phone ? `Phone / WhatsApp: ${payload.phone}` : "",
+      payload.quantity ? `Quantity: ${payload.quantity}` : "",
+      attachedFileName ? `Attachment (please attach in email): ${attachedFileName}` : "",
       product ? `Product: ${product.productName}${product.sku ? ` (${product.sku})` : ""}` : "",
       basketItems.length > 0
         ? `BOM Items:\n${basketItems
@@ -559,7 +787,7 @@ export function RfqFormClient({
             .join("\n")}`
         : "",
       "",
-      String(payload.requirements ?? ""),
+      payload.requirements ?? "",
     ].filter(Boolean);
     const subject = encodeURIComponent(
       `RFQ Inquiry${product ? ` - ${product.sku || product.productName}` : ""}`
@@ -568,7 +796,7 @@ export function RfqFormClient({
     return `mailto:${contactEmail}?subject=${subject}&body=${body}`;
   }
 
-  /** 校验表单字段并提交询盘至服务端接口，失败时按需提供邮件客户端直发回退。 */
+  /** 校验表单字段并提交询盘至服务端接口：有附件走 FormData，无附件保持 application/json 向后兼容。 */
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
@@ -604,18 +832,42 @@ export function RfqFormClient({
       return;
     }
 
+    if (attachmentError) {
+      fileInputRef.current?.focus();
+      if (announcerRef.current) {
+        announcerRef.current.textContent = attachmentError;
+      }
+      return;
+    }
+
     setSubmitting(true);
     const fd = new FormData(form);
-    const payload = Object.fromEntries(fd.entries());
-    if (!payload.aiSource) {
-      payload.aiSource = aiSource;
+    if (!fd.get("aiSource")) {
+      fd.set("aiSource", aiSource);
     }
+    const textPayload: Record<string, string> = {};
+    for (const [key, value] of fd.entries()) {
+      if (typeof value === "string") {
+        textPayload[key] = value;
+      }
+    }
+
+    const hasAttachment = Boolean(attachmentFile && attachmentFile.size > 0);
     try {
-      const res = await fetch(resolvedEndpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
+      let res: Response;
+      if (hasAttachment && attachmentFile) {
+        fd.set("attachment", attachmentFile);
+        res = await fetch(resolvedEndpoint, {
+          method: "POST",
+          body: fd,
+        });
+      } else {
+        res = await fetch(resolvedEndpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(textPayload),
+        });
+      }
       if (!res.ok) throw new Error(String(res.status));
       setFeedback({ kind: "success", text: t.success });
       if (announcerRef.current) {
@@ -625,8 +877,14 @@ export function RfqFormClient({
         writeQuoteBasket(tenantId, []);
       }
       form.reset();
+      handleClearAttachment();
+      const intentAfterReset =
+        typeof window !== "undefined"
+          ? resolveIntentRequestType(new URLSearchParams(window.location.search).get("intent"))
+          : null;
+      setRequestType(intentAfterReset ?? t.requestTypes[0].value);
     } catch {
-      const fallbackLink = buildMailtoFallback(payload);
+      const fallbackLink = buildMailtoFallback(textPayload, attachmentFile?.name);
       setMailtoHref(fallbackLink);
       const errText = isStaticWithoutEndpoint && fallbackLink ? t.staticNotice : t.failure;
       setFeedback({ kind: "error", text: errText });
@@ -649,6 +907,9 @@ export function RfqFormClient({
   const reqId = `${uid}-req`;
   const reqHintId = `${uid}-req-hint`;
   const reqErrId = `${uid}-req-err`;
+  const fileId = `${uid}-file`;
+  const fileHintId = `${uid}-file-hint`;
+  const fileErrId = `${uid}-file-err`;
 
   return (
     <>
@@ -739,7 +1000,13 @@ export function RfqFormClient({
 
         <div className="sf-form-group">
           <label htmlFor={typeId}>{t.requestType}</label>
-          <select id={typeId} name="requestType" className="sf-input sf-select" defaultValue={t.requestTypes[0].value}>
+          <select
+            id={typeId}
+            name="requestType"
+            className="sf-input sf-select"
+            value={requestType}
+            onChange={(e) => setRequestType(e.currentTarget.value)}
+          >
             {t.requestTypes.map((opt) => (
               <option key={opt.value} value={opt.value}>{opt.label}</option>
             ))}
@@ -867,12 +1134,62 @@ export function RfqFormClient({
           </div>
         </div>
 
+        <div className="sf-form-group sf-file-group">
+          <label htmlFor={fileId}>{t.attachmentLabel}</label>
+          <div className="sf-file-dropzone">
+            <input
+              ref={fileInputRef}
+              id={fileId}
+              name="attachment"
+              type="file"
+              accept={RFQ_ATTACHMENT_ACCEPT}
+              className="sf-file-input"
+              aria-invalid={attachmentError ? "true" : "false"}
+              aria-describedby={attachmentError ? `${fileHintId} ${fileErrId}` : fileHintId}
+              onChange={handleAttachmentChange}
+            />
+            {attachmentFile ? (
+              <div className="sf-file-selected">
+                <span className="sf-file-name">{attachmentFile.name}</span>
+                <span className="sf-file-size">
+                  {formatAttachmentSize(attachmentFile.size)}
+                </span>
+                <button
+                  type="button"
+                  className="sf-file-clear-btn"
+                  aria-label={`${t.attachmentRemove}: ${attachmentFile.name}`}
+                  onClick={handleClearAttachment}
+                >
+                  {t.attachmentRemove}
+                </button>
+              </div>
+            ) : null}
+          </div>
+          <span id={fileHintId} className="sf-hint">
+            {t.attachmentHint}
+          </span>
+          <div
+            id={fileErrId}
+            role={attachmentError ? "alert" : undefined}
+            className={`sf-error-msg${attachmentError ? " is-visible" : ""}`}
+          >
+            {attachmentError ? (
+              <>
+                <span role="img" aria-label="Error">
+                  ❌
+                </span>{" "}
+                {attachmentError}
+              </>
+            ) : null}
+          </div>
+        </div>
+
         <button
           type="submit"
           className="sf-btn sf-btn-block"
           disabled={!ready || submitting}
         >
-          {submitting ? t.submitting : t.submit}
+          {submitting ? t.submitting : submitButtonLabel}
         </button>
 
         {isStaticWithoutEndpoint && contactEmail ? (
@@ -1261,7 +1578,7 @@ export function QuoteBasketClient({
   );
 }
 
-/** 统一的属性驱动多维目录筛选器：支持分类药丸、规格属性芯片、关键词检索、空态重置及最多 3 款横向快速对比。 */
+/** 统一的属性驱动多维目录筛选器：支持顶栏内联搜索、分类药丸、规格属性芯片、关键词检索、空态重置及最多 3 款横向快速对比。 */
 export function ProductShowcaseFilter({
   gridId,
   categories,
@@ -1271,6 +1588,8 @@ export function ProductShowcaseFilter({
   zh,
   locale,
   filterPlaceholder,
+  headerSlot,
+  categoryNavSlot,
 }: {
   gridId: string;
   categories: Array<{ name: string; count: number }>;
@@ -1280,6 +1599,8 @@ export function ProductShowcaseFilter({
   zh: boolean;
   locale?: string;
   filterPlaceholder?: string;
+  headerSlot?: React.ReactNode;
+  categoryNavSlot?: React.ReactNode;
 }) {
   const [ready, setReady] = useState(false);
   const [activeCategory, setActiveCategory] = useState<string>("__all__");
@@ -1413,93 +1734,121 @@ export function ProductShowcaseFilter({
     new Set(selectedCompareItems.flatMap((item) => item.keyFacts.map((f) => f.label)))
   );
 
+  const searchControls = (
+    <div className="sf-range-search-row">
+      <label className="visually-hidden" htmlFor={`${gridId}-search`}>
+        {copy.searchLabel}
+      </label>
+      <input
+        id={`${gridId}-search`}
+        type="search"
+        className="sf-input sf-range-search"
+        disabled={!ready}
+        value={query}
+        onChange={(e) => applyFilter(activeCategory, activeFacets, e.currentTarget.value)}
+        placeholder={filterPlaceholder || copy.placeholder}
+      />
+      {hasFilters ? (
+        <button
+          type="button"
+          className="sf-range-reset"
+          disabled={!ready}
+          onClick={resetAll}
+        >
+          {copy.reset}
+        </button>
+      ) : null}
+      <output className="sf-range-count" aria-live="polite">
+        {copy.showing(matched, totalCount)}
+      </output>
+    </div>
+  );
+
+  const categoryPillsNode =
+    categories.length > 1 ? (
+      <div className="sf-range-pills" role="group" aria-label={copy.groupLabel}>
+        <button
+          type="button"
+          className="sf-range-pill"
+          aria-pressed={activeCategory === "__all__"}
+          disabled={!ready}
+          onClick={() => applyFilter("__all__", activeFacets, query)}
+        >
+          <span>{copy.allProducts}</span>
+          <span className="sf-range-pill-count">{totalCount}</span>
+        </button>
+        {categories.map((cat) => (
+          <button
+            key={cat.name}
+            type="button"
+            className="sf-range-pill"
+            aria-pressed={activeCategory === cat.name}
+            disabled={!ready}
+            onClick={() => applyFilter(cat.name, activeFacets, query)}
+          >
+            <span>{cat.name}</span>
+            <span className="sf-range-pill-count">{cat.count}</span>
+          </button>
+        ))}
+      </div>
+    ) : null;
+
+  const facetsNode =
+    facets.length > 0 ? (
+      <div className="sf-facet-groups" role="group" aria-label={copy.facetRegion}>
+        {facets.map((group) => (
+          <div key={group.label} className="sf-facet-row">
+            <span className="sf-facet-label">{group.label}</span>
+            <div className="sf-facet-chips">
+              {group.values.map((entry) => {
+                const active = activeFacets.includes(entry.value);
+                return (
+                  <button
+                    key={`${group.label}-${entry.value}`}
+                    type="button"
+                    className="sf-facet-chip"
+                    aria-pressed={active}
+                    disabled={!ready}
+                    onClick={() => toggleFacet(entry.value)}
+                  >
+                    <span>{entry.value}</span>
+                    <span className="sf-range-pill-count">{entry.count}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+    ) : null;
+
   return (
     <>
-      <div className="sf-range-toolbar" role="region" aria-label={copy.region}>
-        <div className="sf-range-search-row">
-          <label className="visually-hidden" htmlFor={`${gridId}-search`}>
-            {copy.searchLabel}
-          </label>
-          <input
-            id={`${gridId}-search`}
-            type="search"
-            className="sf-input sf-range-search"
-            disabled={!ready}
-            value={query}
-            onChange={(e) => applyFilter(activeCategory, activeFacets, e.currentTarget.value)}
-            placeholder={filterPlaceholder || copy.placeholder}
-          />
-          {hasFilters ? (
-            <button
-              type="button"
-              className="sf-range-reset"
-              disabled={!ready}
-              onClick={resetAll}
+      {headerSlot ? (
+        <>
+          <div className="sf-showcase-top has-search">
+            {headerSlot}
+            <div
+              className="sf-range-toolbar sf-range-toolbar--inline"
+              role="region"
+              aria-label={copy.region}
             >
-              {copy.reset}
-            </button>
+              {searchControls}
+            </div>
+          </div>
+          {categoryNavSlot ?? null}
+          {categoryPillsNode ? (
+            <div className="sf-showcase-pill-strip">{categoryPillsNode}</div>
           ) : null}
-          <output className="sf-range-count" aria-live="polite">
-            {copy.showing(matched, totalCount)}
-          </output>
+          {facetsNode ? <div className="sf-showcase-facet-wrap">{facetsNode}</div> : null}
+        </>
+      ) : (
+        <div className="sf-range-toolbar" role="region" aria-label={copy.region}>
+          {searchControls}
+          {categoryPillsNode}
+          {facetsNode}
         </div>
-
-        {categories.length > 1 ? (
-          <div className="sf-range-pills" role="group" aria-label={copy.groupLabel}>
-            <button
-              type="button"
-              className="sf-range-pill"
-              aria-pressed={activeCategory === "__all__"}
-              disabled={!ready}
-              onClick={() => applyFilter("__all__", activeFacets, query)}
-            >
-              <span>{copy.allProducts}</span>
-              <span className="sf-range-pill-count">{totalCount}</span>
-            </button>
-            {categories.map((cat) => (
-              <button
-                key={cat.name}
-                type="button"
-                className="sf-range-pill"
-                aria-pressed={activeCategory === cat.name}
-                disabled={!ready}
-                onClick={() => applyFilter(cat.name, activeFacets, query)}
-              >
-                <span>{cat.name}</span>
-                <span className="sf-range-pill-count">{cat.count}</span>
-              </button>
-            ))}
-          </div>
-        ) : null}
-
-        {facets.length > 0 ? (
-          <div className="sf-facet-groups" role="group" aria-label={copy.facetRegion}>
-            {facets.map((group) => (
-              <div key={group.label} className="sf-facet-row">
-                <span className="sf-facet-label">{group.label}</span>
-                <div className="sf-facet-chips">
-                  {group.values.map((entry) => {
-                    const active = activeFacets.includes(entry.value);
-                    return (
-                      <button
-                        key={`${group.label}-${entry.value}`}
-                        type="button"
-                        className="sf-facet-chip"
-                        aria-pressed={active}
-                        disabled={!ready}
-                        onClick={() => toggleFacet(entry.value)}
-                      >
-                        <span>{entry.value}</span>
-                        <span className="sf-range-pill-count">{entry.count}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : null}
-      </div>
+      )}
 
       {selectedCompareItems.length > 0 ? (
         <div className="sf-compare-tray" role="region" aria-label={copy.compareHeading}>
@@ -1878,13 +2227,14 @@ export function NavDropdownClient({
   );
 }
 
-/** 首页自适应全宽主视觉轮播：支持 WCAG 2.2.2 暂停/播放按钮、44px 触控圆点、键盘与滑动翻页及多行业色彩变量。 */
+/** 首页自适应全宽主视觉轮播：采用 42%/58% 左文右景极简 4 要素构图，支持 WCAG 2.2.2 右下角轻量暂停键、胶囊化页码点、键盘与滑动翻页。 */
 export function HeroCarouselClient({
   slides,
   zh,
   locale,
   mediaFrame,
   collectionLinks,
+  showCollectionLinks = false,
   secondaryCtaLabel,
   inspectable = false,
   blockId,
@@ -1896,6 +2246,7 @@ export function HeroCarouselClient({
   locale?: string;
   mediaFrame?: string;
   collectionLinks?: Array<{ label: string; href: string; count: number }>;
+  showCollectionLinks?: boolean;
   secondaryCtaLabel?: string;
   inspectable?: boolean;
   blockId?: string;
@@ -2203,7 +2554,7 @@ export function HeroCarouselClient({
                         </a>
                       ) : null}
                     </div>
-                    {idx === 0 && collectionLinks && collectionLinks.length > 0 ? (
+                    {showCollectionLinks && idx === 0 && collectionLinks && collectionLinks.length > 0 ? (
                       <nav
                         className="sf-carousel-quicklinks"
                         aria-label={secondaryCtaLabel ?? copy.seriesLabel}
@@ -2254,30 +2605,12 @@ export function HeroCarouselClient({
             aria-label={copy.prev}
             onClick={handlePrev}
           >
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
               <path strokeLinecap="round" strokeLinejoin="round" d="M15 18l-6-6 6-6" />
             </svg>
           </button>
 
           <div className="sf-carousel-dock">
-            <button
-              type="button"
-              className="sf-carousel-pause"
-              aria-pressed={userPaused}
-              aria-label={userPaused ? copy.play : copy.pause}
-              onClick={() => setUserPaused((p) => !p)}
-            >
-              {userPaused ? (
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
-                  <path d="M8 5v14l11-7z" />
-                </svg>
-              ) : (
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
-                  <path d="M6 5h4v14H6zm8 0h4v14h-4z" />
-                </svg>
-              )}
-            </button>
-
             <div className="sf-carousel-dots" role="group" aria-label={copy.dotsLabel}>
               {slides.map((slide, idx) => (
                 <button
@@ -2296,15 +2629,276 @@ export function HeroCarouselClient({
 
           <button
             type="button"
+            className="sf-carousel-pause is-corner"
+            aria-pressed={userPaused}
+            aria-label={userPaused ? copy.play : copy.pause}
+            onClick={() => setUserPaused((p) => !p)}
+          >
+            {userPaused ? (
+              <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true">
+                <path d="M8 5v14l11-7z" />
+              </svg>
+            ) : (
+              <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true">
+                <path d="M6 5h4v14H6zm8 0h4v14h-4z" />
+              </svg>
+            )}
+          </button>
+
+          <button
+            type="button"
             className="sf-carousel-arrow is-next"
             aria-label={copy.next}
             onClick={handleNext}
           >
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
               <path strokeLinecap="round" strokeLinejoin="round" d="M9 18l6-6-6-6" />
             </svg>
           </button>
         </div>
+      ) : null}
+    </div>
+  );
+}
+
+export interface CaseStudyDossierItem {
+  id: string;
+  title: string;
+  industry: string;
+  summary: string;
+  outcome: string;
+  metrics?: Array<{ label: string; value: string }>;
+  image?: GalleryImageItem;
+  href?: string;
+}
+
+export interface CaseStudyDossierClientProps {
+  items: CaseStudyDossierItem[];
+  locale?: string;
+  outcomeLabel: string;
+  detailCtaLabel: string;
+}
+
+/** 交互式主从工程案例档案柜：桌面端左 60% 展示当前案例大图与实测指标，右 40% 提供深海蓝计数顶栏与键盘可达缩略图切换列表；无 JS 时首条完整可见且全部条目留存 SSR HTML。 */
+export function CaseStudyDossierClient({
+  items,
+  locale,
+  outcomeLabel,
+  detailCtaLabel,
+}: CaseStudyDossierClientProps) {
+  const [activeIndex, setActiveIndex] = useState(0);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const uid = useId();
+
+  if (items.length === 0) return null;
+
+  const lang = resolveUiLocale(locale);
+  const copy = {
+    en: {
+      railHeading: "PROJECT DOSSIERS",
+      listLabel: "Project dossiers",
+      verifiedBadge: "VERIFIED CASE",
+    },
+    zh: {
+      railHeading: "核验工程档案",
+      listLabel: "工程案例切换列表",
+      verifiedBadge: "核验案例",
+    },
+    vi: {
+      railHeading: "HỒ SƠ DỰ ÁN",
+      listLabel: "Danh sách dự án tiêu biểu",
+      verifiedBadge: "DỰ ÁN XÁC MINH",
+    },
+  }[lang];
+
+  const total = items.length;
+  const safeIndex = Math.min(activeIndex, total - 1);
+  const hasSwitcher = total >= 2;
+  const padTwo = (n: number) => String(n).padStart(2, "0");
+
+  /** 切换当前选中的工程案例并同步键盘焦点（selection follows focus）。 */
+  function selectDossier(nextIdx: number, moveFocus = false) {
+    const normalized = ((nextIdx % total) + total) % total;
+    setActiveIndex(normalized);
+    if (moveFocus) {
+      tabRefs.current[normalized]?.focus();
+    }
+  }
+
+  /** 支持上下方向键与 Home/End 键在案例切换列表间快速导航。 */
+  function handleTabKeyDown(e: React.KeyboardEvent<HTMLButtonElement>, idx: number) {
+    if (!hasSwitcher) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowRight") {
+      e.preventDefault();
+      selectDossier(idx + 1, true);
+    } else if (e.key === "ArrowUp" || e.key === "ArrowLeft") {
+      e.preventDefault();
+      selectDossier(idx - 1, true);
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      selectDossier(0, true);
+    } else if (e.key === "End") {
+      e.preventDefault();
+      selectDossier(total - 1, true);
+    }
+  }
+
+  return (
+    <div className={`sf-dossier-cabinet${hasSwitcher ? "" : " is-single"}`}>
+      <div className="sf-dossier-stage">
+        {items.map((item, idx) => {
+          const isActive = idx === safeIndex;
+          const tabId = `${uid}-tab-${item.id}`;
+          const panelId = `${uid}-panel-${item.id}`;
+          const hasImg = Boolean(
+            item.image &&
+              (item.image.src.startsWith("/") || item.image.src.startsWith("http"))
+          );
+
+          return (
+            <div
+              key={item.id}
+              id={panelId}
+              role={hasSwitcher ? "tabpanel" : undefined}
+              aria-labelledby={hasSwitcher ? tabId : undefined}
+              hidden={!isActive}
+              className="sf-dossier-panel"
+            >
+              <article className={`sf-dossier-card${hasImg ? " has-image" : ""}`}>
+                {hasImg && item.image ? (
+                  <div className="sf-dossier-media">
+                    <img
+                      src={item.image.src}
+                      alt={item.image.alt}
+                      width={item.image.width}
+                      height={item.image.height}
+                      loading={idx === 0 ? "eager" : "lazy"}
+                      {...imageMediaAttrs(item.image)}
+                    />
+                    <span className="sf-dossier-status-badge">{item.industry}</span>
+                  </div>
+                ) : null}
+
+                <div className="sf-dossier-body">
+                  <div className="sf-dossier-meta-row">
+                    {!hasImg ? (
+                      <span className="sf-case-industry">{item.industry}</span>
+                    ) : (
+                      <span className="sf-dossier-verified-tag">{copy.verifiedBadge}</span>
+                    )}
+                    <span className="sf-dossier-index-chip" aria-hidden="true">
+                      {padTwo(idx + 1)} / {padTwo(total)}
+                    </span>
+                  </div>
+
+                  <h3 className="sf-dossier-title">{item.title}</h3>
+                  <p className="sf-dossier-summary">{item.summary}</p>
+
+                  <div className="sf-dossier-outcome">
+                    <strong>{outcomeLabel}</strong>
+                    <p>{item.outcome}</p>
+                  </div>
+
+                  {item.metrics && item.metrics.length > 0 ? (
+                    <dl className="sf-dossier-metrics">
+                      {item.metrics.slice(0, 3).map((m) => (
+                        <div key={`${item.id}-${m.label}`}>
+                          <dt>{m.label}</dt>
+                          <dd>{m.value}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  ) : null}
+
+                  {item.href ? (
+                    <div className="sf-dossier-foot">
+                      <a className="sf-dossier-cta" href={item.href}>
+                        <span>{detailCtaLabel}</span>
+                        <span aria-hidden="true">→</span>
+                      </a>
+                    </div>
+                  ) : null}
+                </div>
+              </article>
+            </div>
+          );
+        })}
+      </div>
+
+      {hasSwitcher ? (
+        <aside className="sf-dossier-rail">
+          <div className="sf-dossier-rail-head">
+            <span>{copy.railHeading}</span>
+            <span className="sf-dossier-counter">
+              {padTwo(safeIndex + 1)} / {padTwo(total)}
+            </span>
+          </div>
+
+          <div
+            className="sf-dossier-list"
+            role="tablist"
+            aria-orientation="vertical"
+            aria-label={copy.listLabel}
+          >
+            {items.map((item, idx) => {
+              const isActive = idx === safeIndex;
+              const tabId = `${uid}-tab-${item.id}`;
+              const hasImg = Boolean(
+                item.image &&
+                  (item.image.src.startsWith("/") || item.image.src.startsWith("http"))
+              );
+              const primaryMetric = item.metrics?.[0];
+
+              return (
+                <button
+                  key={item.id}
+                  ref={(el) => {
+                    tabRefs.current[idx] = el;
+                  }}
+                  id={tabId}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  tabIndex={isActive ? 0 : -1}
+                  className={`sf-dossier-tab${isActive ? " is-active" : ""}`}
+                  onClick={() => selectDossier(idx, false)}
+                  onKeyDown={(e) => handleTabKeyDown(e, idx)}
+                >
+                  {hasImg && item.image ? (
+                    <span className="sf-dossier-thumb" aria-hidden="true">
+                      <img
+                        src={item.image.src}
+                        alt=""
+                        width={item.image.width}
+                        height={item.image.height}
+                        loading="lazy"
+                      />
+                    </span>
+                  ) : (
+                    <span className="sf-dossier-thumb is-num" aria-hidden="true">
+                      {padTwo(idx + 1)}
+                    </span>
+                  )}
+
+                  <span className="sf-dossier-tab-copy">
+                    <span className="sf-dossier-tab-kicker">
+                      <span>{item.industry}</span>
+                      <span className="sf-dossier-tab-num">{padTwo(idx + 1)}</span>
+                    </span>
+                    <span className="sf-dossier-tab-title">{item.title}</span>
+                    {primaryMetric ? (
+                      <span className="sf-dossier-tab-metric">
+                        {primaryMetric.label}: <strong>{primaryMetric.value}</strong>
+                      </span>
+                    ) : (
+                      <span className="sf-dossier-tab-metric">{item.outcome}</span>
+                    )}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </aside>
       ) : null}
     </div>
   );

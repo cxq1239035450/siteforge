@@ -106,6 +106,7 @@ import {
   effectiveTokens,
   type DesignOverrides,
 } from "./ReferenceStylePreview";
+import { WizardModularAssembler } from "./modular/WizardModularAssembler";
 import "./intake.css";
 
 interface SitesAndBuilderViewProps {
@@ -1081,7 +1082,7 @@ export function SitesAndBuilderView({
           }
           open={createOpen}
           onCancel={closeBuilder}
-          width={step === 1 && intake.job ? 1080 : 840}
+          width={step === 1 && intake.job ? 1080 : step === 2 && track === "standard" ? 1040 : 840}
           keyboard={!saving}
           maskClosable={false}
           closable={!saving}
@@ -1451,7 +1452,7 @@ export function SitesAndBuilderView({
                 <div className="sf-designer-brief-box">
                   <div className="sf-designer-brief-head">
                     <Space size={8}>
-                      <RobotOutlined style={{ color: "#4f46e5", fontSize: 16 }} />
+                      <RobotOutlined style={{ color: "#2563eb", fontSize: 16 }} />
                       <strong>首席网页设计师 Agent · 整站架构构思室</strong>
                     </Space>
                     <Tag color="purple" style={{ marginInlineEnd: 0 }}>
@@ -1616,39 +1617,11 @@ export function SitesAndBuilderView({
                       </div>
                     </div>
 
-                    <div className="sf-designer-choreography">
-                      <div className="sf-designer-choreography-head">
-                        <strong>
-                          首页精选叙事编排（{architecture.home_architecture.narrative_steps.length} 屏）
-                        </strong>
-                        <span className="muted-text" style={{ fontSize: 12 }}>
-                          已自动隐藏 {architecture.home_architecture.hidden_blocks.length} 个首页冗余区（保留于二级专题页）
-                          {architecture.home_architecture.custom_blocks.length > 0
-                            ? ` · 启用 ${architecture.home_architecture.custom_blocks.length} 个组合布局容器`
-                            : ""}
-                        </span>
-                      </div>
-                      <ol className="sf-designer-steps-grid">
-                        {architecture.home_architecture.narrative_steps.map((item) => (
-                          <li key={`${item.title}-${item.block_type}`}>
-                            <div className="sf-designer-step-top">
-                              <strong>{item.title}</strong>
-                              <Tag
-                                color={
-                                  item.block_type === "SplitLayoutBlock" || item.block_type === "BentoGridBlock"
-                                    ? "purple"
-                                    : "default"
-                                }
-                                style={{ marginInlineEnd: 0, fontSize: 11 }}
-                              >
-                                {blockNames[item.block_type] ?? item.block_type}
-                              </Tag>
-                            </div>
-                            <p>{item.note}</p>
-                          </li>
-                        ))}
-                      </ol>
-                    </div>
+                    <WizardModularAssembler
+                      architecture={architecture}
+                      disabled={saving || architecting}
+                      onChange={setArchitecture}
+                    />
                   </Card>
                 ) : (
                   <Alert
@@ -1718,9 +1691,29 @@ export function SitesAndBuilderView({
                       </Space>
                       <span className="muted-text" style={{ fontSize: 12.5 }}>
                         导航 {architecture.navigation_strategy.nav_preview.join(" · ")} ｜ 首页{" "}
-                        {architecture.home_architecture.narrative_steps.length} 屏 ｜ 字体{" "}
+                        {
+                          architecture.home_architecture.sections.filter(
+                            (blockType) =>
+                              !architecture.home_architecture.hidden_blocks.includes(`home:${blockType}`) &&
+                              !architecture.home_architecture.hidden_blocks.includes(blockType)
+                          ).length
+                        }
+                        /{architecture.home_architecture.sections.length} 屏 ｜ 字体{" "}
                         {architecture.typography.heading_font} / {architecture.typography.body_font}
                       </span>
+                      <Space wrap size={[4, 4]}>
+                        {architecture.home_architecture.sections
+                          .filter(
+                            (blockType) =>
+                              !architecture.home_architecture.hidden_blocks.includes(`home:${blockType}`) &&
+                              !architecture.home_architecture.hidden_blocks.includes(blockType)
+                          )
+                          .map((blockType, idx) => (
+                            <Tag key={blockType} style={{ marginInlineEnd: 0, fontSize: 11 }}>
+                              {idx + 1}. {blockNames[blockType] ?? blockType}
+                            </Tag>
+                          ))}
+                      </Space>
                       {designTokens ? (
                         <Space wrap size={6}>
                           {(

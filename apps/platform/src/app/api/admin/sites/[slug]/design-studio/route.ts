@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import {
   DesignStudioControlActionSchema,
+  DesignStudioDeleteBlockRequestSchema,
   DesignStudioSaveRequestSchema,
 } from "@siteforge/contracts";
 import {
@@ -13,6 +14,8 @@ import {
 } from "../../../../../../lib/admin-auth";
 import { LIVE_PREVIEW_RUN_ID, PREVIEW_COOKIE } from "../../../../../../lib/build-preview";
 import {
+  applyDesignStudioAssemblyPreset,
+  deleteDesignStudioBlock,
   exportDesignStudioReshootChecklist,
   isReadableStudioPreviewRef,
   readDesignStudioState,
@@ -131,6 +134,13 @@ export async function POST(req: NextRequest, context: Context) {
       return response;
     }
     const admin = requireAdminSession(req);
+    if (parsed.data.action === "apply-assembly-preset") {
+      const result = await applyDesignStudioAssemblyPreset(slug, parsed.data, admin);
+      const response = okJson(result);
+      response.headers.set("Cache-Control", "private, no-store");
+      attachPreviewCookie(req, response, slug, result.state.preview_ref);
+      return response;
+    }
     if (parsed.data.action === "lock-slot") {
       const result = await toggleDesignStudioSlotLock(
         slug,
@@ -150,6 +160,41 @@ export async function POST(req: NextRequest, context: Context) {
       return response;
     }
     const result = await undoDesignStudioChange(slug, admin);
+    const response = okJson(result);
+    response.headers.set("Cache-Control", "private, no-store");
+    attachPreviewCookie(req, response, slug, result.state.preview_ref);
+    return response;
+  } catch (error) {
+    return handleAdminApiError(error);
+  }
+}
+
+/** 管理员删除设计台指定非必选模块，强制校验管理员角色与必选区块防护，保存生成隔离候选与撤销点。 */
+export async function DELETE(req: NextRequest, context: Context) {
+  try {
+    const { slug } = await context.params;
+    requireSiteAccess(req, slug);
+    const admin = requireAdminSession(req);
+    assertSiteSlug(slug);
+
+    const url = new URL(req.url);
+    const rawBody = await req.json().catch(() => null);
+    const rawInput =
+      rawBody && typeof rawBody === "object"
+        ? rawBody
+        : {
+            block_id: url.searchParams.get("block_id") ?? "",
+            page_type: url.searchParams.get("page_type") ?? "home",
+            ...(url.searchParams.get("base_revision")
+              ? { base_revision: url.searchParams.get("base_revision") }
+              : {}),
+          };
+
+    const parsed = DesignStudioDeleteBlockRequestSchema.safeParse(rawInput);
+    if (!parsed.success) {
+      throw new AdminHttpError(400, parsed.error.issues[0]?.message ?? "删除模块参数无效");
+    }
+    const result = await deleteDesignStudioBlock(slug, parsed.data, admin);
     const response = okJson(result);
     response.headers.set("Cache-Control", "private, no-store");
     attachPreviewCookie(req, response, slug, result.state.preview_ref);

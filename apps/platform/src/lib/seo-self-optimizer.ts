@@ -1821,14 +1821,49 @@ function synthesizeDeterministicProposals(params: {
   );
 }
 
-/** 可选调用已配置的 AI Agent 润色 meta_and_copy 修复建议文案；离线或失败时静默回退确定性结果。 */
+export interface GenerateSeoFixProposalsKernelOptions {
+  polish?: boolean;
+  beforeModelCall?: () => Promise<void> | void;
+}
+
+export interface GenerateSeoFixProposalsKernelResult {
+  slug: string;
+  audit: SeoGeoAuditReport;
+  proposals: SeoFixProposalItem[];
+  last_generated_at: string;
+  model_called: boolean;
+  model_error?: string;
+}
+
+/** 可选调用已配置的 AI Agent 润色 meta_and_copy 修复建议文案；离线或失败时静默回退确定性结果并返回模型调用状态。 */
 async function tryAiPolishCopyProposals(
   dossier: EnterpriseDossier,
-  proposals: SeoFixProposalItem[]
-): Promise<SeoFixProposalItem[]> {
-  if (!getAgentStatus().configured) return proposals;
+  proposals: SeoFixProposalItem[],
+  beforeModelCall?: () => Promise<void> | void
+): Promise<{
+  proposals: SeoFixProposalItem[];
+  modelCalled: boolean;
+  modelError?: string;
+}> {
+  if (!getAgentStatus().configured) {
+    return { proposals, modelCalled: false };
+  }
   const copyTargets = proposals.filter((p) => p.payload.kind === "meta_and_copy");
-  if (copyTargets.length === 0) return proposals;
+  if (copyTargets.length === 0) {
+    return { proposals, modelCalled: false };
+  }
+
+  if (beforeModelCall) {
+    try {
+      await beforeModelCall();
+    } catch (error) {
+      return {
+        proposals,
+        modelCalled: false,
+        modelError: error instanceof Error ? error.message : String(error),
+      };
+    }
+  }
 
   const factBrief = {
     brandName: dossier.brandName,
@@ -1864,10 +1899,16 @@ async function tryAiPolishCopyProposals(
       AI_COPY_POLISH_JSON_SCHEMA
     );
     const parsed = AiCopyPolishOutputSchema.safeParse(JSON.parse(res.text));
-    if (!parsed.success) return proposals;
+    if (!parsed.success) {
+      return {
+        proposals,
+        modelCalled: true,
+        modelError: "AI 文案润色返回结构未通过校验，已回退确定性结果",
+      };
+    }
 
     const polishedById = new Map(parsed.data.items.map((item) => [item.id, item]));
-    return proposals.map((proposal) => {
+    const updatedProposals = proposals.map((proposal) => {
       if (proposal.payload.kind !== "meta_and_copy") return proposal;
       const polished = polishedById.get(proposal.id);
       if (!polished) return proposal;
@@ -1910,8 +1951,13 @@ async function tryAiPolishCopyProposals(
         payload: nextPayload,
       };
     });
-  } catch {
-    return proposals;
+    return { proposals: updatedProposals, modelCalled: true };
+  } catch (error) {
+    return {
+      proposals,
+      modelCalled: true,
+      modelError: error instanceof Error ? error.message : String(error),
+    };
   }
 }
 
@@ -2010,13 +2056,17 @@ export function countSiteSeoFixableProposals(
   }
 }
 
-/** 触发全量 SEO/GEO 自主诊断并重新生成修复建议（保留历史已应用与已忽略状态，支持可选 AI 润色）。 */
-export async function generateSeoFixProposals(
+/** 无会话依赖的 SEO/GEO 修复建议生成内核：持站内优化锁执行确定性合成、可选 AI 文案润色与历史状态合并落盘。 */
+export async function generateSeoFixProposalsKernel(
   slug: string,
-  session: SessionProfile
-): Promise<SeoFixWorkspaceResponse> {
+  actor: string,
+  options?: GenerateSeoFixProposalsKernelOptions
+): Promise<GenerateSeoFixProposalsKernelResult> {
   assertSiteSlug(slug);
-  return withSiteJobLock(slug, "optimize", session.username, async () => {
+  const lockActor = actor.trim() || "system:scheduler";
+  const shouldPolish = options?.polish !== false;
+
+  return withSiteJobLock(slug, "optimize", lockActor, async () => {
     const root = resolveWorkspaceRoot();
     const dossier = loadDossier(root, slug);
     const articles = readWorkspaceArticles(root, slug);
@@ -2043,18 +2093,50 @@ export async function generateSeoFixProposals(
       snapshot,
       nowIso,
     });
-    fresh = await tryAiPolishCopyProposals(dossier, fresh);
+
+    let modelCalled = false;
+    let modelError: string | undefined;
+    if (shouldPolish) {
+      const polished = await tryAiPolishCopyProposals(
+        dossier,
+        fresh,
+        options?.beforeModelCall
+      );
+      fresh = polished.proposals;
+      modelCalled = polished.modelCalled;
+      modelError = polished.modelError;
+    }
 
     const merged = mergeSeoFixProposals(stored.proposals, fresh);
     writeStoredSeoFixState(root, slug, merged, nowIso);
 
-    return buildSeoFixWorkspaceResponse({
+    return {
       slug,
       audit,
       proposals: merged,
-      lastGeneratedAt: nowIso,
-      session,
-    });
+      last_generated_at: nowIso,
+      model_called: modelCalled,
+      ...(modelError ? { model_error: modelError } : {}),
+    };
+  });
+}
+
+/** 触发全量 SEO/GEO 自主诊断并重新生成修复建议（保留历史已应用与已忽略状态，支持可选 AI 润色）。 */
+export async function generateSeoFixProposals(
+  slug: string,
+  session: SessionProfile
+): Promise<SeoFixWorkspaceResponse> {
+  const generated = await generateSeoFixProposalsKernel(
+    slug,
+    session.username,
+    { polish: true }
+  );
+  return buildSeoFixWorkspaceResponse({
+    slug: generated.slug,
+    audit: generated.audit,
+    proposals: generated.proposals,
+    lastGeneratedAt: generated.last_generated_at,
+    session,
   });
 }
 

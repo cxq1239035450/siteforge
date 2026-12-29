@@ -1,6 +1,13 @@
 export * from "./structure-rules";
 export * from "./readiness";
 export {
+  resolveB2bDesignSkillRecipe,
+  type B2bConversionTone,
+  type B2bDesignSkillRecipe,
+  type B2bExportArchetype,
+  type B2bSkillExcerpt,
+} from "./design-skill-recipe";
+export {
   PAGE_MANIFEST,
   evaluatePageManifest,
   extractSitemapLocs,
@@ -152,8 +159,15 @@ export {
 } from "./compile/overrides";
 export { resolveDefaultBlockPresentation } from "./compile/presentation";
 export {
+  ForgeSitePlanSchema,
+  PLAN_JSON_SCHEMA,
+  buildPlanPrompt,
+  buildRound1Prompt,
+  buildRound2Prompt,
+  summarizeDossierForPrompt,
   forgeCustomSite,
   captureForgeSource,
+  type ForgeSitePlan,
   type ForgeSourceCheckpoint,
   resolveForgeAllowedFiles,
   snapshotForgeSource,

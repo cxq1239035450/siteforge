@@ -174,6 +174,55 @@ try {
 }
 `;
 
+/**
+ * 判断站点是否实际启用了 JS 滚入动效运行时：
+ * 仅当站级 motionProfile 为 editorial/expressive，或任意非首屏 Hero 区块显式声明了 motion.enter (!== "none") 时返回 true。
+ * 未启用时导出工程零 motion 依赖、零动效 JS 分包。
+ */
+export function siteUsesMotionRuntime(site: CompiledTenantSite): boolean {
+  const profile = site.designTokens.motionProfile;
+  if (profile === "editorial" || profile === "expressive") {
+    return true;
+  }
+  for (const page of site.pages) {
+    for (const block of page.blocks) {
+      if (block.blockType === "HeroMetricsBlock") continue;
+      const enter = block.presentation?.motion?.enter;
+      if (enter && enter !== "none") {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+const ZERO_DEP_MOTION_STUB_TSX = `import React from "react";
+
+export type StorefrontMotionEnter =
+  | "none"
+  | "fade-up"
+  | "fade-in"
+  | "stagger-grid"
+  | "clip-reveal"
+  | "scale-in"
+  | "slide-left"
+  | "slide-right";
+
+export type StorefrontMotionDuration = "fast" | "base" | "slow";
+
+export interface MotionRevealClientProps {
+  enter: StorefrontMotionEnter;
+  duration?: StorefrontMotionDuration;
+  delayMs?: number;
+  children: React.ReactNode;
+}
+
+/** 未启用 JS 动效站点专用的零依赖直通桩组件，确保打包产物零 motion 体积开销。 */
+export function MotionRevealClient({ children }: MotionRevealClientProps) {
+  return <>{children}</>;
+}
+`;
+
 /** 构建双态裁剪（Next.js 16 generateStaticParams + standalone / static export）独立站的全部工程文件清单。 */
 export function buildStandaloneSiteFiles(params: {
   site: CompiledTenantSite;
@@ -191,6 +240,7 @@ export function buildStandaloneSiteFiles(params: {
   const rssXml = params.rssXml ?? generateRssFeedXml(site, dossier);
   const editorial = site.designTokens.storefrontLayout === "editorial";
   const useCatalog = editorial || site.designTokens.catalogFinder === true;
+  const usesMotion = siteUsesMotionRuntime(site);
   // 两种部署共享同一份 SSR 和交互源码，导出的工程不再依赖母仓。
   // 隔离建站的 cwd 可能仅含企业资料，模板仍须从代码目录解析。打包后的 Next 服务沿用应用目录。
   const relative = "apps/platform/src/components/editorial";
@@ -225,9 +275,30 @@ export function buildStandaloneSiteFiles(params: {
     'from "./theme"',
     'from "../lib/storefront-theme"'
   );
+  const motionTemplateFiles: GeneratedSiteFile[] = usesMotion
+    ? [
+        {
+          relativePath: "src/components/motion-features.ts",
+          policy: "template",
+          content: readSharedStorefrontFile("motion-features.ts"),
+        },
+        {
+          relativePath: "src/components/MotionRevealClient.tsx",
+          policy: "template",
+          content: readSharedStorefrontFile("MotionRevealClient.tsx"),
+        },
+      ]
+    : [
+        {
+          relativePath: "src/components/MotionRevealClient.tsx",
+          policy: "template",
+          content: ZERO_DEP_MOTION_STUB_TSX,
+        },
+      ];
 
   return [
     ...editorialFiles,
+    ...motionTemplateFiles,
     {
       relativePath: "package.json",
       policy: "template",
@@ -247,6 +318,7 @@ export function buildStandaloneSiteFiles(params: {
             typecheck: "tsc --noEmit",
           },
           dependencies: {
+            ...(usesMotion ? { motion: "^15.0.3" } : {}),
             next: "16.3.0",
             react: "19.2.6",
             "react-dom": "19.2.6",
@@ -670,6 +742,7 @@ export function buildStandaloneSiteFiles(params: {
               '        heroCarousel={typeof (siteData.designTokens as { heroCarousel?: unknown }).heroCarousel === "boolean" ? (siteData.designTokens as { heroCarousel?: boolean }).heroCarousel : undefined}',
               "        pageType={page.pageType}",
               '        mediaFrame={theme.dataAttributes["data-media-frame"]}',
+              '        motionProfile={(siteData.designTokens as { motionProfile?: "none" | "subtle" | "editorial" | "expressive" }).motionProfile}',
               "      />",
             ].join("\n")
           : [
@@ -681,6 +754,7 @@ export function buildStandaloneSiteFiles(params: {
               '        heroCarousel={typeof (siteData.designTokens as { heroCarousel?: unknown }).heroCarousel === "boolean" ? (siteData.designTokens as { heroCarousel?: boolean }).heroCarousel : undefined}',
               "        pageType={page.pageType}",
               '        mediaFrame={theme.dataAttributes["data-media-frame"]}',
+              '        motionProfile={(siteData.designTokens as { motionProfile?: "none" | "subtle" | "editorial" | "expressive" }).motionProfile}',
               "      />",
             ].join("\n"),
         "    </StorefrontShell>",

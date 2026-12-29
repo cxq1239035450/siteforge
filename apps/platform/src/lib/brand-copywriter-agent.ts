@@ -15,6 +15,8 @@ import {
 } from "@siteforge/seo-geo";
 import { detectDossierIndustry } from "@siteforge/generator";
 import type {
+  CompiledBlock,
+  CompiledTenantSite,
   EnterpriseDossier,
   IndustryKind,
   MediaProfile,
@@ -39,6 +41,281 @@ const PLACEHOLDER_HIGHLIGHT_EN_RE = /^Backed by .+ verified operational capabili
 const PLACEHOLDER_HIGHLIGHT_TITLE_EN_RE = /^Verified Manufacturing Strength \d+$/i;
 const GENERIC_PROFILE_EN_RE =
   / specializes in the manufacturing and supply of .+ with traceable technical documentation\.$/i;
+const HOLLOW_CTA_EXACT_RE =
+  /^(?:learn\s+more|read\s+more|click\s+here|submit|submit\s+now|submit\s+inquiry|submit\s+form|more\s+info|了解更多|查看更多|点击这里|提交|立即提交|提交询盘)$/i;
+const HOLLOW_TRADE_CLICHE_RE =
+  /\b(?:best\s+quality|leading\s+manufacturer|top\s+quality|high\s+quality\s+products?|professional\s+manufacturer)\b|最佳品质|最佳质量|领先制造商|行业领先制造商/gi;
+
+/** 常见外贸与工业指标英文单位到中文显示单位的本地化映射表（保留 mm/m²/kW/bar/% 等国际工程符号不变）。 */
+export const ZH_METRIC_UNIT_LABELS: Readonly<Record<string, string>> = {
+  country: "个国家/地区",
+  countries: "个国家/地区",
+  "countries & regions": "个国家/地区",
+  region: "个国家/地区",
+  regions: "个国家/地区",
+  market: "个市场",
+  markets: "个市场",
+  "batch tested": "批次全检",
+  "hydro tested": "水压全检",
+  "pressure tested": "试压全检",
+  tested: "全检",
+  inspected: "全检",
+  "batch inspected": "批次全检",
+  "full inspection": "全检",
+  day: "天",
+  days: "天",
+  "working day": "个工作日",
+  "working days": "个工作日",
+  "business day": "个工作日",
+  "business days": "个工作日",
+  week: "周",
+  weeks: "周",
+  month: "个月",
+  months: "个月",
+  year: "年",
+  years: "年",
+  hour: "小时",
+  hours: "小时",
+  hr: "小时",
+  hrs: "小时",
+  set: "套",
+  sets: "套",
+  unit: "台",
+  units: "台",
+  piece: "件",
+  pieces: "件",
+  pc: "件",
+  pcs: "件",
+  model: "款",
+  models: "款",
+  series: "个系列",
+  line: "条产线",
+  lines: "条产线",
+  machine: "台设备",
+  machines: "台设备",
+  staff: "人",
+  employee: "人",
+  employees: "人",
+  engineer: "名工程师",
+  engineers: "名工程师",
+  client: "家客户",
+  clients: "家客户",
+  customer: "家客户",
+  customers: "家客户",
+  partner: "家伙伴",
+  partners: "家伙伴",
+  project: "个项目",
+  projects: "个项目",
+  patent: "项专利",
+  patents: "项专利",
+  certificate: "项认证",
+  certificates: "项认证",
+  certification: "项认证",
+  certifications: "项认证",
+  building: "栋",
+  buildings: "栋",
+  workshop: "座车间",
+  workshops: "座车间",
+  plant: "座工厂",
+  plants: "座工厂",
+  ton: "吨",
+  tons: "吨",
+  tonne: "吨",
+  tonnes: "吨",
+  pair: "双",
+  pairs: "双",
+  batch: "批",
+  batches: "批",
+  mu: "亩",
+  "×100m cny": "亿元人民币",
+  "×10m cny": "千万元人民币",
+  "pcs/year": "件/年",
+  "pcs/month": "件/月",
+  "pcs/day": "件/天",
+  "pcs/hr": "件/小时",
+  "sets/year": "套/年",
+  "sets/month": "套/月",
+  "units/year": "台/年",
+  "units/month": "台/月",
+};
+
+const NUMERIC_WITH_TRAILING_UNIT_RE =
+  /^((?:MOQ\s+)?)([+-±~<>]?\d[\d,.–\-]*[%+]?)\s+([A-Za-z][A-Za-z &/-]*)$/i;
+
+/** 将常见外贸工业指标英文单位按目标语种本地化（仅翻译单位词，绝不改变任何数值事实）。 */
+export function localizeMetricUnit(unit: string | undefined, locale: string): string | undefined {
+  const trimmed = unit?.trim();
+  if (!trimmed) return undefined;
+  if (locale !== "zh") return trimmed;
+  const normalized = trimmed.toLowerCase().replace(/\s+/g, " ");
+  if (Object.hasOwn(ZH_METRIC_UNIT_LABELS, normalized)) {
+    return ZH_METRIC_UNIT_LABELS[normalized];
+  }
+  if (normalized.includes("/")) {
+    const parts = trimmed.split("/").map((part) => part.trim());
+    let changed = false;
+    const mapped = parts.map((part) => {
+      const key = part.toLowerCase().replace(/\s+/g, " ");
+      if (Object.hasOwn(ZH_METRIC_UNIT_LABELS, key)) {
+        changed = true;
+        return ZH_METRIC_UNIT_LABELS[key];
+      }
+      return part;
+    });
+    if (changed) {
+      return mapped.join("/");
+    }
+  }
+  return trimmed;
+}
+
+/** 对“数值 + 英文单位”组合字符串（如 `38+ Countries`、`15–25 Days / MOQ 5 Sets`）执行中文单位本地化，严守数值零改动。 */
+export function localizeMetricValueWithUnit(rawValue: string, locale: string): string {
+  const trimmed = rawValue.trim();
+  if (!trimmed || locale !== "zh") return trimmed;
+
+  const localizeSegment = (segment: string): string => {
+    const clean = segment.trim();
+    const match = clean.match(NUMERIC_WITH_TRAILING_UNIT_RE);
+    if (!match) return clean;
+    const [, prefix, numericPart, unitPart] = match;
+    const localizedUnit = localizeMetricUnit(unitPart, "zh");
+    if (!localizedUnit || localizedUnit === unitPart.trim()) {
+      return clean;
+    }
+    const localizedPrefix = /^moq\s+$/i.test(prefix) ? "起订 " : prefix;
+    return `${localizedPrefix}${numericPart} ${localizedUnit}`;
+  };
+
+  if (trimmed.includes(" / ")) {
+    return trimmed.split(" / ").map(localizeSegment).join(" / ");
+  }
+  return localizeSegment(trimmed);
+}
+
+/** 对编译后站点的中文（`zh`）页面指标与规格单位执行展示本地化，绝不改动英文/越文页面及任何数值。 */
+export function localizeCompiledSiteMetricUnits(site: CompiledTenantSite): number {
+  let localizedCount = 0;
+
+  const visitBlock = (block: CompiledBlock): void => {
+    if (
+      (block.blockType === "HeroMetricsBlock" || block.blockType === "FactoryProofGalleryBlock") &&
+      Array.isArray(block.props.metrics)
+    ) {
+      for (const rawItem of block.props.metrics) {
+        if (!rawItem || typeof rawItem !== "object") continue;
+        const item = rawItem as { value?: unknown; unit?: unknown };
+        if (typeof item.unit === "string") {
+          const nextUnit = localizeMetricUnit(item.unit, "zh");
+          if (nextUnit && nextUnit !== item.unit) {
+            item.unit = nextUnit;
+            localizedCount += 1;
+          }
+        }
+        if (typeof item.value === "string") {
+          const nextValue = localizeMetricValueWithUnit(item.value, "zh");
+          if (nextValue !== item.value) {
+            item.value = nextValue;
+            localizedCount += 1;
+          }
+        }
+      }
+    }
+
+    if (block.blockType === "CaseStudiesBlock" && Array.isArray(block.props.items)) {
+      for (const rawCase of block.props.items) {
+        if (!rawCase || typeof rawCase !== "object") continue;
+        const cs = rawCase as { metrics?: unknown };
+        if (!Array.isArray(cs.metrics)) continue;
+        for (const rawMetric of cs.metrics) {
+          if (!rawMetric || typeof rawMetric !== "object") continue;
+          const m = rawMetric as { value?: unknown };
+          if (typeof m.value === "string") {
+            const nextValue = localizeMetricValueWithUnit(m.value, "zh");
+            if (nextValue !== m.value) {
+              m.value = nextValue;
+              localizedCount += 1;
+            }
+          }
+        }
+      }
+    }
+
+    if (block.blockType === "ProductSpecTableBlock" && Array.isArray(block.props.specs)) {
+      for (const rawSpec of block.props.specs) {
+        if (!rawSpec || typeof rawSpec !== "object") continue;
+        const spec = rawSpec as { value?: unknown; unit?: unknown };
+        if (typeof spec.unit === "string") {
+          const nextUnit = localizeMetricUnit(spec.unit, "zh");
+          if (nextUnit && nextUnit !== spec.unit) {
+            spec.unit = nextUnit;
+            localizedCount += 1;
+          }
+        }
+        if (typeof spec.value === "string") {
+          const nextValue = localizeMetricValueWithUnit(spec.value, "zh");
+          if (nextValue !== spec.value) {
+            spec.value = nextValue;
+            localizedCount += 1;
+          }
+        }
+      }
+    }
+
+    if (block.blockType === "ProductShowcaseGridBlock" && Array.isArray(block.props.products)) {
+      for (const rawProd of block.props.products) {
+        if (!rawProd || typeof rawProd !== "object") continue;
+        const prod = rawProd as { keyFacts?: unknown };
+        if (!Array.isArray(prod.keyFacts)) continue;
+        for (const rawFact of prod.keyFacts) {
+          if (!rawFact || typeof rawFact !== "object") continue;
+          const fact = rawFact as { value?: unknown };
+          if (typeof fact.value === "string") {
+            const nextValue = localizeMetricValueWithUnit(fact.value, "zh");
+            if (nextValue !== fact.value) {
+              fact.value = nextValue;
+              localizedCount += 1;
+            }
+          }
+        }
+      }
+    }
+
+    if (block.slots) {
+      for (const children of Object.values(block.slots)) {
+        for (const child of children) {
+          visitBlock(child);
+        }
+      }
+    }
+  };
+
+  for (const page of site.pages) {
+    if (page.locale !== "zh") continue;
+    for (const block of page.blocks) {
+      visitBlock(block);
+    }
+  }
+  return localizedCount;
+}
+
+/** 判断文案或 CTA 是否属于空洞按钮词或廉价外贸套话（如 Learn More / Submit / Best Quality / Leading Manufacturer）。 */
+export function isHollowCtaOrTradeCliche(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  HOLLOW_TRADE_CLICHE_RE.lastIndex = 0;
+  return HOLLOW_CTA_EXACT_RE.test(trimmed) || HOLLOW_TRADE_CLICHE_RE.test(trimmed);
+}
+
+/** 剥离短语中的廉价外贸套话（如 Best Quality / Leading Manufacturer），保留真实核心信息。 */
+function stripHollowTradeCliches(text: string): string {
+  HOLLOW_TRADE_CLICHE_RE.lastIndex = 0;
+  return text
+    .replace(HOLLOW_TRADE_CLICHE_RE, "")
+    .replace(/\s{2,}/g, " ")
+    .replace(/^\s*[,;·\-—–、，。]+\s*|\s*[,;·\-—–、，]+\s*$/g, "")
+    .trim();
+}
 
 /** 品牌文案阶段识别的细分垂直行业标识（覆盖全部异构制造与出海品类）。 */
 export type CopySubVertical =
@@ -111,6 +388,7 @@ const LlmCopyOutputSchema = z.object({
     .default([]),
   rfq_heading: CopyLocalizedSchema.optional(),
   rfq_subtitle: CopyLocalizedSchema.optional(),
+  rfq_submit_label: CopyLocalizedSchema.optional(),
 });
 
 const COPYWRITER_JSON_SCHEMA: Record<string, unknown> = {
@@ -171,6 +449,11 @@ const COPYWRITER_JSON_SCHEMA: Record<string, unknown> = {
       properties: { en: { type: "string" }, zh: { type: "string" }, vi: { type: "string" } },
     },
     rfq_subtitle: {
+      type: "object",
+      additionalProperties: false,
+      properties: { en: { type: "string" }, zh: { type: "string" }, vi: { type: "string" } },
+    },
+    rfq_submit_label: {
       type: "object",
       additionalProperties: false,
       properties: { en: { type: "string" }, zh: { type: "string" }, vi: { type: "string" } },
@@ -431,6 +714,7 @@ export function pruneUnusedLocaleKeys(dossier: EnterpriseDossier): number {
   if (dossier.rfqCopy) {
     removed += pruneLocaleMap(dossier.rfqCopy.heading, allowed);
     removed += pruneLocaleMap(dossier.rfqCopy.subtitle, allowed);
+    removed += pruneLocaleMap(dossier.rfqCopy.submitLabel, allowed);
   }
   return removed;
 }
@@ -495,7 +779,7 @@ function buildFactGuard(dossier: EnterpriseDossier): { numbers: Set<string>; cer
   return { numbers, certs: certChunks.join(" ") };
 }
 
-/** 校验单段模型产出文案是否同时通过 Proof Guard、零 AI 腔与目标语种纯净度约束。 */
+/** 校验单段模型产出文案是否同时通过 Proof Guard、零 AI 腔、行动导向 CTA（无空洞外贸套话）与目标语种纯净度约束。 */
 function passesProofGuard(
   text: string,
   locale: string,
@@ -503,6 +787,7 @@ function passesProofGuard(
 ): { ok: boolean; cleaned: string } {
   const cleaned = stripAiFluffText(text);
   if (!cleaned || cleaned.length < 4) return { ok: false, cleaned: "" };
+  if (isHollowCtaOrTradeCliche(cleaned)) return { ok: false, cleaned: "" };
   if (locale === "en" && CJK_RE.test(cleaned)) return { ok: false, cleaned: "" };
   if (locale === "zh" && UNTRANSLATED_EN_SENTENCE_RE.test(cleaned)) return { ok: false, cleaned: "" };
   if (locale === "vi" && (CJK_RE.test(cleaned) || isUntranslatedEnglishInVi(cleaned))) {
@@ -553,6 +838,7 @@ interface SubVerticalCopyTemplate {
   headings: Record<string, TriText>;
   rfqHeading: TriText;
   rfqSubtitle: TriText;
+  rfqSubmitLabel: TriText;
 }
 
 const SUB_VERTICAL_COPY_TEMPLATES: Record<CopySubVertical, SubVerticalCopyTemplate> = {
@@ -582,6 +868,11 @@ const SUB_VERTICAL_COPY_TEMPLATES: Record<CopySubVertical, SubVerticalCopyTempla
       zh: "请提供公称通径、压力等级、介质温度与执行机构配置要求。",
       vi: "Chia sẻ kích thước danh nghĩa (DN), cấp áp suất, nhiệt độ lưu chất và bộ truyền động.",
     },
+    rfqSubmitLabel: {
+      en: "Get Valve Sizing & Quote",
+      zh: "获取阀门选型与工程报价",
+      vi: "Nhận tư vấn chọn van & báo giá",
+    },
   },
   "laser-photonics": {
     eyebrows: {
@@ -609,6 +900,11 @@ const SUB_VERTICAL_COPY_TEMPLATES: Record<CopySubVertical, SubVerticalCopyTempla
       zh: "请提供工件材质、最大板厚/熔深、有效幅面及目标功率段需求。",
       vi: "Cung cấp mác vật liệu, độ dày tấm, khổ làm việc và dải công suất laser mục tiêu.",
     },
+    rfqSubmitLabel: {
+      en: "Book Laser Sample & Quote",
+      zh: "预约激光打样与方案报价",
+      vi: "Đặt lịch cắt thử laser & báo giá",
+    },
   },
   "optics-vision": {
     eyebrows: {
@@ -633,6 +929,11 @@ const SUB_VERTICAL_COPY_TEMPLATES: Record<CopySubVertical, SubVerticalCopyTempla
       en: "Provide target field of view, working distance, sensor format, and inspection resolution.",
       zh: "请提供检测视野（FOV）、工作距离、靶面尺寸与解析度要求。",
       vi: "Chia sẻ trường nhìn (FOV), khoảng cách làm việc, khổ cảm biến và độ phân giải kiểm tra.",
+    },
+    rfqSubmitLabel: {
+      en: "Request Optical Evaluation & Quote",
+      zh: "获取光学镜头评估与报价",
+      vi: "Nhận đánh giá ống kính & báo giá",
     },
   },
   "cnc-machining": {
@@ -663,6 +964,11 @@ const SUB_VERTICAL_COPY_TEMPLATES: Record<CopySubVertical, SubVerticalCopyTempla
       zh: "请提供材料牌号、最严形位公差、表面处理及首件/批量需求。",
       vi: "Cung cấp mác hợp kim, dung sai GD&T, xử lý bề mặt và số lượng mẫu/lô sản xuất.",
     },
+    rfqSubmitLabel: {
+      en: "Upload Drawing for CNC Quote",
+      zh: "上传图纸获取 CNC 报价",
+      vi: "Gửi bản vẽ nhận báo giá CNC",
+    },
   },
   "new-energy-bess": {
     eyebrows: {
@@ -688,6 +994,11 @@ const SUB_VERTICAL_COPY_TEMPLATES: Record<CopySubVertical, SubVerticalCopyTempla
       en: "Include target MWh/kWh capacity, grid voltage, peak-shaving or backup duty, and regional grid code.",
       zh: "请提供装机容量（kWh/MWh）、并网电压、削峰填谷或备电工况及目标认证标准。",
       vi: "Ghi rõ dung lượng kWh/MWh mục tiêu, điện áp lưới, chế độ vận hành và tiêu chuẩn lưới địa phương.",
+    },
+    rfqSubmitLabel: {
+      en: "Request BESS Proposal & Pricing",
+      zh: "获取储能方案与配置报价",
+      vi: "Nhận đề xuất hệ thống BESS & báo giá",
     },
   },
   "medical-clean": {
@@ -716,6 +1027,11 @@ const SUB_VERTICAL_COPY_TEMPLATES: Record<CopySubVertical, SubVerticalCopyTempla
       zh: "请说明意向医疗耗材/组件型号、目标注册法规、灭菌方式及年度供应计划。",
       vi: "Cung cấp mã sản phẩm y tế, thị trường đăng ký, chuẩn tiệt trùng và kế hoạch cung ứng.",
     },
+    rfqSubmitLabel: {
+      en: "Request Sterile Samples & Dossier",
+      zh: "申请无菌样品与合规档案",
+      vi: "Yêu cầu mẫu vô trùng & hồ sơ QA",
+    },
   },
   "filtration-hvac": {
     eyebrows: {
@@ -742,6 +1058,11 @@ const SUB_VERTICAL_COPY_TEMPLATES: Record<CopySubVertical, SubVerticalCopyTempla
       zh: "请提供外形尺寸（W×H×D）、过滤效率等级、额定风量及使用环境温湿度。",
       vi: "Chia sẻ kích thước khung (W×H×D), cấp lọc mục tiêu, lưu lượng gió và độ ẩm vận hành.",
     },
+    rfqSubmitLabel: {
+      en: "Get Filtration Sizing & Quote",
+      zh: "获取过滤风量选型与报价",
+      vi: "Nhận tư vấn chọn lọc khí & báo giá",
+    },
   },
   "electronics-oem": {
     eyebrows: {
@@ -766,6 +1087,11 @@ const SUB_VERTICAL_COPY_TEMPLATES: Record<CopySubVertical, SubVerticalCopyTempla
       en: "Include board layer count, minimum BGA pitch, IPC class, and prototype or series build volume.",
       zh: "请提供板层数、最小 BGA 间距、IPC 等级及样板/量产套数要求。",
       vi: "Ghi rõ số lớp PCB, bước chân BGA nhỏ nhất, tiêu chuẩn IPC và sản lượng mẫu/hàng loạt.",
+    },
+    rfqSubmitLabel: {
+      en: "Upload BOM & Gerber for Quote",
+      zh: "提交 BOM 与 Gerber 获取报价",
+      vi: "Gửi BOM & Gerber nhận báo giá PCBA",
     },
   },
   "packaging-oem": {
@@ -793,6 +1119,11 @@ const SUB_VERTICAL_COPY_TEMPLATES: Record<CopySubVertical, SubVerticalCopyTempla
       zh: "请提供内径尺寸（长×宽×高）、纸张/FSC 基材、烫金压纹工艺及起订数量。",
       vi: "Chia sẻ kích thước lòng hộp (D×R×C), chất liệu giấy FSC, hiệu ứng bề mặt và số lượng đặt hàng.",
     },
+    rfqSubmitLabel: {
+      en: "Start Custom Packaging Brief",
+      zh: "提交包装需求申请结构白样",
+      vi: "Gửi yêu cầu thiết kế & mẫu bao bì",
+    },
   },
   "architectural-materials": {
     eyebrows: {
@@ -818,6 +1149,11 @@ const SUB_VERTICAL_COPY_TEMPLATES: Record<CopySubVertical, SubVerticalCopyTempla
       zh: "请提供规格尺寸、厚度（mm）、表面哑光/柔光工艺、工程面积及目的港。",
       vi: "Cung cấp kích thước tấm, độ dày (mm), hoàn thiện bề mặt, diện tích dự án và cảng đến.",
     },
+    rfqSubmitLabel: {
+      en: "Request Swatches & CAD Package",
+      zh: "申请岩板样块与工程报价",
+      vi: "Yêu cầu hộp mẫu & tài liệu CAD",
+    },
   },
   "food-beverage-machinery": {
     eyebrows: {
@@ -842,6 +1178,11 @@ const SUB_VERTICAL_COPY_TEMPLATES: Record<CopySubVertical, SubVerticalCopyTempla
       en: "Specify target batch weight (kg), natural gas/LPG/electric heating, local voltage, and emission control needs.",
       zh: "请说明目标单锅公斤数、气源/电加热方式、当地电压制式及尾气净化需求。",
       vi: "Nêu rõ khối lượng mẻ rang (kg), nguồn nhiệt gas/điện, điện áp địa phương và yêu cầu xử lý khói.",
+    },
+    rfqSubmitLabel: {
+      en: "Get Roaster Specs & Pricing",
+      zh: "获取烘焙机配置与工厂报价",
+      vi: "Nhận cấu hình máy rang & báo giá",
     },
   },
   "activewear-odm": {
@@ -870,6 +1211,11 @@ const SUB_VERTICAL_COPY_TEMPLATES: Record<CopySubVertical, SubVerticalCopyTempla
       zh: "请告知意向款号、目标纱线成分与克重、潘通色号及单色预计订货量。",
       vi: "Chia sẻ mã mẫu, thành phần sợi và định lượng GSM, mã màu Pantone và số lượng mỗi màu.",
     },
+    rfqSubmitLabel: {
+      en: "Request Fit Samples & MOQ Quote",
+      zh: "申请运动样衣与 OEM 报价",
+      vi: "Yêu cầu mẫu thử & báo giá MOQ",
+    },
   },
   "knitwear-atelier": {
     eyebrows: {
@@ -895,6 +1241,11 @@ const SUB_VERTICAL_COPY_TEMPLATES: Record<CopySubVertical, SubVerticalCopyTempla
       zh: "请告知意向款式、期望纱线成分、针型要求及单季预计数量。",
       vi: "Chia sẻ kiểu dáng, thành phần sợi, cỡ kim dệt và sản lượng dự kiến theo mùa.",
     },
+    rfqSubmitLabel: {
+      en: "Book Knitwear Sample & Swatches",
+      zh: "预约针织样衣与纱卡报价",
+      vi: "Đặt làm mẫu dệt kim & bảng màu",
+    },
   },
   default: {
     eyebrows: {
@@ -919,6 +1270,11 @@ const SUB_VERTICAL_COPY_TEMPLATES: Record<CopySubVertical, SubVerticalCopyTempla
       en: "Share target model references, technical requirements, and expected delivery schedule.",
       zh: "请说明意向产品型号、关键技术要求及目标交付周期。",
       vi: "Chia sẻ model quan tâm, yêu cầu kỹ thuật chính và tiến độ giao hàng dự kiến.",
+    },
+    rfqSubmitLabel: {
+      en: "Get Spec Sheet & Factory Quote",
+      zh: "获取规格方案与工厂报价",
+      vi: "Nhận tài liệu thông số & báo giá",
     },
   },
 };
@@ -970,9 +1326,11 @@ export function buildTailoredSectionCopy(
 
   const rfqHeading: Record<string, string> = {};
   const rfqSubtitle: Record<string, string> = {};
+  const rfqSubmitLabel: Record<string, string> = {};
   for (const loc of locales) {
     rfqHeading[loc] = pickTri(tpl.rfqHeading, loc);
     rfqSubtitle[loc] = pickTri(tpl.rfqSubtitle, loc);
+    rfqSubmitLabel[loc] = pickTri(tpl.rfqSubmitLabel, loc);
   }
 
   return {
@@ -980,6 +1338,7 @@ export function buildTailoredSectionCopy(
     rfqCopy: {
       heading: rfqHeading,
       subtitle: rfqSubtitle,
+      submitLabel: rfqSubmitLabel,
     },
   };
 }
@@ -1021,12 +1380,59 @@ function runDeterministicCraft(dossier: EnterpriseDossier, subVertical: CopySubV
       }
     }
   }
-  if (!dossier.rfqCopy?.heading || locales.some((l) => !dossier.rfqCopy?.heading?.[l]?.trim())) {
+  const existingRfqHeading = dossier.rfqCopy?.heading ?? {};
+  const existingRfqSubtitle = dossier.rfqCopy?.subtitle ?? {};
+  const existingRfqSubmit = dossier.rfqCopy?.submitLabel ?? {};
+  const nextRfqHeading: Record<string, string> = {};
+  const nextRfqSubtitle: Record<string, string> = {};
+  const nextRfqSubmit: Record<string, string> = {};
+  let rfqChanged = !dossier.rfqCopy;
+  for (const loc of locales) {
+    const curHeading = existingRfqHeading[loc]?.trim() ?? "";
+    if (!curHeading || isHollowCtaOrTradeCliche(curHeading)) {
+      nextRfqHeading[loc] = tailored.rfqCopy.heading?.[loc] ?? "";
+      if (nextRfqHeading[loc] !== curHeading) rfqChanged = true;
+    } else {
+      nextRfqHeading[loc] = curHeading;
+    }
+    const curSubtitle = existingRfqSubtitle[loc]?.trim() ?? "";
+    if (!curSubtitle || isHollowCtaOrTradeCliche(curSubtitle)) {
+      nextRfqSubtitle[loc] = tailored.rfqCopy.subtitle?.[loc] ?? "";
+      if (nextRfqSubtitle[loc] !== curSubtitle) rfqChanged = true;
+    } else {
+      nextRfqSubtitle[loc] = curSubtitle;
+    }
+    const curSubmit = existingRfqSubmit[loc]?.trim() ?? "";
+    if (!curSubmit || isHollowCtaOrTradeCliche(curSubmit)) {
+      nextRfqSubmit[loc] = tailored.rfqCopy.submitLabel?.[loc] ?? "";
+      if (nextRfqSubmit[loc] !== curSubmit) rfqChanged = true;
+    } else {
+      nextRfqSubmit[loc] = curSubmit;
+    }
+  }
+  if (rfqChanged) {
     dossier.rfqCopy = {
-      heading: { ...tailored.rfqCopy.heading, ...(dossier.rfqCopy?.heading ?? {}) },
-      subtitle: { ...tailored.rfqCopy.subtitle, ...(dossier.rfqCopy?.subtitle ?? {}) },
+      heading: nextRfqHeading,
+      subtitle: nextRfqSubtitle,
+      submitLabel: nextRfqSubmit,
     };
     updated += 1;
+  }
+
+  // 0b. 清理既有价值主张中的廉价外贸套话（Best Quality / Leading Manufacturer 等）
+  if (dossier.valueProposition) {
+    for (const loc of locales) {
+      for (const field of ["headline", "subheadline"] as const) {
+        const current = dossier.valueProposition[field][loc]?.trim() ?? "";
+        if (current && isHollowCtaOrTradeCliche(current)) {
+          const cleaned = stripHollowTradeCliches(current);
+          if (cleaned && cleaned !== current) {
+            dossier.valueProposition[field][loc] = cleaned;
+            updated += 1;
+          }
+        }
+      }
+    }
   }
 
   // 1. 补齐空缺、占位或串语的公司简介（严格基于真实分类、认证与成立年份，支持 zh/vi/en）
@@ -1113,7 +1519,9 @@ function runDeterministicCraft(dossier: EnterpriseDossier, subVertical: CopySubV
         .slice(0, 3)
         .map((s) => {
           const lbl = s.label[locale]?.trim() || s.label.en || s.key;
-          return `${lbl} ${s.value}${s.unit ? ` ${s.unit}` : ""}`;
+          const unit = localizeMetricUnit(s.unit, locale);
+          const val = localizeMetricValueWithUnit(s.value, locale);
+          return `${lbl} ${val}${unit ? ` ${unit}` : ""}`;
         })
         .filter((s) => (locale !== "en" && locale !== "vi") || !CJK_RE.test(s));
       const attrSnippets = (p.attributes ?? [])
@@ -1211,7 +1619,11 @@ function runDeterministicCraft(dossier: EnterpriseDossier, subVertical: CopySubV
       const cats = catNamesFor(locale);
       const metrics = dossier.trustSignals.factoryMetrics
         .slice(0, 2)
-        .map((m) => `${m.label[locale]?.trim() || m.key} ${m.value}${m.unit ? ` ${m.unit}` : ""}`)
+        .map((m) => {
+          const unit = localizeMetricUnit(m.unit, locale);
+          const val = localizeMetricValueWithUnit(m.value, locale);
+          return `${m.label[locale]?.trim() || m.key} ${val}${unit ? ` ${unit}` : ""}`;
+        })
         .filter((s) => (locale !== "en" && locale !== "vi") || !CJK_RE.test(s));
 
       const prevHValid =
@@ -1267,6 +1679,45 @@ function runDeterministicCraft(dossier: EnterpriseDossier, subVertical: CopySubV
     updated += 1;
   }
 
+  // 6. 纯中文站（未启用英文/越文）直接将共享指标、规格与案例单位字段本地化为中文，严禁改动任何数值事实
+  if (locales.length === 1 && locales[0] === "zh") {
+    for (const metric of dossier.trustSignals.factoryMetrics) {
+      const nextUnit = localizeMetricUnit(metric.unit, "zh");
+      if (nextUnit && nextUnit !== metric.unit) {
+        metric.unit = nextUnit;
+        updated += 1;
+      }
+      const nextVal = localizeMetricValueWithUnit(metric.value, "zh");
+      if (nextVal !== metric.value) {
+        metric.value = nextVal;
+        updated += 1;
+      }
+    }
+    for (const prod of dossier.products) {
+      for (const spec of prod.specs) {
+        const nextUnit = localizeMetricUnit(spec.unit, "zh");
+        if (nextUnit && nextUnit !== spec.unit) {
+          spec.unit = nextUnit;
+          updated += 1;
+        }
+        const nextVal = localizeMetricValueWithUnit(spec.value, "zh");
+        if (nextVal !== spec.value) {
+          spec.value = nextVal;
+          updated += 1;
+        }
+      }
+    }
+    for (const cs of dossier.caseStudies ?? []) {
+      for (const metric of cs.metrics ?? []) {
+        const nextVal = localizeMetricValueWithUnit(metric.value, "zh");
+        if (nextVal !== metric.value) {
+          metric.value = nextVal;
+          updated += 1;
+        }
+      }
+    }
+  }
+
   return updated;
 }
 
@@ -1307,9 +1758,10 @@ function buildCopywriterPrompt(
     "硬性护栏：",
     `1. 仅输出目标语种键：[${dossier.locales.join(", ")}]，严禁输出未启用的语种键。`,
     "2. 严格遵守 Proof Guard：严禁编造任何未出现在输入事实中的数字、年份、认证编号、产能或交期承诺。",
-    "3. 零 AI 腔夸大词：禁止使用 world-class、industry-leading、market-leading、unmatched、revolutionary、cutting-edge、seamlessly、it's not just X it's Y、世界第一、行业领先、全球领先、无与伦比等空洞宣传词。",
-    "4. 英文必须地道克制、零中文混入；中文符合该细分行业工程表达；越南语（vi）必须输出完整自然越文、零中英文混杂。",
-    "5. 每款产品的 summary 必须围绕自身真实型号、核心参数与工况形成差异化描述，禁止套用同一句模板。",
+    "3. 零 AI 腔夸大词与廉价外贸套话：严禁使用 world-class、industry-leading、market-leading、unmatched、revolutionary、cutting-edge、seamlessly、Best Quality、Leading Manufacturer、Top Quality、it's not just X it's Y、世界第一、行业领先、全球领先、最佳品质、领先制造商等空洞宣传词。",
+    "4. 行动导向 CTA 约束：严禁生成 Learn More、Submit、Click Here、Read More、了解更多、提交等空洞按钮文案；rfq_heading 与 rfq_submit_label 必须贴合该细分行业直指买家结果（如 Get Engineering Quote / Upload Drawing for CNC Quote / Request Technical Proposal / Start Custom Brief / 获取工程报价 / 申请样衣打样）。",
+    "5. 英文必须地道克制、零中文混入；中文符合该细分行业工程表达；越南语（vi）必须输出完整自然越文、零中英文混杂。",
+    "6. 每款产品的 summary 必须围绕自身真实型号、核心参数与工况形成差异化描述，禁止套用同一句模板。",
     ...(preferenceContext ? ["", preferenceContext] : []),
     JSON.stringify(compactFacts),
   ].join("\n");
@@ -1353,6 +1805,7 @@ function applyLongTermCopyPreferences(
     for (const p of dossier.products) rewriteMap(p.summaries);
     rewriteMap(dossier.rfqCopy?.heading);
     rewriteMap(dossier.rfqCopy?.subtitle);
+    rewriteMap(dossier.rfqCopy?.submitLabel);
   }
   return applied;
 }
@@ -1441,7 +1894,7 @@ export async function runBrandCopywriter(
             applyField(cat.descriptions, item.description);
           }
         }
-        if (out.rfq_heading || out.rfq_subtitle) {
+        if (out.rfq_heading || out.rfq_subtitle || out.rfq_submit_label) {
           dossier.rfqCopy ??= {};
           if (out.rfq_heading) {
             dossier.rfqCopy.heading ??= {};
@@ -1450,6 +1903,10 @@ export async function runBrandCopywriter(
           if (out.rfq_subtitle) {
             dossier.rfqCopy.subtitle ??= {};
             applyField(dossier.rfqCopy.subtitle, out.rfq_subtitle);
+          }
+          if (out.rfq_submit_label) {
+            dossier.rfqCopy.submitLabel ??= {};
+            applyField(dossier.rfqCopy.submitLabel, out.rfq_submit_label);
           }
         }
       }

@@ -50,6 +50,7 @@ const kindOptions = [
   { value: "build", label: "站点生成" },
   { value: "review", label: "智能复核" },
   { value: "crawl", label: "网页抓取" },
+  { value: "operate", label: "站点自运营" },
 ];
 
 const pageSize = 10;
@@ -69,9 +70,9 @@ function hasActiveTask({ tasks }: TaskCenter) {
   );
 }
 
-/** 建站可暂停、继续与取消，复核可取消与重试。 */
+/** 建站可暂停、继续与取消，复核可取消与重试；同步抓取与站点自运营不提供人工取消或重试。 */
 function manualAction(task: TaskItem): ManualAction["action"] | undefined {
-  if (task.kind === "crawl") return;
+  if (task.kind === "crawl" || task.kind === "operate") return;
   if (task.state === "paused") return "cancel";
   if (task.state === "queued" || task.state === "running") return "cancel";
   if (task.state === "failed" || task.state === "cancelled") return "retry";
@@ -239,7 +240,7 @@ export function TaskCenterView({
           <p>
             {publicScope
               ? "查看平台公共网页抓取记录、外部服务连通性与每日用量。平台公共采集单独计算配额。"
-              : "查看本站的建站、网页抓取与智能复核进度、历史结果与服务用量。"}
+              : "查看本站的建站、网页抓取、智能复核与站点自运营进度、历史结果与服务用量。"}
             {!isAdmin && " 当前账号仅可只读查看。"}
           </p>
         </div>

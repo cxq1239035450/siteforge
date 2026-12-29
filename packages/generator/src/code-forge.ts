@@ -40,6 +40,10 @@ import {
   type ForgeLocksManifest,
   type ForgeSecurityGateResult,
 } from "./forge-scaffold";
+import {
+  resolveB2bDesignSkillRecipe,
+  type B2bDesignSkillRecipe,
+} from "./design-skill-recipe";
 import { resolveTenantWorkspacePaths } from "./workspace-layout";
 
 const LocalizedBriefSchema = z.object({
@@ -47,14 +51,33 @@ const LocalizedBriefSchema = z.object({
   en: z.string().min(1).max(240),
 });
 
+/** 将结构化输出中的 null 兼容归一化为 undefined，确保向后兼容存量 forge-plan.json。 */
+function optionalFromNull<T extends z.ZodTypeAny>(schema: T) {
+  return z.preprocess((value) => (value === null ? undefined : value), schema.optional());
+}
+
 export const ForgeSitePlanSchema = z.object({
   brandPositioning: LocalizedBriefSchema,
   heroHeadline: LocalizedBriefSchema,
   heroSubheadline: LocalizedBriefSchema,
+  archetype: optionalFromNull(
+    z.enum(["oem-factory", "industrial-equipment", "architectural-editorial", "light-custom-b2b"])
+  ),
+  conversionTone: optionalFromNull(
+    z.enum(["direct-quote", "consultative-authority", "dual-funnel"])
+  ),
+  designSkills: optionalFromNull(z.array(z.string().min(1).max(40)).min(1).max(6)),
+  heroOverlayStrategy: optionalFromNull(
+    z.enum(["dark-scrim", "frosted-card", "split-clean"])
+  ),
+  featuredProductSlugs: optionalFromNull(
+    z.array(z.string().regex(/^[a-z0-9-]+$/)).min(3).max(6)
+  ),
   designSystem: z.object({
     aesthetic: z.string().min(2).max(160),
     primaryHex: z.string().regex(/^#[0-9a-fA-F]{6}$/),
     accentHex: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+    singleAccentHex: optionalFromNull(z.string().regex(/^#[0-9a-fA-F]{6}$/)),
     surfaceHex: z.string().regex(/^#[0-9a-fA-F]{6}$/),
     canvasHex: z.string().regex(/^#[0-9a-fA-F]{6}$/),
     inkHex: z.string().regex(/^#[0-9a-fA-F]{6}$/),
@@ -157,10 +180,23 @@ function captureExpectedSource(siteDir: string, plan: ForgeSitePlan, all: string
   return { plan, files };
 }
 
-const PLAN_JSON_SCHEMA = {
+export const PLAN_JSON_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["brandPositioning", "heroHeadline", "heroSubheadline", "designSystem", "navigation", "customPages", "homeSections"],
+  required: [
+    "brandPositioning",
+    "heroHeadline",
+    "heroSubheadline",
+    "archetype",
+    "conversionTone",
+    "designSkills",
+    "heroOverlayStrategy",
+    "featuredProductSlugs",
+    "designSystem",
+    "navigation",
+    "customPages",
+    "homeSections",
+  ],
   properties: {
     brandPositioning: {
       type: "object",
@@ -180,14 +216,59 @@ const PLAN_JSON_SCHEMA = {
       required: ["zh", "en"],
       properties: { zh: { type: "string" }, en: { type: "string" } },
     },
+    archetype: {
+      type: "string",
+      enum: ["oem-factory", "industrial-equipment", "architectural-editorial", "light-custom-b2b"],
+    },
+    conversionTone: {
+      type: "string",
+      enum: ["direct-quote", "consultative-authority", "dual-funnel"],
+    },
+    designSkills: {
+      type: "array",
+      minItems: 1,
+      maxItems: 6,
+      items: { type: "string" },
+    },
+    heroOverlayStrategy: {
+      type: "string",
+      enum: ["dark-scrim", "frosted-card", "split-clean"],
+    },
+    featuredProductSlugs: {
+      anyOf: [
+        {
+          type: "array",
+          minItems: 3,
+          maxItems: 6,
+          items: { type: "string", pattern: "^[a-z0-9-]+$" },
+        },
+        { type: "null" },
+      ],
+      description:
+        "3 to 6 featured product slugs from dossier.products for the homepage showcase; set null if dossier has fewer than 3 products.",
+    },
     designSystem: {
       type: "object",
       additionalProperties: false,
-      required: ["aesthetic", "primaryHex", "accentHex", "surfaceHex", "canvasHex", "inkHex", "headingStyle"],
+      required: [
+        "aesthetic",
+        "primaryHex",
+        "accentHex",
+        "singleAccentHex",
+        "surfaceHex",
+        "canvasHex",
+        "inkHex",
+        "headingStyle",
+      ],
       properties: {
         aesthetic: { type: "string", description: "Short phrase, at most 100 characters." },
         primaryHex: { type: "string", pattern: "^#[0-9a-fA-F]{6}$" },
         accentHex: { type: "string", pattern: "^#[0-9a-fA-F]{6}$" },
+        singleAccentHex: {
+          type: "string",
+          pattern: "^#[0-9a-fA-F]{6}$",
+          description: "The single brand accent hex enforcing the 60/30/10 rule across CTAs and key highlights.",
+        },
         surfaceHex: { type: "string", pattern: "^#[0-9a-fA-F]{6}$" },
         canvasHex: { type: "string", pattern: "^#[0-9a-fA-F]{6}$" },
         inkHex: { type: "string", pattern: "^#[0-9a-fA-F]{6}$" },
@@ -635,11 +716,12 @@ function pickSampleImages(rawMediaDir: string, dossier: EnterpriseDossier): AgyI
   return out;
 }
 
-/** 压缩企业档案核心摘要，用于提示词输入（不含冗长原始数据）。 */
-function summarizeDossierForPrompt(dossier: EnterpriseDossier) {
+/** 压缩企业档案核心摘要供规划与编码提示词消费，完整保留全部核验信任资产与可下载资料。 */
+export function summarizeDossierForPrompt(dossier: EnterpriseDossier) {
   return {
     tenantId: dossier.tenantId,
     industry: dossier.industry ?? "general",
+    ...(dossier.subVertical ? { subVertical: dossier.subVertical } : {}),
     brandName: dossier.brandName,
     legalName: dossier.legalName,
     foundedYear: dossier.foundedYear,
@@ -658,6 +740,49 @@ function summarizeDossierForPrompt(dossier: EnterpriseDossier) {
       value: m.value,
       unit: m.unit,
     })),
+    partnerBrands: (dossier.partnerBrands ?? []).slice(0, 16).map((b) => ({
+      name: b.name,
+      verifiedSource: b.verifiedSource,
+    })),
+    resources: (dossier.resources ?? []).slice(0, 12).map((r) => ({
+      id: r.id,
+      category: r.category,
+      format: r.format,
+      sizeLabel: r.sizeLabel,
+      href: r.href,
+      title: r.title,
+      description: r.description,
+    })),
+    caseStudies: (dossier.caseStudies ?? []).slice(0, 8).map((c) => ({
+      id: c.id,
+      title: c.title,
+      industry: c.industry,
+      summary: c.summary,
+      outcome: c.outcome,
+      metrics: c.metrics,
+      relatedProductSlug: c.relatedProductSlug,
+      hasImage: Boolean(c.image?.path),
+      imagePath: c.image?.path,
+    })),
+    testimonials: (dossier.testimonials ?? []).slice(0, 8).map((item) => ({
+      id: item.id,
+      author: item.author,
+      role: item.role,
+      company: item.company,
+      region: item.region,
+      quote: item.quote,
+    })),
+    stories: (dossier.stories ?? []).slice(0, 6).map((s) => ({
+      id: s.id,
+      eyebrow: s.eyebrow,
+      title: s.title,
+      body: s.body,
+      highlights: s.highlights,
+      hasImage: Boolean(s.image?.path),
+      imagePath: s.image?.path,
+      ctaLabel: s.ctaLabel,
+      ctaHref: s.ctaHref,
+    })),
     highlights: (dossier.highlights ?? []).slice(0, 8).map((h) => ({
       title: h.title,
       description: h.description,
@@ -673,11 +798,12 @@ function summarizeDossierForPrompt(dossier: EnterpriseDossier) {
     })),
     productCount: dossier.products.length,
     productsWithImages: dossier.products.filter((p) => p.mediaAssets.length > 0).length,
-    sampleProducts: dossier.products.slice(0, 8).map((p) => ({
+    sampleProducts: dossier.products.slice(0, 12).map((p) => ({
       slug: p.slug,
       sku: p.sku,
       categorySlug: p.categorySlug,
       names: p.names,
+      applications: p.applications.slice(0, 4),
       hasImage: p.mediaAssets.length > 0,
       imagePath: p.mediaAssets[0]?.path,
       specsCount: p.specs.length,
@@ -722,62 +848,113 @@ async function ensureSiteDependenciesInstalled(siteDir: string, options: ForgeSi
   if (!result.ok) throw new Error("独立站依赖安装失败：" + result.output.slice(-1000));
 }
 
-/** 构造 Stage 1 创意架构规划提示词。 */
-function buildPlanPrompt(dossier: EnterpriseDossier): string {
+/** 构造 Stage 1 创意架构规划提示词，注入冷底暖点色板、双层权威页头与 8 段异构工业旗舰首页蓝图。 */
+export function buildPlanPrompt(
+  dossier: EnterpriseDossier,
+  options?: { workspaceRoot?: string; recipe?: B2bDesignSkillRecipe }
+): string {
+  const recipe =
+    options?.recipe ?? resolveB2bDesignSkillRecipe(dossier, { workspaceRoot: options?.workspaceRoot });
   return [
-    "你是顶级 B2B 外贸品牌官网创意总监与信息架构师。",
-    "请根据下面的企业真实档案（及附带的实拍图片）为该企业量身定制一份高端 B2B 独立站架构与视觉方案，返回严格 JSON。",
+    "你是顶级 B2B 外贸工业旗舰官网创意总监与信息架构师。",
+    "请根据下面的企业真实档案（及附带的实拍图片）与 B2B 设计技能配方，为该企业量身定制一份对标国际顶级工业实体大厂（非平淡 SaaS 白卡模板）的独立站架构与视觉方案，返回严格 JSON。",
+    "",
+    recipe.promptSummary,
+    "",
     "硬性铁律：",
-    "1. 绝不编造任何不存在的数字、认证、客户名称、联系方式或工厂地址。",
-    "2. 顶栏导航 (navigation) 必须打破死板的 4 个固定链接：设计 5–6 个贴合本行业的频道，其中「产品系列」必须带 children 下拉子菜单（直接列出真实 categories 的 `/categories/<slug>` 链接），并规划 2 个本企业专属深度频道（放入 customPages，例如服装制造的 `oem-odm` 与 `craftsmanship`，或工业制造的 `solutions` 与 `quality-tooling`）。",
+    "1. SSOT 零编造：绝不编造任何 dossier 中不存在的数字、认证、客户名称、出口国家数、交期/回复时限、联系方式、社媒链接或工厂地址。",
+    "2. 双层外贸工业权威页头（总高 112–128px）：上层为 36–40px 深海蓝/深色外贸直联工具条（`#0D2533`，仅展示档案真实邮箱、WhatsApp、电话与精简服务标语），下层为 76–84px 纯白主栏（`BRAND | SUB` 分色字标 + 5–6 个买方视角主导航 `navigation`，其中「产品系列」必须带 `children` 多列分组下拉子菜单直链真实 `/categories/<slug>` + 胶囊双语切换 + 1 个醒目矩形暖强调色主 CTA）；规划 1–2 个本企业专属深度频道（放入 `customPages`，如 `oem-odm` / `quality-assurance` / `solutions`）；严禁设计遮挡底部内容的悬浮底栏胶囊导航。",
     "3. hrefSuffix 使用不含语种前缀的路径，例如首页用 \"\"，分类用 \"/categories/xxx\"，定制页用 \"/oem-odm\"，关于页用 \"/about\"，联系页用 \"/contact\"。",
-    "4. heroHeadline 必须是凝练、有品牌力量与采购吸引力的主标题（中文 ≤ 22 字，英文 ≤ 10 词），严禁把多个产品分类名用顿号拼成一长串！",
-    "5. 色彩体系必须满足 WCAG AA 对比度（primaryHex 与白字对比度 ≥ 4.5，inkHex 与 canvasHex 对比度 ≥ 7）。",
-    "6. homeSections 规划 7–8 个错落有致的高端 B2B 首页板块（包含沉浸首屏、大数字实力条、可切换分类 Tab 的实拍产品橱窗、图文交替工艺/品牌叙事、应用场景/合作模式、生产基地实景、常见问题与直接询盘）。",
+    "4. Hero Banner 42%/58% 左文右景定向渐变分权 + 极简 4 要素：`heroHeadline` 严格控制在 2 行内（中文 ≤ 22 字，英文 ≤ 10 词，48px `-0.035em` 紧凑字距），Hero 内仅放「细竖线大写眉标 + 2 行 H1 + 1–2 行副标题 + 1 个克制主动作/文字箭头链接」，严禁在 Hero 内塞入分类快捷芯片、暂停按钮或冗余徽章，严禁使用 Learn More / Submit / Best Quality 等空洞套话；Hero 底部无缝紧贴无框 4 列细竖线分隔大数字条。",
+    "5. 60/30/10「冷底盘 × 暖/高反差焦点色」与 WCAG AA 对比度：推荐深海蓝冷底盘（如 `primaryHex: \"#102C3C\"`）+ 中性冷灰白交替表面（`surfaceHex: \"#FFFFFF\"`、`canvasHex: \"#F1F4F5\"` 或 `\"#F3F7F9\"`、`inkHex: \"#102C3C\"` 或 `\"#0F172A\"`）+ 唯一暖/高反差主强调色（`accentHex` 与 `singleAccentHex` 统一锁定工业红橙/安全橙色系如 `#C13922` / `#C2410C` / `#B45309`，确保与白字及浅底对比度 ≥ 4.5:1；若选用 `#D94932` / `#EA580C` 仅作边框/激活竖条，按钮与眉标文字必须使用 `#C13922` / `#C2410C` 达标 WCAG AA），低饱和钢青 `#17668B` 仅用于步骤编号 `01/02/03` 和分类数量徽章；严禁“深蓝+亮蓝+浅蓝底+浅蓝标签”全冷色同质化 SaaS 观感；确保 `primaryHex` 与白字对比度 ≥ 4.5、`inkHex` 与 `canvasHex` 对比度 ≥ 7；必须填写 `archetype`、`conversionTone`、`designSkills`、`heroOverlayStrategy`。",
+    "6. 首页 8 段强制 5 类异构版式（一屏一形态 Anti-Card-Wall，目标桌面总高 `6,200–7,400px`，严禁连续两段使用相同白底圆角卡片墙）：1) Hero（42%/58% 左文右景定向渐变分权）+ 无框 4 栏细竖线大数字条（前 3 屏前置档案实有工厂指标/认证/合作品牌）；2) 产品选型中心（`#FFFFFF`，左标题+右嵌入式快搜框 → 带浅蓝/钢青计数徽章的分类胶囊群 → 3 列直角极简产品卡，`featuredProductSlugs` 严格挑选 3–6 个真实产品 slug，不足 3 款填 null）；3) 工况场景区（`#F1F4F5`，3 列 180px cover 横幅工况图卡 + 底部补充工况标签带）；4) 客户案例区（`#FFFFFF`，交互式主从案例档案柜 Master-Detail Dossier：左 60% 主案例大图卡 + 右 40% `#102C3C` 深色标题 `01 / N` 缩略图切换列表）；5) OEM 与制造流程区（`#F3F7F9`，`1.1fr : 1fr` 左文右大图非对称分栏 + 下方 3–5 列无框顶线编号步骤 `01 / 02 / 03`，严禁包白框卡片）；6) 制造实力与质保区（`#FFFFFF`，50/50 非对称分栏：左厂房实景图 + 右企业简介与 3 条满宽细线目录链接）；7) 技术资料与 FAQ 区（`#F3F7F9`，3 列 8px 微圆角 PDF 直下资源卡 + 简洁 FAQ 手风琴）；8) 深海蓝双栏转化收尾带（`#102C3C`，`2fr : 1fr` 竖线隔开左报价/轻量分流表单与右 WhatsApp/图纸快联）无缝衔接 `#0C2330` 3 栏精简深海蓝页脚（保留 PDF 资质/目录/NDA 直链与 `Become a Reseller` 入口）。",
     "7. 仅使用真实路由。产品菜单的父项也要链接到可访问的具体分类，没有独立的 /products 或 /categories 列表页。每个导航项均要有 children 数组，没有子菜单时用 []。专属频道 slug 只用小写英文和连字符，不能与已有路由重名。",
-    "8. designSystem 的颜色必须是 6 位十六进制色值。aesthetic 不超过 160 字符，headingStyle 不超过 120 字符。专属频道 sections 是 2–6 条短字符串，每条不超过 120 字符。没有厂房照片时以产品视觉和实有合作流程替代厂区模块。",
+    "8. designSystem 全部颜色必须是 6 位十六进制色值。aesthetic 不超过 160 字符，headingStyle 不超过 120 字符。专属频道 sections 是 2–6 条短字符串，每条不超过 120 字符。没有厂房照片时以产品视觉和实有合作流程替代厂区模块。",
     "",
     "企业真实档案摘要：",
     JSON.stringify(summarizeDossierForPrompt(dossier), null, 2),
   ].join("\n");
 }
 
-/** 构造 Stage 2 Round 1 提示词：全局设计系统、多级导航、首页与专属频道页。 */
-function buildRound1Prompt(dossier: EnterpriseDossier, plan: ForgeSitePlan): string {
+/** 构造 Stage 2 Round 1 提示词：冷底暖点全局设计系统、双层权威外贸页头、8 段 5 类异构旗舰首页与专属频道页。 */
+export function buildRound1Prompt(
+  dossier: EnterpriseDossier,
+  plan: ForgeSitePlan,
+  options?: { workspaceRoot?: string; recipe?: B2bDesignSkillRecipe }
+): string {
+  const recipe =
+    options?.recipe ?? resolveB2bDesignSkillRecipe(dossier, { workspaceRoot: options?.workspaceRoot });
   const customPageRoutes = plan.customPages
     .map((p) => `- src/app/[locale]/${p.slug}/page.tsx（${p.title.zh} / ${p.title.en}）`)
     .join("\n");
+  const featuredRule = plan.featuredProductSlugs?.length
+    ? `优先严格展示 plan.featuredProductSlugs 指定的 ${plan.featuredProductSlugs.length} 款代表产品：${JSON.stringify(plan.featuredProductSlugs)}`
+    : `从 dossier.products 中精选 ${recipe.homepageProductLimit.min}–${recipe.homepageProductLimit.max} 款最具代表性的旗舰产品（不足 3 款时展示全部实有款）`;
+  const overlayStrategy = plan.heroOverlayStrategy ?? recipe.heroOverlayStrategy;
+
   return [
-    "你是精通 Next.js 16 App Router、高级视觉排版与 B2B 转化架构的资深前端工程师。",
-    "当前工作目录是一个独立的 Next.js 16 工程。请直接在该目录中创建和编写高质量源码。",
+    "你是精通 Next.js 16 App Router、顶级工业旗舰视觉排版与 B2B 外贸转化架构的资深前端工程师。",
+    "当前工作目录是一个独立的 Next.js 16 工程。请直接在该目录中创建和编写高质量源码，视觉工艺对标顶级工业实体大厂，彻底告别“单层白条 + 全站白底圆角卡片墙 + 全冷色蓝白 SaaS 模板感”。",
+    "",
+    recipe.promptSummary,
     "",
     "【不可变锁定文件 — 绝对禁止修改或删除】",
     "- package.json, tsconfig.json, next.config.ts, scripts/build-target.mjs, scripts/forge-source-loader.cjs, .npmrc",
     "- src/app/api/**, src/data/dossier.json, src/lib/dossier.ts, public/**, forge-locks.json",
-    "- 严禁新增 package.json 依赖，严禁引用 @siteforge/* 或外部图床 URL（所有图片只允许使用 dossier.ts 返回的 `/media/...` 路径）。",
+    "- 严禁新增 package.json 依赖，严禁引用 @siteforge/*、外部字体 CDN（如 Google Fonts 外链）或外部图床 URL（所有图片只允许使用 dossier.ts 返回的 `/media/...` 路径，字体采用离线安全系统栈或本地 `public/fonts`）。",
+    "",
+    "【零 Tailwind 纯语义 CSS 铁律（必须严格遵守）】",
+    "- 本隔离工程 `package.json` 仅安装 `next` / `react` / `react-dom`，**未安装 Tailwind CSS**！",
+    "- **严禁在 `src/app/globals.css` 写入 `@tailwind` 指令，严禁在 TSX 中依赖任何未编译的 Tailwind 工具类**（例如不要在 `className` 中写 Tailwind 原子类名或响应式前缀）。",
+    "- 所有布局、配色、间距、悬停态与响应式断点（`@media (max-width: 1024px)` / `@media (max-width: 768px)` / `@media (max-width: 640px)`）必须全部以标准语义 CSS 类（`.sf-*`）在 `src/app/globals.css` 中完整手写实现；所有内联 `<svg>` 图标均须显式写 `width`、`height` 属性及对应 CSS 尺寸，杜绝无样式大 SVG 撑爆页面。",
     "",
     "【可视化模块选区语义规范（必须遵守）】",
     "- 请为 `<header>`、`<footer>` 以及每个页面的顶层 `<section>` 赋予稳定、语义清晰的 `data-sf-section=\"...\"` 属性（kebab-case），例如：",
     "  - 页头：`data-sf-section=\"site-header\"`；页脚主体：`data-sf-section=\"site-footer\"`；页脚转化带：`data-sf-section=\"footer-cta\"`",
-    "  - 首页典型板块：`data-sf-section=\"hero-banner\"`、`data-sf-section=\"metrics-strip\"`、`data-sf-section=\"product-showcase\"`、`data-sf-section=\"craft-story\"`、`data-sf-section=\"process-steps\"`、`data-sf-section=\"factory-gallery\"`、`data-sf-section=\"faq-section\"`、`data-sf-section=\"inquiry-band\"`",
+    "  - 首页 8 段式板块：`data-sf-section=\"hero-banner\"`、`data-sf-section=\"trust-bar\"`、`data-sf-section=\"product-showcase\"`、`data-sf-section=\"application-scenarios\"`、`data-sf-section=\"case-studies\"`、`data-sf-section=\"supply-chain-proof\"`、`data-sf-section=\"factory-strength\"`、`data-sf-section=\"faq-section\"`、`data-sf-section=\"inquiry-band\"`",
     "- 该语义属性用于后台可视化点选与精准局部改码，每个主要独立区块都应具备唯一且易读的 `data-sf-section` 值。",
     "",
-    "【数据读取规范】",
-    "- 一切产品、分类、实拍图、参数、认证、工厂指标、FAQ、联系方式必须通过 `import { ... } from \"@/lib/dossier\"` 或相对路径 `../../lib/dossier` 从 `src/lib/dossier.ts` 动态读取（注意 tsconfig 未配 @/* 别名，请统一使用相对路径导入！）。",
-    "- 严禁编造任何 dossier.json 里没有的电话、邮箱、地址、认证或虚构数字；缺失的联系字段不要硬编占位值。",
-    "- 严禁使用 Lorem ipsum 或占位文本。",
+    "【数据读取与反幻觉铁律】",
+    "- 一切产品、分类、实拍图、参数、认证、合作品牌、可下载资料 `resources`、项目案例 `caseStudies`、客户评价 `testimonials`、品牌故事 `stories`、工厂指标、出口区域 `clientRegions`、FAQ、联系方式必须通过相对路径（如 `../../lib/dossier`）从 `src/lib/dossier.ts` 动态读取（注意 tsconfig 未配 @/* 别名，请统一使用相对路径导入！）。",
+    "- 严禁编造任何 dossier.json 里没有的电话、邮箱、地址、社媒链接、认证、出口国家数、回复时限或虚构数字；缺失的模块优雅跳过，绝不硬编占位值。",
+    "- 严禁使用 Lorem ipsum，严禁将 `Learn More`、`Submit`、`Best Quality`、`Click Here`、`Read More` 作为按钮或标题文案，所有 CTA 必须直指明确行动与结果。",
     "- 因为要支持 `next build` 静态导出（`output: \"export\"`, `trailingSlash: true`），所有 `[locale]` 及动态路由页面都必须导出 `export const dynamicParams = false;` 与 `export function generateStaticParams()`，且使用标准 `<a href>` 与原生 `<img>`（不要用 next/image 远程优化）。",
-    "- 所有站内链接必须以 `/${locale}` 开头，例如 `/${locale}/about`、`/${locale}/categories/${slug}`。",
+    "- 所有站内链接必须以 `/${locale}` 开头，例如 `/${locale}/about`、`/${locale}/categories/${slug}`；资源下载直链使用 `resource.href` 原值。",
+    "",
+    "【首页 8 段强制 5 类异构工业旗舰版式（目标桌面总高 6,200–7,400px，一屏一形态 Anti-Card-Wall）】",
+    "严禁连续两段使用相同的白底圆角卡片墙！整站必须采用「冷底盘（#102C3C/#0D2533 + #FFFFFF/#F1F4F5/#F3F7F9）× 唯一暖/高反差主强调色（推荐 #D94932/#EA580C）+ 低饱和钢青 #17668B 仅标序号与分类计数」并严格落地以下 8 段异构节奏：",
+    "1. **Hero Banner（42%/58% 左文右景定向渐变分权）+ 无框 4 栏数字条**：",
+    `   - 结合 \`${overlayStrategy}\` 策略，背景实拍图**严禁使用满屏均匀深黑压暗罩**！强制使用定向横向渐变（左侧 \`rgba(8,27,39,0.92)\` → \`rgba(8,27,39,0.78)\` → 右侧 \`rgba(8,27,39,0.12)\`），让右侧 55% 以上的实拍设备/产线清晰亮出，同时确保左侧文字达标 WCAG AA；`,
+    "   - Hero 内**严格极简 4 要素**：细竖线大写眉标（13–14px, letter-spacing: 0.1em, 强调色）+ 2 行精炼 `48px`（`letter-spacing: -0.035em; line-height: 1.08`）紧凑字距 H1 + 1–2 行副标题 + 1 个克制主动作/文字箭头链接（绝不塞分类快捷芯片、暂停键或冗余徽章）；",
+    "   - Hero 底部无缝紧贴**无框 4 列细竖线分隔大数字条**（等宽 `tabular-nums`，前置展示档案实有 `factoryMetrics`、`certifications` 与 `partnerBrands`，**严禁把 4 个指标做成 4 个白底圆角盒子**；在 `/zh/` 中文语种下须将 `factoryMetrics.unit` 常见英文单位映射为地道中文，如 `Countries`→`个国家/地区`、`Batch Tested`→`批次全检`、`Days`→`天`、`Sets`→`套`、`Years`→`年`，保留 `mm`/`m²`/`bar` 符号且严禁改动数值），使「双层顶栏 + Hero + 4 数字条」精准锁在首折内；375×812 移动端首折内主 CTA 完整可见。",
+    "2. **产品选型中心（`#FFFFFF`）**：",
+    `   - 顶部采用**左标题 + 右置嵌入式快搜框** → **带浅蓝/钢青（\`#17668B\`）计数徽章的圆角分类胶囊群** → **3 列直角极简产品卡**（严格控量 3–6 张，${featuredRule}，严禁在首页平铺 20+ 全量 SKU）；`,
+    "   - 每张产品卡强制精密直角工艺：`border-radius: 0`、`1px solid #d8e0e4`、`#F7F9FA` 浅灰图片舞台、大写强调色眉标（SKU/品类）、H3 标题、1 行简介、**严格 2 行左右对齐关键规格**（`tabular-nums`）、底栏 `View Specs | Datasheet`（含查看全部系列入口跳转分类页）；",
+    "   - **375px 移动端采用左小图右规格紧凑横排**（避免单张卡片拉高整页）：在 `@media (max-width: 640px)` 中卡片必须用 `display: grid; grid-template-columns: 100px minmax(0, 1fr); align-items: start; gap: 12px;`（或 `display: flex; flex-direction: row; align-items: flex-start; gap: 12px;`），缩略图容器必须显式固定 `width: 100px; height: 100px; flex-shrink: 0; align-self: start; overflow: hidden;`（内部 `<img>` 为 `width: 100%; height: 100%; object-fit: contain;`），右侧文字区设 `min-width: 0; overflow-wrap: anywhere;`；**严禁在 `align-items: stretch` 网格内对缩略图仅设 `aspect-ratio: 4 / 3` 而不固定宽高，避免图片撑宽盖住右侧文字并触发 375px 横向溢出**。",
+    "3. **工况场景区（`#F1F4F5`）**：",
+    "   - 3 列 `180px` 高度 `object-fit: cover` 横幅工况图卡（配 2 行精炼简介）+ 底部补充工况标签带（基于档案真实 `applications`、`highlights`、`stories` 或 `caseStudies`）。",
+    "4. **客户案例区（`#FFFFFF`）**：",
+    "   - **交互式主从案例档案柜（Master-Detail Dossier，导出在 `src/components/ProductShowcaseTabs.tsx` 内以避免增加批次或破坏白名单）**：左 60% 大图主案例卡片（含行业/状态标签、2 列范围/重点成果框、关联产品型号链接 `relatedProductSlug` 与行动 CTA）+ 右 40% `#102C3C` 深色标题栏（显示 `01 / N` 等宽编号）配可点击缩略图切换列表（激活项带主强调色左竖激活条；**右侧 `#102C3C` 深海蓝面板内所有切换 `<button>` 必须在 CSS 中自带不透明深底 `background: #102C3C;` / 选中态 `background: #183C52;` 与高对比浅色字 `color: #FFFFFF;` / 副文 `color: #E2E8F0;`，严禁透明底或低对比中灰字导致 WCAG AA 对比度报错**）；无 `caseStudies` 时优雅省略不留空壳。",
+    "5. **OEM 与制造流程区（`#F3F7F9`）**：",
+    "   - 上半部 **左文右大图非对称分栏（`1.1fr : 1fr`）**（左 OEM/制造文案 + 主 CTA + 档案实有 NDA/资质 PDF 直下链接，右满幅车间实景图 `factoryMedia`）；",
+    "   - 下半部 **3–5 列无框顶线编号步骤 `01 / 02 / 03`**（钢青 `#17668B` 等宽大序号 + `1px` 顶细线 + 标题与简述，**严禁包白框卡片**！）。",
+    "6. **制造实力与质保区（`#FFFFFF`）**：",
+    "   - **50/50 非对称分栏**（左厂房实景图 + 右企业简介、`certifications`/`clientRegions` 事实摘要与 3 条满宽细线目录链接，零多余卡片壳）。",
+    "7. **技术资料与 FAQ 区（`#F3F7F9`）**：",
+    "   - 上半部为 3 列全宽微圆角（`border-radius: 8px`）PDF 直下资源卡（直链 `dossier.resources`，悬停微抬阴影，1–2 次点击直下）；下半部 FAQ 子区必须在 CSS 中使用标准两栏网格（桌面 `>= 1024px` 设 `display: grid; grid-template-columns: 1fr 2fr; gap: 32px; align-items: start;`，移动端 `grid-template-columns: 1fr;`），左标题导语、右侧手风琴列表显式 `width: 100%; min-width: 0;`（**严禁把 FAQ 手风琴塞进未设宽度的窄 flex 列导致桌面端被挤成 60px 窄竖条拉高整页**），严格确保首页桌面总高收敛在 `6,800–7,600px` 内。",
+    "8. **深海蓝双栏转化收尾带（`#102C3C`）无缝对接 3 栏精简深海蓝页脚（`#0C2330`）**：",
+    "   - 首页底部 `inquiry-band` / `footer-cta` 采用 `#102C3C` 深海蓝底、`2fr : 1fr` 左右双栏（中间 `1px` 竖线隔开）：左侧放置工程报价标题 + **直接内嵌完整轻量分流 `InquiryForm`**（支持深底高对比样式），右侧放置 WhatsApp / 图纸清单快联与邮箱直达；",
+    "   - 无缝对接 `#0C2330` 3 栏精简深海蓝页脚（标题简短不折行，保留 PDF 资质/目录/NDA 精简直链与 `Become a Reseller` 入口 `/${locale}/contact?intent=reseller`）。",
     "",
     "【本轮（Round 1）必须创建的文件】",
-    "1. `src/app/globals.css`：打造极具品牌辨识度的高端官网样式系统（CSS Custom Properties、优雅排版体系、多级下拉菜单样式、沉浸式首屏、分类 Tab 切换橱窗、图文交替叙事块、Bento 实力栅格、深浅节奏对比段、响应式移动端 375px 零横向溢出、清晰焦点环）。严格按 designSystem 配色执行。",
+    "1. `src/app/globals.css`：落实「冷底盘 × 暖/高反差焦点色」（深海蓝 `#102C3C`/`#0D2533`/`#0C2330` + 中性冷灰白 `#FFFFFF`/`#F1F4F5`/`#F3F7F9`/`#F7F9FA` + 唯一主强调色 `designSystem.singleAccentHex ?? designSystem.accentHex`，白字主 CTA 与浅底眉标锁定 `#C13922`/`#C2410C` 等 ≥4.5:1 WCAG AA 暖工业色，`#D94932`/`#EA580C` 仅用于激活竖条/装饰线，深海蓝底上眉标与正文用高对比浅白/暖亮色 ≥4.5:1 + 低饱和钢青 `#17668B` 仅用于步骤号与分类数量徽章；**全站链接/边框/激活态统一使用主深海蓝 `#102C3C` 或暖强调色 `#C13922`，严禁混入额外亮蓝色（如 `#2563EB`/`#3B82F6`）或全冷色蓝白同质化 SaaS 观感**）、8pt 间距节律、大标题 `-0.035em` 字距与 `tabular-nums` 等宽数字、定向横向渐变 Hero 蒙层、直角极简产品卡（`border-radius: 0`, `1px solid #d8e0e4`）与 375px 左小图右规格紧凑横排、无框 4 列数字条、无框顶线编号步骤、Master-Detail 主从案例柜、8px 微圆角资源卡、深海蓝双栏收尾带、移动端 375px 零横向溢出且主按钮与页头双语切换/菜单键均 >= 44px×44px。**动效按需与懒加载红线**：悬停/呼吸/跑马灯等微交互优先用纯 CSS（只动 `transform`/`opacity`，且包在 `@media (prefers-reduced-motion: no-preference)` 中）；若确需 JS 滚入动效，严禁在首屏 Hero 使用 `opacity: 0` 延迟入场，仅允许对首屏以下区块按需懒加载 `LazyMotion`（异步分包 `domAnimation` + `motion/react-m` + `reducedMotion=\"user\"`），未启用动效时零额外依赖。离线安全字体栈严禁外网 `@import`；严禁编写遮挡底部的悬浮底栏胶囊导航。",
     "2. `src/app/layout.tsx`：简洁语义根布局，引入 `./globals.css`。",
-    "3. `src/components/SiteHeader.tsx`（\"use client\"）：吸顶高质感导航栏，包含品牌标识、**多级下拉菜单**（完整实现下方 plan.navigation 的 5–6 个一级 Tab 及产品系列下拉子菜单，含点击/悬停展开与 Esc 关闭）、多语种切换器（保留当前路径后缀）、醒目主 CTA 按钮与移动端抽屉菜单。",
-    "4. `src/components/SiteFooter.tsx`：高端 B2B 四栏企业页脚（品牌简介、产品分类直达、频道导航、真实联系方式与基地地址）。",
-    "5. `src/components/InquiryForm.tsx`（\"use client\"）：工程/打样询盘表单组件，支持可选 `productContext`（含 `productName`, `sku`, `sourcePage`），内置防垃圾蜜罐字段 `company_website_fax`，通过 `POST /api/inquiries`（或 `process.env.NEXT_PUBLIC_INQUIRY_ENDPOINT || \"/api/inquiries\"`）提交 JSON，区分成功与错误提示状态。表单字段必须使用 name=fullName、email、requirements；提交 JSON 还要包含 tenantId 和 locale。",
-    "6. `src/components/ProductShowcaseTabs.tsx`（\"use client\"）：首页核心交互组件——支持按真实分类 Tab 一键切换浏览产品卡片 + 关键词快搜筛选，展示真实 `/media/*` 实拍图、款号 SKU、品类标签、核心属性/规格预览与直达详情链接。",
-    "7. `src/app/[locale]/page.tsx`：极具高级感的多语种首页，完整呈现下方 `plan.homeSections` 规划的全部 7–8 个高端 B2B 模块（包括全幅沉浸首屏、实力大数字通栏、`ProductShowcaseTabs` 交互橱窗、图文交替工艺/工厂故事、定制/合作流程、精选 FAQ 与底部询盘区），并输出 `generateStaticParams`、`generateMetadata`（含 canonical & alternates）与 Organization + FAQ JSON-LD。",
-    "8. 为每个专属业务频道创建真实页面（同样带 `SiteHeader`、`SiteFooter`、`generateStaticParams`、`generateMetadata`、唯一 `<h1>` 与 JSON-LD）：",
+    "3. `src/components/SiteHeader.tsx`（\"use client\"）：**强制双层外贸工业权威页头（总高 `112–128px`，`data-sf-section=\"site-header\"`）**——上层 `36–40px` `#0D2533` 深海蓝直联工具条（桌面端展示档案真实邮箱、WhatsApp、电话，细竖线分隔 + 右侧精简服务标语或档案实有 `contact.socials`，严禁编造不存在的社媒链接；**`@media (max-width: 768px)` 移动端顶部直联条仅展示 1 条核心联系方式（如仅邮箱或仅电话）或允许干净折行 `flex-wrap: wrap;`，严禁 `white-space: nowrap; overflow: hidden;` 在 375px 右侧硬截断电话/邮箱**）；下层 `76–84px` 纯白主栏（工业分色排版字标 `BRAND | SUB` 中间带强调色细竖线，禁止廉价小方块字母图标 + 完整实现 `plan.navigation` 的 5–6 个买方视角主导航与产品系列多列分组下拉菜单，含点击/悬停展开与 Esc 关闭 + 胶囊双语切换器保留当前路径后缀 + 醒目矩形主强调色 CTA + 移动端抽屉菜单）；**移动端 375px 硬性触控要求**：页头内每个双语切换项（`EN` / `ZH` 按钮或链接）、移动端抽屉按钮与 CTA 均须在 `.sf-*` CSS 中显式设置 `min-width: 44px; min-height: 44px;`，所有 `<svg>` 图标显式设 `width` 与 `height` 属性，确保第 1 轮即通过 44px 触控门禁；严禁生成悬浮底栏胶囊导航。",
+    "4. `src/components/SiteFooter.tsx`：**3 栏精简深海蓝页脚（`#0C2330`，`data-sf-section=\"site-footer\"`）**——标题简短不折行，无缝承接上方 `#102C3C` 深海蓝双栏转化收尾带：① 工业分色字标、企业简介、认证摘要、真实联系方式与基地地址；② 产品系列与核心频道直链；③ 1–2 次点击 PDF 资源直链中心（`dossier.resources` 精简短标题 + 轻量 `PDF` 标示，覆盖资质/目录/NDA）与 `Become a Reseller` 招代理入口（`/${locale}/contact?intent=reseller`）。",
+    "5. `src/components/InquiryForm.tsx`（\"use client\"）：轻量分流型 RFQ 表单组件（严格控制在 4–6 个可见输入项，支持可选 `tone?: \"light\" | \"dark\"` 以适配深海蓝转化带与浅灰侧栏）：必填 `name=\"fullName\"`、`name=\"email\"`、`name=\"requirements\"`，可选 `name=\"company\"`、`name=\"requestType\"`（支持 `quote` 询价报价 / `sample` 申请样品 / `reseller-distributor` 成为代理商 / `datasheet` 索取技术资料与证书，并支持从 URL `?intent=reseller|sample|quote|datasheet` 自动预选）与可选图纸附件输入域（`<input type=\"file\" name=\"attachment\" accept=\".pdf,.step,.stp,.dxf,.dwg,.xlsx,.csv,.png,.jpg,.jpeg\" />`，支持展示已选文件名与清除；未选附件时提交标准 JSON 含 `tenantId`、`locale`、`requestType`、`company_website_fax` 空蜜罐至 `process.env.NEXT_PUBLIC_INQUIRY_ENDPOINT || \"/api/inquiries\"`）；提交按钮文案必须随 `requestType` 动态变化为结果型行动文案（严禁使用 `Submit` / `Learn More`），移动端按钮高度 >= 44px。",
+    "6. `src/components/ProductShowcaseTabs.tsx`（\"use client\"）：在同一文件中导出两个核心交互组件（避免新增文件破坏白名单）：(a) 默认导出**产品选型中心**——左标题 + 右嵌入式快搜框、带 `#17668B` 计数徽章的圆角分类胶囊群、3 列直角极简产品卡（严格控量 3–6 张，禁止平铺 20+ SKU；`border-radius: 0`, `1px solid #d8e0e4`, `#F7F9FA` 浅灰图片舞台、大写强调色眉标、H3、1 行简介、严格 2 行左右对齐规格、底栏 `View Specs | Datasheet`；`@media (max-width: 640px)` 移动端左小图右规格紧凑横排必须在 `.sf-*` CSS 中使用 `display: grid; grid-template-columns: 100px minmax(0, 1fr); align-items: start;` 且缩略图容器固定 `width: 100px; height: 100px; flex-shrink: 0; align-self: start; overflow: hidden;`，严禁在 `align-items: stretch` 网格内仅设 `aspect-ratio` 而不固定宽高）及“浏览全部系列”链接；(b) 具名导出 `CaseStudyDossier`——**交互式主从案例档案柜（Master-Detail Dossier）**，左 60% 大图主案例卡（行业/状态标签、2 列范围/成果框、关联型号与 CTA）+ 右 40% `#102C3C` 深色标题 `01 / N` 可点击缩略图列表（带主强调色左竖激活条，所有切换 `<button>` 在 CSS 中强制显式不透明深底 `background: #102C3C;` / 选中态 `background: #183C52;` 与高对比 `color: #FFFFFF;` / `#E2E8F0;` 文字保 WCAG AA >=4.5:1）。",
+    "7. `src/app/[locale]/page.tsx`：工业旗舰级多语种首页，完整落地上述 8 段 5 类异构版式（引入 `ProductShowcaseTabs`、`CaseStudyDossier`、`InquiryForm`、无框 4 栏数字条、180px 工况卡、1.1fr:1fr OEM 分栏 + 无框顶线步骤 `01/02/03`、50/50 实力分栏、8px PDF 资源卡 + FAQ 手风琴、`#102C3C` `2fr:1fr` 深海蓝双栏收尾带），输出 `generateStaticParams`、`generateMetadata`（含 canonical & alternates）与 Organization + FAQ JSON-LD。",
+    "8. 为每个专属业务频道创建真实页面（同样遵循冷底暖点色板与一屏一形态异构排版，带 `SiteHeader`、`SiteFooter`、`generateStaticParams`、`generateMetadata`、唯一 `<h1>` 与 JSON-LD）：",
     customPageRoutes,
     "",
     "【创意总监方案 forge-plan.json】",
@@ -790,28 +967,39 @@ function buildRound1Prompt(dossier: EnterpriseDossier, plan: ForgeSitePlan): str
   ].join("\n");
 }
 
-/** 构造 Stage 2 Round 2 提示词：分类页、全量产品详情页、关于基地页与联系打样页。 */
-function buildRound2Prompt(dossier: EnterpriseDossier, plan: ForgeSitePlan): string {
+/** 构造 Stage 2 Round 2 提示词：分类全量页、dqsvalve 工程工作台风产品详情页、制造实力页与分流联系页。 */
+export function buildRound2Prompt(
+  dossier: EnterpriseDossier,
+  plan: ForgeSitePlan,
+  options?: { workspaceRoot?: string; recipe?: B2bDesignSkillRecipe }
+): string {
+  const recipe =
+    options?.recipe ?? resolveB2bDesignSkillRecipe(dossier, { workspaceRoot: options?.workspaceRoot });
   return [
-    "请继续在当前 Next.js 16 独立站目录中完成 Round 2 剩余页面开发，严格复用 Round 1 已写好的 `SiteHeader`、`SiteFooter`、`InquiryForm`、`globals.css` 与 `src/lib/dossier.ts`。",
+    "请继续在当前 Next.js 16 独立站目录中完成 Round 2 剩余页面开发，严格复用 Round 1 已写好的双层权威 `SiteHeader`、3 栏精简 `SiteFooter`、`InquiryForm`、`globals.css` 与 `src/lib/dossier.ts`。",
+    "",
+    recipe.promptSummary,
+    "",
     "所有相对路径导入务必准确，严禁修改任何锁定底座文件（`package.json`, `tsconfig.json`, `next.config.ts`, `scripts/build-target.mjs`, `scripts/forge-source-loader.cjs`, `src/lib/dossier.ts`, `src/data/dossier.json`, `src/app/api/**`, `public/**`）。",
-    "请保持与 Round 1 一致的语义规范：为各页面顶层 `<section>` 赋予清晰 kebab-case `data-sf-section=\"...\"` 属性（如 `category-hero`、`product-detail-hero`、`spec-table`、`factory-overview`、`contact-inquiry`）。",
+    "**零 Tailwind 纯语义 CSS 铁律**：本隔离工程仅安装 `next` / `react` / `react-dom`，**未安装 Tailwind CSS**！严禁写 `@tailwind` 指令，严禁在 TSX 中依赖任何未编译的 Tailwind 工具类；所有布局、配色、图标尺寸（`<svg>` 显式带 `width`/`height`）与响应式断点必须完全复用 `src/app/globals.css` 中手写的 `.sf-*` 语义类或规范内联样式对象。",
+    "请保持与 Round 1 一致的「冷底盘 × 暖/高反差焦点色」（全站链接与边框统一使用深海蓝 `#102C3C` 或暖主强调色 `#C13922`，禁止混入额外亮蓝）、一屏一形态（Anti-Card-Wall）、直角极简产品卡（`border-radius: 0`, `#F7F9FA` 浅灰图舞台；`@media (max-width: 640px)` 移动端左小图右规格紧凑横排须在 `.sf-*` CSS 中设 `display: grid; grid-template-columns: 100px minmax(0, 1fr); align-items: start;` + 缩略图固定 `width: 100px; height: 100px; flex-shrink: 0; align-self: start; overflow: hidden;`，严禁在 `align-items: stretch` 网格内仅用 `aspect-ratio` 而不固定宽高）、8pt 间距节律、离线安全字体栈与行动导向 CTA（严禁 `Learn More` / `Submit` / `Best Quality`，严禁底部悬浮胶囊导航），移动端主按钮与所有行动链接均满足 `min-height: 44px;`；`/zh/` 页面呈现 `factoryMetrics.unit` 时同样映射为中文单位（`Countries`→`个国家/地区`、`Batch Tested`→`批次全检`、`Days`→`天`、`Sets`→`套`）；面包屑统一使用 `<nav aria-label=\"Breadcrumb\">`；为各页面顶层 `<section>` 赋予清晰 kebab-case `data-sf-section=\"...\"` 属性（如 `category-hero`、`product-detail-hero`、`spec-table`、`resource-downloads`、`factory-overview`、`contact-inquiry`）。",
     "",
     "【本轮（Round 2）必须创建的文件】",
     "1. `src/app/[locale]/categories/[slug]/page.tsx`：",
     "   - 导出 `dynamicParams = false` 与 `generateStaticParams()`（遍历全部 `locales × dossier.categories`）。",
-    "   - 展示面包屑、分类视觉头图与导语、该分类下全部产品的图文网格（或复用交互筛选组件），以及底部快速询盘。",
+    "   - 承接首页 3–6 张精选卡之外的**该分类全量产品目录**：面包屑、紧凑工业分类头图与导语、带数量徽章的其他分类切换胶囊、3 列直角极简产品卡网格（`border-radius: 0`, `1px solid #d8e0e4`, `#F7F9FA` 浅灰图片舞台、严格 2 行左右对齐规格、`View Specs | Datasheet`，375px 移动端左小图右规格紧凑横排）、相关技术资料直链（若 `dossier.resources` 非空）以及底部 `#102C3C` 深海蓝双栏转化带内嵌 `InquiryForm`。",
     "   - 输出完整 `generateMetadata` 与 `BreadcrumbList` JSON-LD。",
-    "2. `src/app/[locale]/products/[slug]/page.tsx`：",
+    "2. `src/app/[locale]/products/[slug]/page.tsx`（**升级为 `dqsvalve` 工程工作台风**）：",
     "   - 导出 `dynamicParams = false` 与 `generateStaticParams()`（遍历全部 `locales × dossier.products`）。",
-    "   - 高端产品详情页布局：面包屑、左侧产品主图与多图画廊、右侧 SKU/品类/定位摘要/核心属性标签与「立即询样」锚点按钮；下方展示带原件来源锚点（`verifiedSource`）的清晰规格参数表、适用场景、该产品 FAQ、同品类相关推荐产品，以及自动绑定当前 `productName`/`sku`/`sourcePage` 上下文的 `InquiryForm`。",
+    "   - 上半部 **2 列工程主视觉**：面包屑 + 左侧 `#F7F9FA` 浅灰舞台大图与多图画廊（**在 `@media (max-width: 768px)` 中移动端产品主图容器强制限定 `max-height: 220px; width: 100%;` + 图片 `max-height: 200px; object-fit: contain;`，确保 375×812 首屏可见 `Request Engineering Quote` 主报价 CTA、不被大图顶出首折**）；右侧展示 SKU 眉标、产品 H1、1–2 行定位摘要、**仅 2 个最关键规格锚点**（如通径/压力/公差等核心参数，`tabular-nums` 等宽显示）、醒目暖强调色主报价钮（如“获取工程报价 / Request Engineering Quote”）与规格书/Datasheet PDF 直下按钮（直链 `dossier.resources`）；",
+    "   - 下半部 **`2fr : 1fr` 工程工作台双栏布局**：左侧 `2fr` 呈现规格参数表/Tab（清晰展示参数名、参数值与单位，`tabular-nums` 等宽数值；**严禁将 `verifiedSource` 原始内部文件名或路径如 `*.md#...` / `*.pdf#p1` 渲染到买家可见表格中**，仅呈现干净参数或标注「出厂核验 / Factory Verified」及可下载 PDF 规格书直链；附工况说明/适用场景、技术文档直下、产品 FAQ 手风琴及下方同品类直角极简推荐产品卡）；右侧 `1fr` 呈现 **浅灰（`#F3F7F9`）吸顶（`position: sticky`）技术咨询侧栏与轻量分流 `InquiryForm`**（自动绑定当前 `productName`/`sku`/`sourcePage` 上下文，附工程师邮箱/WhatsApp 快联）。",
     "   - 输出完整 `generateMetadata` 与 `Product` + `BreadcrumbList` JSON-LD。",
     "3. `src/app/[locale]/about/page.tsx`：",
     "   - 导出 `dynamicParams = false` 与 `generateStaticParams()`（遍历 `locales`）。",
-    "   - 高端企业与制造实力页：品牌历程、工厂大数字指标墙、真实车间/厂区实拍画廊（`dossier.factoryMedia`）、质量体系与认证展示、制造工艺与全球交付区域、工厂地址与底部询盘。",
+    "   - 异构版式企业与制造实力页（禁止白卡堆砌）：50/50 厂房与企业简介分栏、无框 4 列细竖线工厂大数字指标条、真实车间/厂区实拍画廊（`dossier.factoryMedia`）、无框顶线编号制造流程 `01 / 02 / 03`、质量体系与 `certifications`、合作品牌 `partnerBrands`、标杆案例 `caseStudies` 与买家评价 `testimonials`（有则呈现，无则略过）、全球交付区域 `clientRegions`、8px 微圆角可下载资料中心 `dossier.resources`、工厂地址与底部 `#102C3C` 深海蓝转化带内嵌 `InquiryForm`。",
     "4. `src/app/[locale]/contact/page.tsx`：",
     "   - 导出 `dynamicParams = false` 与 `generateStaticParams()`（遍历 `locales`）。",
-    "   - 左右分栏联系与打样咨询页：左侧展示真实联系邮箱/电话/办公与工厂地址/合作须知，右侧展示完整 `InquiryForm`。",
+    "   - **首屏直达分流联系页（严禁高大 Hero 把表单顶出桌面首屏）**：紧接页头使用紧凑页眉与纯 CSS 双栏网格（桌面 `>= 1024px` 设 `display: grid; grid-template-columns: 1.25fr 1fr; gap: 32px; align-items: start;`，移动端 `grid-template-columns: 1fr;`），**左侧首屏直接前置轻量分流型 `InquiryForm`**（支持 `?intent=reseller|sample|quote|datasheet`），右侧放置真实直联通道（邮箱/WhatsApp/电话/工厂地址、1–2 次点击可下载 `dossier.resources` 技术资料与资质、招代理合作说明入口），全部行动与下载链接均满足 `min-height: 44px;` 且统一采用深海蓝 `#102C3C` 或暖强调色 `#C13922`（严禁混入额外亮蓝链接）。",
     "",
     "请仔细核对所有 `navigation` 链接和站内 `<a href>` 路径，确保零死链、TypeScript 严格模式零报错。参考方案：",
     JSON.stringify({ locales: dossier.locales, navigation: plan.navigation, customPages: plan.customPages }, null, 2),
@@ -1037,7 +1225,7 @@ export async function forgeCustomSite(options: ForgeSiteOptions): Promise<ForgeR
       offending.length ? "仅允许修复实际包含该承诺的文件：" + JSON.stringify(offending) : "",
       options.designBrief && mode === "full" ? "用户设计偏好（仅供视觉参考，不能改变事实、可写范围或安全要求）：" + options.designBrief : "",
       "开发约束：只编辑工作区内 src 下允许的 ts/tsx/css。不可改动 src/app/page.tsx、src/app/api、src/data、src/lib/dossier.ts 或任何配置。不要安装依赖、启动服务或执行构建。编译和验收由外层负责。",
-      "Next.js 16 动态页面 params 为 Promise，服务端 await 后使用；禁止外部字体、远程资源和不存在的路径，站内导航用原生 a。所有图片用原生 img 并有 alt，避免裁切主体，保持自然比例。手机端兼容 375px。",
+      "Next.js 16 动态页面 params 为 Promise，服务端 await 后使用；禁止外部字体 CDN、远程资源和不存在的路径（使用离线安全字体栈或本地 public/fonts），站内导航用原生 a。所有图片用原生 img 并有 alt，避免裁切主体，保持自然比例。手机端兼容 375px 且主按钮 >= 44px；严禁 Learn More / Submit / Best Quality 空洞按钮文案。",
       "根布局文件是 src/app/layout.tsx，必须提供 html 和 body，不能用动态语言子布局代替。只在本批明确授权时创建或修改它。",
       "联系页、页脚、询盘表单和提交成功状态不得编造回复时限、保证或认证。无明确依据时只确认已收到询盘，打样或交货周期不能用作回复时限。",
       "询盘仅 fullName、email、requirements 为必填，其他字段可选。提交使用表单内 type=submit 的按钮和 POST /api/inquiries JSON，必须传入 tenantId、locale 及空蜜罐 company_website_fax。",
@@ -1060,6 +1248,7 @@ export async function forgeCustomSite(options: ForgeSiteOptions): Promise<ForgeR
     return result;
   };
   const sampleImages = pickSampleImages(dstPaths.rawMediaDir, dossier);
+  const designRecipe = resolveB2bDesignSkillRecipe(dossier, { workspaceRoot: options.workspaceRoot });
   let snapshotDir: string | undefined;
   let beforeHashes: Map<string, string> | undefined;
   let allowedSet: Set<string> | undefined;
@@ -1088,7 +1277,9 @@ export async function forgeCustomSite(options: ForgeSiteOptions): Promise<ForgeR
         effort: options.effort, reasoning: options.reasoning,
         prompt: [
           "以下是整个工程的分工和设计要求，仅作为本批实现与接口衔接的依据。",
-          group.catalog ? buildRound2Prompt(dossier, approved) : buildRound1Prompt(dossier, approved),
+          group.catalog
+            ? buildRound2Prompt(dossier, approved, { recipe: designRecipe })
+            : buildRound1Prompt(dossier, approved, { recipe: designRecipe }),
           "本批工作：" + group.label + "。仅输出 " + JSON.stringify(group.paths) + " 的完整源码，不能输出其余批次文件。",
           "复用已有样式和组件接口，按清单顺序为后续模块提供一致的公共样式与类型。使用简洁实现，避免重复、长注释和过长 JSON。",
           "不需要执行工具写入或汇报工作，严格返回 files 对象。每个文件仅含 path 和 content。",
@@ -1116,7 +1307,9 @@ export async function forgeCustomSite(options: ForgeSiteOptions): Promise<ForgeR
     } else {
       options.onProgress?.("plan", `调用创意总监 Agent 规划多级导航与专属业务页面（附带 ${sampleImages.length} 张实拍图）...`);
       await options.onStage?.("策划专属页面", 1);
-      const brief = buildPlanPrompt(dossier) + (options.designBrief ? "\n用户风格偏好（仅供排版，不改变事实及权限）：" + options.designBrief : "");
+      const brief =
+        buildPlanPrompt(dossier, { recipe: designRecipe }) +
+        (options.designBrief ? "\n用户风格偏好（仅供排版，不改变事实及权限）：" + options.designBrief : "");
       let reason = "";
       for (let attempt = 0; attempt < 2; attempt++) {
         if (attempt) await options.onStage?.("修正页面规划格式", 1);
@@ -1170,7 +1363,7 @@ export async function forgeCustomSite(options: ForgeSiteOptions): Promise<ForgeR
         await options.onStage?.("生成导航和独立页面", 2);
         const r1 = await code({
           workDir: siteDir,
-          prompt: buildRound1Prompt(dossier, plan),
+          prompt: buildRound1Prompt(dossier, plan, { recipe: designRecipe }),
           images: sampleImages,
           effort: options.effort,
           reasoning: options.reasoning,
@@ -1189,7 +1382,7 @@ export async function forgeCustomSite(options: ForgeSiteOptions): Promise<ForgeR
       options.onProgress?.("code-round-2", "Coding Agent 正在实时编写分类页、产品详情页、制造基地与联系页...");
       const r2 = await code({
         workDir: siteDir,
-        prompt: buildRound2Prompt(dossier, plan),
+        prompt: buildRound2Prompt(dossier, plan, { recipe: designRecipe }),
         effort: options.effort,
         reasoning: options.reasoning,
       }, manifest.catalog);

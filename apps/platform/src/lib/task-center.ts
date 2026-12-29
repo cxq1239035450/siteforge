@@ -32,7 +32,8 @@ export async function checkTaskScope(slug: string, admin: boolean) {
 
 /** 租户可查本站历史，不披露平台人员账号或上游运行号。 */
 function forMember(task: TaskItem): TaskItem {
-  const actor = (name: string) => name === "worker" || name === "system" ? "系统" : "管理员";
+  const actor = (name: string) =>
+    name === "worker" || name === "system" || name.startsWith("system:") ? "系统" : "管理员";
   const item = { ...task, actor: actor(task.actor), provider_id: undefined,
     events: task.events.map(e => ({ ...e, actor: actor(e.actor) })) };
   if (item.run?.plan) item.run.plan.runId = "已隐藏";

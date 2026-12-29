@@ -52,7 +52,9 @@ import {
   detectDossierIndustry,
   ensureContrastOnWhite,
   industryPageCopy,
+  resolveB2bDesignSkillRecipe,
   siteStructureIssues,
+  type B2bDesignSkillRecipe,
 } from "@siteforge/generator";
 import {
   SUPPORTED_GOOGLE_FONTS,
@@ -71,7 +73,7 @@ import {
 export const WEB_DESIGNER_ARTIFACT_FILE = "web-designer-brief.json";
 export const PAGE_DESIGN_PLAN_ARTIFACT_FILE = "page-design-plan.json";
 
-/** 设计师内部用于感知资料丰富度与媒体实测画像的脱敏结构信号（不含任何客户隐私或联系方式）。 */
+/** 设计师内部用于感知资料丰富度、B2B 设计技能配方与媒体实测画像的脱敏结构信号（不含任何客户隐私或联系方式）。 */
 interface DesignDossierSignals {
   industry: IndustryKind;
   subVertical: CopySubVertical;
@@ -84,6 +86,9 @@ interface DesignDossierSignals {
   productsCount: number;
   categoriesCount: number;
   hasSpecs: boolean;
+  hasHighlights: boolean;
+  hasCertifications: boolean;
+  hasFactoryMetrics: boolean;
   hasFactoryMedia: boolean;
   hasPartnerBrands: boolean;
   hasProcessSteps: boolean;
@@ -94,6 +99,7 @@ interface DesignDossierSignals {
   hasFaqs: boolean;
   availableIndustryPages: IndustryPageKind[];
   mediaProfile?: MediaProfile;
+  b2bRecipe: B2bDesignSkillRecipe;
 }
 
 /** 行业定制 WCAG AA（>= 4.5:1）色板定义。 */
@@ -598,25 +604,34 @@ function buildArchetypeInnerPages(
   return layouts;
 }
 
-/** 根据资料存在性动态筛选并装配首页区块顺序、隐藏列表、可嵌套容器与专属变体。 */
+/** 根据资料存在性动态筛选并装配首页 8 段黄金异构区块顺序、隐藏列表、可嵌套容器与专属变体。 */
 function buildSwissMonographHome(signals: DesignDossierSignals): WebDesignArchitecture["home_architecture"] {
-  const sections = [
+  const useHighlights = signals.hasHighlights && signals.industry !== "components";
+  const keepComparisonOnHome =
+    signals.industry === "components" || (!useHighlights && !signals.hasCaseStudies && signals.hasSpecs);
+  const sections: string[] = [
     "HeroMetricsBlock",
     "ProductShowcaseGridBlock",
-    "ComparisonMatrixBlock",
-    "CaseStudiesBlock",
+    ...(keepComparisonOnHome ? ["ComparisonMatrixBlock"] : []),
+    ...(useHighlights ? ["FeatureHighlightsBlock"] : []),
+    ...(signals.hasCaseStudies ? ["CaseStudiesBlock"] : []),
+    ...(signals.hasProcessSteps ? ["ProcessTimelineBlock"] : []),
     "FactoryProofGalleryBlock",
-    "ResourceDownloadsBlock",
-    "ProcessTimelineBlock",
+    ...(signals.hasResources
+      ? ["ResourceDownloadsBlock"]
+      : signals.hasFaqs
+        ? ["BuyerFaqAccordionBlock"]
+        : []),
     "RfqInquiryFormBlock",
   ];
   const hiddenBlocks = [
     "home:BrandLogoWallBlock",
-    "home:FeatureHighlightsBlock",
+    ...(!useHighlights ? ["home:FeatureHighlightsBlock"] : []),
     "home:CategoryMatrixBlock",
+    ...(!keepComparisonOnHome ? ["home:ComparisonMatrixBlock"] : []),
     "home:MediaStoryBlock",
     "home:TestimonialsBlock",
-    "home:BuyerFaqAccordionBlock",
+    ...(signals.hasResources ? ["home:BuyerFaqAccordionBlock"] : []),
   ];
   const customBlocks: CustomBlockPlacement[] = [];
   if (signals.hasResources) {
@@ -624,7 +639,15 @@ function buildSwissMonographHome(signals: DesignDossierSignals): WebDesignArchit
       id: "designer-factory-downloads-split",
       pageType: "home",
       blockType: "SplitLayoutBlock",
-      insertAfter: signals.hasCaseStudies ? "CaseStudiesBlock" : "ComparisonMatrixBlock",
+      insertAfter: signals.hasProcessSteps
+        ? "ProcessTimelineBlock"
+        : signals.hasCaseStudies
+          ? "CaseStudiesBlock"
+          : useHighlights
+            ? "FeatureHighlightsBlock"
+            : keepComparisonOnHome
+              ? "ComparisonMatrixBlock"
+              : "ProductShowcaseGridBlock",
       config: { ratio: "60-40" },
       slotBlocks: {
         left: ["FactoryProofGalleryBlock"],
@@ -634,30 +657,40 @@ function buildSwissMonographHome(signals: DesignDossierSignals): WebDesignArchit
     });
   }
   const blockVariants: Record<string, BlockPresentation> = {
-    "home:ProductShowcaseGridBlock": { variant: "compact-list", tone: "default", mediaRatio: "4:3" },
-    "home:ComparisonMatrixBlock": { tone: "tinted" },
-    "home:CaseStudiesBlock": { variant: "editorial-split", tone: "default" },
-    "home:FactoryProofGalleryBlock": { variant: "split-showcase" },
+    "home:ProductShowcaseGridBlock": {
+      variant: signals.mediaProfile?.uniqueRealPhotos === 0 ? "compact-list" : "spec-cards",
+      columns: signals.productsCount <= 2 ? "2" : "3",
+      tone: "default",
+      mediaRatio: "4:3",
+    },
+    ...(keepComparisonOnHome ? { "home:ComparisonMatrixBlock": { tone: "tinted" } } : {}),
+    ...(useHighlights
+      ? { "home:FeatureHighlightsBlock": { variant: "numbered-editorial", tone: "tinted" } }
+      : {}),
+    "home:CaseStudiesBlock": { variant: "cards", tone: "default" },
+    "home:ProcessTimelineBlock": { variant: "connected-rail", tone: "tinted" },
+    "home:FactoryProofGalleryBlock": { variant: "split-showcase", tone: "default" },
     "home:ResourceDownloadsBlock": { variant: "table" },
-    "home:ProcessTimelineBlock": { variant: "connected-rail", tone: "default" },
     "home:RfqInquiryFormBlock": { tone: "tinted" },
   };
   const narrativeSteps = [
-    { title: "01 工业多图首屏", block_type: "HeroMetricsBlock", note: "高清产线与代表机型 + 4 项核心量化指标，首屏建立重工信任" },
-    { title: "02 工程参数行产品目录", block_type: "ProductShowcaseGridBlock", note: "紧贴首屏呈现带交互筛选与关键参数的工程规格行目录" },
-    ...(signals.hasSpecs
-      ? [{ title: "03 型号规格对照矩阵", block_type: "ComparisonMatrixBlock", note: "等宽字体吸顶表头横向对比压力/口径/精度等核心参数" }]
-      : []),
+    { title: "01 工业精简首屏与无框 4 指标条", block_type: "HeroMetricsBlock", note: "左文右景定向渐变首屏 + 无框 4 栏核心量化指标，首折建立大厂信任" },
+    { title: "02 产品选型中心与直角规格卡", block_type: "ProductShowcaseGridBlock", note: "承载全部分类筛选胶囊、快搜与 3–6 张直角极简旗舰卡，隐藏冗余分类矩阵" },
+    ...(useHighlights
+      ? [{ title: "03 工况边界与核心制造优势", block_type: "FeatureHighlightsBlock", note: "无框编号优势栏拆解试压标准、精度公差与可追溯质保体系" }]
+      : keepComparisonOnHome
+        ? [{ title: "03 型号规格对照矩阵", block_type: "ComparisonMatrixBlock", note: "等宽字体吸顶表头横向对比压力/口径/精度等核心参数" }]
+        : []),
     ...(signals.hasCaseStudies
-      ? [{ title: "04 标杆工况交付案例", block_type: "CaseStudiesBlock", note: "以图文分栏与量化结果佐证严苛工况运行可靠性" }]
+      ? [{ title: "04 主从交互项目案例档案柜", block_type: "CaseStudiesBlock", note: "左 60% 主案例大图指标 + 右 40% 深色索引切换栏，佐证严苛工况交付" }]
+      : []),
+    ...(signals.hasProcessSteps
+      ? [{ title: "05 OEM 制造与检验无框编号流程", block_type: "ProcessTimelineBlock", note: "01/02/03 顶线编号步骤呈现 DFM、机加工、试压与出口交付节点" }]
       : []),
     signals.hasResources
-      ? { title: "05 工厂实景 × 技术文档双栏 (60/40)", block_type: "SplitLayoutBlock", note: "左栏 60% 制造基地图集，右栏 40% 型录/CAD/认证下载，打破垂直堆叠" }
-      : { title: "05 制造基地与资质实景", block_type: "FactoryProofGalleryBlock", note: "以 Bento 实景画廊展示车间设备与质量体系认证" },
-    ...(signals.hasProcessSteps
-      ? [{ title: "06 制造与检验流程轴", block_type: "ProcessTimelineBlock", note: "横向阶梯节点呈现铸造、机加工、试压与出厂验收节点" }]
-      : []),
-    { title: "07 工程询盘分栏卡", block_type: "RfqInquiryFormBlock", note: "结构化技术参数询盘表，承接高意向 B2B 采购转化" },
+      ? { title: "06 工厂实景 × 技术文档双栏 (60/40)", block_type: "SplitLayoutBlock", note: "左栏 60% 制造基地与资质实景，右栏 40% 免登录 PDF 型录/证书/NDA 直下" }
+      : { title: "06 制造基地与资质实景", block_type: "FactoryProofGalleryBlock", note: "50/50 展示车间设备、认证矩阵与全球出口版图" },
+    { title: "07 深海蓝工程询盘收尾带", block_type: "RfqInquiryFormBlock", note: "结构化技术参数询盘表衔接深色企业页脚，承接高意向 B2B 采购转化" },
   ];
   return {
     sections,
@@ -1293,9 +1326,86 @@ const DEFAULT_LOCALE_NAV = {
   vi: { home: "Trang chủ", products: "Sản phẩm", about: "Về chúng tôi", faq: "Hỏi đáp" },
 };
 
-/** 从建站向导请求或完整企业档案提取无隐私的结构信号（含细分垂直领域与 Stage 1.5 MediaProfile）。 */
+/** 当无完整企业档案（如向导预演）时构造最小脱敏档案用于解析 B2B 设计技能配方。 */
+function buildSyntheticDossierForRecipe(params: {
+  slugSeed: string;
+  industry: IndustryKind;
+  subVertical: CopySubVertical;
+  brandEn: string;
+  brandZh: string;
+  locales: string[];
+  defaultLocale: string;
+  draft?: WebDesignArchitectRequest["materials"];
+}): EnterpriseDossier {
+  const safeSlug = params.slugSeed
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/^-+|-+$/g, "") || "preview-site";
+  return {
+    tenantId: safeSlug,
+    industry: params.industry,
+    ...(params.subVertical !== "default" ? { subVertical: params.subVertical } : {}),
+    brandName: { en: params.brandEn, zh: params.brandZh },
+    legalName: params.draft?.legalName || params.brandEn,
+    locales: params.locales,
+    defaultLocale: params.defaultLocale,
+    domain: `https://${safeSlug}.example.com`,
+    customHostnames: [],
+    contact: { email: "", phone: "", addresses: [] },
+    trustSignals: {
+      certifications: params.draft?.trustSignals?.certifications ?? [],
+      factoryMetrics: params.draft?.trustSignals?.factoryMetrics ?? [],
+      clientRegions: params.draft?.trustSignals?.clientRegions ?? [],
+    },
+    categories: params.draft?.categories ?? [],
+    products: params.draft?.products ?? [],
+  };
+}
+
+/** 限制字符串最大长度，确保满足 WebDesignArchitectureSchema 字段长度上限。 */
+function clipArchitectureText(text: string, maxLen: number): string {
+  const trimmed = text.trim();
+  if (trimmed.length <= maxLen) return trimmed;
+  return trimmed.slice(0, Math.max(1, maxLen - 1)).trimEnd() + "…";
+}
+
+/** 根据 recipe.homepageProductLimit（3–6 款）计算首页精选产品展示上限。 */
+function resolveHomepageProductCap(recipe: B2bDesignSkillRecipe): number {
+  return Math.max(3, Math.min(6, recipe.homepageProductLimit.max));
+}
+
+/** 将首页 ProductShowcaseGridBlock 的展示产品收敛至 3–6 款上限（绝不删减分类页全量产品）。 */
+export function capHomepageShowcaseProducts(site: CompiledTenantSite, limit: number): void {
+  const safeLimit = Math.max(3, Math.min(6, Math.round(limit)));
+  const trimBlock = (block: CompiledBlock) => {
+    if (block.blockType === "ProductShowcaseGridBlock" && Array.isArray(block.props.products)) {
+      if (block.props.products.length > safeLimit) {
+        block.props.products = block.props.products.slice(0, safeLimit);
+      }
+    }
+    if (block.slots) {
+      for (const children of Object.values(block.slots)) {
+        for (const child of children) {
+          trimBlock(child);
+        }
+      }
+    }
+  };
+  for (const page of site.pages) {
+    if (page.pageType !== "home") continue;
+    for (const block of page.blocks) {
+      trimBlock(block);
+    }
+  }
+}
+
+/** 从建站向导请求或完整企业档案提取无隐私的结构信号（含细分垂直领域、B2B 设计技能配方与 Stage 1.5 MediaProfile）。 */
 function extractSignals(
-  input: WebDesignArchitectRequest & { dossier?: EnterpriseDossier; mediaProfile?: MediaProfile }
+  input: WebDesignArchitectRequest & {
+    dossier?: EnterpriseDossier;
+    mediaProfile?: MediaProfile;
+    workspaceRoot?: string;
+  }
 ): DesignDossierSignals {
   const dossier = input.dossier;
   const draft = input.materials;
@@ -1378,6 +1488,23 @@ function extractSignals(
         ? ["capability", "quality", "applications", "customization"]
         : ["capability", "quality", "applications"];
 
+  const recipeDossier =
+    dossier ??
+    buildSyntheticDossierForRecipe({
+      slugSeed: input.slug ?? brandEn,
+      industry: detectedIndustry,
+      subVertical,
+      brandEn,
+      brandZh,
+      locales,
+      defaultLocale,
+      draft,
+    });
+  const b2bRecipe = resolveB2bDesignSkillRecipe(recipeDossier, {
+    workspaceRoot: input.workspaceRoot,
+    subVertical: subVertical !== "default" ? subVertical : undefined,
+  });
+
   return {
     industry: detectedIndustry,
     subVertical,
@@ -1390,6 +1517,9 @@ function extractSignals(
     productsCount: products.length,
     categoriesCount: categories.length,
     hasSpecs: products.some((p) => p.specs.length > 0),
+    hasHighlights: ((dossier?.highlights ?? draft?.highlights)?.length ?? 0) > 0,
+    hasCertifications: ((dossier?.trustSignals.certifications ?? draft?.trustSignals?.certifications)?.length ?? 0) > 0,
+    hasFactoryMetrics: ((dossier?.trustSignals.factoryMetrics ?? draft?.trustSignals?.factoryMetrics)?.length ?? 0) > 0,
     hasFactoryMedia: ((dossier?.factoryMedia ?? draft?.factoryMedia)?.length ?? 0) > 0,
     hasPartnerBrands: ((dossier?.partnerBrands ?? draft?.partnerBrands)?.length ?? 0) > 0,
     hasProcessSteps: ((dossier?.processSteps ?? draft?.processSteps)?.length ?? 0) > 0,
@@ -1400,6 +1530,7 @@ function extractSignals(
     hasFaqs: products.some((p) => p.faqs.length > 0),
     availableIndustryPages: availPages,
     mediaProfile: input.mediaProfile,
+    b2bRecipe,
   };
 }
 
@@ -1498,7 +1629,520 @@ function rankArchetypes(
   return [...WEB_DESIGN_ARCHETYPES].sort((a, bSpec) => scoreFor(bSpec) - scoreFor(a));
 }
 
-/** 内容驱动动态首页区块编排器：依据企业实际核验资产与行业硬规，保留丰富的信任区块并适配媒体画幅。 */
+const HOME_TRUST_BLOCK_TYPES = new Set([
+  "BrandLogoWallBlock",
+  "FactoryProofGalleryBlock",
+  "CaseStudiesBlock",
+  "TestimonialsBlock",
+  "FeatureHighlightsBlock",
+  "BentoGridBlock",
+]);
+
+/** 保证存在信任资产（认证/指标/合作品牌/案例）时，至少一个有实据的 Trust 区块位于首页前 3 屏，并控制区块总数不超过 12。 */
+function ensureTrustSectionInFirstThree(
+  sections: string[],
+  hidden: Set<string>,
+  trustFlags: {
+    hasCertifications: boolean;
+    hasFactoryMetrics: boolean;
+    hasPartnerBrands: boolean;
+    hasCaseStudies: boolean;
+  }
+): string | undefined {
+  const hasTrustAssets =
+    trustFlags.hasCertifications ||
+    trustFlags.hasFactoryMetrics ||
+    trustFlags.hasPartnerBrands ||
+    trustFlags.hasCaseStudies;
+  if (!hasTrustAssets) return undefined;
+
+  const isVisibleTrustBlock = (blockType: string) =>
+    HOME_TRUST_BLOCK_TYPES.has(blockType) &&
+    !hidden.has(blockType) &&
+    !hidden.has(`home:${blockType}`);
+
+  if (sections.slice(1, 3).some(isVisibleTrustBlock)) {
+    return undefined;
+  }
+
+  const preferredTrustBlock = trustFlags.hasPartnerBrands
+    ? "BrandLogoWallBlock"
+    : trustFlags.hasCaseStudies
+      ? "CaseStudiesBlock"
+      : "FactoryProofGalleryBlock";
+
+  hidden.delete(preferredTrustBlock);
+  hidden.delete(`home:${preferredTrustBlock}`);
+
+  const existingIdx = sections.indexOf(preferredTrustBlock);
+  if (existingIdx >= 0) {
+    sections.splice(existingIdx, 1);
+  }
+
+  const heroIdx = Math.max(0, sections.indexOf("HeroMetricsBlock"));
+  const catalogBlocks = new Set([
+    "ProductShowcaseGridBlock",
+    "CategoryMatrixBlock",
+    "ComparisonMatrixBlock",
+  ]);
+  const insertAt = catalogBlocks.has(sections[heroIdx + 1] ?? "")
+    ? Math.min(heroIdx + 2, sections.length)
+    : Math.min(heroIdx + 1, sections.length);
+  sections.splice(insertAt, 0, preferredTrustBlock);
+
+  while (sections.length > 12) {
+    const removableIdx = sections.findIndex(
+      (s, i) =>
+        i > 2 &&
+        s !== "ProductShowcaseGridBlock" &&
+        s !== "ResourceDownloadsBlock" &&
+        s !== "RfqInquiryFormBlock" &&
+        s !== preferredTrustBlock
+    );
+    if (removableIdx < 0) break;
+    sections.splice(removableIdx, 1);
+  }
+
+  return preferredTrustBlock;
+}
+
+const DEFAULT_AI_CLICHE_PRIMARY = "#0F172A";
+const DEFAULT_AI_CLICHE_ACCENT = "#4F46E5";
+
+/** 路线 A 首页 8 段黄金异构主线顺序（其余深度次级区块优雅下沉至内页与分类页）。 */
+export const GOLDEN_EIGHT_HOME_SECTIONS = [
+  "HeroMetricsBlock",
+  "ProductShowcaseGridBlock",
+  "FeatureHighlightsBlock",
+  "CaseStudiesBlock",
+  "ProcessTimelineBlock",
+  "FactoryProofGalleryBlock",
+  "ResourceDownloadsBlock",
+  "RfqInquiryFormBlock",
+] as const;
+
+/** 当满配站点首页渲染区块超过 8 段时，按此顺序优先下沉次级区块到内页/分类页。 */
+const HOME_SLIM_SINK_PRIORITY = [
+  "CategoryMatrixBlock",
+  "ComparisonMatrixBlock",
+  "BrandLogoWallBlock",
+  "BuyerFaqAccordionBlock",
+  "MediaStoryBlock",
+  "TestimonialsBlock",
+] as const;
+
+const GOLDEN_HOME_MAX_SECTIONS = 8;
+
+/** 计算十六进制颜色的 HSL 色相角（0–360）与饱和度（0–1），用于识别冷蓝同质化强调色。 */
+function parseHexHsl(hex: string): { h: number; s: number; l: number } | null {
+  const m = hex.trim().match(/^#([0-9a-f]{6})$/i);
+  if (!m) return null;
+  const r = parseInt(m[1].slice(0, 2), 16) / 255;
+  const g = parseInt(m[1].slice(2, 4), 16) / 255;
+  const b = parseInt(m[1].slice(4, 6), 16) / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const delta = max - min;
+  const l = (max + min) / 2;
+  if (delta === 0) return { h: 0, s: 0, l };
+  const s = delta / (1 - Math.abs(2 * l - 1));
+  let h = 0;
+  if (max === r) h = 60 * (((g - b) / delta) % 6);
+  else if (max === g) h = 60 * ((b - r) / delta + 2);
+  else h = 60 * ((r - g) / delta + 4);
+  if (h < 0) h += 360;
+  return { h, s, l };
+}
+
+/** 判断颜色是否属于低暖度冷蓝/灰蓝/靛紫色相（用于防止工业深海蓝底盘被冷蓝采样色洗成全冷单调站）。 */
+function isCoolBlueOrNeutralHex(hex: string): boolean {
+  const hsl = parseHexHsl(hex);
+  if (!hsl) return true;
+  if (hsl.s < 0.18) return true;
+  return hsl.h >= 175 && hsl.h <= 275;
+}
+
+/** 判断颜色对是否为系统未定制的默认紫蓝模板色（#0F172A + #4F46E5）。 */
+function isDefaultClicheColorPair(primary?: string, accent?: string): boolean {
+  return (
+    primary?.trim().toUpperCase() === DEFAULT_AI_CLICHE_PRIMARY &&
+    accent?.trim().toUpperCase() === DEFAULT_AI_CLICHE_ACCENT
+  );
+}
+
+/** 判断赛道是否属于冷底暖点工业旗舰赛道（阀门流体、精密 CNC 与通用 OEM 工厂）。 */
+function isCoolBaseWarmAccentTrack(
+  subVertical: CopySubVertical,
+  recipeArchetype?: B2bDesignSkillRecipe["archetype"]
+): boolean {
+  if (subVertical === "valve-fluid" || subVertical === "cnc-machining") return true;
+  return subVertical === "default" && recipeArchetype === "oem-factory";
+}
+
+/** 根据工业细分赛道返回通过白底 WCAG AA (>= 4.5:1) 的冷底暖点工业旗舰色板。 */
+function resolveIndustrialWarmFlagshipPalette(subVertical: CopySubVertical): DesignPaletteSpec {
+  if (subVertical === "cnc-machining") {
+    return DESIGN_PALETTE_LIBRARY["aerospace-titanium-amber"];
+  }
+  return DESIGN_PALETTE_LIBRARY["valve-steel-crimson"];
+}
+
+/** 判断单个首页区块类型在当前企业档案下是否具备真实可渲染数据。 */
+function hasHomeBlockData(
+  blockType: string,
+  flags: {
+    productsCount: number;
+    categoriesCount: number;
+    hasSpecs: boolean;
+    hasHighlights: boolean;
+    hasCertifications: boolean;
+    hasFactoryMetrics: boolean;
+    hasFactoryMedia: boolean;
+    hasPartnerBrands: boolean;
+    hasProcessSteps: boolean;
+    hasCaseStudies: boolean;
+    hasResources: boolean;
+    hasTestimonials: boolean;
+    hasStories: boolean;
+    hasFaqs: boolean;
+  }
+): boolean {
+  switch (blockType) {
+    case "HeroMetricsBlock":
+    case "RfqInquiryFormBlock":
+    case "SplitLayoutBlock":
+    case "BentoGridBlock":
+      return true;
+    case "ProductShowcaseGridBlock":
+      return flags.productsCount > 0;
+    case "CategoryMatrixBlock":
+      return flags.categoriesCount > 0;
+    case "FeatureHighlightsBlock":
+      return flags.hasHighlights;
+    case "ComparisonMatrixBlock":
+      return flags.hasSpecs;
+    case "FactoryProofGalleryBlock":
+      return flags.hasFactoryMedia || flags.hasFactoryMetrics || flags.hasCertifications;
+    case "ProcessTimelineBlock":
+      return flags.hasProcessSteps;
+    case "CaseStudiesBlock":
+      return flags.hasCaseStudies;
+    case "ResourceDownloadsBlock":
+      return flags.hasResources;
+    case "BrandLogoWallBlock":
+      return flags.hasPartnerBrands;
+    case "MediaStoryBlock":
+      return flags.hasStories;
+    case "TestimonialsBlock":
+      return flags.hasTestimonials;
+    case "BuyerFaqAccordionBlock":
+      return flags.hasFaqs;
+    default:
+      return true;
+  }
+}
+
+/** 统计当前首页中实际具备数据且未被隐藏的可见区块数量（用于控制首页不超过 8 段黄金节奏）。 */
+function countVisibleDataBackedHomeSections(
+  sections: readonly string[],
+  hidden: ReadonlySet<string>,
+  flags: Parameters<typeof hasHomeBlockData>[1]
+): number {
+  let count = 0;
+  const seen = new Set<string>();
+  for (const blockType of sections) {
+    if (seen.has(blockType)) continue;
+    seen.add(blockType);
+    if (hidden.has(blockType) || hidden.has(`home:${blockType}`)) continue;
+    if (hasHomeBlockData(blockType, flags)) count += 1;
+  }
+  return count;
+}
+
+/** 当首页数据驱动区块超过 8 段时，隐藏冗余分类矩阵并将次级深度区块下沉到内页/分类页。 */
+function slimHomeSectionsToGoldenEight(params: {
+  sections: string[];
+  hidden: Set<string>;
+  industry: IndustryKind;
+  flags: Parameters<typeof hasHomeBlockData>[1];
+  lockedBlockTypes?: ReadonlySet<string>;
+}): string[] {
+  const { sections, hidden, industry, flags, lockedBlockTypes } = params;
+  const isLocked = (blockType: string) => Boolean(lockedBlockTypes?.has(blockType));
+  const sunk: string[] = [];
+
+  const sinkBlock = (blockType: string) => {
+    if (isLocked(blockType)) return;
+    const idx = sections.indexOf(blockType);
+    if (idx >= 0) sections.splice(idx, 1);
+    hidden.add(`home:${blockType}`);
+    sunk.push(blockType);
+  };
+
+  if (countVisibleDataBackedHomeSections(sections, hidden, flags) <= GOLDEN_HOME_MAX_SECTIONS) {
+    return sunk;
+  }
+
+  for (const candidate of HOME_SLIM_SINK_PRIORITY) {
+    if (countVisibleDataBackedHomeSections(sections, hidden, flags) <= GOLDEN_HOME_MAX_SECTIONS) {
+      break;
+    }
+    if (candidate === "CategoryMatrixBlock" && !sections.includes("ProductShowcaseGridBlock")) {
+      continue;
+    }
+    if (candidate === "ComparisonMatrixBlock" && industry === "components" && flags.hasSpecs) {
+      continue;
+    }
+    if (candidate === "BuyerFaqAccordionBlock" && !flags.hasResources) {
+      continue;
+    }
+    if (sections.includes(candidate) || (!hidden.has(candidate) && !hidden.has(`home:${candidate}`))) {
+      sinkBlock(candidate);
+    }
+  }
+
+  return sunk;
+}
+
+/** 从企业档案直接汇总首页区块存在性标记，供无设计架构的骨架编排路径执行 8 段瘦身。 */
+function buildDossierHomeFlags(dossier: EnterpriseDossier): Parameters<typeof hasHomeBlockData>[1] {
+  return {
+    productsCount: dossier.products.length,
+    categoriesCount: dossier.categories.length,
+    hasSpecs: dossier.products.some((p) => p.specs.length > 0),
+    hasHighlights: (dossier.highlights?.length ?? 0) > 0,
+    hasCertifications: dossier.trustSignals.certifications.length > 0,
+    hasFactoryMetrics: dossier.trustSignals.factoryMetrics.length > 0,
+    hasFactoryMedia: (dossier.factoryMedia?.length ?? 0) > 0,
+    hasPartnerBrands: (dossier.partnerBrands?.length ?? 0) > 0,
+    hasProcessSteps: (dossier.processSteps?.length ?? 0) > 0,
+    hasCaseStudies: (dossier.caseStudies?.length ?? 0) > 0,
+    hasResources: (dossier.resources?.length ?? 0) > 0,
+    hasTestimonials: (dossier.testimonials?.length ?? 0) > 0,
+    hasStories: (dossier.stories?.length ?? 0) > 0,
+    hasFaqs: dossier.products.some((p) => p.faqs.length > 0),
+  };
+}
+
+/**
+ * 对非参考站蓝图执行路线 A 首页 8 段黄金异构瘦身：
+ * 当骨架或默认布局在满配工厂档案下把 10–14 个区块全堆在首页时，自动收敛为 8 段黄金主线
+ *（Hero -> ProductShowcase -> FeatureHighlights -> CaseStudies -> ProcessTimeline -> FactoryProof -> ResourceDownloads/FAQ -> RFQ），
+ * 隐藏冗余 `home:CategoryMatrixBlock` 与次级深度区块并将其保留在内页（`/about`、`/capability`、`/quality`、分类页），
+ * 同时严守 `blockOverrides` 人工锁定、`pageConstraints` 必需区块及 `components` 规格对照表硬规。
+ */
+export function slimBloatedHomeBlueprint(
+  dossier: EnterpriseDossier,
+  blueprint: TemplateBlueprint
+): { slimmed: boolean; homeSections: string[]; hiddenAdded: string[] } {
+  if (blueprint.sourceUrl || blueprint.reference) {
+    const cur = blueprint.pageLayouts.find((l) => l.pageType === "home")?.sections ?? [];
+    return { slimmed: false, homeSections: [...cur], hiddenAdded: [] };
+  }
+  const homeLayout = blueprint.pageLayouts.find((l) => l.pageType === "home");
+  if (!homeLayout) {
+    return { slimmed: false, homeSections: [], hiddenAdded: [] };
+  }
+
+  const industry = dossier.industry ?? detectDossierIndustry(dossier);
+  const flags = buildDossierHomeFlags(dossier);
+  const hiddenSet = new Set(blueprint.hiddenBlocks ?? []);
+
+  // 统计当前实际可渲染的首页数据区块总数（考虑默认会渲染的未隐藏区块）
+  const candidateTypes = new Set<string>(homeLayout.sections);
+  const allStandardHomeBlocks = [
+    "HeroMetricsBlock",
+    "BrandLogoWallBlock",
+    "FeatureHighlightsBlock",
+    "CategoryMatrixBlock",
+    "ProductShowcaseGridBlock",
+    "ComparisonMatrixBlock",
+    "FactoryProofGalleryBlock",
+    "ProcessTimelineBlock",
+    "CaseStudiesBlock",
+    "MediaStoryBlock",
+    "ResourceDownloadsBlock",
+    "TestimonialsBlock",
+    "BuyerFaqAccordionBlock",
+    "RfqInquiryFormBlock",
+  ];
+  for (const bt of allStandardHomeBlocks) {
+    if (!hiddenSet.has(bt) && !hiddenSet.has(`home:${bt}`) && hasHomeBlockData(bt, flags)) {
+      candidateTypes.add(bt);
+    }
+  }
+  const activeCountBefore = countVisibleDataBackedHomeSections([...candidateTypes], hiddenSet, flags);
+  if (activeCountBefore <= GOLDEN_HOME_MAX_SECTIONS) {
+    return { slimmed: false, homeSections: [...homeLayout.sections], hiddenAdded: [] };
+  }
+
+  const isExplicitlyHidden = (bt: string): boolean =>
+    hiddenSet.has(bt) || hiddenSet.has(`home:${bt}`);
+
+  // 保护设计台人工锁定（blockOverrides）与 home pageConstraints required 区块不被瘦身移除（不擅自解禁已显式隐藏的区块）
+  const lockedTypes = new Set<string>(["HeroMetricsBlock", "RfqInquiryFormBlock"]);
+  if (flags.productsCount > 0 && !isExplicitlyHidden("ProductShowcaseGridBlock")) {
+    lockedTypes.add("ProductShowcaseGridBlock");
+  }
+  if (industry === "components" && flags.hasSpecs && !isExplicitlyHidden("ComparisonMatrixBlock")) {
+    lockedTypes.add("ComparisonMatrixBlock");
+  }
+  if (flags.hasResources && !isExplicitlyHidden("ResourceDownloadsBlock")) {
+    lockedTypes.add("ResourceDownloadsBlock");
+  }
+
+  for (const key of Object.keys(blueprint.blockOverrides ?? {})) {
+    const lower = key.toLowerCase();
+    if (!lower.startsWith("home-")) continue;
+    if (lower.includes("brand")) lockedTypes.add("BrandLogoWallBlock");
+    if (lower.includes("categor")) lockedTypes.add("CategoryMatrixBlock");
+    if (lower.includes("compar")) lockedTypes.add("ComparisonMatrixBlock");
+    if (lower.includes("story") || lower.includes("media")) lockedTypes.add("MediaStoryBlock");
+    if (lower.includes("testim")) lockedTypes.add("TestimonialsBlock");
+    if (lower.includes("faq")) lockedTypes.add("BuyerFaqAccordionBlock");
+  }
+  for (const scoped of blueprint.pageConstraints ?? []) {
+    if (scoped.pageType !== "home") continue;
+    for (const rule of scoped.constraints) {
+      if (rule.rule === "required" && !isExplicitlyHidden(rule.blockType)) {
+        lockedTypes.add(rule.blockType);
+      }
+    }
+  }
+
+  const keepComparison = industry === "components" && flags.hasSpecs && !isExplicitlyHidden("ComparisonMatrixBlock");
+  const goldenSections: string[] = ["HeroMetricsBlock"];
+  if (keepComparison) goldenSections.push("ComparisonMatrixBlock");
+  if (flags.productsCount > 0 && !isExplicitlyHidden("ProductShowcaseGridBlock")) {
+    goldenSections.push("ProductShowcaseGridBlock");
+  }
+  if (flags.hasHighlights && !keepComparison && !isExplicitlyHidden("FeatureHighlightsBlock")) {
+    goldenSections.push("FeatureHighlightsBlock");
+  }
+  if (flags.hasCaseStudies && !isExplicitlyHidden("CaseStudiesBlock")) {
+    goldenSections.push("CaseStudiesBlock");
+  }
+  if (flags.hasProcessSteps && !isExplicitlyHidden("ProcessTimelineBlock")) {
+    goldenSections.push("ProcessTimelineBlock");
+  }
+  if (hasHomeBlockData("FactoryProofGalleryBlock", flags) && !isExplicitlyHidden("FactoryProofGalleryBlock")) {
+    goldenSections.push("FactoryProofGalleryBlock");
+  }
+  if (flags.hasResources && !isExplicitlyHidden("ResourceDownloadsBlock")) {
+    goldenSections.push("ResourceDownloadsBlock");
+  } else if (flags.hasFaqs && !isExplicitlyHidden("BuyerFaqAccordionBlock")) {
+    goldenSections.push("BuyerFaqAccordionBlock");
+  }
+  for (const locked of lockedTypes) {
+    if (
+      locked !== "RfqInquiryFormBlock" &&
+      !goldenSections.includes(locked) &&
+      !isExplicitlyHidden(locked) &&
+      hasHomeBlockData(locked, flags)
+    ) {
+      goldenSections.push(locked);
+    }
+  }
+  goldenSections.push("RfqInquiryFormBlock");
+
+  const goldenSet = new Set(goldenSections);
+  const hiddenAdded: string[] = [];
+  for (const bt of allStandardHomeBlocks) {
+    if (goldenSet.has(bt) || lockedTypes.has(bt)) continue;
+    const scopedHidden = `home:${bt}`;
+    if (!hiddenSet.has(bt) && !hiddenSet.has(scopedHidden)) {
+      hiddenSet.add(scopedHidden);
+      hiddenAdded.push(scopedHidden);
+    }
+  }
+
+  homeLayout.sections = goldenSections;
+  blueprint.hiddenBlocks = [...hiddenSet];
+  blueprint.homepageProductLimit = Math.min(blueprint.homepageProductLimit ?? 6, 6);
+
+  // 确保下沉的次级深度区块在内页（/about、/capability、/quality、分类页）完整承接
+  const nextInner: Record<string, InnerPageLayout> = { ...(blueprint.innerPageLayouts ?? {}) };
+  if (!nextInner.about) {
+    nextInner.about = {
+      heroVariant: "split",
+      sections: [
+        "HeroMetricsBlock",
+        "MediaStoryBlock",
+        "FactoryProofGalleryBlock",
+        "ProcessTimelineBlock",
+        "BrandLogoWallBlock",
+        "TestimonialsBlock",
+        "RfqInquiryFormBlock",
+      ],
+      accentTone: "tinted",
+    };
+  }
+  if (!nextInner.quality) {
+    nextInner.quality = {
+      heroVariant: "split",
+      sections: [
+        "HeroMetricsBlock",
+        "BrandLogoWallBlock",
+        "FactoryProofGalleryBlock",
+        "ProcessTimelineBlock",
+        "ResourceDownloadsBlock",
+        "RfqInquiryFormBlock",
+      ],
+      accentTone: "tinted",
+    };
+  }
+  if (!nextInner.capability) {
+    nextInner.capability = {
+      heroVariant: "split",
+      sections: [
+        "HeroMetricsBlock",
+        "FeatureHighlightsBlock",
+        "FactoryProofGalleryBlock",
+        "ProcessTimelineBlock",
+        "ResourceDownloadsBlock",
+        "RfqInquiryFormBlock",
+      ],
+      accentTone: "tinted",
+    };
+  }
+  if (!nextInner["category-index"]) {
+    nextInner["category-index"] = {
+      heroVariant: "split",
+      sections: ["ProductShowcaseGridBlock", "ComparisonMatrixBlock", "RfqInquiryFormBlock"],
+      accentTone: "default",
+    };
+  }
+  blueprint.innerPageLayouts = nextInner;
+
+  // 为 8 段黄金首页区块补齐交替背景节奏（#FFFFFF default / #F1F4F5-#F3F7F9 tinted），不覆盖已有显式变体
+  const nextVariants: Record<string, BlockPresentation> = { ...(blueprint.blockVariants ?? {}) };
+  const middleSections = goldenSections.filter(
+    (bt) => bt !== "HeroMetricsBlock" && bt !== "RfqInquiryFormBlock"
+  );
+  middleSections.forEach((bt, idx) => {
+    const key = `home:${bt}`;
+    const tone: BlockPresentation["tone"] = idx % 2 === 0 ? "default" : "tinted";
+    if (!nextVariants[key]) {
+      nextVariants[key] = {
+        tone,
+        ...(bt === "CaseStudiesBlock" ? { variant: "cards" } : {}),
+        ...(bt === "ProcessTimelineBlock" ? { variant: "connected-rail" } : {}),
+        ...(bt === "FactoryProofGalleryBlock" ? { variant: "split-showcase" } : {}),
+        ...(bt === "ResourceDownloadsBlock" ? { variant: "card-grid" } : {}),
+      };
+    } else if (!nextVariants[key].tone) {
+      nextVariants[key] = { ...nextVariants[key], tone };
+    }
+  });
+  if (!nextVariants["home:RfqInquiryFormBlock"]) {
+    nextVariants["home:RfqInquiryFormBlock"] = { tone: "tinted" };
+  }
+  blueprint.blockVariants = nextVariants;
+
+  return { slimmed: true, homeSections: goldenSections, hiddenAdded };
+}
+
+/** 内容驱动动态首页区块编排器：依据企业实际核验资产、B2B 设计技能配方与行业硬规，收敛首页至 8 段黄金异构结构并适配媒体画幅。 */
 function composeContentDrivenHome(
   baseHome: WebDesignArchitecture["home_architecture"],
   signals: DesignDossierSignals,
@@ -1510,6 +2154,23 @@ function composeContentDrivenHome(
   const blockVariants = structuredClone(baseHome.block_variants);
   const narrativeSteps = structuredClone(baseHome.narrative_steps);
   const contentDrivenSections: string[] = [];
+
+  const homeFlags = {
+    productsCount: signals.productsCount,
+    categoriesCount: signals.categoriesCount,
+    hasSpecs: signals.hasSpecs,
+    hasHighlights: signals.hasHighlights,
+    hasCertifications: signals.hasCertifications,
+    hasFactoryMetrics: signals.hasFactoryMetrics,
+    hasFactoryMedia: signals.hasFactoryMedia,
+    hasPartnerBrands: signals.hasPartnerBrands,
+    hasProcessSteps: signals.hasProcessSteps,
+    hasCaseStudies: signals.hasCaseStudies,
+    hasResources: signals.hasResources,
+    hasTestimonials: signals.hasTestimonials,
+    hasStories: signals.hasStories,
+    hasFaqs: signals.hasFaqs,
+  };
 
   const unhideAndInsert = (blockType: string, insertBefore = "RfqInquiryFormBlock", variant?: BlockPresentation) => {
     hidden.delete(blockType);
@@ -1539,28 +2200,69 @@ function composeContentDrivenHome(
     contentDrivenSections.push("ComparisonMatrixBlock");
   }
 
-  // 2. P1 内容驱动：企业真实拥有已核验的案例、文档、证言、制造故事时，保留展示而非被静态原型丢弃（修复 kestrel-cnc 丢失 8 项资产）
+  // 2. P1 内容驱动：优先保留核心案例与技术下载；证言与制造故事仅在首页总段数不超过 8 段时留在首页，超限时优雅下沉到内页（/about、/quality）
   if (signals.hasCaseStudies) {
     unhideAndInsert("CaseStudiesBlock", "RfqInquiryFormBlock", {
-      variant: tokens.surfaceMood === "dark-tech" ? "cards" : "editorial-split",
+      variant: "cards",
       tone: "default",
     });
   }
   if (signals.hasResources) {
     unhideAndInsert("ResourceDownloadsBlock", "RfqInquiryFormBlock", { variant: "table" });
   }
-  if (signals.hasTestimonials) {
+  if (
+    signals.hasTestimonials &&
+    (sections.includes("TestimonialsBlock") ||
+      countVisibleDataBackedHomeSections(sections, hidden, homeFlags) < GOLDEN_HOME_MAX_SECTIONS)
+  ) {
     unhideAndInsert("TestimonialsBlock", "RfqInquiryFormBlock", {
       variant: tokens.surfaceMood === "warm-editorial" ? "featured-quote" : "quotes-grid",
     });
   }
-  if (signals.hasStories && sections.length < 10) {
+  if (
+    signals.hasStories &&
+    (sections.includes("MediaStoryBlock") ||
+      countVisibleDataBackedHomeSections(sections, hidden, homeFlags) < GOLDEN_HOME_MAX_SECTIONS)
+  ) {
     unhideAndInsert("MediaStoryBlock", "RfqInquiryFormBlock", { variant: "split-left" });
   }
 
-  // 3. P0 Stage 1.5 MediaProfile 画幅与无图感知适配（同步约束首页与分类页，杜绝 warm-editorial 在分类页回退 lookbook-grid 3:4 裁切横图）
-  const mp = signals.mediaProfile;
+  // 2b. B2B 黄金首页信任前置：存在认证/工厂指标/合作品牌/案例时，确保 Trust 区块位于首页前 3 屏
+  const promotedTrust = ensureTrustSectionInFirstThree(sections, hidden, {
+    hasCertifications: signals.hasCertifications,
+    hasFactoryMetrics: signals.hasFactoryMetrics,
+    hasPartnerBrands: signals.hasPartnerBrands,
+    hasCaseStudies: signals.hasCaseStudies,
+  });
+  if (promotedTrust) {
+    contentDrivenSections.push(promotedTrust);
+  }
+
+  // 2b2. 满配档案首页黄金瘦身：当首页数据区块超过 8 段时，隐藏冗余分类矩阵与次级区块（次级内容完整保留在 /about、/capability、/quality 与分类页）
+  slimHomeSectionsToGoldenEight({
+    sections,
+    hidden,
+    industry: signals.industry,
+    flags: homeFlags,
+  });
+
+  // 2c. 按 B2B 设计技能配方（homepageProductLimit 3–6 款）收敛首页核心产品网格列数与叙事说明（不删分类页全量产品）
+  const homeProductCap = resolveHomepageProductCap(signals.b2bRecipe);
+  const visibleHomeProductCount = Math.min(Math.max(signals.productsCount, 1), homeProductCap);
   const showcaseVariant: BlockPresentation = { ...(blockVariants["home:ProductShowcaseGridBlock"] ?? {}) };
+  if (showcaseVariant.variant !== "compact-list") {
+    showcaseVariant.columns = visibleHomeProductCount <= 2 ? "2" : visibleHomeProductCount === 4 ? "2" : "3";
+  }
+  const showcaseStep = narrativeSteps.find((s) => s.block_type === "ProductShowcaseGridBlock");
+  if (showcaseStep && !showcaseStep.note.includes("款")) {
+    showcaseStep.note = clipArchitectureText(
+      `${showcaseStep.note}（首页收敛展示 ${signals.b2bRecipe.homepageProductLimit.min}–${homeProductCap} 款核心代表作，全量归入分类页）`,
+      235
+    );
+  }
+
+  // 3. P0 Stage 1.5 MediaProfile 画幅、视觉隐喻同源与无图感知适配（同步约束首页与分类页，杜绝 warm-editorial 裁切横图与拼凑感）
+  const mp = signals.mediaProfile;
   const categoryShowcaseVariant: BlockPresentation = {
     ...(blockVariants["category-index:ProductShowcaseGridBlock"] ?? {}),
   };
@@ -1594,16 +2296,35 @@ function composeContentDrivenHome(
       categoryShowcaseVariant.mediaRatio = "1:1";
       blockVariants["category-index:ProductShowcaseGridBlock"] = categoryShowcaseVariant;
     }
+
+    if (mp.visualMetaphorMode === "mixed-needs-framing") {
+      // 白底抠图与实景图混用时，统一卡片展示变体与柔和底盒比例避免拼凑感
+      if (showcaseVariant.variant === "lookbook-grid") {
+        showcaseVariant.variant = "spec-cards";
+      }
+      if (!showcaseVariant.mediaRatio || showcaseVariant.mediaRatio === "auto") {
+        showcaseVariant.mediaRatio = mp.productOrientation === "square" ? "1:1" : "4:3";
+      }
+      if (!categoryShowcaseVariant.variant || categoryShowcaseVariant.variant === "lookbook-grid") {
+        categoryShowcaseVariant.variant = "spec-cards";
+      }
+      if (!categoryShowcaseVariant.mediaRatio || categoryShowcaseVariant.mediaRatio === "auto") {
+        categoryShowcaseVariant.mediaRatio = showcaseVariant.mediaRatio;
+      }
+      blockVariants["category-index:ProductShowcaseGridBlock"] = categoryShowcaseVariant;
+    }
+    blockVariants["home:ProductShowcaseGridBlock"] = showcaseVariant;
+  } else {
     blockVariants["home:ProductShowcaseGridBlock"] = showcaseVariant;
   }
 
   return {
     home: {
-      sections,
+      sections: sections.slice(0, 12),
       hidden_blocks: [...hidden],
       custom_blocks: customBlocks,
       block_variants: blockVariants,
-      narrative_steps: narrativeSteps,
+      narrative_steps: narrativeSteps.slice(0, 12),
     },
     contentDrivenSections: [...new Set(contentDrivenSections)],
   };
@@ -1654,7 +2375,7 @@ function resolveComposableGrammar(
   return { palette, typography, recipe };
 }
 
-/** 构造基于可组合设计语法、MediaProfile、创意简报与色板覆写的完整架构方案。 */
+/** 构造基于可组合设计语法、B2B 设计技能配方、MediaProfile、创意简报与色板覆写的完整架构方案。 */
 function materializeArchetype(
   spec: ArchetypeBlueprintSpec,
   signals: DesignDossierSignals,
@@ -1669,6 +2390,7 @@ function materializeArchetype(
     footerLayout?: FooterLayout;
     heroVariant?: HeroVariant;
     surfaceMood?: SurfaceMood;
+    mediaFrame?: DesignTokens["mediaFrame"];
     paletteFamily?: string;
     brief?: string;
   }
@@ -1679,6 +2401,7 @@ function materializeArchetype(
     signals,
     variationIndex
   );
+  const b2bRecipe = signals.b2bRecipe;
 
   // 对非默认轮换时的显式细分行业套用正交色板、字体与壳层微调（同时保真 3 大旗舰测试站原样）
   const palette =
@@ -1708,6 +2431,17 @@ function materializeArchetype(
         if (typeof recipe.heroCarousel === "boolean") tokens.heroCarousel = recipe.heroCarousel;
       }
     }
+  } else {
+    // 通用细分赛道直接对齐 B2B 设计技能配方的 Google Fonts 推荐字体配对
+    const recipeHeading = SUPPORTED_FONT_LOOKUP.get(b2bRecipe.recommendedFonts.heading.toLowerCase());
+    const recipeBody = SUPPORTED_FONT_LOOKUP.get(b2bRecipe.recommendedFonts.body.toLowerCase());
+    if (recipeHeading) tokens.headingFont = recipeHeading;
+    if (recipeBody) tokens.bodyFont = recipeBody;
+  }
+
+  const recipeMono = SUPPORTED_FONT_LOOKUP.get(b2bRecipe.recommendedFonts.mono.toLowerCase());
+  if (!tokens.monoFont && recipeMono) {
+    tokens.monoFont = recipeMono;
   }
 
   // LLM 或显式外部覆写
@@ -1716,6 +2450,7 @@ function materializeArchetype(
   if (options.heroVariant) tokens.heroVariant = options.heroVariant;
   if (options.surfaceMood) tokens.surfaceMood = options.surfaceMood;
   if (options.surfaceColor) tokens.surfaceColor = options.surfaceColor;
+  if (options.mediaFrame) tokens.mediaFrame = options.mediaFrame;
 
   const validHeading = options.headingFont ? SUPPORTED_FONT_LOOKUP.get(options.headingFont.toLowerCase()) : undefined;
   const validBody = options.bodyFont ? SUPPORTED_FONT_LOOKUP.get(options.bodyFont.toLowerCase()) : undefined;
@@ -1725,11 +2460,53 @@ function materializeArchetype(
     tokens.bodyFont = tokens.headingFont === "Inter" ? "IBM Plex Sans" : "Inter";
   }
 
-  if (options.primaryColor) {
+  const overridesIsClicheDefault = isDefaultClicheColorPair(
+    options.primaryColor,
+    options.accentColor
+  );
+  const warmIndustrialTrack = isCoolBaseWarmAccentTrack(signals.subVertical, b2bRecipe.archetype);
+  const warmIndustrialPalette = resolveIndustrialWarmFlagshipPalette(signals.subVertical);
+
+  if (options.primaryColor && !overridesIsClicheDefault) {
     tokens.primaryColor = ensureContrastOnWhite(options.primaryColor, tokens.primaryColor, 4.5);
   }
-  if (options.accentColor) {
+  let usedPhysicalAccent = false;
+  if (options.accentColor && !overridesIsClicheDefault) {
     tokens.accentColor = ensureContrastOnWhite(options.accentColor, tokens.accentColor, 4.5);
+  } else if (
+    signals.mediaProfile?.suggestedAccentHex &&
+    signals.mediaProfile.suggestedAccentHex.trim().toUpperCase() !== DEFAULT_AI_CLICHE_ACCENT
+  ) {
+    const candidateHex = signals.mediaProfile.suggestedAccentHex;
+    // 工业阀门/CNC/OEM 赛道严守冷底暖点视觉张力：若物理采样色为冷蓝/灰蓝，保留深海蓝底盘配工业红橙/琥珀暖强调色
+    const rejectColdMonochrome =
+      warmIndustrialTrack &&
+      isCoolBlueOrNeutralHex(candidateHex) &&
+      !isCoolBlueOrNeutralHex(tokens.accentColor);
+    if (!rejectColdMonochrome) {
+      tokens.accentColor = ensureContrastOnWhite(candidateHex, tokens.accentColor, 4.5);
+      usedPhysicalAccent = true;
+    }
+  }
+
+  // 永久封堵未定制紫蓝模板色（#4F46E5）穿透到最终令牌（管理员单独显式覆盖除外）
+  const explicitClicheAccent =
+    !overridesIsClicheDefault &&
+    options.accentColor?.trim().toUpperCase() === DEFAULT_AI_CLICHE_ACCENT;
+  if (!explicitClicheAccent && tokens.accentColor.trim().toUpperCase() === DEFAULT_AI_CLICHE_ACCENT) {
+    tokens.accentColor = warmIndustrialTrack
+      ? warmIndustrialPalette.accentColor
+      : palette.accentColor;
+    if (tokens.primaryColor.trim().toUpperCase() === DEFAULT_AI_CLICHE_PRIMARY) {
+      tokens.primaryColor = warmIndustrialTrack
+        ? warmIndustrialPalette.primaryColor
+        : palette.primaryColor;
+    }
+  }
+
+  // 当检测到白底抠图与实景图混用且无显式媒体框偏好时，统一产品卡为柔和底盒样式避免拼凑感
+  if (signals.mediaProfile?.visualMetaphorMode === "mixed-needs-framing" && !options.mediaFrame) {
+    tokens.mediaFrame = "studio-cutout";
   }
 
   // 根据创意简报微调局部交互细节（涵盖轮播、密度、选款器 catalogFinder 与图册版式 editorial）
@@ -1800,20 +2577,32 @@ function materializeArchetype(
   const cjkFont =
     tokens.typographyMood === "editorial-serif" ? "Noto Serif SC" : "Noto Sans SC";
 
+  const baseColorRationale = preserveArchetypePalette ? spec.colorRationale : palette.rationale;
+  const colorRationale = clipArchitectureText(
+    usedPhysicalAccent
+      ? `遵循 60/30/10 单强调色纪律，主强调色 ${tokens.accentColor} 采样自实拍产品物理主色并校准至白底 WCAG AA >= 4.5:1。${baseColorRationale}`
+      : baseColorRationale,
+    395
+  );
+  const designThesis = clipArchitectureText(
+    options.brief
+      ? `${spec.designThesis}（已结合 B2B 配方 ${b2bRecipe.archetype}[${b2bRecipe.skills.join("+")}] 与创意方向「${options.brief.slice(0, 60)}」编排）`
+      : `${spec.designThesis}（已接入 B2B 技能配方 ${b2bRecipe.archetype}：${b2bRecipe.skills.join(" + ")}，对标 ${b2bRecipe.benchmarkRef}）`,
+    595
+  );
+
   return WebDesignArchitectureSchema.parse({
     archetype_id: spec.id,
     concept_name: spec.conceptName,
     concept_tagline: spec.conceptTagline,
-    design_thesis: options.brief
-      ? `${spec.designThesis}（已结合创意方向「${options.brief.slice(0, 60)}」完成定向可组合语法编排）`
-      : spec.designThesis,
+    design_thesis: designThesis,
     layout_rationale: spec.layoutRationale,
-    color_rationale: preserveArchetypePalette ? spec.colorRationale : palette.rationale,
+    color_rationale: colorRationale,
     typography: {
       heading_font: tokens.headingFont,
       body_font: tokens.bodyFont,
       cjk_font: cjkFont,
-      mono_font: resolvedTypo.monoFont,
+      mono_font: tokens.monoFont ?? resolvedTypo.monoFont,
     },
     design_tokens: tokens,
     navigation_strategy: {
@@ -1833,19 +2622,24 @@ function materializeArchetype(
 }
 
 /**
- * 将已生成的架构方案与 Stage 1.5 `MediaProfile` 及行业硬规对齐（保护外部预先传入 `designArchitecture` 的建站路径）：
+ * 将已生成的架构方案与 Stage 1.5 `MediaProfile`、B2B 外贸信任/资源规范及行业硬规对齐（保护外部预先传入 `designArchitecture` 的建站路径）：
  * - 横图（`landscape` / `dominantProductRatio >= 1.1`）强制消除 `3:4` 竖框；
  * - 0 实拍图站点自动避开 `bento-showcase` 空洞并切换紧凑产品规格列表；
- * - `components` 站点具备规格时绝不隐藏 `ComparisonMatrixBlock`。
+ * - `mixed-needs-framing` 统一产品卡媒体框为柔和底盒（`studio-cutout`），并在无长期偏好冲突时优先采用 `suggestedAccentHex`；
+ * - 保证有信任资产时 Trust 区块位于首页前 3 屏、有 `resources` 时保留 `ResourceDownloadsBlock`、`components` 站点具备规格时不隐藏 `ComparisonMatrixBlock`。
  */
 export function reconcileArchitectureWithMediaProfile(
   architecture: WebDesignArchitecture,
   dossier: EnterpriseDossier,
-  mediaProfile?: MediaProfile
+  mediaProfile?: MediaProfile,
+  options?: { workspaceRoot?: string; preserveAccentColor?: boolean }
 ): WebDesignArchitecture {
   const next = structuredClone(architecture);
   const industry = dossier.industry ?? detectDossierIndustry(dossier);
   const hasSpecs = dossier.products.some((p) => p.specs.length > 0);
+  const longTermPrefs = hasLongTermPreferences(dossier.tenantId, options?.workspaceRoot)
+    ? getLongTermPreferences(dossier.tenantId, options?.workspaceRoot)
+    : undefined;
 
   if (industry === "components" && hasSpecs) {
     next.home_architecture.hidden_blocks = next.home_architecture.hidden_blocks.filter(
@@ -1857,7 +2651,75 @@ export function reconcileArchitectureWithMediaProfile(
     }
   }
 
+  // 有 resources 时确保首页保留 ResourceDownloadsBlock，不被静态原型静默丢弃
+  if ((dossier.resources?.length ?? 0) > 0) {
+    next.home_architecture.hidden_blocks = next.home_architecture.hidden_blocks.filter(
+      (b) => b !== "ResourceDownloadsBlock" && b !== "home:ResourceDownloadsBlock"
+    );
+    if (!next.home_architecture.sections.includes("ResourceDownloadsBlock")) {
+      const rfqIdx = next.home_architecture.sections.indexOf("RfqInquiryFormBlock");
+      if (rfqIdx >= 0) next.home_architecture.sections.splice(rfqIdx, 0, "ResourceDownloadsBlock");
+      else next.home_architecture.sections.push("ResourceDownloadsBlock");
+    }
+  }
+
+  // 有信任资产时确保 Trust 区块位于首页前 3 屏
+  const hiddenSet = new Set(next.home_architecture.hidden_blocks);
+  ensureTrustSectionInFirstThree(next.home_architecture.sections, hiddenSet, {
+    hasCertifications: dossier.trustSignals.certifications.length > 0,
+    hasFactoryMetrics: dossier.trustSignals.factoryMetrics.length > 0,
+    hasPartnerBrands: (dossier.partnerBrands?.length ?? 0) > 0,
+    hasCaseStudies: (dossier.caseStudies?.length ?? 0) > 0,
+  });
+  slimHomeSectionsToGoldenEight({
+    sections: next.home_architecture.sections,
+    hidden: hiddenSet,
+    industry,
+    flags: buildDossierHomeFlags(dossier),
+  });
+  next.home_architecture.hidden_blocks = [...hiddenSet];
+  next.home_architecture.sections = next.home_architecture.sections.slice(0, 12);
+
+  const subVertical = detectCopySubVertical(dossier);
+  const b2bRecipe = resolveB2bDesignSkillRecipe(dossier, {
+    workspaceRoot: options?.workspaceRoot,
+    subVertical: subVertical !== "default" ? subVertical : undefined,
+  });
+  const warmIndustrialTrack = isCoolBaseWarmAccentTrack(subVertical, b2bRecipe.archetype);
+  const warmIndustrialPalette = resolveIndustrialWarmFlagshipPalette(subVertical);
+
+  // 先永久封堵未定制紫蓝模板色（#4F46E5）通过外部传入或缓存架构穿透，再进入物理采色对齐，防止冷蓝采样色借紫蓝冷底洗白暖色板
+  if (
+    !options?.preserveAccentColor &&
+    next.design_tokens.accentColor.trim().toUpperCase() === DEFAULT_AI_CLICHE_ACCENT
+  ) {
+    next.design_tokens.accentColor = warmIndustrialPalette.accentColor;
+    if (next.design_tokens.primaryColor.trim().toUpperCase() === DEFAULT_AI_CLICHE_PRIMARY) {
+      next.design_tokens.primaryColor = warmIndustrialPalette.primaryColor;
+    }
+  }
+
   if (mediaProfile) {
+    // 60/30/10 单强调色：物理采样主色在未与显式覆写或长期偏好冲突时生效；工业冷底暖点赛道不接受冷蓝单色覆盖
+    if (
+      mediaProfile.suggestedAccentHex &&
+      mediaProfile.suggestedAccentHex.trim().toUpperCase() !== DEFAULT_AI_CLICHE_ACCENT &&
+      !options?.preserveAccentColor &&
+      !longTermPrefs?.accentColor
+    ) {
+      const rejectColdMonochrome =
+        warmIndustrialTrack &&
+        isCoolBlueOrNeutralHex(mediaProfile.suggestedAccentHex) &&
+        !isCoolBlueOrNeutralHex(next.design_tokens.accentColor);
+      if (!rejectColdMonochrome) {
+        next.design_tokens.accentColor = ensureContrastOnWhite(
+          mediaProfile.suggestedAccentHex,
+          next.design_tokens.accentColor,
+          4.5
+        );
+      }
+    }
+
     const showcaseKey = next.home_architecture.block_variants["home:ProductShowcaseGridBlock"]
       ? "home:ProductShowcaseGridBlock"
       : next.home_architecture.block_variants.ProductShowcaseGridBlock
@@ -1904,10 +2766,41 @@ export function reconcileArchitectureWithMediaProfile(
       next.home_architecture.block_variants[showcaseKey] = curShowcase;
       next.home_architecture.block_variants["category-index:ProductShowcaseGridBlock"] = curCategoryShowcase;
     }
+
+    if (mediaProfile.visualMetaphorMode === "mixed-needs-framing") {
+      if (!longTermPrefs?.mediaFrame) {
+        next.design_tokens.mediaFrame = "studio-cutout";
+      }
+      if (curShowcase.variant === "lookbook-grid") {
+        curShowcase.variant = "spec-cards";
+      }
+      if (!curShowcase.mediaRatio || curShowcase.mediaRatio === "auto") {
+        curShowcase.mediaRatio = mediaProfile.productOrientation === "square" ? "1:1" : "4:3";
+      }
+      next.home_architecture.block_variants[showcaseKey] = curShowcase;
+      if (!curCategoryShowcase.variant || curCategoryShowcase.variant === "lookbook-grid") {
+        curCategoryShowcase.variant = "spec-cards";
+      }
+      if (!curCategoryShowcase.mediaRatio || curCategoryShowcase.mediaRatio === "auto") {
+        curCategoryShowcase.mediaRatio = curShowcase.mediaRatio;
+      }
+      next.home_architecture.block_variants["category-index:ProductShowcaseGridBlock"] = curCategoryShowcase;
+    }
   }
 
   if (next.design_grammar) {
     next.design_grammar.hero_style = next.design_tokens.heroVariant;
+  }
+
+  // 永久封堵未定制紫蓝模板色（#4F46E5）通过外部传入或缓存架构穿透
+  if (
+    !options?.preserveAccentColor &&
+    next.design_tokens.accentColor.trim().toUpperCase() === DEFAULT_AI_CLICHE_ACCENT
+  ) {
+    next.design_tokens.accentColor = warmIndustrialPalette.accentColor;
+    if (next.design_tokens.primaryColor.trim().toUpperCase() === DEFAULT_AI_CLICHE_PRIMARY) {
+      next.design_tokens.primaryColor = warmIndustrialPalette.primaryColor;
+    }
   }
 
   return WebDesignArchitectureSchema.parse(next);
@@ -2164,11 +3057,19 @@ export function detectBuyerWorkflow(
     return "photo-scarce-optics";
   }
 
+  const isHeavyIndustrialVertical =
+    subVertical === "valve-fluid" ||
+    subVertical === "cnc-machining" ||
+    subVertical === "laser-photonics" ||
+    subVertical === "new-energy-bess" ||
+    subVertical === "food-beverage-machinery";
+
   const isSensorOrComponent =
-    industry === "components" ||
-    subVertical === "electronics-oem" ||
-    subVertical === "filtration-hvac" ||
-    /传感|变送器|流量计|液位|仪表|连接器|紧固件|模具|注塑|sensor|transmitter|flowmeter|instrumentation|connector|pcba|fastener|mould|mold/.test(corpus);
+    !isHeavyIndustrialVertical &&
+    (industry === "components" ||
+      subVertical === "electronics-oem" ||
+      subVertical === "filtration-hvac" ||
+      /传感|变送器|流量计|液位|仪表|连接器|紧固件|模具|注塑|sensor|transmitter|flowmeter|instrumentation|connector|pcba|fastener|mould|mold/.test(corpus));
   if (isSensorOrComponent) {
     return "sensors-components";
   }
@@ -3349,10 +4250,16 @@ export function selectStructuralCandidate(
 ): StructuralCandidateSelectionResult {
   const ctx = analyzeBuyerTaskContext(dossier, options.mediaProfile);
   const rawCandidates = generateBuyerTaskCandidates(dossier, baseBlueprint, ctx);
+  const b2bRecipe = resolveB2bDesignSkillRecipe(dossier, { subVertical: dossier.subVertical });
+  const homeProductCap = Math.max(
+    3,
+    Math.min(6, baseBlueprint.homepageProductLimit ?? resolveHomepageProductCap(b2bRecipe))
+  );
   const generator = new SiteGeneratorEngine();
 
   const compiledEntries = rawCandidates.map((candidate) => {
     const bp = structuredClone(candidate.blueprint);
+    bp.homepageProductLimit = homeProductCap;
     if (options.overrides?.primaryColor) {
       bp.designTokens.primaryColor = options.overrides.primaryColor;
     }
@@ -3360,6 +4267,7 @@ export function selectStructuralCandidate(
       bp.designTokens.accentColor = options.overrides.accentColor;
     }
     const compiled = generator.compileSiteManifest(structuredClone(dossier), bp);
+    capHomepageShowcaseProducts(compiled, homeProductCap);
     const structureIssues = siteStructureIssues(compiled);
     const defaultPages = compiled.pages.filter((p) => p.locale === compiled.defaultLocale);
     const diagnosticsCount = defaultPages.reduce(
@@ -3667,6 +4575,7 @@ export async function architectWebDesignWithTelemetry(
     footerLayout: longTermPrefs?.footerLayout,
     heroVariant: longTermPrefs?.heroVariant,
     surfaceMood: longTermPrefs?.surfaceMood,
+    mediaFrame: longTermPrefs?.mediaFrame,
     headingFont: longTermPrefs?.headingFont,
     bodyFont: longTermPrefs?.bodyFont,
     brief: input.design_brief,
@@ -3680,6 +4589,7 @@ export async function architectWebDesignWithTelemetry(
     );
     applyWebDesignArchitecture(seedBlueprint, arch, input.dossier, undefined, input.mediaProfile, {
       skipAutoPageConstraints: true,
+      workspaceRoot: input.workspaceRoot,
     });
     const selected = selectStructuralCandidate(input.dossier, seedBlueprint, {
       mediaProfile: input.mediaProfile,
@@ -3713,18 +4623,22 @@ export async function architectWebDesignWithTelemetry(
 
   await input.beforeModel?.();
   try {
+    const homeProductCap = resolveHomepageProductCap(signals.b2bRecipe);
     const prompt = [
       "你是 SiteForge 全站视觉与信息架构师（AGT-04 Full-Site Visual & IA Architect）。",
-      "请根据以下脱敏的企业结构信号、Stage 1.5 媒体实测画像（MediaProfile）与创意简报，自由组合正交设计语法（基础骨架 + 色板族/自定义色 + 字体配对 + 页头/页脚/首屏变体 + 区块组合）。",
+      "请根据以下脱敏的企业结构信号、B2B 外贸设计技能配方（来自本地 .agents/skills/*/DESIGN.md）、Stage 1.5 媒体实测画像（MediaProfile）与创意简报，自由组合正交设计语法（基础骨架 + 60/30/10 单强调色 + 字体配对 + 页头/页脚/首屏变体 + 区块组合）。",
       "严禁编造任何企业事实，只输出符合 JSON Schema 的设计决策。",
       "",
+      signals.b2bRecipe.promptSummary,
+      "",
       `行业枚举: ${signals.industry}, 细分行业: ${signals.subVertical}`,
-      `产品数: ${signals.productsCount}, 分类数: ${signals.categoriesCount}, 含参数表: ${signals.hasSpecs}, 含案例: ${signals.hasCaseStudies}, 含技术下载: ${signals.hasResources}, 含品牌故事: ${signals.hasStories}, 含客户证言: ${signals.hasTestimonials}`,
+      `产品数: ${signals.productsCount}（首页精选收敛上限: ${signals.b2bRecipe.homepageProductLimit.min}-${homeProductCap} 款，全量归入分类页）, 分类数: ${signals.categoriesCount}, 含参数表: ${signals.hasSpecs}, 含认证: ${signals.hasCertifications}, 含工厂指标: ${signals.hasFactoryMetrics}, 含合作品牌: ${signals.hasPartnerBrands}, 含案例: ${signals.hasCaseStudies}, 含技术下载: ${signals.hasResources}, 含品牌故事: ${signals.hasStories}, 含客户证言: ${signals.hasTestimonials}`,
       ...(signals.mediaProfile
         ? [
-            `Stage 1.5 媒体画像: uniqueRealPhotos=${signals.mediaProfile.uniqueRealPhotos}, hasHero=${signals.mediaProfile.hasHeroPhoto}, hasFactory=${signals.mediaProfile.hasFactoryPhoto}, orientation=${signals.mediaProfile.productOrientation}, ratio=${signals.mediaProfile.dominantProductRatio ?? "null"}`,
+            `Stage 1.5 媒体画像: uniqueRealPhotos=${signals.mediaProfile.uniqueRealPhotos}, hasHero=${signals.mediaProfile.hasHeroPhoto}, hasFactory=${signals.mediaProfile.hasFactoryPhoto}, orientation=${signals.mediaProfile.productOrientation}, ratio=${signals.mediaProfile.dominantProductRatio ?? "null"}, spread=${signals.mediaProfile.aspectRatioSpread ?? 0}, visualMetaphor=${signals.mediaProfile.visualMetaphorMode ?? "none"}, suggestedAccentHex=${signals.mediaProfile.suggestedAccentHex ?? "none"}`,
           ]
         : []),
+      "硬性设计纪律：严守 60/30/10 单强调色（若 suggestedAccentHex 存在且未与用户长期偏好冲突，请优先采纳作为唯一强调色）；存在认证/指标/合作品牌/案例时保证 Trust 区块进入首页前 3 屏；存在技术下载时保留 ResourceDownloadsBlock；若 visualMetaphor=mixed-needs-framing 则统一产品卡柔和底盒。",
       `可用专题页: ${signals.availableIndustryPages.join(", ") || "无"}`,
       `方案轮换序号 variation_index: ${variationIndex}`,
       ...(forbiddenIds.length
@@ -3738,6 +4652,7 @@ export async function architectWebDesignWithTelemetry(
         (a) => `- ${a.id}: ${a.conceptName}（${a.designTokens.headerLayout} / ${a.designTokens.heroVariant} / ${a.designTokens.surfaceMood}）`
       ),
       `可选色板族 palette_family: ${Object.keys(DESIGN_PALETTE_LIBRARY).join(", ")}`,
+      `推荐字体基线: Heading=${signals.b2bRecipe.recommendedFonts.heading}, Body=${signals.b2bRecipe.recommendedFonts.body}, Mono=${signals.b2bRecipe.recommendedFonts.mono}`,
       `支持字体: ${SUPPORTED_GOOGLE_FONTS.join(", ")}`,
     ].join("\n");
 
@@ -3760,9 +4675,18 @@ export async function architectWebDesignWithTelemetry(
         ? effectivePool.find((a) => a.id === parsed.data.archetype_id)
         : undefined) ?? pickedSpec;
 
+    const llmAccent =
+      parsed.data.accent_color?.trim().toUpperCase() === DEFAULT_AI_CLICHE_ACCENT
+        ? undefined
+        : parsed.data.accent_color;
+    const llmPrimary =
+      parsed.data.primary_color?.trim().toUpperCase() === DEFAULT_AI_CLICHE_PRIMARY && !llmAccent
+        ? undefined
+        : parsed.data.primary_color;
+
     const llmArch = materializeArchetype(chosen, signals, variationIndex, {
-      primaryColor: input.primary_color ?? parsed.data.primary_color,
-      accentColor: input.accent_color ?? parsed.data.accent_color,
+      primaryColor: input.primary_color ?? llmPrimary,
+      accentColor: input.accent_color ?? longTermPrefs?.accentColor ?? llmAccent,
       surfaceColor: parsed.data.surface_color,
       headingFont: parsed.data.heading_font,
       bodyFont: parsed.data.body_font,
@@ -3770,6 +4694,7 @@ export async function architectWebDesignWithTelemetry(
       footerLayout: parsed.data.footer_layout,
       heroVariant: parsed.data.hero_variant,
       surfaceMood: parsed.data.surface_mood,
+      mediaFrame: longTermPrefs?.mediaFrame,
       paletteFamily: parsed.data.palette_family,
       brief: input.design_brief,
     });
@@ -3797,7 +4722,10 @@ export async function architectWebDesignWithTelemetry(
     }
 
     const rawFinalArch = input.dossier
-      ? reconcileArchitectureWithMediaProfile(llmArch, input.dossier, input.mediaProfile)
+      ? reconcileArchitectureWithMediaProfile(llmArch, input.dossier, input.mediaProfile, {
+          workspaceRoot: input.workspaceRoot,
+          preserveAccentColor: Boolean(input.accent_color || parsed.data.accent_color),
+        })
       : llmArch;
     const finalArch = longTermPrefs
       ? applyLongTermPreferencesToArchitecture(rawFinalArch, longTermPrefs)
@@ -3876,12 +4804,27 @@ export function applyWebDesignArchitecture(
     workspaceRoot?: string;
   }
 ): TemplateBlueprint {
-  const architecture = reconcileArchitectureWithMediaProfile(rawArchitecture, dossier, mediaProfile);
+  const overridesIsClicheDefault = isDefaultClicheColorPair(
+    overrides?.primaryColor,
+    overrides?.accentColor
+  );
+  const explicitPrimary = overrides?.primaryColor && !overridesIsClicheDefault ? overrides.primaryColor : undefined;
+  const explicitAccent = overrides?.accentColor && !overridesIsClicheDefault ? overrides.accentColor : undefined;
+
+  const architecture = reconcileArchitectureWithMediaProfile(rawArchitecture, dossier, mediaProfile, {
+    workspaceRoot: options?.workspaceRoot,
+    preserveAccentColor: Boolean(explicitAccent),
+  });
   const industry = dossier.industry ?? detectDossierIndustry(dossier);
+  const b2bRecipe = resolveB2bDesignSkillRecipe(dossier, {
+    workspaceRoot: options?.workspaceRoot,
+    subVertical: dossier.subVertical,
+  });
+  blueprint.homepageProductLimit = resolveHomepageProductCap(b2bRecipe);
   const tokens: DesignTokens = {
     ...structuredClone(architecture.design_tokens),
-    ...(overrides?.primaryColor ? { primaryColor: overrides.primaryColor } : {}),
-    ...(overrides?.accentColor ? { accentColor: overrides.accentColor } : {}),
+    ...(explicitPrimary ? { primaryColor: explicitPrimary } : {}),
+    ...(explicitAccent ? { accentColor: explicitAccent } : {}),
   };
 
   blueprint.designTokens = tokens;

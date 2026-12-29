@@ -17,7 +17,17 @@ import { GET as getTasks, POST as postTasks } from "../apps/platform/src/app/api
 import { authenticateAccount } from "../apps/platform/src/lib/admin-auth";
 import { verifyBuildQueue } from "./verify-build-queue";
 import { createAndProvisionSite, loadTenantDossier } from "../apps/platform/src/lib/admin-service";
-import { dbReady, closeStore, claimTask, getTask, updateTask, tryOperationsLock } from "../apps/platform/src/lib/task-store";
+import {
+  chargeTask,
+  claimTask,
+  closeStore,
+  createTask,
+  dbReady,
+  getTask,
+  pendingTasks,
+  tryOperationsLock,
+  updateTask,
+} from "../apps/platform/src/lib/task-store";
 import { startReviewWorker, queueStatus, workerPresence } from "../apps/platform/src/lib/task-queue";
 
 const load = createRequire(new URL("../apps/platform/package.json", import.meta.url));
@@ -312,6 +322,55 @@ async function verify(): Promise<void> {
     await stop();
     stop = undefined;
     await tasks({ action: "configure", prices, limit: 60 });
+    stop = await startReviewWorker();
+    const operate = await createTask({
+      tenant: slug,
+      actor: "system:scheduler",
+      kind: "operate",
+      revision: latest.revision,
+      key: "operate-cycle-queue-test",
+    });
+    assert.equal(operate.state, "running");
+    assert.equal(operate.attempts, 1);
+    assert.equal(operate.stage, "开始自运营周期");
+    assert.equal(
+      (await createTask({
+        tenant: slug,
+        actor: "system:scheduler",
+        kind: "operate",
+        revision: latest.revision,
+        key: "operate-cycle-queue-test",
+      })).id,
+      operate.id,
+    );
+    assert.equal((await pendingTasks()).some((item) => item.id === operate.id), false);
+    await chargeTask(slug, operate.id, 1, "mastra");
+    assert.equal(await updateTask(slug, operate.id, 1, {}), true);
+    await sleep(2_300);
+    const activeOperate = await getTask(slug, operate.id);
+    assert.equal(activeOperate?.state, "running");
+    assert.equal(activeOperate?.units, 1);
+    await call("tasks", admin, { action: "cancel", id: operate.id }, 409);
+    const memberOperate = (await tasks(undefined, member)).tasks.find((item) => item.id === operate.id);
+    assert.equal(memberOperate?.actor, "系统");
+    assert.equal(await updateTask(slug, operate.id, 1, { state: "complete", stage: "自运营周期完成" }), true);
+
+    const expiredOperate = await createTask({
+      tenant: slug,
+      actor: "system:scheduler",
+      kind: "operate",
+      revision: latest.revision,
+      key: "operate-cycle-timeout-test",
+    });
+    await sql.query("UPDATE sf_tasks SET updated_at = now() - interval '5 minutes' WHERE id = $1", [expiredOperate.id]);
+    const timedOutOperate = await waitState(expiredOperate.id, "failed", 1);
+    assert.equal(timedOutOperate.stage, "自运营超时");
+    await call("tasks", admin, { action: "retry", id: expiredOperate.id }, 409);
+    assert.equal(mock.unexpected, 0);
+    await stop();
+    stop = undefined;
+    console.log("通过 自运营任务直入运行、心跳计量、租户脱敏与超时不入队验证");
+
     await verifyBuildQueue({ root, admin, member, seed, until });
     if (process.env.SITEFORGE_TEST_BROWSER === "1") {
       process.chdir(base);

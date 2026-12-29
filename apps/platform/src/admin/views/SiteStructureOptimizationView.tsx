@@ -495,7 +495,7 @@ export function SiteStructureOptimizationView({
         <div className="sf-an-card-head">
           <div>
             <div className="sf-an-card-title">
-              <ApartmentOutlined style={{ color: "#4f46e5" }} />
+              <ApartmentOutlined style={{ color: "#2563eb" }} />
               <span>B2B 独立站五大核心商业页型骨架清单</span>
             </div>
             <div className="sf-an-card-sub">

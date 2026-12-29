@@ -1200,7 +1200,7 @@ function SeoOptimizationHubWorkspace({
             <div className="sf-an-card-head">
               <div>
                 <div className="sf-an-card-title">
-                  <SafetyCertificateOutlined style={{ color: "#4f46e5" }} />
+                  <SafetyCertificateOutlined style={{ color: "#2563eb" }} />
                   <span>
                     L1–L8 八层 GEO &amp; SEO 评测得分卡与探针明细（加权{" "}
                     {effectiveEightLayer.weightedScore} 分 ·{" "}
@@ -1905,7 +1905,7 @@ function SeoOptimizationHubWorkspace({
               count={statusCounts.pending}
               size="small"
               overflowCount={99}
-              color="#4f46e5"
+              color="#2563eb"
             />
           ) : null}
         </span>

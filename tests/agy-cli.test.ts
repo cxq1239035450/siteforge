@@ -343,7 +343,7 @@ describe("本机 AGY CLI 适配器与统一路由", () => {
     await expect(runAgyCliTask(prompt)).rejects.toThrow("空结果");
 
     cp.spawn.mockClear();
-    await expect(runAgyCliTask("a".repeat(200_001))).rejects.toThrow("超过");
+    await expect(runAgyCliTask("a".repeat(450_001))).rejects.toThrow("超过");
     await expect(runAgyCliTask("  ")).rejects.toThrow("为空");
     expect(cp.spawn).not.toHaveBeenCalled();
   });

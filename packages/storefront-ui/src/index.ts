@@ -41,10 +41,17 @@ export {
 export {
   BlockRenderer,
   type BlockLocalStyle,
+  type BlockMotionConfig,
   type BlockPresentation,
   type StandaloneBlock,
   type StorefrontBlock,
 } from "./BlockRenderer";
+export {
+  MotionRevealClient,
+  type MotionRevealClientProps,
+  type StorefrontMotionDuration,
+  type StorefrontMotionEnter,
+} from "./MotionRevealClient";
 export {
   StorefrontShell,
   extractProductChoices,

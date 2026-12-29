@@ -14,11 +14,20 @@ import { lighthouseConfigured, runLighthouse } from "./lighthouse-budget";
 import { configuredOrigin, inspectLive, liveTarget, saveLiveReport } from "./live-check";
 import { deployment } from "./release-store";
 import { assertSiteSlug, readSiteJobLock, withSiteJobLock } from "./site-job-lock";
+import { getSiteAnalyticsDashboard } from "./site-analytics";
+import {
+  isTaskStoreConfigured,
+  readSelfOperateState,
+  readSelfOperateSummary,
+  runSelfOperateCycle,
+  saveSelfOperateState,
+} from "./site-self-operate";
 import { workerPresence } from "./task-queue";
 import { tryOperationsLock } from "./task-store";
 
 export const defaultSchedule: OpsSchedule = {
   interval_hours: 24, maintenance: false, live: false, lighthouse: false, field_vitals: false,
+  self_operate: false, self_operate_interval_days: 7,
   max_lcp_ms: 2500, max_cls: 0.1, min_accessibility: 90, max_inp_ms: 200,
 };
 interface LastRun { at: string; errors: string[]; release: string | null; revision: string }
@@ -52,10 +61,16 @@ export async function siteOperations(slug: string): Promise<SiteOperations> {
   const schedule = readSchedule(paths);
   const field = live && fieldConfigured();
   const active = deployment(paths)?.active;
+  const selfOperate = await readSelfOperateSummary(slug);
+  const lastErrors = [...(last?.errors ?? [])];
+  if (selfOperate.last_error && !lastErrors.includes(selfOperate.last_error)) {
+    lastErrors.push(selfOperate.last_error);
+  }
   return {
     schedule, live: load<LiveReport>(paths, "live"), budget: load<BudgetReport>(paths, "budget"),
     field: field && active && schedule.field_vitals ? await fieldReport(slug, active.id, schedule).catch(() => undefined) : undefined,
-    last_run: last?.at, last_errors: last?.errors ?? [], workers, outbox: outboxStatus(paths),
+    self_operate: selfOperate,
+    last_run: last?.at, last_errors: lastErrors, workers, outbox: outboxStatus(paths),
     configured: {
       live, field, scheduler, mail: mailConfigured(slug), test_mail: mailConfigured(slug, true), probe: probeEnabled(),
       lighthouse: lighthouseConfigured(), rollback: process.env.SITEFORGE_AUTO_ROLLBACK === "1",
@@ -106,44 +121,97 @@ export async function applyOperations(slug: string, actor: string, input: OpsAct
   return inspectSite(slug, input.action, actor, readSchedule(paths));
 }
 
-/** 租户调度锁内再次检查上次完成时间。更改周期或发布版本后，下个扫描周期重新检查。 */
+/** 租户调度锁内分两段检查到期状态：传统检查沿用 last.json，自运营独立使用 self-operate/state.json。 */
 export async function runDueOperations(slug: string, scheduler: boolean) {
   assertSiteSlug(slug);
   const paths = resolveTenantWorkspacePaths(resolveWorkspaceRoot(), slug);
   await flushInquiryNotices(paths, slug);
   if (!scheduler || readSiteJobLock(slug).busy) return;
   const schedule = readSchedule(paths);
-  if (!schedule.live && !schedule.lighthouse && !schedule.maintenance && !schedule.field_vitals) return;
-  const last = load<LastRun>(paths, "last");
-  const revision = JSON.stringify(schedule);
-  const release = deployment(paths)?.active?.id ?? null;
-  if (last && last.revision === revision && last.release === release &&
-      Date.now() - Date.parse(last.at) < schedule.interval_hours * 3_600_000) return;
-  const errors: string[] = [];
-  if (schedule.field_vitals) {
-    try {
-      if (!release || !fieldConfigured() || !configuredOrigin(slug)) throw new Error();
-      const report = await fieldReport(slug, release, schedule);
-      writeJson(join(directory(paths), "field-vitals.json"), report);
-      for (const item of report.readings) if (item.state === "over") errors.push("真实访客 " + item.name + " P75 超过预算");
-    } catch { errors.push("真实访客指标不可用，请检查配置与正式版本"); }
-  }
-  if (schedule.maintenance) {
-    try {
-      const { executeSiteMaintenance } = await import("./admin-service");
-      await executeSiteMaintenance(slug, "system:scheduler");
-    } catch { errors.push("整站巡检失败，请检查工作区与站点任务"); }
-  }
-  for (const action of ["live", "lighthouse"] as const) {
-    if (!schedule[action]) continue;
-    try {
-      const result = await inspectSite(slug, action, "system:scheduler", schedule);
-      errors.push(...result.failures);
-    } catch (error) {
-      errors.push(error instanceof AdminHttpError ? error.message : "线上检查未完成，请检查配置");
+  const hasLegacyChecks = Boolean(
+    schedule.live || schedule.lighthouse || schedule.maintenance || schedule.field_vitals
+  );
+  if (!hasLegacyChecks && !schedule.self_operate) return;
+
+  if (hasLegacyChecks) {
+    const last = load<LastRun>(paths, "last");
+    const {
+      self_operate: _selfOperate,
+      self_operate_interval_days: _selfOperateIntervalDays,
+      ...legacySchedule
+    } = schedule;
+    const revision = JSON.stringify(legacySchedule);
+    const release = deployment(paths)?.active?.id ?? null;
+    const legacyDue = !(
+      last &&
+      last.revision === revision &&
+      last.release === release &&
+      Date.now() - Date.parse(last.at) < schedule.interval_hours * 3_600_000
+    );
+    if (legacyDue) {
+      const errors: string[] = [];
+      if (schedule.field_vitals) {
+        try {
+          if (!release || !fieldConfigured() || !configuredOrigin(slug)) throw new Error();
+          const report = await fieldReport(slug, release, schedule);
+          writeJson(join(directory(paths), "field-vitals.json"), report);
+          for (const item of report.readings) if (item.state === "over") errors.push("真实访客 " + item.name + " P75 超过预算");
+        } catch { errors.push("真实访客指标不可用，请检查配置与正式版本"); }
+      }
+      if (schedule.maintenance) {
+        try {
+          const { executeSiteMaintenance } = await import("./admin-service");
+          await executeSiteMaintenance(slug, "system:scheduler");
+        } catch { errors.push("整站巡检失败，请检查工作区与站点任务"); }
+      }
+      for (const action of ["live", "lighthouse"] as const) {
+        if (!schedule[action]) continue;
+        try {
+          const result = await inspectSite(slug, action, "system:scheduler", schedule);
+          errors.push(...result.failures);
+        } catch (error) {
+          errors.push(error instanceof AdminHttpError ? error.message : "线上检查未完成，请检查配置");
+        }
+      }
+      writeJson(join(directory(paths), "last.json"), { at: new Date().toISOString(), errors, release, revision });
     }
   }
-  writeJson(join(directory(paths), "last.json"), { at: new Date().toISOString(), errors, release, revision });
+
+  if (schedule.self_operate) {
+    if (readSiteJobLock(slug).busy) return;
+    const state = readSelfOperateState(paths);
+    const todayUtc = new Date().toISOString().slice(0, 10);
+    const intervalMs = schedule.self_operate_interval_days * 86_400_000;
+    const lastCycleMs = state.last_cycle_at ? Date.parse(state.last_cycle_at) : Number.NaN;
+    const cycleDue = !Number.isFinite(lastCycleMs) || Date.now() - lastCycleMs >= intervalMs;
+    if (cycleDue) {
+      try {
+        await runSelfOperateCycle(slug, "system:scheduler", {
+          useModel: isTaskStoreConfigured(),
+        });
+      } catch (error) {
+        const message = error instanceof AdminHttpError ? error.message : "站点自运营周期执行失败";
+        await saveSelfOperateState(slug, "system:scheduler", {
+          ...readSelfOperateState(paths),
+          last_error: message,
+        });
+      }
+    } else if (state.last_snapshot_date !== todayUtc) {
+      try {
+        await getSiteAnalyticsDashboard(slug);
+        await saveSelfOperateState(slug, "system:scheduler", {
+          ...readSelfOperateState(paths),
+          last_snapshot_date: todayUtc,
+        });
+      } catch (error) {
+        const message = error instanceof AdminHttpError ? error.message : "每日 SEO 快照采集失败，请检查站点编译状态";
+        await saveSelfOperateState(slug, "system:scheduler", {
+          ...readSelfOperateState(paths),
+          last_error: message,
+        });
+      }
+    }
+  }
 }
 
 /** 仅对开启调度或有积压邮件的租户竞争数据库锁，单站异常不影响其他站点。 */

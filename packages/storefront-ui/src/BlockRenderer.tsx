@@ -1,18 +1,25 @@
 import React from "react";
 import {
   AddToBasketButton,
+  CaseStudyDossierClient,
   ComparisonFilter,
   HeroCarouselClient,
   ProductCompareButton,
   ProductGalleryClient,
   ProductShowcaseFilter,
   RfqFormClient,
+  type CaseStudyDossierItem,
   type GalleryImageItem,
   type HeroCarouselSlide,
   type RfqProductContext,
   type ShowcaseCompareItem,
   type ShowcaseFacetGroup,
 } from "./RfqFormClient";
+import {
+  MotionRevealClient,
+  type StorefrontMotionDuration,
+  type StorefrontMotionEnter,
+} from "./MotionRevealClient";
 import { imageMediaAttrs } from "./theme";
 import {
   deriveCanonicalBlockKey,
@@ -20,11 +27,20 @@ import {
   sfTarget,
 } from "./studio-target";
 
+export interface BlockMotionConfig {
+  enter?: StorefrontMotionEnter;
+  hover?: "none" | "lift" | "border-glow" | "image-zoom" | "cta-arrow";
+  loop?: "none" | "marquee" | "pulse" | "shimmer";
+  duration?: StorefrontMotionDuration;
+  delayMs?: number;
+}
+
 export interface BlockPresentation {
   variant?: string;
   tone?: "default" | "tinted" | "dark" | "brand";
   columns?: "2" | "3" | "4";
   mediaRatio?: "auto" | "16:9" | "4:3" | "1:1" | "3:4";
+  motion?: BlockMotionConfig;
 }
 
 export interface BlockLocalStyle {
@@ -464,6 +480,8 @@ interface BlockUiCopy {
   resourcesEyebrow: string;
   downloadLabel: string;
   requestFileLabel: string;
+  resellerPrompt: string;
+  resellerCtaLabel: string;
   resourceCategories: Record<"catalog" | "datasheet" | "cad" | "certificate" | "manual", string>;
   testimonialsEyebrow: string;
   mediaStoryEyebrow: string;
@@ -535,6 +553,8 @@ const BLOCK_UI: Record<SupportedLocale, BlockUiCopy> = {
     resourcesEyebrow: "Technical Documentation",
     downloadLabel: "Download",
     requestFileLabel: "Request File",
+    resellerPrompt: "Looking for regional distribution or partner pricing?",
+    resellerCtaLabel: "Become a Reseller",
     resourceCategories: {
       catalog: "Catalog",
       datasheet: "Datasheet",
@@ -616,6 +636,8 @@ const BLOCK_UI: Record<SupportedLocale, BlockUiCopy> = {
     resourcesEyebrow: "技术文档与选型资料",
     downloadLabel: "下载资料",
     requestFileLabel: "索取完整文档",
+    resellerPrompt: "寻求区域经销授权或海外代理渠道合作？",
+    resellerCtaLabel: "成为代理商",
     resourceCategories: {
       catalog: "产品型录",
       datasheet: "规格参数表",
@@ -696,6 +718,8 @@ const BLOCK_UI: Record<SupportedLocale, BlockUiCopy> = {
     resourcesEyebrow: "Tài liệu kỹ thuật",
     downloadLabel: "Tải tài liệu",
     requestFileLabel: "Yêu cầu tài liệu",
+    resellerPrompt: "Tìm kiếm hợp tác phân phối khu vực hoặc chính sách đại lý?",
+    resellerCtaLabel: "Trở thành Đại lý",
     resourceCategories: {
       catalog: "Catalogue",
       datasheet: "Bảng thông số",
@@ -740,6 +764,62 @@ function wrapMeasurement(value: string) {
       {part}
     </React.Fragment>
   ));
+}
+
+const ZH_METRIC_UNIT_MAP: Record<string, string> = {
+  countries: "个国家/地区",
+  "countries & regions": "个国家/地区",
+  "countries/regions": "个国家/地区",
+  regions: "个地区",
+  "batch tested": "批次全检",
+  tested: "全检",
+  inspection: "全检",
+  days: "天",
+  day: "天",
+  "working days": "个工作日",
+  "business days": "个工作日",
+  weeks: "周",
+  months: "个月",
+  hours: "小时",
+  hrs: "小时",
+  years: "年",
+  yrs: "年",
+  sets: "套",
+  set: "套",
+  units: "台/套",
+  unit: "台/套",
+  "units/year": "台/年",
+  "sets/year": "套/年",
+  pcs: "件",
+  pieces: "件",
+  sqm: "㎡",
+  "sq.m": "㎡",
+  "m²": "㎡",
+  m2: "㎡",
+  clients: "家客户",
+  customers: "家客户",
+  projects: "项工程",
+  engineers: "名工程师",
+  employees: "名员工",
+  staff: "名员工",
+  lines: "条产线",
+  "production lines": "条产线",
+  patents: "项专利",
+  certifications: "项认证",
+  tons: "吨",
+  mt: "吨",
+};
+
+/** 在中文站点展示量化指标单位时将共享单字段英文单位本地化，严禁改动任何数值事实。 */
+function localizeDisplayMetricUnit(
+  unit: string | undefined,
+  locale: SupportedLocale
+): string {
+  const trimmed = (unit ?? "").trim();
+  if (!trimmed || locale !== "zh") return trimmed;
+  if (/[\u4e00-\u9fff]/.test(trimmed)) return trimmed;
+  const normalized = trimmed.toLowerCase().replace(/\s+/g, " ");
+  return ZH_METRIC_UNIT_MAP[normalized] ?? trimmed;
 }
 
 /** 根据显式语言、区块 ID 与内置询盘语种推断页面语言，确保中/英/越三语兜底零串语。 */
@@ -866,6 +946,7 @@ interface ResponsivePictureProps {
   resolveMedia: (path: string) => string;
   locale: SupportedLocale;
   className?: string;
+  pictureClassName?: string;
   sizes?: string;
   fetchPriority?: "high" | "low";
   loading?: "eager" | "lazy";
@@ -874,6 +955,7 @@ interface ResponsivePictureProps {
 /**
  * 响应式媒体渲染辅助组件：
  * - 绑定 `responsive.mobile` 或 `responsive.desktop` 时输出语义化 `<picture>` + `<source>` + `srcSet`；
+ * - 禁止对 `<picture>` 使用 `display: contents`，避免 `<source>` 泄漏进 CSS subgrid 行轨道引发叠字；
  * - 支持 `layoutFallback === "fit"` 无裁切适配与 `isIllustration` 示意图轻量标注；
  * - 未绑定响应式派生字段时完全透明回退到原始 `<img>`，保障存量站点零回归。
  */
@@ -882,6 +964,7 @@ function ResponsivePicture({
   resolveMedia,
   locale,
   className,
+  pictureClassName,
   sizes,
   fetchPriority,
   loading,
@@ -940,8 +1023,12 @@ function ResponsivePicture({
     />
   );
 
+  const resolvedPictureClass = ["sf-responsive-picture", pictureClassName]
+    .filter(Boolean)
+    .join(" ");
+
   const mediaNode = hasResponsive ? (
-    <picture className="sf-responsive-picture" style={{ display: "contents" }}>
+    <picture className={resolvedPictureClass}>
       {mobile ? (
         <source
           media="(max-width: 767px)"
@@ -1277,16 +1364,24 @@ function withLocalClass(baseClass: string, localStyle?: BlockLocalStyle): string
   return extra ? `${baseClass} ${extra}` : baseClass;
 }
 
-/** 将受控遮罩透明度转换为行内 CSS 自定义属性，区间严格收敛在 0.25–0.85。 */
+/** 将受控遮罩透明度转换为行内 CSS 自定义属性，区间严格收敛在 0.55–0.92，兜底 WCAG AA 叠图文字对比度。 */
 function localStyleInline(localStyle?: BlockLocalStyle): React.CSSProperties | undefined {
   if (
     typeof localStyle?.overlayOpacity === "number" &&
     Number.isFinite(localStyle.overlayOpacity)
   ) {
-    const clamped = Math.min(0.85, Math.max(0.25, localStyle.overlayOpacity));
+    const clamped = Math.min(0.92, Math.max(0.55, localStyle.overlayOpacity));
     return { "--sf-hero-overlay-opacity": String(clamped) } as React.CSSProperties;
   }
   return undefined;
+}
+
+/** 为指向联系页且尚未携带分流参数的链接补齐 `?intent=`，自动预选对应 RFQ 咨询类型。 */
+function appendContactIntentQuery(href: string, intent: string): string {
+  if (!href || /[?&]intent=/i.test(href)) return href;
+  const [withoutHash, hash] = href.split("#");
+  const separator = withoutHash.includes("?") ? "&" : "?";
+  return `${withoutHash}${separator}intent=${encodeURIComponent(intent)}${hash ? `#${hash}` : ""}`;
 }
 
 /** 汇总单个区块的变体、色调、列数与画幅数据属性，并在预览设计台模式下通过 sfTarget 输出三层选区锚点。 */
@@ -1320,6 +1415,13 @@ function sectionAttrs(
     ...(pres?.tone && pres.tone !== "default" ? { "data-tone": pres.tone } : {}),
     ...(pres?.columns ? { "data-columns": pres.columns } : {}),
     ...(pres?.mediaRatio && pres.mediaRatio !== "auto" ? { "data-media-ratio": pres.mediaRatio } : {}),
+    ...(pres?.motion?.hover && pres.motion.hover !== "none"
+      ? { "data-motion-hover": pres.motion.hover }
+      : {}),
+    ...(pres?.motion?.loop && pres.motion.loop !== "none"
+      ? { "data-motion-loop": pres.motion.loop }
+      : {}),
+    ...(pres?.motion?.duration ? { "data-motion-duration": pres.motion.duration } : {}),
   };
 }
 
@@ -1549,6 +1651,7 @@ export function BlockRenderer({
   heroCarousel,
   pageType,
   mediaFrame,
+  motionProfile,
 }: {
   blocks: StorefrontBlock[];
   sections?: Record<string, React.ReactNode>;
@@ -1561,6 +1664,7 @@ export function BlockRenderer({
   heroCarousel?: boolean;
   pageType?: string;
   mediaFrame?: string;
+  motionProfile?: "none" | "subtle" | "editorial" | "expressive";
 }) {
   const pageLocale = inferPageLocale(blocks, locale);
   const ui = BLOCK_UI[pageLocale];
@@ -1683,10 +1787,7 @@ export function BlockRenderer({
                     zh={pageLocale === "zh"}
                     locale={pageLocale}
                     mediaFrame={mediaFrame}
-                    collectionLinks={p.collectionLinks?.map((link) => ({
-                      ...link,
-                      href: resolveHref(link.href),
-                    }))}
+                    showCollectionLinks={false}
                     secondaryCtaLabel={p.secondaryCtaLabel}
                     inspectable={inspectable}
                     blockId={blockTargetId}
@@ -1694,23 +1795,31 @@ export function BlockRenderer({
                     carouselIntervalMs={p.carouselIntervalMs}
                   />
                   {visibleMetrics.length > 0 ? (
-                    <div className="sf-container sf-hero-kpi-wrap">
-                      <dl className="sf-metrics-grid">
-                        {visibleMetrics.map((m) => (
-                          <div
-                            key={`${m.label}-${m.value}`}
-                            className="sf-metric-card"
-                          >
-                            <dt>{m.label}</dt>
-                            <dd>
-                              {wrapMeasurement(String(m.value))}
-                              {m.unit ? (
-                                <span className="sf-metric-unit"> {m.unit}</span>
-                              ) : null}
-                            </dd>
-                          </div>
-                        ))}
-                      </dl>
+                    <div className="sf-hero-kpi-wrap">
+                      <div className="sf-container">
+                        <dl
+                          className="sf-metrics-grid sf-metrics-strip"
+                          data-metric-count={String(visibleMetrics.length)}
+                        >
+                          {visibleMetrics.map((m) => {
+                            const unitText = localizeDisplayMetricUnit(m.unit, pageLocale);
+                            return (
+                              <div
+                                key={`${m.label}-${m.value}`}
+                                className="sf-metric-card"
+                              >
+                                <dt>{m.label}</dt>
+                                <dd>
+                                  {wrapMeasurement(String(m.value))}
+                                  {unitText ? (
+                                    <span className="sf-metric-unit"> {unitText}</span>
+                                  ) : null}
+                                </dd>
+                              </div>
+                            );
+                          })}
+                        </dl>
+                      </div>
                     </div>
                   ) : null}
                 </section>
@@ -1870,15 +1979,18 @@ export function BlockRenderer({
 
                         {bentoMetrics.length > 0 ? (
                           <dl className="sf-hero-bento-kpis">
-                            {bentoMetrics.map((m) => (
-                              <div key={`${m.label}-${m.value}`} className="sf-metric-card sf-bento-kpi-tile">
-                                <dt>{m.label}</dt>
-                                <dd>
-                                  {wrapMeasurement(String(m.value))}
-                                  {m.unit ? <span className="sf-metric-unit"> {m.unit}</span> : null}
-                                </dd>
-                              </div>
-                            ))}
+                            {bentoMetrics.map((m) => {
+                              const unitText = localizeDisplayMetricUnit(m.unit, pageLocale);
+                              return (
+                                <div key={`${m.label}-${m.value}`} className="sf-metric-card sf-bento-kpi-tile">
+                                  <dt>{m.label}</dt>
+                                  <dd>
+                                    {wrapMeasurement(String(m.value))}
+                                    {unitText ? <span className="sf-metric-unit"> {unitText}</span> : null}
+                                  </dd>
+                                </div>
+                              );
+                            })}
                           </dl>
                         ) : null}
                       </div>
@@ -1886,15 +1998,18 @@ export function BlockRenderer({
 
                     {extraMetrics.length > 0 ? (
                       <dl className="sf-metrics-grid sf-bento-extra-metrics">
-                        {extraMetrics.map((m) => (
-                          <div key={`${m.label}-${m.value}`} className="sf-metric-card">
-                            <dt>{m.label}</dt>
-                            <dd>
-                              {wrapMeasurement(String(m.value))}
-                              {m.unit ? <span className="sf-metric-unit"> {m.unit}</span> : null}
-                            </dd>
-                          </div>
-                        ))}
+                        {extraMetrics.map((m) => {
+                          const unitText = localizeDisplayMetricUnit(m.unit, pageLocale);
+                          return (
+                            <div key={`${m.label}-${m.value}`} className="sf-metric-card">
+                              <dt>{m.label}</dt>
+                              <dd>
+                                {wrapMeasurement(String(m.value))}
+                                {unitText ? <span className="sf-metric-unit"> {unitText}</span> : null}
+                              </dd>
+                            </div>
+                          );
+                        })}
                       </dl>
                     ) : null}
                   </div>
@@ -1919,6 +2034,7 @@ export function BlockRenderer({
                     resolveMedia={resolveMedia}
                     locale={pageLocale}
                     className="sf-fullbleed-bg"
+                    pictureClassName="sf-fullbleed-picture"
                     sizes="100vw"
                     fetchPriority={index === 0 ? "high" : undefined}
                     loading={index === 0 ? undefined : "lazy"}
@@ -1961,15 +2077,18 @@ export function BlockRenderer({
                           </nav>
                         ) : (
                           <dl className="sf-fullbleed-metrics">
-                            {visibleMetrics.slice(0, 3).map((m) => (
-                              <div key={`${m.label}-${m.value}`} className="sf-fullbleed-metric-item">
-                                <dt>{m.label}</dt>
-                                <dd>
-                                  {wrapMeasurement(String(m.value))}
-                                  {m.unit ? <span className="sf-metric-unit"> {m.unit}</span> : null}
-                                </dd>
-                              </div>
-                            ))}
+                            {visibleMetrics.slice(0, 3).map((m) => {
+                              const unitText = localizeDisplayMetricUnit(m.unit, pageLocale);
+                              return (
+                                <div key={`${m.label}-${m.value}`} className="sf-fullbleed-metric-item">
+                                  <dt>{m.label}</dt>
+                                  <dd>
+                                    {wrapMeasurement(String(m.value))}
+                                    {unitText ? <span className="sf-metric-unit"> {unitText}</span> : null}
+                                  </dd>
+                                </div>
+                              );
+                            })}
                           </dl>
                         )}
                       </div>
@@ -1979,15 +2098,18 @@ export function BlockRenderer({
                     <div className="sf-fullbleed-kpi-bar">
                       <div className="sf-container">
                         <dl className="sf-metrics-grid">
-                          {visibleMetrics.map((m) => (
-                            <div key={`${m.label}-${m.value}`} className="sf-metric-card">
-                              <dt>{m.label}</dt>
-                              <dd>
-                                {wrapMeasurement(String(m.value))}
-                                {m.unit ? <span className="sf-metric-unit"> {m.unit}</span> : null}
-                              </dd>
-                            </div>
-                          ))}
+                          {visibleMetrics.map((m) => {
+                            const unitText = localizeDisplayMetricUnit(m.unit, pageLocale);
+                            return (
+                              <div key={`${m.label}-${m.value}`} className="sf-metric-card">
+                                <dt>{m.label}</dt>
+                                <dd>
+                                  {wrapMeasurement(String(m.value))}
+                                  {unitText ? <span className="sf-metric-unit"> {unitText}</span> : null}
+                                </dd>
+                              </div>
+                            );
+                          })}
                         </dl>
                       </div>
                     </div>
@@ -2072,15 +2194,18 @@ export function BlockRenderer({
 
                     {visibleMetrics.length > 0 ? (
                       <dl className="sf-metrics-grid">
-                        {visibleMetrics.map((m) => (
-                          <div key={`${m.label}-${m.value}`} className="sf-metric-card">
-                            <dt>{m.label}</dt>
-                            <dd>
-                              {wrapMeasurement(String(m.value))}
-                              {m.unit ? <span className="sf-metric-unit"> {m.unit}</span> : null}
-                            </dd>
-                          </div>
-                        ))}
+                        {visibleMetrics.map((m) => {
+                          const unitText = localizeDisplayMetricUnit(m.unit, pageLocale);
+                          return (
+                            <div key={`${m.label}-${m.value}`} className="sf-metric-card">
+                              <dt>{m.label}</dt>
+                              <dd>
+                                {wrapMeasurement(String(m.value))}
+                                {unitText ? <span className="sf-metric-unit"> {unitText}</span> : null}
+                              </dd>
+                            </div>
+                          );
+                        })}
                       </dl>
                     ) : null}
                   </div>
@@ -2102,6 +2227,12 @@ export function BlockRenderer({
               ? rfqProduct?.sourcePage?.split("/").pop() ||
                 block.blockId.replace(/^prod-/, "").replace(new RegExp(`-${pageLocale}-hero$`), "")
               : "";
+
+            const renderHeroCollectionLinks = Boolean(
+              p.collectionLinks?.length &&
+                effectiveVariant !== "industrial-spec" &&
+                !isHomepageHero
+            );
 
             return (
               <section
@@ -2159,7 +2290,7 @@ export function BlockRenderer({
                           />
                         ) : null}
                       </div>
-                      {p.collectionLinks?.length ? (
+                      {renderHeroCollectionLinks && p.collectionLinks ? (
                         <nav className="sf-collection-links" aria-label={p.secondaryCtaLabel}>
                           {p.collectionLinks.map((link) => (
                             <a key={link.href} href={resolveHref(link.href)}>
@@ -2235,21 +2366,31 @@ export function BlockRenderer({
                   </div>
 
                   {visibleMetrics.length > 0 ? (
-                    <dl className="sf-metrics-grid">
-                      {visibleMetrics.map((m) => (
-                        <div
-                          key={`${m.label}-${m.value}`}
-                          className="sf-metric-card"
-                        >
-                          <dt>{m.label}</dt>
-                          <dd>
-                            {wrapMeasurement(String(m.value))}
-                            {m.unit ? (
-                              <span className="sf-metric-unit"> {m.unit}</span>
-                            ) : null}
-                          </dd>
-                        </div>
-                      ))}
+                    <dl
+                      className={
+                        effectiveVariant === "industrial-spec" && !isProductDetailHero
+                          ? "sf-metrics-grid sf-metrics-strip"
+                          : "sf-metrics-grid"
+                      }
+                      data-metric-count={String(visibleMetrics.length)}
+                    >
+                      {visibleMetrics.map((m) => {
+                        const unitText = localizeDisplayMetricUnit(m.unit, pageLocale);
+                        return (
+                          <div
+                            key={`${m.label}-${m.value}`}
+                            className="sf-metric-card"
+                          >
+                            <dt>{m.label}</dt>
+                            <dd>
+                              {wrapMeasurement(String(m.value))}
+                              {unitText ? (
+                                <span className="sf-metric-unit"> {unitText}</span>
+                              ) : null}
+                            </dd>
+                          </div>
+                        );
+                      })}
                     </dl>
                   ) : null}
                 </div>
@@ -2465,14 +2606,20 @@ export function BlockRenderer({
                           className={hasCover ? "sf-card has-cover" : "sf-card"}
                         >
                           {hasCover && cat.coverImage ? (
-                            <ResponsivePicture
-                              image={cat.coverImage}
-                              resolveMedia={resolveMedia}
-                              locale={pageLocale}
-                              className="sf-card-cover"
-                              sizes="(max-width: 767px) 100vw, 33vw"
-                              loading="lazy"
-                            />
+                            <div
+                              className="sf-card-media-box sf-card-cover-box"
+                              data-media-role={cat.coverImage.mediaRole ?? "scene"}
+                              data-layout-fallback={cat.coverImage.layoutFallback}
+                            >
+                              <ResponsivePicture
+                                image={cat.coverImage}
+                                resolveMedia={resolveMedia}
+                                locale={pageLocale}
+                                className="sf-card-cover"
+                                sizes="(max-width: 767px) 100vw, 33vw"
+                                loading="lazy"
+                              />
+                            </div>
                           ) : null}
                           <h3>
                             <a
@@ -2530,13 +2677,70 @@ export function BlockRenderer({
               keyFacts: prod.keyFacts,
             }));
 
+            const hasCategoryMatrix = blocks.some(
+              (b) => b.blockType === "CategoryMatrixBlock"
+            );
+            const provideCatalogAnchor =
+              !hasCategoryMatrix &&
+              !blocks.slice(0, index).some((b) => b.blockType === "ProductShowcaseGridBlock");
+
+            // 当首页隐藏 CategoryMatrixBlock 且 Hero 承载 collectionLinks 时，自动迁入产品选型中心的分类胶囊群，保障全部分类直达零断链
+            const heroCollectionFallback: NonNullable<ShowcaseProps["siblingCategories"]> =
+              !hasCategoryMatrix &&
+              (pageType === "home" || blocks[0]?.blockType === "HeroMetricsBlock")
+                ? ((
+                    blocks.find((b) => b.blockType === "HeroMetricsBlock")?.props as
+                      | HeroProps
+                      | undefined
+                  )?.collectionLinks ?? []).map((link) => ({
+                    name: link.label,
+                    href: link.href,
+                    count: link.count,
+                  }))
+                : [];
+
+            const resolvedSiblingCategories: NonNullable<ShowcaseProps["siblingCategories"]> =
+              p.siblingCategories && p.siblingCategories.length >= 2
+                ? p.siblingCategories
+                : heroCollectionFallback.length >= 2
+                  ? heroCollectionFallback
+                  : [];
+
             const showFilterToolbar =
               pageType === "category-index"
                 ? p.products.length >= 2
                 : p.products.length >= 3;
-            const provideCatalogAnchor =
-              !blocks.some((b) => b.blockType === "CategoryMatrixBlock") &&
-              !blocks.slice(0, index).some((b) => b.blockType === "ProductShowcaseGridBlock");
+
+            const headerNode = (
+              <div className="sf-section-header">
+                <span className="sf-eyebrow">
+                  {p.eyebrow ?? ui.featuredCatalog}
+                </span>
+                <HeadingTag id={headingId} className="sf-section-title">
+                  {p.heading}
+                </HeadingTag>
+                {p.subheading ? (
+                  <p className="sf-section-subtitle">{p.subheading}</p>
+                ) : null}
+              </div>
+            );
+
+            const siblingCategoriesNode =
+              resolvedSiblingCategories.length >= 2 ? (
+                <nav className="sf-sibling-categories" aria-label={ui.siblingNavLabel}>
+                  {resolvedSiblingCategories.map((cat) => (
+                    <a
+                      key={cat.href}
+                      href={resolveHref(cat.href)}
+                      className={`sf-sibling-cat-link${cat.active ? " is-active" : ""}`}
+                      aria-current={cat.active ? "page" : undefined}
+                    >
+                      <span>{cat.name}</span>
+                      <small className="sf-cat-count-badge">{cat.count}</small>
+                    </a>
+                  ))}
+                </nav>
+              ) : null;
 
             return (
               <section
@@ -2548,51 +2752,33 @@ export function BlockRenderer({
                 {...presAttrs}
               >
                 <div className="sf-container">
-                  <div className="sf-section-header">
-                    <span className="sf-eyebrow">
-                      {p.eyebrow ?? ui.featuredCatalog}
-                    </span>
-                    <HeadingTag id={headingId} className="sf-section-title">
-                      {p.heading}
-                    </HeadingTag>
-                    {p.subheading ? (
-                      <p className="sf-section-subtitle">{p.subheading}</p>
-                    ) : null}
-                  </div>
-
-                  {p.siblingCategories && p.siblingCategories.length >= 2 ? (
-                    <nav className="sf-sibling-categories" aria-label={ui.siblingNavLabel}>
-                      {p.siblingCategories.map((cat) => (
-                        <a
-                          key={cat.href}
-                          href={resolveHref(cat.href)}
-                          className={`sf-sibling-cat-link${cat.active ? " is-active" : ""}`}
-                          aria-current={cat.active ? "page" : undefined}
-                        >
-                          <span>{cat.name}</span>
-                          <small>{cat.count}</small>
-                        </a>
-                      ))}
-                    </nav>
-                  ) : null}
-
                   {showFilterToolbar ? (
                     <ProductShowcaseFilter
                       gridId={gridId}
-                      categories={filterCategories}
-                      facets={derivedFacets}
+                      categories={
+                        resolvedSiblingCategories.length >= 2 ? [] : filterCategories
+                      }
+                      facets={pageType === "category-index" ? derivedFacets : []}
                       compareItems={compareItems}
                       totalCount={p.products.length}
                       zh={pageLocale === "zh"}
                       locale={pageLocale}
                       filterPlaceholder={p.filterPlaceholder}
+                      headerSlot={headerNode}
+                      categoryNavSlot={siblingCategoriesNode}
                     />
-                  ) : null}
+                  ) : (
+                    <>
+                      <div className="sf-showcase-top">{headerNode}</div>
+                      {siblingCategoriesNode}
+                    </>
+                  )}
 
                   <div id={gridId} className="sf-product-grid">
                     {p.products.map((prod, position) => {
                       const firstCard = index === 0 && position === 0;
                       const hasImg = isValidBlockImage(prod.image);
+                      const displayFacts = prod.keyFacts.slice(0, 3);
                       const facetTokens = [
                         ...prod.keyFacts.map((f) => f.value.trim()),
                         ...prod.tags.map((t) => t.trim()),
@@ -2612,18 +2798,24 @@ export function BlockRenderer({
                           }
                         >
                           {hasImg && prod.image ? (
-                            <ResponsivePicture
-                              image={prod.image}
-                              resolveMedia={resolveMedia}
-                              locale={pageLocale}
-                              className="sf-product-img"
-                              sizes="(max-width: 767px) 100vw, 33vw"
-                              fetchPriority={firstCard ? "high" : undefined}
-                              loading={firstCard ? "eager" : "lazy"}
-                            />
+                            <div
+                              className="sf-card-media-box"
+                              data-media-role={prod.image.mediaRole ?? "scene"}
+                              data-layout-fallback={prod.image.layoutFallback}
+                            >
+                              <ResponsivePicture
+                                image={prod.image}
+                                resolveMedia={resolveMedia}
+                                locale={pageLocale}
+                                className="sf-product-img"
+                                sizes="(max-width: 767px) 100vw, 33vw"
+                                fetchPriority={firstCard ? "high" : undefined}
+                                loading={firstCard ? "eager" : "lazy"}
+                              />
+                            </div>
                           ) : (
                             <div
-                              className="sf-product-visual-placeholder"
+                              className="sf-card-media-box sf-product-visual-placeholder"
                               aria-hidden="true"
                             >
                               <span className="sf-placeholder-monogram">
@@ -2639,13 +2831,13 @@ export function BlockRenderer({
 
                           <header className="sf-product-head">
                             <div className="sf-product-badges">
-                              {prod.sku ? (
-                                <span className="sf-sku-chip">{prod.sku}</span>
-                              ) : null}
                               {prod.categoryName ? (
                                 <span className="sf-cat-chip">
                                   {prod.categoryName}
                                 </span>
+                              ) : null}
+                              {prod.sku ? (
+                                <span className="sf-sku-chip">{prod.sku}</span>
                               ) : null}
                             </div>
                             <h3>
@@ -2660,9 +2852,9 @@ export function BlockRenderer({
 
                           <div className="sf-product-body">
                             <p className="sf-product-summary">{prod.summary}</p>
-                            {prod.keyFacts.length > 0 ? (
+                            {displayFacts.length > 0 ? (
                               <dl className="sf-product-facts">
-                                {prod.keyFacts.map((fact) => (
+                                {displayFacts.map((fact) => (
                                   <div key={fact.label}>
                                     <dt>{fact.label}</dt>
                                     <dd>{wrapMeasurement(fact.value)}</dd>
@@ -2671,7 +2863,7 @@ export function BlockRenderer({
                               </dl>
                             ) : prod.tags.length > 0 ? (
                               <div className="sf-tag-row">
-                                {prod.tags.map((tag) => (
+                                {prod.tags.slice(0, 3).map((tag) => (
                                   <span key={tag} className="sf-tag-chip">
                                     {tag}
                                   </span>
@@ -2783,14 +2975,20 @@ export function BlockRenderer({
                   {unrenderedGallery.length > 1 ? (
                     <div className="sf-spec-gallery">
                       {unrenderedGallery.map((img) => (
-                        <ResponsivePicture
+                        <div
                           key={img.src}
-                          image={img}
-                          resolveMedia={resolveMedia}
-                          locale={pageLocale}
-                          sizes="(max-width: 767px) 100vw, 33vw"
-                          loading="lazy"
-                        />
+                          className="sf-card-media-box sf-spec-gallery-item"
+                          data-media-role={img.mediaRole ?? "scene"}
+                          data-layout-fallback={img.layoutFallback}
+                        >
+                          <ResponsivePicture
+                            image={img}
+                            resolveMedia={resolveMedia}
+                            locale={pageLocale}
+                            sizes="(max-width: 767px) 100vw, 33vw"
+                            loading="lazy"
+                          />
+                        </div>
                       ))}
                     </div>
                   ) : null}
@@ -2853,14 +3051,20 @@ export function BlockRenderer({
                               className={hasRelImg ? "sf-product-card has-image" : "sf-product-card"}
                             >
                               {hasRelImg && rel.image ? (
-                                <ResponsivePicture
-                                  image={rel.image}
-                                  resolveMedia={resolveMedia}
-                                  locale={pageLocale}
-                                  className="sf-product-img"
-                                  sizes="(max-width: 767px) 100vw, 25vw"
-                                  loading="lazy"
-                                />
+                                <div
+                                  className="sf-card-media-box"
+                                  data-media-role={rel.image.mediaRole ?? "scene"}
+                                  data-layout-fallback={rel.image.layoutFallback}
+                                >
+                                  <ResponsivePicture
+                                    image={rel.image}
+                                    resolveMedia={resolveMedia}
+                                    locale={pageLocale}
+                                    className="sf-product-img"
+                                    sizes="(max-width: 767px) 100vw, 25vw"
+                                    loading="lazy"
+                                  />
+                                </div>
                               ) : null}
                               <header className="sf-product-head">
                                 {rel.sku ? (
@@ -3055,15 +3259,18 @@ export function BlockRenderer({
                       ) : null}
                       {p.metrics && p.metrics.length > 0 ? (
                         <dl className="sf-factory-kpis">
-                          {p.metrics.slice(0, 6).map((m) => (
-                            <div key={`${m.label}-${m.value}`}>
-                              <dt>{m.label}</dt>
-                              <dd>
-                                {m.value}
-                                {m.unit ? ` ${m.unit}` : ""}
-                              </dd>
-                            </div>
-                          ))}
+                          {p.metrics.slice(0, 6).map((m) => {
+                            const unitText = localizeDisplayMetricUnit(m.unit, pageLocale);
+                            return (
+                              <div key={`${m.label}-${m.value}`}>
+                                <dt>{m.label}</dt>
+                                <dd>
+                                  {m.value}
+                                  {unitText ? ` ${unitText}` : ""}
+                                </dd>
+                              </div>
+                            );
+                          })}
                         </dl>
                       ) : null}
                       {p.certifications.length > 0 ? (
@@ -3122,10 +3329,15 @@ export function BlockRenderer({
             const p = block.props as unknown as ProcessProps;
             if (!p.steps || p.steps.length === 0) return null;
             const headingId = `${block.blockId}-heading`;
+            const isVerticalEditorial =
+              block.presentation?.variant === "vertical-editorial";
+            const processSectionClass = isVerticalEditorial
+              ? "sf-section sf-section-alt sf-process-section"
+              : "sf-section sf-section-alt sf-process-section sf-process-section--frameless";
             return (
               <section
                 key={block.blockId}
-                className={withLocalClass("sf-section sf-section-alt sf-process-section", block.localStyle)}
+                className={withLocalClass(processSectionClass, block.localStyle)}
                 aria-labelledby={headingId}
                 {...blockStyleProp}
                 {...presAttrs}
@@ -3143,17 +3355,23 @@ export function BlockRenderer({
                     ) : null}
                   </div>
                   <ol className="sf-process-grid">
-                    {p.steps.map((step) => (
-                      <li key={step.stepNumber} className="sf-process-step">
-                        <span className="sf-process-num" aria-hidden="true">
-                          {step.stepNumber}
-                        </span>
-                        <div className="sf-process-copy">
-                          <h3>{step.title}</h3>
-                          <p>{step.description}</p>
-                        </div>
-                      </li>
-                    ))}
+                    {p.steps.map((step, stepIdx) => {
+                      const rawNum = step.stepNumber.trim();
+                      const formattedNum = /^\d{1,2}$/.test(rawNum)
+                        ? rawNum.padStart(2, "0")
+                        : rawNum || String(stepIdx + 1).padStart(2, "0");
+                      return (
+                        <li key={`${step.stepNumber}-${stepIdx}`} className="sf-process-step">
+                          <span className="sf-process-num" aria-hidden="true">
+                            {formattedNum}
+                          </span>
+                          <div className="sf-process-copy">
+                            <h3>{step.title}</h3>
+                            <p>{step.description}</p>
+                          </div>
+                        </li>
+                      );
+                    })}
                   </ol>
                 </div>
               </section>
@@ -3262,6 +3480,15 @@ export function BlockRenderer({
                           )}
                         </div>
                       )}
+                      <div className="sf-rfq-partner-strip">
+                        <span>{rfqUi.resellerPrompt}</span>
+                        <a
+                          className="sf-reseller-link"
+                          href={resolveHref(`/${rfqLang}/contact?intent=reseller#rfq`)}
+                        >
+                          {rfqUi.resellerCtaLabel} <span aria-hidden="true">→</span>
+                        </a>
+                      </div>
                     </div>
 
                     <div className="sf-rfq-form-card">
@@ -3289,10 +3516,40 @@ export function BlockRenderer({
           case "CaseStudiesBlock": {
             const p = block.props as unknown as CaseStudiesProps;
             if (!p.items?.length) return null;
+            const caseVariant = block.presentation?.variant;
+            const useStaticVariant =
+              caseVariant === "editorial-split" || caseVariant === "compact-strip";
+            const dossierItems: CaseStudyDossierItem[] = p.items.map((item) => ({
+              id: item.id,
+              title: item.title,
+              industry: item.industry,
+              summary: item.summary,
+              outcome: item.outcome,
+              metrics: item.metrics,
+              ...(isValidBlockImage(item.image)
+                ? {
+                    image: {
+                      src: resolveMedia(item.image.src),
+                      alt: item.image.alt,
+                      width: item.image.width,
+                      height: item.image.height,
+                      mediaRole: item.image.mediaRole,
+                      focalPoint: item.image.focalPoint,
+                    },
+                  }
+                : {}),
+              ...(item.href ? { href: resolveHref(item.href) } : {}),
+            }));
+
             return (
               <section
                 key={block.blockId}
-                className={withLocalClass("sf-section sf-section-alt sf-cases-section", block.localStyle)}
+                className={withLocalClass(
+                  useStaticVariant
+                    ? "sf-section sf-section-alt sf-cases-section"
+                    : "sf-section sf-section-alt sf-cases-section sf-cases-section--dossier",
+                  block.localStyle
+                )}
                 {...blockStyleProp}
                 {...presAttrs}
               >
@@ -3306,53 +3563,62 @@ export function BlockRenderer({
                       <p className="sf-section-subtitle">{p.subheading}</p>
                     ) : null}
                   </div>
-                  <div className="sf-cases-grid">
-                    {p.items.map((item) => {
-                      const hasImg = isValidBlockImage(item.image);
-                      return (
-                        <article
-                          key={item.id}
-                          className={hasImg ? "sf-case-card has-image" : "sf-case-card"}
-                        >
-                          {hasImg && item.image ? (
-                            <div className="sf-case-media">
-                              <ResponsivePicture
-                                image={item.image}
-                                resolveMedia={resolveMedia}
-                                locale={pageLocale}
-                                sizes="(max-width: 767px) 100vw, 33vw"
-                                loading="lazy"
-                              />
-                            </div>
-                          ) : null}
-                          <div className="sf-case-body">
-                            <span className="sf-case-industry">{item.industry}</span>
-                            <h3 className="sf-case-title">{item.title}</h3>
-                            <p className="sf-case-summary">{item.summary}</p>
-                            <div className="sf-case-outcome">
-                              <strong>{ui.caseOutcomeLabel}</strong>
-                              <p>{item.outcome}</p>
-                            </div>
-                            {item.metrics && item.metrics.length > 0 ? (
-                              <dl className="sf-case-metrics">
-                                {item.metrics.slice(0, 3).map((m) => (
-                                  <div key={`${item.id}-${m.label}`}>
-                                    <dt>{m.label}</dt>
-                                    <dd>{wrapMeasurement(m.value)}</dd>
-                                  </div>
-                                ))}
-                              </dl>
+                  {useStaticVariant ? (
+                    <div className="sf-cases-grid">
+                      {p.items.map((item) => {
+                        const hasImg = isValidBlockImage(item.image);
+                        return (
+                          <article
+                            key={item.id}
+                            className={hasImg ? "sf-case-card has-image" : "sf-case-card"}
+                          >
+                            {hasImg && item.image ? (
+                              <div className="sf-case-media">
+                                <ResponsivePicture
+                                  image={item.image}
+                                  resolveMedia={resolveMedia}
+                                  locale={pageLocale}
+                                  sizes="(max-width: 767px) 100vw, 33vw"
+                                  loading="lazy"
+                                />
+                              </div>
                             ) : null}
-                            {item.href ? (
-                              <a className="sf-case-link" href={resolveHref(item.href)}>
-                                {ui.caseDetailCta} <span aria-hidden="true">→</span>
-                              </a>
-                            ) : null}
-                          </div>
-                        </article>
-                      );
-                    })}
-                  </div>
+                            <div className="sf-case-body">
+                              <span className="sf-case-industry">{item.industry}</span>
+                              <h3 className="sf-case-title">{item.title}</h3>
+                              <p className="sf-case-summary">{item.summary}</p>
+                              <div className="sf-case-outcome">
+                                <strong>{ui.caseOutcomeLabel}</strong>
+                                <p>{item.outcome}</p>
+                              </div>
+                              {item.metrics && item.metrics.length > 0 ? (
+                                <dl className="sf-case-metrics">
+                                  {item.metrics.slice(0, 3).map((m) => (
+                                    <div key={`${item.id}-${m.label}`}>
+                                      <dt>{m.label}</dt>
+                                      <dd>{wrapMeasurement(m.value)}</dd>
+                                    </div>
+                                  ))}
+                                </dl>
+                              ) : null}
+                              {item.href ? (
+                                <a className="sf-case-link" href={resolveHref(item.href)}>
+                                  {ui.caseDetailCta} <span aria-hidden="true">→</span>
+                                </a>
+                              ) : null}
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <CaseStudyDossierClient
+                      items={dossierItems}
+                      locale={pageLocale}
+                      outcomeLabel={ui.caseOutcomeLabel}
+                      detailCtaLabel={ui.caseDetailCta}
+                    />
+                  )}
                 </div>
               </section>
             );
@@ -3387,10 +3653,16 @@ export function BlockRenderer({
                     }
                   >
                     {p.items.map((item) => {
-                      const isDirectMedia = item.href.startsWith("/media/");
+                      const isDirectMedia =
+                        item.href.startsWith("/media/") ||
+                        /\.(?:pdf|zip|step|stp|dxf|dwg|xlsx?|csv|docx?)(?:[?#]|$)/i.test(item.href);
                       const actionHref = isDirectMedia
                         ? resolveMedia(item.href)
-                        : resolveHref(item.href);
+                        : resolveHref(
+                            /\/contact(?:$|[?#])/i.test(item.href)
+                              ? appendContactIntentQuery(item.href, "datasheet")
+                              : item.href
+                          );
                       const actionLabel =
                         p.downloadLabel ??
                         (isDirectMedia ? ui.downloadLabel : ui.requestFileLabel);
@@ -3417,12 +3689,21 @@ export function BlockRenderer({
                               className="sf-btn sf-btn-secondary sf-resource-btn"
                               {...(isDirectMedia ? { download: "" } : {})}
                             >
-                              {actionLabel} <span aria-hidden="true">↓</span>
+                              {actionLabel} <span aria-hidden="true">{isDirectMedia ? "↓" : "→"}</span>
                             </a>
                           </div>
                         </article>
                       );
                     })}
+                  </div>
+                  <div className="sf-resources-partner-bar">
+                    <span className="sf-resources-partner-copy">{ui.resellerPrompt}</span>
+                    <a
+                      className="sf-btn sf-btn-secondary sf-reseller-link"
+                      href={resolveHref(`/${pageLocale}/contact?intent=reseller#rfq`)}
+                    >
+                      {ui.resellerCtaLabel} <span aria-hidden="true">→</span>
+                    </a>
                   </div>
                 </div>
               </section>
@@ -4521,5 +4802,32 @@ export function BlockRenderer({
         }
   };
 
-  return <>{blocks.map((block, index) => renderBlock(block, index, 0))}</>;
+  /** 仅在非首屏 Hero 且显式启用入场动效或站点档位为 editorial/expressive 时，按需包裹懒加载 Motion 容器。 */
+  const renderWithOptionalMotion = (block: StorefrontBlock, index: number): React.ReactNode => {
+    const rendered = renderBlock(block, index, 0);
+    if (!rendered || inspectable || block.blockType === "HeroMetricsBlock") {
+      return rendered;
+    }
+    const explicitEnter = block.presentation?.motion?.enter;
+    const effectiveEnter: StorefrontMotionEnter =
+      explicitEnter ??
+      (motionProfile === "editorial" || motionProfile === "expressive"
+        ? "fade-up"
+        : "none");
+    if (effectiveEnter === "none") {
+      return rendered;
+    }
+    return (
+      <MotionRevealClient
+        key={block.blockId}
+        enter={effectiveEnter}
+        duration={block.presentation?.motion?.duration ?? (motionProfile === "editorial" ? "slow" : "base")}
+        delayMs={block.presentation?.motion?.delayMs ?? 0}
+      >
+        {rendered}
+      </MotionRevealClient>
+    );
+  };
+
+  return <>{blocks.map((block, index) => renderWithOptionalMotion(block, index))}</>;
 }

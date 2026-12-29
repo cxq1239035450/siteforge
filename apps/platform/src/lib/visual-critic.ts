@@ -71,6 +71,77 @@ export function routeVisualIssueToOwner(code: string): VisualIssueRouting {
     };
   }
 
+  // 1b. B2B 外贸 8 项 QA 专项问题路由（60/30/10 色彩失控、移动端触控、信任埋没、视觉隐喻混用、空泛 CTA）
+  if (
+    normalized === "visual-color-drift" ||
+    normalized.includes("color-drift")
+  ) {
+    return {
+      category: "layout-occlusion",
+      owner: "site-architect-agent",
+      secondaryOwners: ["ui-forge-agent"],
+      owners: ["site-architect-agent", "ui-forge-agent"],
+      autoFix: true,
+      closeCondition: "全站色彩收敛为 60/30/10 中性面与单一品牌主强调色并双视口复验通过",
+    };
+  }
+
+  if (
+    normalized === "visual-mobile-tap-target" ||
+    normalized.includes("tap-target")
+  ) {
+    return {
+      category: "layout-occlusion",
+      owner: "ui-forge-agent",
+      secondaryOwners: [],
+      owners: ["ui-forge-agent"],
+      autoFix: true,
+      closeCondition: "375x812 移动端主 CTA、表单按钮与导航触控目标均 >= 44px 且首屏 CTA 完整可见",
+    };
+  }
+
+  if (
+    normalized === "visual-trust-buried" ||
+    normalized.includes("trust-buried")
+  ) {
+    return {
+      category: "layout-occlusion",
+      owner: "site-architect-agent",
+      secondaryOwners: [],
+      owners: ["site-architect-agent"],
+      autoFix: true,
+      closeCondition: "ISO/CE 等认证、量化产能指标、合作品牌或案例证据前置至首页前 3 屏",
+    };
+  }
+
+  if (
+    normalized === "visual-metaphor-mixed" ||
+    normalized.includes("metaphor")
+  ) {
+    return {
+      category: "subject-crop",
+      owner: "media-art-director-agent",
+      secondaryOwners: [],
+      owners: ["media-art-director-agent"],
+      autoFix: true,
+      closeCondition: "整站产品图光影、背景底色、画框圆角与图标线宽保持一致无拼贴感",
+    };
+  }
+
+  if (
+    normalized === "visual-weak-cta" ||
+    normalized.includes("weak-cta")
+  ) {
+    return {
+      category: "industry-mismatch",
+      owner: "brand-copywriter-agent",
+      secondaryOwners: [],
+      owners: ["brand-copywriter-agent"],
+      autoFix: true,
+      closeCondition: "主 CTA 与表单按钮替换为行动导向、结果明确的 B2B 外贸文案",
+    };
+  }
+
   // 2. 主体被裁切、图像变形
   if (
     normalized === "visual-image-crop" ||
@@ -834,6 +905,28 @@ async function tryCaptureInLoopBrowser(
   }
 }
 
+/** 构造 AGT-06 多模态视觉与 B2B 外贸 8 项 QA 审稿提示词。 */
+export function buildVisualCritiquePrompt(screenshotFiles: readonly string[]): string {
+  return [
+    "你是 SiteForge 多模态视觉与质量审稿官（AGT-06 Visual & SEO/GEO Critic · B2B 外贸 8 项 QA 审稿）。",
+    "请审阅以下独立站 1440px 桌面端与 375px 移动端实测截图，逐项核查 B2B 外贸上线前核心红线与基础版面问题：",
+    "1. 7 秒清晰度：首屏能否在 7 秒内看懂“卖什么、核心优势、下一步点哪里”，须同时具备明确品类主标题、副定位/量化卖点与可见主 CTA；",
+    "2. 60/30/10 单强调色（问题码 visual-color-drift）：是否严守黑白灰中性面 + 1 个品牌主强调色，出现多高饱和色失控时输出 visual-color-drift；",
+    "3. 叠图对比度与可读性（问题码 visual-contrast）：叠加在实景图/产品图上的文字必须具备压暗蒙层或半透明底卡，杜绝裸字压图与低对比；",
+    "4. 前 3 屏信任证据（问题码 visual-trust-buried）：ISO/CE/UL/RoHS/FSC 认证、量化交付/MOQ/交期、合作品牌或案例是否前置至首屏或前 3 屏，若被埋在页尾输出 visual-trust-buried；",
+    "5. 视觉隐喻一致性（问题码 visual-metaphor-mixed）：产品图光影、背景底色、画框圆角与图标线宽是否统一，出现白底抠图与实景/劣质插画拼贴时输出 visual-metaphor-mixed；",
+    "6. 移动端 ≥44px 触控与展会体验（问题码 visual-mobile-tap-target）：375px 移动端主按钮/表单按钮/导航触控区须 >= 44px 且首屏主 CTA 一眼可见，否则输出 visual-mobile-tap-target；",
+    "7. 行动导向 CTA 文案（问题码 visual-weak-cta）：拦截 Learn More / Submit / Click Here / Read More / Best Quality 等空泛套话按钮，输出 visual-weak-cta；",
+    "8. 基础版面与合规红线：图片裁切失真、标题压图或按钮遮挡、行业定位错位、已禁用区块误入。",
+    "按给定 JSON Schema 输出客观参考评分（0-100，仅作参考不作阻断）及具体返工单，每条发现必须准确指定责任 Agent：",
+    "- brand-copywriter-agent（文案空洞、空泛 CTA visual-weak-cta、过长撑爆卡片、语种混杂、行业错位）",
+    "- media-art-director-agent（SKU/出处不符、图片裁切失真、视觉隐喻混用 visual-metaphor-mixed、焦点偏移、撞图或清晰度不足）",
+    "- site-architect-agent（导航臃肿、标题压图、手机首屏不可用、信任证据埋没 visual-trust-buried、色彩失控 visual-color-drift、区块明暗节律撞色）",
+    "- ui-forge-agent（移动端触控不足 44px visual-mobile-tap-target、组件间距、响应式对齐、已禁用区块误入、对比度异常）",
+    `已附截图：${screenshotFiles.join(", ")}`,
+  ].join("\n");
+}
+
 /**
  * 运行 AGT-06 视觉与浏览器实测审稿：
  * - 按 resolveInLoopBrowserConfig 决定是否自动对隔离生产构建执行 Playwright 全语言双视口与改图页面实测；
@@ -908,16 +1001,7 @@ export async function runVisualCritique(
   if (shots.length > 0 && options.aiMode !== "off" && safeAgentSupportsImages()) {
     try {
       await options.beforeModel?.();
-      const prompt = [
-        "你是 SiteForge 多模态视觉与质量审稿官（AGT-06 Visual & SEO/GEO Critic）。",
-        "请审阅以下独立站 1440px 桌面端与 375px 移动端实测截图，重点检查：首屏信息层级、图文对比度、图片是否裁切失真、标题压图或按钮遮挡、行业定位错位、已禁用区块误入。",
-        "按给定 JSON Schema 输出客观参考评分（0-100，仅作参考不作阻断）及具体返工单，每条发现必须准确指定责任 Agent：",
-        "- brand-copywriter-agent（文案空洞、过长撑爆卡片、语种混杂、行业错位）",
-        "- media-art-director-agent（SKU/出处不符、图片裁切失真、焦点偏移、撞图或清晰度不足）",
-        "- site-architect-agent（导航臃肿、标题压图、手机首屏不可用、区块明暗节律撞色）",
-        "- ui-forge-agent（组件间距、响应式对齐、已禁用区块误入、对比度异常）",
-        `已附截图：${shots.map((s) => s.file).join(", ")}`,
-      ].join("\n");
+      const prompt = buildVisualCritiquePrompt(shots.map((s) => s.file));
       const res = await agentAdapter.runAgentTask(
         prompt,
         options.signal,

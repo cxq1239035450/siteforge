@@ -707,9 +707,19 @@ describe("6. Admin Route Backwards Compatibility (normalizeAdminRoute -> mainten
     });
     expect(normalizeAdminRoute("maintenance", undefined, false)).toEqual({
       tab: "maintenance",
-      subTab: "analytics",
+      subTab: "mission-control",
     });
     // 侧边栏多级菜单键（maintenance/<subMenu>）直接路由解析
+    expect(
+      normalizeAdminRoute("maintenance/mission-control", undefined, false)
+    ).toEqual({
+      tab: "maintenance",
+      subTab: "mission-control",
+    });
+    expect(normalizeAdminRoute("mission-control", undefined, false)).toEqual({
+      tab: "maintenance",
+      subTab: "mission-control",
+    });
     expect(normalizeAdminRoute("maintenance/analytics", undefined, false)).toEqual({
       tab: "maintenance",
       subTab: "analytics",
@@ -742,7 +752,15 @@ describe("6. Admin Route Backwards Compatibility (normalizeAdminRoute -> mainten
       tab: "maintenance",
       subTab: "flywheel",
     });
-    // 管理员权限隔离：普通租户不能进入 system
+    // 管理员权限隔离：普通租户不能进入 system 与 self-operate 运营提案队列
+    expect(normalizeAdminRoute("maintenance", "self-operate", false)).toEqual({
+      tab: "maintenance",
+      subTab: "mission-control",
+    });
+    expect(normalizeAdminRoute("maintenance", "self-operate", true)).toEqual({
+      tab: "maintenance",
+      subTab: "self-operate",
+    });
     expect(normalizeAdminRoute("system", "accounts", false)).toEqual({
       tab: "dashboard",
     });

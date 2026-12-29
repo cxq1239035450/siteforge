@@ -1577,9 +1577,9 @@ export function ProfileFactsPanel({
                       padding: 8,
                       borderRadius: 8,
                       border: isPicked
-                        ? "2px solid #4f46e5"
+                        ? "2px solid #2563eb"
                         : "1px solid #e2e8f0",
-                      background: isPicked ? "#eef2ff" : "#ffffff",
+                      background: isPicked ? "#eff6ff" : "#ffffff",
                       textAlign: "left",
                       cursor: "pointer",
                     }}

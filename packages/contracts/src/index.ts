@@ -126,13 +126,21 @@ export const IndustryKindEnum = z.preprocess((value) => {
   return value;
 }, IndustryKindBaseEnum);
 
-/** Stage 1.5 实拍媒体纵横比与资产覆盖画像，供 Stage 2 架构师与文案师共享决策。 */
+/** Stage 1.5 实拍媒体纵横比、视觉隐喻一致性与物理主色覆盖画像，供 Stage 2 架构师与文案师共享决策。 */
 export const MediaProfileSchema = z.object({
   uniqueRealPhotos: z.number().int().nonnegative(),
   hasHeroPhoto: z.boolean(),
   hasFactoryPhoto: z.boolean(),
   dominantProductRatio: z.number().finite().positive().nullable(),
   productOrientation: z.enum(["portrait", "landscape", "square", "none"]),
+  /** 从实拍产品/主图提取的物理品牌主强调色，已校准至白底 WCAG AA >= 4.5:1。 */
+  suggestedAccentHex: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+  /** 产品实拍图的视觉隐喻一致性模式，识别白底抠图与实景图混用。 */
+  visualMetaphorMode: z
+    .enum(["uniform-cutout", "uniform-scene", "mixed-needs-framing", "none"])
+    .optional(),
+  /** 产品实拍主图的纵横比离散度（max/min - 1，无图或单图时为 0）。 */
+  aspectRatioSpread: z.number().nonnegative().optional(),
 });
 export type MediaProfile = z.infer<typeof MediaProfileSchema>;
 
@@ -148,10 +156,11 @@ export type SectionCopyEntry = z.infer<typeof SectionCopyEntrySchema>;
 export const SectionCopyMapSchema = z.record(z.string(), SectionCopyEntrySchema);
 export type SectionCopyMap = z.infer<typeof SectionCopyMapSchema>;
 
-/** 询盘表单站级多语种主副标题覆写。 */
+/** 询盘表单站级多语种主副标题与行动导向提交按钮覆写。 */
 export const RfqCopySchema = z.object({
   heading: z.record(z.string(), z.string()).optional(),
   subtitle: z.record(z.string(), z.string()).optional(),
+  submitLabel: z.record(z.string(), z.string()).optional(),
 });
 export type RfqCopy = z.infer<typeof RfqCopySchema>;
 
@@ -511,6 +520,20 @@ export const HeroVariantEnum = z.enum([
   "editorial-fullbleed",
   "bento-showcase",
   "industrial-spec",
+  "industry-pathway",
+  "inline-rfq",
+  "asymmetric-proof",
+  "catalog-search",
+  "oem-dual-track",
+  "video-factory-tour",
+  "tabbed-category",
+  "lookbook-editorial",
+  "product-demo-split",
+  "carousel-fullbleed",
+  "carousel-thumbs",
+  "carousel-split-product",
+  "carousel-tradeshow-promo",
+  "split-video-carousel",
 ]);
 export type HeroVariant = z.infer<typeof HeroVariantEnum>;
 
@@ -588,12 +611,66 @@ export type BlockColumns = z.infer<typeof BlockColumnsEnum>;
 export const BlockMediaRatioEnum = z.enum(["auto", "16:9", "4:3", "1:1", "3:4"]);
 export type BlockMediaRatio = z.infer<typeof BlockMediaRatioEnum>;
 
-/** 单区块受控视觉表现协议：只控制版式变体、色调、列数与画幅，不修改事实内容。 */
+/** 站点级动效强度档位：按需控制动效激活范围，none/subtle 零 JS 动效依赖，editorial/expressive 按需懒加载 Motion。 */
+export const MotionProfileEnum = z.enum([
+  "none",
+  "subtle",
+  "editorial",
+  "expressive",
+]);
+export type MotionProfile = z.infer<typeof MotionProfileEnum>;
+
+/** 单区块滚动入场动效预设（仅应用于首屏以下区块，严格禁止对首屏 Hero 隐藏入场以保护 LCP）。 */
+export const BlockMotionEnterEnum = z.enum([
+  "none",
+  "fade-up",
+  "fade-in",
+  "stagger-grid",
+  "clip-reveal",
+  "scale-in",
+  "slide-left",
+  "slide-right",
+]);
+export type BlockMotionEnter = z.infer<typeof BlockMotionEnterEnum>;
+
+/** 单区块悬停微交互预设（100% 纯 CSS GPU 合成层驱动，0 KB JS 依赖）。 */
+export const BlockMotionHoverEnum = z.enum([
+  "none",
+  "lift",
+  "border-glow",
+  "image-zoom",
+  "cta-arrow",
+]);
+export type BlockMotionHover = z.infer<typeof BlockMotionHoverEnum>;
+
+/** 单区块持续氛围动效预设（纯 CSS 驱动，默认支持悬停暂停与 prefers-reduced-motion 降级）。 */
+export const BlockMotionLoopEnum = z.enum([
+  "none",
+  "marquee",
+  "pulse",
+  "shimmer",
+]);
+export type BlockMotionLoop = z.infer<typeof BlockMotionLoopEnum>;
+
+/** 单区块受控动效声明协议：统一声明入场、悬停、循环、时长与延迟，供纯 CSS 与懒加载 Motion 按需消费。 */
+export const BlockMotionConfigSchema = z
+  .object({
+    enter: BlockMotionEnterEnum.optional(),
+    hover: BlockMotionHoverEnum.optional(),
+    loop: BlockMotionLoopEnum.optional(),
+    duration: z.enum(["fast", "base", "slow"]).optional(),
+    delayMs: z.number().int().min(0).max(800).optional(),
+  })
+  .strict();
+export type BlockMotionConfig = z.infer<typeof BlockMotionConfigSchema>;
+
+/** 单区块受控视觉表现协议：只控制版式变体、色调、列数、画幅与动效声明，不修改事实内容。 */
 export const BlockPresentationSchema = z.object({
   variant: z.string().trim().min(1).max(40).optional(),
   tone: BlockToneEnum.optional(),
   columns: BlockColumnsEnum.optional(),
   mediaRatio: BlockMediaRatioEnum.optional(),
+  motion: BlockMotionConfigSchema.optional(),
 });
 export type BlockPresentation = z.infer<typeof BlockPresentationSchema>;
 
@@ -753,6 +830,7 @@ export const DesignTokensSchema = z.object({
   buttonStyle: ButtonStyleEnum.optional(),
   mediaFrame: MediaFrameEnum.optional(),
   typographyMood: TypographyMoodEnum.optional(),
+  motionProfile: MotionProfileEnum.optional(),
   themeOverrides: ThemeOverridesSchema.optional(),
 });
 
@@ -1066,6 +1144,8 @@ export const TemplateBlueprintSchema = z.object({
   subVertical: z.string().trim().min(1).max(60).optional(),
   sectionCopy: SectionCopyMapSchema.optional(),
   rfqCopy: RfqCopySchema.optional(),
+  /** 首页核心产品矩阵展示上限（3–6 款精选，不删减分类页全量产品）。 */
+  homepageProductLimit: z.number().int().min(3).max(8).optional(),
   pageLayouts: z.array(
     z.object({
       pageType: PageTypeEnum,

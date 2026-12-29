@@ -72,7 +72,7 @@ export async function generateForgeSourceFiles(
   if (!scope.editable.length || scope.editable.length > 48) throw new AgentError("没有可用的源码清单或本轮范围过大");
   for (const path of scope.editable) sourcePath(root, path);
   const sources: string[] = [];
-  let remaining = 195_000 - prompt.length;
+  let remaining = 420_000 - prompt.length;
   for (const path of new Set(scope.context)) {
     const file = sourcePath(root, path, true);
     const stat = lstatSync(file, { throwIfNoEntry: false });

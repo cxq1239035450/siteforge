@@ -149,7 +149,7 @@
 }
 
 .sf-agent-dot.is-online { background: #059669; box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.16); }
-.sf-agent-dot.is-builtin { background: #4f46e5; box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.14); }
+.sf-agent-dot.is-builtin { background: #2563eb; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16); }
 .sf-agent-dot.is-partial { background: #d97706; box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.16); }
 .sf-agent-dot.is-needs_config { background: #dc2626; box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.14); }
 .sf-agent-dot.is-planned { background: #64748b; }

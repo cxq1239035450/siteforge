@@ -29,6 +29,7 @@
     "site:forge": "node --env-file-if-exists=apps/platform/.env.local --env-file-if-exists=.env.siteforge-local --import tsx tools/forge-site.ts",
     "site:forge-preview": "node --import tsx tools/forge-preview.mjs",
     "check:live": "node --env-file-if-exists=apps/platform/.env.local --env-file-if-exists=.env.siteforge-local --import tsx tools/check-live.ts",
+    "site:operate": "node --env-file-if-exists=apps/platform/.env.local --env-file-if-exists=.env.siteforge-local --import tsx tools/self-operate.ts",
     "worker:platform": "node --env-file-if-exists=apps/platform/.env.local --env-file-if-exists=.env.siteforge-local --import tsx tools/review-worker.ts",
     "site:build": "node --env-file-if-exists=apps/platform/.env.local --env-file-if-exists=.env.siteforge-local tools/knowframe.mjs build",
     "site:migrate-design": "tsx apps/cli/src/index.ts migrate-design",

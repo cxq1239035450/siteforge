@@ -86,6 +86,8 @@ const MIGRATIONS = [
   CREATE INDEX sf_vital_days ON sf_vital_histogram(day);
   CREATE TABLE sf_vital_once (receipt char(64) PRIMARY KEY, expires_at timestamptz NOT NULL);
   CREATE INDEX sf_vital_expiry ON sf_vital_once(expires_at);`,
+  `ALTER TABLE sf_tasks DROP CONSTRAINT sf_tasks_kind_check,
+    ADD CONSTRAINT sf_tasks_kind_check CHECK (kind IN ('review','crawl','build','operate'));`,
 ];
 
 let pool: Pool | undefined;
@@ -345,13 +347,20 @@ export async function createTask(input: {
       if (active.rowCount) throw new AdminHttpError(409, "本站已有建站任务，请查看任务中心");
     }
     if (kind !== "build" || input.needsQuota) requireQuota(await readUsage(client, tenant));
-    const crawl = kind === "crawl";
-    const stage = crawl ? "开始抓取" : kind === "build" ? "等待建站" : "等待复核";
+    const inline = kind === "crawl" || kind === "operate";
+    const stage =
+      kind === "crawl"
+        ? "开始抓取"
+        : kind === "operate"
+          ? "开始自运营周期"
+          : kind === "build"
+            ? "等待建站"
+            : "等待复核";
     const result = await client.query<TaskRow>(
       `INSERT INTO sf_tasks(id,tenant,kind,request_hash,state,stage,actor,attempts,revision,run,events,build)
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12) RETURNING *`,
-      [run?.id ?? input.id ?? randomUUID(), tenant, kind, hash, crawl ? "running" : "queued", stage, actor,
-        crawl ? 1 : 0, revision, run ?? null, JSON.stringify([event(actor, stage)]), input.build ?? null],
+      [run?.id ?? input.id ?? randomUUID(), tenant, kind, hash, inline ? "running" : "queued", stage, actor,
+        inline ? 1 : 0, revision, run ?? null, JSON.stringify([event(actor, stage)]), input.build ?? null],
     );
     return task(result.rows[0]);
   });
@@ -439,6 +448,7 @@ export async function cancelTask(tenant: string, id: string, actor: string): Pro
     const current = await findTask(client, tenant, id, true);
     if (!current) throw new AdminHttpError(404, "未找到任务");
     if (current.kind === "crawl") throw new AdminHttpError(409, "不能取消同步抓取任务");
+    if (current.kind === "operate") throw new AdminHttpError(409, "不能取消正在执行的自运营周期任务");
     if (current.state === "cancelled") return current;
     if (current.state !== "queued" && current.state !== "running" && current.state !== "paused") {
       throw new AdminHttpError(409, "已结束的任务无法取消");
@@ -447,7 +457,7 @@ export async function cancelTask(tenant: string, id: string, actor: string): Pro
   });
 }
 
-/** 恢复缺少心跳的运行。同步抓取没有可重放的请求体，不自动重发。 */
+/** 恢复缺少心跳的运行。同步抓取与站点自运营没有可重放的队列请求体，不自动重发。 */
 export async function pendingTasks(): Promise<TaskItem[]> {
   return withStore(async (client) => {
     const expired = await client.query<TaskRow>(
@@ -457,13 +467,24 @@ export async function pendingTasks(): Promise<TaskItem[]> {
     );
     for (const row of expired.rows) {
       const current = task(row);
-      const retry = current.kind !== "crawl" && current.attempts - (current.build?.pauses ?? 0) < MAX_ATTEMPTS;
-      const stage = retry ? "执行超时，重新排队" : current.kind === "crawl" ? "抓取超时" : "执行超时，已达到最大尝试次数";
+      const retry =
+        current.kind !== "crawl" &&
+        current.kind !== "operate" &&
+        current.attempts - (current.build?.pauses ?? 0) < MAX_ATTEMPTS;
+      const stage = retry
+        ? "执行超时，重新排队"
+        : current.kind === "crawl"
+          ? "抓取超时"
+          : current.kind === "operate"
+            ? "自运营超时"
+            : "执行超时，已达到最大尝试次数";
       await transition(client, current, {
         state: retry ? "queued" : "failed", stage, error: retry ? undefined : stage,
       }, "system");
     }
-    const queued = await client.query<TaskRow>("SELECT * FROM sf_tasks WHERE state='queued' ORDER BY created_at");
+    const queued = await client.query<TaskRow>(
+      "SELECT * FROM sf_tasks WHERE state='queued' AND kind IN ('review','build') ORDER BY created_at",
+    );
     return queued.rows.map(task);
   });
 }
@@ -473,7 +494,11 @@ export async function claimTask(tenant: string, id: string): Promise<TaskItem | 
   return withStore(async (client) => {
     const current = await findTask(client, tenant, id, true);
     if (current?.state !== "queued" || current.attempts - (current.build?.pauses ?? 0) >= MAX_ATTEMPTS) return null;
-    return transition(client, current, { state: "running", stage: `开始第 ${current.attempts + 1} 次${current.build ? "建站" : "复核"}` });
+    const stage =
+      current.kind === "operate"
+        ? "执行自运营周期"
+        : `开始第 ${current.attempts + 1} 次${current.build ? "建站" : "复核"}`;
+    return transition(client, current, { state: "running", stage });
   });
 }
 
@@ -492,8 +517,14 @@ export async function updateTask(
     }
     const current = await findTask(client, tenant, id, true);
     if (current?.state !== "running" || current.attempts !== attempt) return false;
-    if (patch.state === "queued" && (current.kind === "crawl" || attempt - (current.build?.pauses ?? 0) >= MAX_ATTEMPTS)) {
-      const stage = current.kind !== "crawl" ? "已达到最大尝试次数" : "同步抓取失败";
+    const inline = current.kind === "crawl" || current.kind === "operate";
+    if (patch.state === "queued" && (inline || attempt - (current.build?.pauses ?? 0) >= MAX_ATTEMPTS)) {
+      const stage =
+        current.kind === "crawl"
+          ? "同步抓取失败"
+          : current.kind === "operate"
+            ? "自运营失败"
+            : "已达到最大尝试次数";
       await transition(client, current, { ...patch, state: "failed", stage, error: patch.error || stage });
     } else {
       await transition(client, current, patch);

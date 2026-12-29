@@ -388,6 +388,7 @@ export default async function TenantStorefrontPage({
         }
         pageType={page.pageType}
         mediaFrame={theme.dataAttributes["data-media-frame"]}
+        motionProfile={site.designTokens.motionProfile}
       />
     </StorefrontShell>
   );

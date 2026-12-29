@@ -963,7 +963,7 @@ export function EnterpriseProfileView({
             size="small"
             title={
               <Space size={8} wrap>
-                <CloudUploadOutlined style={{ color: "#4f46e5" }} />
+                <CloudUploadOutlined style={{ color: "#2563eb" }} />
                 <span>线上发布与独立部署包</span>
                 {hasLiveSite ? (
                   <Tag icon={<CheckCircleOutlined />} color="success">
@@ -1625,9 +1625,9 @@ export function EnterpriseProfileView({
                     size="small"
                     style={{
                       borderColor:
-                        rollbackTargetId === release.id ? "#4f46e5" : "#e2e8f0",
+                        rollbackTargetId === release.id ? "#2563eb" : "#e2e8f0",
                       background:
-                        rollbackTargetId === release.id ? "#eef2ff" : "#ffffff",
+                        rollbackTargetId === release.id ? "#eff6ff" : "#ffffff",
                       cursor: "pointer",
                     }}
                     onClick={() => setRollbackTargetId(release.id)}

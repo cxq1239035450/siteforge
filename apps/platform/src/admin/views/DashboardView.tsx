@@ -24,6 +24,7 @@ import {
 import type { TableProps } from "antd";
 import {
   ArrowRightOutlined,
+  AuditOutlined,
   BgColorsOutlined,
   ExclamationCircleOutlined,
   FileSearchOutlined,
@@ -222,6 +223,15 @@ export function DashboardView({
         (a, b) =>
           (b.pending_faq_drafts_count ?? 0) - (a.pending_faq_drafts_count ?? 0)
       );
+    const sitesWithPendingOpsProposals = isAdmin
+      ? sites
+          .filter((s) => (s.pending_ops_proposals_count ?? 0) > 0)
+          .sort(
+            (a, b) =>
+              (b.pending_ops_proposals_count ?? 0) -
+              (a.pending_ops_proposals_count ?? 0)
+          )
+      : [];
     const sitesWithCandidates = healthySites.filter((s) =>
       Boolean(s.candidate_id || s.forge_candidate)
     );
@@ -242,6 +252,13 @@ export function DashboardView({
       summary?.pending_faq_drafts_total ??
       summary?.pending_faq_drafts ??
       sites.reduce((sum, s) => sum + (s.pending_faq_drafts_count ?? 0), 0);
+    const pendingOpsProposalsTotal = isAdmin
+      ? (summary?.pending_ops_proposals_total ??
+          sites.reduce(
+            (sum, s) => sum + (s.pending_ops_proposals_count ?? 0),
+            0
+          ))
+      : 0;
     const unpublishedCandidatesTotal =
       summary?.unpublished_candidates_total ?? sitesWithCandidates.length;
     const publishedArticlesTotal =
@@ -259,6 +276,9 @@ export function DashboardView({
     const topInquirySite = sitesWithNewInquiries[0] ?? sites[0];
     const topSeoFixSite = sitesWithSeoFixable[0] ?? lowestGeoSite ?? sites[0];
     const topFaqSite = sitesWithPendingFaq[0] ?? sites[0];
+    const topOpsProposalSite = isAdmin
+      ? (sitesWithPendingOpsProposals[0] ?? sites[0])
+      : undefined;
     const topCandidateSite = sitesWithCandidates[0] ?? sites[0];
     const topArticleSite = sitesWithArticles[0] ?? sites[0];
 
@@ -323,6 +343,25 @@ export function DashboardView({
         actionLabel: "去发布",
         emptyFoot: "全部版本已同步",
       },
+      ...(isAdmin
+        ? [
+            {
+              key: "pending-ops-proposals",
+              label: "待审运营提案",
+              count: pendingOpsProposalsTotal,
+              unit: "条",
+              tone: "indigo" as const,
+              isPendingAction: true,
+              targetTab: "maintenance",
+              targetSubTab: "self-operate",
+              targetSite: topOpsProposalSite,
+              affectedSitesCount: sitesWithPendingOpsProposals.length,
+              icon: <AuditOutlined />,
+              actionLabel: "去审批",
+              emptyFoot: "暂无待审运营提案",
+            },
+          ]
+        : []),
       {
         key: "published-articles",
         label: "已发布文章",
@@ -439,11 +478,13 @@ export function DashboardView({
     return {
       todoItems,
       pillarCards,
+      sitesWithPendingOpsProposals,
       totalPending:
         newInquiriesTotal +
         seoFixableTotal +
         pendingFaqTotal +
-        unpublishedCandidatesTotal,
+        unpublishedCandidatesTotal +
+        (isAdmin ? pendingOpsProposalsTotal : 0),
       degradedSlugs,
     };
   }, [isAdmin, sites, summary]);
@@ -822,6 +863,34 @@ export function DashboardView({
                 })}
               </div>
             )}
+            {isAdmin && opsOverview.sitesWithPendingOpsProposals.length > 1 ? (
+              <div
+                style={{
+                  marginTop: 12,
+                  paddingTop: 10,
+                  borderTop: "1px dashed #e2e8f0",
+                  display: "flex",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: 8,
+                }}
+              >
+                <span className="muted-text" style={{ fontSize: 12 }}>
+                  各站待审运营提案：
+                </span>
+                {opsOverview.sitesWithPendingOpsProposals.map((item) => (
+                  <Button
+                    key={item.slug}
+                    size="small"
+                    onClick={() =>
+                      jumpToSitePillar(item.slug, "maintenance", "self-operate")
+                    }
+                  >
+                    {item.name}（{item.pending_ops_proposals_count ?? 0}）
+                  </Button>
+                ))}
+              </div>
+            ) : null}
           </Card>
 
           <section

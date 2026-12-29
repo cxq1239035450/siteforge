@@ -9,6 +9,7 @@ import {
   BlockPresentationSchema,
   ChromeOverridesSchema,
   CustomBlockPlacementSchema,
+  DensityEnum,
   DesignTokensSchema,
   FooterLayoutEnum,
   HeaderLayoutEnum,
@@ -29,11 +30,15 @@ import {
 import type {
   ArticleLayout,
   ArticleOrigin,
+  BlockColumns,
   BlockContentOverride,
   BlockLocalStyle,
+  BlockMediaRatio,
   BlockPresentation,
+  BlockTone,
   ChromeOverrides,
   CustomBlockPlacement,
+  Density,
   DesignTokens,
   EnterpriseDossier,
   MaterialsDraft,
@@ -130,10 +135,13 @@ export const TaskActionSchema = z.union([
 ]);
 export type TaskAction = z.infer<typeof TaskActionSchema>;
 export interface TaskEvent { at: string; actor: string; message: string }
+/** 任务中心任务类型枚举。 */
+export const TaskKindEnum = z.enum(["review", "crawl", "build", "operate"]);
+export type TaskKind = z.infer<typeof TaskKindEnum>;
 export interface TaskItem {
   id: string;
   tenant: string;
-  kind: "review" | "crawl" | "build";
+  kind: TaskKind;
   build?: BuildTaskInfo;
   state: "queued" | "running" | "complete" | "failed" | "cancelled" | "stale" | "paused";
   stage: string;
@@ -267,6 +275,7 @@ export interface TenantSiteItem {
   seo_blockers_count?: number;
   published_articles_count?: number;
   seo_fixable_count?: number;
+  pending_ops_proposals_count?: number;
   degraded?: boolean;
   degraded_reason?: string;
 }
@@ -457,6 +466,7 @@ export interface AdminDashboardSummary {
   seo_blockers_total?: number;
   published_articles_total?: number;
   seo_fixable_total?: number;
+  pending_ops_proposals_total?: number;
   unpublished_candidates_total?: number;
   degraded_sites?: string[];
   sites: TenantSiteItem[];
@@ -1403,7 +1413,7 @@ export const TenantPreferencesSchema = z.object({
     accentColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
     headerLayout: z.lazy(() => HeaderLayoutEnum).optional(),
     footerLayout: z.lazy(() => FooterLayoutEnum).optional(),
-    heroVariant: z.enum(["split", "centered", "banner", "editorial-fullbleed", "bento-showcase", "industrial-spec"]).optional(),
+    heroVariant: z.enum(["split", "centered", "banner", "editorial-fullbleed", "bento-showcase", "industrial-spec", "industry-pathway", "inline-rfq", "asymmetric-proof", "catalog-search", "oem-dual-track", "video-factory-tour", "tabbed-category", "lookbook-editorial", "product-demo-split", "carousel-fullbleed", "carousel-thumbs", "carousel-split-product", "carousel-tradeshow-promo", "split-video-carousel"]).optional(),
     heroCarousel: z.boolean().optional(),
     cardStyle: z.enum(["bordered", "elevated", "flat"]).optional(),
     surfaceMood: z.enum(["clean-white", "warm-editorial", "industrial-grid", "dark-tech"]).optional(),
@@ -1412,6 +1422,7 @@ export const TenantPreferencesSchema = z.object({
     buttonStyle: z.enum(["solid", "pill", "outline-mono", "underline-editorial"]).optional(),
     mediaFrame: z.enum(["edge-to-edge", "framed-border", "studio-cutout"]).optional(),
     typographyMood: z.enum(["modern-sans", "editorial-serif", "technical-mono", "geometric-bold"]).optional(),
+    motionProfile: z.enum(["none", "subtle", "editorial", "expressive"]).optional(),
     tone: z.string().max(240).optional(),
     copyDirectives: z.array(z.string().max(240)).max(20).optional(),
     iaPreferences: z.array(z.string().max(240)).max(20).optional(),
@@ -1470,6 +1481,20 @@ export const SkeletonSampleSchema = z.object({
     "editorial-fullbleed",
     "bento-showcase",
     "industrial-spec",
+    "industry-pathway",
+    "inline-rfq",
+    "asymmetric-proof",
+    "catalog-search",
+    "oem-dual-track",
+    "video-factory-tour",
+    "tabbed-category",
+    "lookbook-editorial",
+    "product-demo-split",
+    "carousel-fullbleed",
+    "carousel-thumbs",
+    "carousel-split-product",
+    "carousel-tradeshow-promo",
+    "split-video-carousel",
   ]).optional(),
   card_style: z.enum(["bordered", "elevated", "flat"]).optional(),
   nav_kinds: z.array(z.string().max(30)).max(20),
@@ -1508,7 +1533,7 @@ export type SkeletonLibraryRefreshResult = z.infer<typeof SkeletonLibraryRefresh
 export const SkeletonCandidateSchema = z.object({
   id: z.string().max(40),
   archetype: SkeletonArchetypeEnum,
-  home: z.array(z.string().max(60)).min(2).max(12),
+  home: z.array(z.string().max(60)).min(2).max(16),
   hero: z.enum([
     "split",
     "centered",
@@ -1516,6 +1541,20 @@ export const SkeletonCandidateSchema = z.object({
     "editorial-fullbleed",
     "bento-showcase",
     "industrial-spec",
+    "industry-pathway",
+    "inline-rfq",
+    "asymmetric-proof",
+    "catalog-search",
+    "oem-dual-track",
+    "video-factory-tour",
+    "tabbed-category",
+    "lookbook-editorial",
+    "product-demo-split",
+    "carousel-fullbleed",
+    "carousel-thumbs",
+    "carousel-split-product",
+    "carousel-tradeshow-promo",
+    "split-video-carousel",
   ]),
   cards: z.enum(["bordered", "elevated", "flat"]),
   fit: z.number(),
@@ -1726,6 +1765,20 @@ export const StorefrontSelectionSchema = z.object({
     "editorial-fullbleed",
     "bento-showcase",
     "industrial-spec",
+    "industry-pathway",
+    "inline-rfq",
+    "asymmetric-proof",
+    "catalog-search",
+    "oem-dual-track",
+    "video-factory-tour",
+    "tabbed-category",
+    "lookbook-editorial",
+    "product-demo-split",
+    "carousel-fullbleed",
+    "carousel-thumbs",
+    "carousel-split-product",
+    "carousel-tradeshow-promo",
+    "split-video-carousel",
   ]),
   cards: z.enum(["flat", "bordered", "elevated"]),
   detail: z.enum(["evidence", "sampling"]),
@@ -2125,6 +2178,8 @@ export const OpsScheduleSchema = z.object({
   interval_hours: z.number().int().min(1).max(720),
   maintenance: z.boolean(), live: z.boolean(), lighthouse: z.boolean(),
   field_vitals: z.boolean().default(false),
+  self_operate: z.boolean().default(false),
+  self_operate_interval_days: z.number().int().min(1).max(90).default(7),
   max_lcp_ms: z.number().int().min(500).max(30000),
   max_inp_ms: z.number().int().min(50).max(5000).default(200),
   max_cls: z.number().min(0).max(1),
@@ -2167,17 +2222,164 @@ export interface FieldVitalReading {
 export interface FieldVitalsReport {
   release: string; days: number; minimum: number; readings: FieldVitalReading[]; checked_at: string;
 }
+export interface SiteOperationsSelfOperateSummary {
+  last_cycle_at?: string;
+  pending_count: number;
+  last_error?: string;
+}
 export interface SiteOperations {
   schedule: OpsSchedule;
   live?: LiveReport;
   budget?: BudgetReport;
   field?: FieldVitalsReport;
+  self_operate?: SiteOperationsSelfOperateSummary;
   last_run?: string;
   last_errors: string[];
   configured: { live: boolean; mail: boolean; lighthouse: boolean; field: boolean; scheduler: boolean; probe: boolean; test_mail: boolean; rollback: boolean };
   outbox: { pending: number; failed: number };
   workers: number | null;
 }
+
+/** 运营提案来源：对应现有三套建议存储。 */
+export const OpsProposalSourceEnum = z.enum(["seo_fix", "article_topic", "faq_draft"]);
+export type OpsProposalSource = z.infer<typeof OpsProposalSourceEnum>;
+
+/** 风险档位：可自动执行、需管理员批准、只能人工处理。 */
+export const OpsRiskTierEnum = z.enum(["auto_safe", "needs_approval", "manual_only"]);
+export type OpsRiskTier = z.infer<typeof OpsRiskTierEnum>;
+
+/** 运营提案生命周期状态。 */
+export const OpsProposalStateEnum = z.enum(["pending", "applied", "dismissed", "expired"]);
+export type OpsProposalState = z.infer<typeof OpsProposalStateEnum>;
+
+/** 提案依据的信号类型；search 与 trend 为阶段 2、3 预留。 */
+export const OpsSignalKindEnum = z.enum(["audit", "inquiry", "crawler", "link_check", "search", "trend"]);
+export type OpsSignalKind = z.infer<typeof OpsSignalKindEnum>;
+
+/** 单条运营提案依据信号。 */
+export const OpsProposalSignalSchema = z.object({
+  kind: OpsSignalKindEnum,
+  detail: z.string().min(1).max(300),
+}).strict();
+export type OpsProposalSignal = z.infer<typeof OpsProposalSignalSchema>;
+
+/** 运营提案批准时的观测基线指标。 */
+export const OpsProposalBaselineSchema = z.object({
+  seo_score: z.number(),
+  crawler_hits_30d: z.number().int().nonnegative(),
+  inquiries_30d: z.number().int().nonnegative(),
+}).strict();
+export type OpsProposalBaseline = z.infer<typeof OpsProposalBaselineSchema>;
+
+/** 运营提案观察期复盘结论枚举。 */
+export const OpsProposalOutcomeVerdictEnum = z.enum(["improved", "flat", "regressed", "insufficient_data"]);
+export type OpsProposalOutcomeVerdict = z.infer<typeof OpsProposalOutcomeVerdictEnum>;
+
+/** 运营提案观察期结束后的复盘结论。 */
+export const OpsProposalOutcomeSchema = z.object({
+  measured_at: z.string(),
+  verdict: OpsProposalOutcomeVerdictEnum,
+  detail: z.string().max(400),
+}).strict();
+export type OpsProposalOutcome = z.infer<typeof OpsProposalOutcomeSchema>;
+
+/** 运营提案台账条目：只记录引用与运营元数据，建议内容留在原存储。 */
+export const OpsProposalSchema = z.object({
+  id: z.string().min(1).max(200),
+  source: OpsProposalSourceEnum,
+  source_id: z.string().min(1).max(160),
+  dedupe_key: z.string().min(1).max(200),
+  title: z.string().min(1).max(240),
+  summary: z.string().min(1).max(800),
+  signals: z.array(OpsProposalSignalSchema).max(8),
+  risk_tier: OpsRiskTierEnum,
+  target_route: z.string().max(240).optional(),
+  state: OpsProposalStateEnum,
+  first_seen_at: z.string().min(1),
+  last_seen_cycle: z.string().min(1),
+  decided_at: z.string().optional(),
+  decided_by: z.string().optional(),
+  dismiss_reason: z.string().max(300).optional(),
+  effective_at: z.string().optional(),
+  baseline: OpsProposalBaselineSchema.optional(),
+  observe_days: z.number().int().min(7).max(90).default(28),
+  outcome: OpsProposalOutcomeSchema.optional(),
+}).strict();
+export type OpsProposal = z.infer<typeof OpsProposalSchema>;
+
+/** 站点自运营状态文件（self-operate/state.json）契约。 */
+export const SelfOperateStateSchema = z.object({
+  last_cycle_at: z.string().min(1).optional(),
+  last_cycle_id: z.string().min(1).max(120).optional(),
+  last_snapshot_date: z.string().min(1).max(32).optional(),
+  last_error: z.string().max(500).optional(),
+}).strict();
+export type SelfOperateState = z.infer<typeof SelfOperateStateSchema>;
+
+/** 单次自运营周期采集到的站点信号摘要。 */
+export const SelfOperateSignalsSummarySchema = z.object({
+  seo_score: z.number().min(0).max(100).optional(),
+  zero_crawl_pages: z.number().int().nonnegative(),
+  inquiries_30d: z.number().int().nonnegative(),
+  crawler_hits_30d: z.number().int().nonnegative(),
+}).strict();
+export type SelfOperateSignalsSummary = z.infer<typeof SelfOperateSignalsSummarySchema>;
+
+/** 单次自运营周期报告（self-operate/cycles/<cycle_id>.json）契约。 */
+export const SelfOperateCycleReportSchema = z.object({
+  cycle_id: z.string().min(1).max(120),
+  started_at: z.string().min(1),
+  finished_at: z.string().min(1),
+  actor: z.string().min(1).max(120),
+  signals_summary: SelfOperateSignalsSummarySchema,
+  added: z.number().int().nonnegative(),
+  continued: z.number().int().nonnegative(),
+  expired: z.number().int().nonnegative(),
+  total_pending: z.number().int().nonnegative(),
+  model_calls: z.number().int().nonnegative(),
+  quota_exhausted: z.boolean().optional(),
+  errors: z.array(z.string().max(500)).max(50),
+}).strict();
+export type SelfOperateCycleReport = z.infer<typeof SelfOperateCycleReportSchema>;
+
+/** 自运营管理接口可执行动作契约（立即运行、批量批准与批量否决）。 */
+export const SelfOperateActionSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("run"),
+    use_model: z.boolean().optional(),
+  }).strict(),
+  z.object({
+    action: z.literal("approve"),
+    ids: z.array(z.string().min(1).max(200)).min(1).max(100),
+  }).strict(),
+  z.object({
+    action: z.literal("dismiss"),
+    ids: z.array(z.string().min(1).max(200)).min(1).max(100),
+    reason: z.string().trim().max(300).optional(),
+  }).strict(),
+]);
+export type SelfOperateAction = z.infer<typeof SelfOperateActionSchema>;
+
+/** 运营提案按状态汇总的计数契约。 */
+export const OpsProposalCountsSchema = z.object({
+  pending: z.number().int().nonnegative(),
+  applied: z.number().int().nonnegative(),
+  dismissed: z.number().int().nonnegative(),
+  expired: z.number().int().nonnegative(),
+}).strict();
+export type OpsProposalCounts = z.infer<typeof OpsProposalCountsSchema>;
+
+/** 站点自运营工作台接口响应契约。 */
+export const SelfOperateWorkspaceSchema = z.object({
+  slug: z.string().min(1).max(120),
+  enabled: z.boolean(),
+  interval_days: z.number().int().min(1).max(90),
+  state: SelfOperateStateSchema,
+  proposals: z.array(OpsProposalSchema),
+  latest_cycle: SelfOperateCycleReportSchema.optional(),
+  counts: OpsProposalCountsSchema,
+}).strict();
+export type SelfOperateWorkspace = z.infer<typeof SelfOperateWorkspaceSchema>;
 
 /** 站点对话优化与选区局部改版请求契约（兼容旧 target_block_id，推荐传入结构化 target）。 */
 export const SiteOptimizeRequestSchema = z.object({
@@ -2545,17 +2747,19 @@ export interface DesignStudioBlockSubitem {
   cta_href?: string;
 }
 
-/** 可视化设计台单区块大纲项（支持递归槽位层级与内部子单元）。 */
+/** 可视化设计台单区块大纲项（支持递归槽位层级、留白密度与内部子单元）。 */
 export interface DesignStudioBlockItem {
   block_id: string;
   canonical_key?: string;
   block_type: string;
   heading: string;
   presentation: BlockPresentation;
+  density?: Density;
   local_style?: BlockLocalStyle;
   hidden: boolean;
   locked: boolean;
   allowed_variants: string[];
+  custom_block_id?: string;
   parent_block_id?: string;
   slot_name?: string;
   depth?: number;
@@ -2580,15 +2784,96 @@ export interface DesignStudioContrastReport {
   warnings: string[];
 }
 
-/** 设计台区块库可添加项描述：仅开放当前站点有真实资料支撑的区块与受控布局容器。 */
+/** 模块积木库中文展示分类枚举（对齐可视化模块拼接工坊分组）。 */
+export const ModularBlockCategoryEnum = z.enum([
+  "首屏与引导",
+  "信任与背书",
+  "产品与转化",
+  "内容与 GEO",
+  "布局容器",
+]);
+export type ModularBlockCategory = z.infer<typeof ModularBlockCategoryEnum>;
+
+/** 兼容旧版逻辑分类与新版模块拼接中文分类的联合类型。 */
+export type DesignStudioLibraryCategory =
+  | ModularBlockCategory
+  | "layout"
+  | "content"
+  | "conversion";
+
+/** 区块积木库微型线框缩略图标识枚举（与前端 BlockWireframeThumb 严格对齐）。 */
+export const ModularBlockWireframeKindEnum = z.enum([
+  "hero-split",
+  "brand-logos",
+  "feature-highlights",
+  "category-matrix",
+  "product-grid",
+  "spec-table",
+  "comparison-matrix",
+  "factory-proof",
+  "process-timeline",
+  "case-studies",
+  "resource-downloads",
+  "testimonials",
+  "media-story",
+  "split-layout",
+  "bento-grid",
+  "topic-index",
+  "article-list",
+  "faq-accordion",
+  "rfq-form",
+]);
+export type ModularBlockWireframeKind = z.infer<typeof ModularBlockWireframeKindEnum>;
+
+/** 区块积木库支持的版式变体选项（id 与 @siteforge/blocks 的 BLOCK_VARIANT_CATALOG 严格对齐）。 */
+export interface DesignStudioBlockVariantOption {
+  id: string;
+  label: string;
+}
+
+/** 区块积木库默认视觉表现参数（含版式变体、色调、密度、网格列数与图片画幅）。 */
+export interface DesignStudioLibraryDefaultPresentation {
+  variant?: string;
+  tone: BlockTone;
+  density: Density;
+  columns?: BlockColumns;
+  mediaRatio?: BlockMediaRatio;
+}
+
+/** 设计台区块库可添加项描述：仅开放当前站点有真实资料支撑的区块与受控布局容器，附完整线框与变体元数据。 */
 export interface DesignStudioLibraryBlock {
   block_type: string;
   label: string;
-  category: "layout" | "content" | "conversion";
+  category: DesignStudioLibraryCategory;
   description: string;
   available: boolean;
   reason?: string;
   default_config?: Record<string, unknown>;
+  wireframe_kind: ModularBlockWireframeKind;
+  variants: DesignStudioBlockVariantOption[];
+  default_presentation: DesignStudioLibraryDefaultPresentation;
+  required?: boolean;
+  can_insert_custom?: boolean;
+}
+
+/** AI 智能拼接预设标识枚举：高转化短节奏 / 采购参数优先 / B2B 旗舰标准。 */
+export const DesignStudioAssemblyPresetIdEnum = z.enum([
+  "high-conversion-short",
+  "spec-first",
+  "b2b-flagship",
+]);
+export type DesignStudioAssemblyPresetId = z.infer<typeof DesignStudioAssemblyPresetIdEnum>;
+
+/** AI 智能拼接预设元数据（用于设计台与新建站点向导一键套用推荐模块组合）。 */
+export interface DesignStudioAssemblyPreset {
+  id: DesignStudioAssemblyPresetId;
+  label: string;
+  description: string;
+  target_pace: string;
+  sections: string[];
+  hidden_block_types: string[];
+  block_variants: Record<string, BlockPresentation>;
+  design_tokens_patch: Partial<Pick<DesignTokens, "heroVariant" | "density" | "sectionRhythm">>;
 }
 
 /** 设计台单槽位派生图片变体元数据。 */
@@ -2682,6 +2967,8 @@ export interface DesignStudioState {
   hidden_blocks: string[];
   custom_blocks: CustomBlockPlacement[];
   available_library_blocks: DesignStudioLibraryBlock[];
+  library_blocks?: DesignStudioLibraryBlock[];
+  assembly_presets?: DesignStudioAssemblyPreset[];
   page_layouts: Array<{ pageType: PageType; sections: string[] }>;
   pages: DesignStudioPageSummary[];
   block_variant_catalog: Record<string, string[]>;
@@ -2693,6 +2980,103 @@ export interface DesignStudioState {
   locked_slots?: string[];
 }
 
+/** 单模块受控展示文案覆写（仅写入 design.json，严禁修改 dossier.json 核验事实）。 */
+export const ModularBlockCopyOverrideSchema = z
+  .object({
+    eyebrow: z.lazy(() => LocalizedDisplayCopySchema).optional(),
+    badge: z.lazy(() => LocalizedDisplayCopySchema).optional(),
+    headline: z.lazy(() => LocalizedDisplayCopySchema).optional(),
+    subheadline: z.lazy(() => LocalizedDisplayCopySchema).optional(),
+    primaryCtaLabel: z.lazy(() => LocalizedDisplayCopySchema).optional(),
+    primaryCtaHref: z.lazy(() => SafeInternalHrefSchema).optional(),
+    secondaryCtaLabel: z.lazy(() => LocalizedDisplayCopySchema).optional(),
+    secondaryCtaHref: z.lazy(() => SafeInternalHrefSchema).optional(),
+  })
+  .strict();
+export type ModularBlockCopyOverride = z.infer<typeof ModularBlockCopyOverrideSchema>;
+
+/** 模块拼接工坊结构化原子操作联合契约（插入、拖拽重排、复制、显隐、删除、样式与文案微调）。 */
+export const DesignStudioModularOperationSchema = z
+  .discriminatedUnion("op", [
+    z
+      .object({
+        op: z.literal("insert"),
+        page_type: z.lazy(() => PageTypeEnum).default("home"),
+        block_type: z.string().trim().min(1).max(60),
+        insert_index: z.number().int().min(0).max(40).optional(),
+        insert_after: z.string().trim().min(1).max(160).optional(),
+        placement_id: z.string().regex(/^[a-z0-9-]+$/).max(80).optional(),
+        presentation: z.lazy(() => BlockPresentationSchema.strict()).optional(),
+        density: z.lazy(() => DensityEnum).optional(),
+        copy_override: ModularBlockCopyOverrideSchema.optional(),
+        slot_blocks: z.record(z.string(), z.array(z.string().min(1).max(60)).max(6)).optional(),
+        config: z.record(z.string(), z.unknown()).optional(),
+      })
+      .strict(),
+    z
+      .object({
+        op: z.literal("reorder"),
+        page_type: z.lazy(() => PageTypeEnum).default("home"),
+        ordered_block_ids: z.array(z.string().trim().min(1).max(160)).min(1).max(40).optional(),
+        from_index: z.number().int().min(0).max(40).optional(),
+        to_index: z.number().int().min(0).max(40).optional(),
+      })
+      .strict(),
+    z
+      .object({
+        op: z.literal("duplicate"),
+        page_type: z.lazy(() => PageTypeEnum).default("home"),
+        block_id: z.string().trim().min(1).max(160),
+        insert_index: z.number().int().min(0).max(40).optional(),
+      })
+      .strict(),
+    z
+      .object({
+        op: z.literal("toggle-visibility"),
+        page_type: z.lazy(() => PageTypeEnum).default("home"),
+        block_id: z.string().trim().min(1).max(160),
+        hidden: z.boolean().optional(),
+      })
+      .strict(),
+    z
+      .object({
+        op: z.literal("delete"),
+        page_type: z.lazy(() => PageTypeEnum).default("home"),
+        block_id: z.string().trim().min(1).max(160),
+      })
+      .strict(),
+    z
+      .object({
+        op: z.literal("update-style"),
+        page_type: z.lazy(() => PageTypeEnum).optional(),
+        block_id: z.string().trim().min(1).max(160),
+        presentation: z.lazy(() => BlockPresentationSchema.strict()).optional(),
+        density: z.lazy(() => DensityEnum).optional(),
+        copy_override: ModularBlockCopyOverrideSchema.optional(),
+      })
+      .strict(),
+  ])
+  .refine(
+    (v) =>
+      v.op !== "reorder" ||
+      (v.ordered_block_ids !== undefined && v.ordered_block_ids.length > 0) ||
+      (v.from_index !== undefined && v.to_index !== undefined),
+    "重排操作需提供 ordered_block_ids 或成对的 from_index / to_index"
+  );
+export type DesignStudioModularOperation = z.infer<typeof DesignStudioModularOperationSchema>;
+
+/** 管理员删除设计台非必选模块的请求契约（支持 DELETE JSON 体或查询参数）。 */
+export const DesignStudioDeleteBlockRequestSchema = z
+  .object({
+    page_type: z.lazy(() => PageTypeEnum).default("home"),
+    block_id: z.string().trim().min(1, "缺少待删除模块标识").max(160),
+    base_revision: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  })
+  .strict();
+export type DesignStudioDeleteBlockRequest = z.infer<
+  typeof DesignStudioDeleteBlockRequestSchema
+>;
+
 /** 可视化设计台保存草稿时的全局令牌补丁：允许部分可选令牌传 null 以恢复自动/默认策略。 */
 export const DesignStudioTokensPatchSchema = z.lazy(() =>
   DesignTokensSchema.partial()
@@ -2702,6 +3086,7 @@ export const DesignStudioTokensPatchSchema = z.lazy(() =>
       footerLayout: FooterLayoutEnum.nullable().optional(),
       storefrontSkeleton: StorefrontSkeletonEnum.nullable().optional(),
       surfaceMood: SurfaceMoodEnum.nullable().optional(),
+      motionProfile: z.enum(["none", "subtle", "editorial", "expressive"]).nullable().optional(),
     })
     .strict()
 );
@@ -2713,6 +3098,7 @@ export const DesignStudioSaveRequestSchema = z.object({
   design_tokens: DesignStudioTokensPatchSchema.optional(),
   theme_overrides: z.lazy(() => ThemeOverridesSchema).optional(),
   block_variants: z.record(z.string().min(1).max(160), z.lazy(() => BlockPresentationSchema.strict())).optional(),
+  block_densities: z.record(z.string().min(1).max(160), z.lazy(() => DensityEnum)).optional(),
   block_overrides: z.record(z.string().min(1).max(160), z.lazy(() => BlockContentOverrideSchema)).optional(),
   chrome_overrides: z.lazy(() => ChromeOverridesSchema).optional(),
   locale_scope: LocaleEditScopeEnum.optional(),
@@ -2727,6 +3113,8 @@ export const DesignStudioSaveRequestSchema = z.object({
     )
     .max(12)
     .optional(),
+  assembly_preset: DesignStudioAssemblyPresetIdEnum.optional(),
+  modular_operations: z.array(DesignStudioModularOperationSchema).max(20).optional(),
 }).strict();
 export type DesignStudioSaveRequest = z.infer<typeof DesignStudioSaveRequestSchema>;
 
@@ -2734,10 +3122,18 @@ export type DesignStudioSaveRequest = z.infer<typeof DesignStudioSaveRequestSche
 export const StudioPreviewRunIdSchema = z.union([z.literal("live"), z.string().uuid()]);
 export type StudioPreviewRunId = z.infer<typeof StudioPreviewRunIdSchema>;
 
-/** 可视化设计台控制动作：撤销上一次设计台修改、刷新预览授权 Cookie 或执行单槽位素材控制。 */
+/** 可视化设计台控制动作：撤销上一次设计台修改、套用 AI 智能拼接预设、刷新预览授权 Cookie 或执行单槽位素材控制。 */
 export const DesignStudioActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("undo") }).strict(),
   z.object({ action: z.literal("issue-preview"), run_id: StudioPreviewRunIdSchema.optional() }).strict(),
+  z
+    .object({
+      action: z.literal("apply-assembly-preset"),
+      preset_id: DesignStudioAssemblyPresetIdEnum,
+      page_type: z.lazy(() => PageTypeEnum).default("home"),
+      base_revision: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+    })
+    .strict(),
 ]);
 export type DesignStudioAction = z.infer<typeof DesignStudioActionSchema>;
 
@@ -3406,6 +3802,159 @@ export const CrawlerEventRecordSchema = z.object({
 });
 export type CrawlerEventRecord = z.infer<typeof CrawlerEventRecordSchema>;
 
+/** 站点数据看板各数据源的接入与采集状态，用于区分「未接入 / 未采集」与真实的 0。 */
+export interface SiteAnalyticsDataSources {
+  timezone: "UTC";
+  telemetry: {
+    collected: boolean;
+    firstDate?: string;
+    lastRecordedAt?: string;
+    probeEventsLast48h: number;
+  };
+  searchConsole: {
+    connected: boolean;
+  };
+  inquiries: {
+    storeExists: boolean;
+    lastReceivedAt?: string;
+  };
+  liveCheck: {
+    configured: boolean;
+    scheduled: boolean;
+    intervalHours?: number;
+    windowTotal: number;
+    windowPassed: number;
+    last?: {
+      checkedAt: string;
+      ok: boolean;
+      failures: string[];
+    };
+  };
+  fieldVitals: {
+    state: "not_configured" | "insufficient" | "ok";
+    samples: number;
+    minimum: number;
+    overBudget: VitalName[];
+  };
+}
+
+/** 按自然月聚合的站点爬虫与个人访问趋势桶。 */
+export const MonthlyCrawlerBucketSchema = z.object({
+  month: z.string(),
+  totalHits: z.number().int().nonnegative(),
+  botHits: z.number().int().nonnegative(),
+  searchCitationHits: z.number().int().nonnegative(),
+  openaiLiveAdsHits: z.number().int().nonnegative(),
+  aiTrainingHits: z.number().int().nonnegative(),
+  humanHits: z.number().int().nonnegative(),
+  avgTtfbMs: z.number().nonnegative(),
+  collectedDays: z.number().int().nonnegative(),
+});
+export type MonthlyCrawlerBucket = z.infer<typeof MonthlyCrawlerBucketSchema>;
+
+/** 站点全生命周期历史进程分类枚举。 */
+export const SiteHistoryCategoryEnum = z.enum([
+  "release",
+  "seo",
+  "content",
+  "traffic",
+  "ops",
+]);
+export type SiteHistoryCategory = z.infer<typeof SiteHistoryCategoryEnum>;
+
+/** 站点历史进程底层真实数据来源枚举。 */
+export const SiteHistorySourceEnum = z.enum([
+  "deployment",
+  "build",
+  "seo",
+  "article",
+  "faq",
+  "crawler",
+  "live_check",
+  "policy",
+  "maintenance",
+  "inquiry",
+]);
+export type SiteHistorySource = z.infer<typeof SiteHistorySourceEnum>;
+
+/** 历史进程节点附带的前后量化对比胶囊。 */
+export interface SiteHistoryDiffItem {
+  label: string;
+  tone: "good" | "warn" | "neutral";
+}
+
+/** 站点从首次发布至今的单条真实历史进程记录。 */
+export interface SiteHistoryEvent {
+  id: string;
+  at: string;
+  date: string;
+  category: SiteHistoryCategory;
+  source: SiteHistorySource;
+  version?: string;
+  title: string;
+  summary: string;
+  actor: string;
+  diffs: SiteHistoryDiffItem[];
+  routes?: string[];
+  evidence?: string;
+  releaseId?: string;
+  isCurrentRelease?: boolean;
+}
+
+/** 站点从发布到现在的全生命周期历史汇总。 */
+export interface SiteHistorySummary {
+  publishedAt: string | null;
+  firstEventAt: string | null;
+  runningDays: number;
+  currentReleaseId?: string;
+  currentVersionLabel?: string;
+  releasesCount: number;
+  rollbacksCount: number;
+  scoreFrom?: number;
+  scoreNow: number;
+  pagesFrom?: number;
+  pagesNow: number;
+  totalEvents: number;
+  events: SiteHistoryEvent[];
+}
+
+/** 站点全生命周期单自然日综合指标点（融合爬虫、服务运行与当日事件索引）。 */
+export const SiteLifecycleDayPointSchema = z.object({
+  date: z.string(),
+  trafficCollected: z.boolean(),
+  totalHits: z.number().int().nonnegative(),
+  botHits: z.number().int().nonnegative(),
+  searchCitationHits: z.number().int().nonnegative(),
+  openaiLiveAdsHits: z.number().int().nonnegative(),
+  aiTrainingHits: z.number().int().nonnegative(),
+  humanHits: z.number().int().nonnegative(),
+  avgTtfbMs: z.number().nonnegative().nullable(),
+  status2xx: z.number().int().nonnegative(),
+  status3xx: z.number().int().nonnegative(),
+  status4xx: z.number().int().nonnegative(),
+  status5xx: z.number().int().nonnegative(),
+  httpSuccessRate: z.number().min(0).max(100).nullable(),
+  liveCheckTotal: z.number().int().nonnegative(),
+  liveCheckPassed: z.number().int().nonnegative(),
+  liveCheckFailed: z.number().int().nonnegative(),
+  seoScore: z.number().min(0).max(100).nullable(),
+  seoBlockers: z.number().int().nonnegative().nullable(),
+  pagesCount: z.number().int().nonnegative().nullable(),
+  inquiriesCount: z.number().int().nonnegative(),
+  aiInquiriesCount: z.number().int().nonnegative(),
+  eventIds: z.array(z.string()),
+});
+export type SiteLifecycleDayPoint = z.infer<typeof SiteLifecycleDayPointSchema>;
+
+/** 站点从发布/建站起点至今的全生命周期综合折线载荷。 */
+export interface SiteLifecycleTimeline {
+  originDate: string;
+  endDate: string;
+  totalDays: number;
+  defaultGranularity: "day" | "week" | "month";
+  daily: SiteLifecycleDayPoint[];
+}
+
 /** 站点维护中心「站点数据看板」统一响应载荷。 */
 export interface SiteAnalyticsDashboardResponse {
   slug: string;
@@ -3416,6 +3965,7 @@ export interface SiteAnalyticsDashboardResponse {
   eightLayer: SeoEightLayerReport;
   structure: SiteStructureReport;
   dailyCrawlers: DailyCrawlerBucket[];
+  monthlyCrawlers: MonthlyCrawlerBucket[];
   dailySeo: DailySeoSnapshot[];
   topCrawledPaths: Array<{
     path: string;
@@ -3424,6 +3974,7 @@ export interface SiteAnalyticsDashboardResponse {
     bots: string[];
   }>;
   zeroCrawlPages: string[];
+  zeroCrawlPageTotal: number;
   recentBotEvents: CrawlerEventRecord[];
   inquiryAttribution: {
     total: number;
@@ -3441,6 +3992,177 @@ export interface SiteAnalyticsDashboardResponse {
     clsP75?: number;
     sampleCount: number;
   };
+  history: SiteHistorySummary;
+  lifecycleTimeline: SiteLifecycleTimeline;
+  dataSources: SiteAnalyticsDataSources;
+}
+
+/**
+ * AI 站点运营指挥塔（Mission Control）共享契约：5 专家多 Agent 协同、自主度模式、证据优先 HITL 拍板与对话派单
+ */
+
+/** 站点 AI 运营自主度模式：仅提议、半托管（人工拍板）与全自动。 */
+export const MaintenanceAutonomyModeEnum = z.enum([
+  "suggest",
+  "copilot",
+  "autopilot",
+]);
+export type MaintenanceAutonomyMode = z.infer<
+  typeof MaintenanceAutonomyModeEnum
+>;
+
+/** 站点运营指挥塔 5 位 AI 专员标识枚举。 */
+export const MaintenanceSpecialistIdEnum = z.enum([
+  "seo",
+  "design",
+  "struct",
+  "writer",
+  "bot",
+]);
+export type MaintenanceSpecialistId = z.infer<
+  typeof MaintenanceSpecialistIdEnum
+>;
+
+/** 指挥塔内可一键展开的 7 大专项工作区模块枚举。 */
+export const MaintenanceDrawerModuleEnum = z.enum([
+  "analytics",
+  "studio",
+  "seo-geo",
+  "structure",
+  "articles",
+  "flywheel",
+  "self-operate",
+]);
+export type MaintenanceDrawerModule = z.infer<
+  typeof MaintenanceDrawerModuleEnum
+>;
+
+/** 指挥塔拍板台与派单可执行动作类型枚举。 */
+export const CopilotActionKindEnum = z.enum([
+  "run_probe",
+  "apply_seo_fix",
+  "approve_proposal",
+  "dismiss_proposal",
+  "toggle_bot_policy",
+  "run_self_operate",
+  "open_module",
+  "undo_last",
+]);
+export type CopilotActionKind = z.infer<typeof CopilotActionKindEnum>;
+
+/** 单个 AI 运维专员的实时工作状态、指标摘要与证据清单。 */
+export const SpecialistAgentStateSchema = z.object({
+  id: MaintenanceSpecialistIdEnum,
+  name: z.string(),
+  roleTitle: z.string(),
+  status: z.enum(["active", "working", "attention", "idle"]),
+  statusLabel: z.string(),
+  headline: z.string(),
+  metricText: z.string(),
+  pendingCount: z.number().int().nonnegative(),
+  targetModule: MaintenanceDrawerModuleEnum,
+  evidence: z.array(z.string()),
+  recommendedActionLabel: z.string().optional(),
+});
+export type SpecialistAgentState = z.infer<typeof SpecialistAgentStateSchema>;
+
+/** 人工拍板台改动对比预览的单行差异项。 */
+export const CopilotDiffLineSchema = z.object({
+  kind: z.enum(["remove", "add", "context"]),
+  text: z.string(),
+});
+export type CopilotDiffLine = z.infer<typeof CopilotDiffLineSchema>;
+
+/** 证据优先的人工拍板（HITL）异常与建议卡片。 */
+export const CopilotExceptionCardSchema = z.object({
+  id: z.string(),
+  specialistId: MaintenanceSpecialistIdEnum,
+  severity: z.enum(["critical", "warning", "info"]),
+  badge: z.string(),
+  title: z.string(),
+  evidenceSummary: z.string(),
+  proposedSummary: z.string(),
+  diffLines: z.array(CopilotDiffLineSchema),
+  riskTier: z.enum(["L0", "L1", "L2"]),
+  canUndo: z.boolean(),
+  actionKind: CopilotActionKindEnum,
+  actionLabel: z.string(),
+  proposalId: z.string().optional(),
+  targetModule: MaintenanceDrawerModuleEnum.optional(),
+  botPolicyPatch: UpdateBotPolicyRequestSchema.optional(),
+});
+export type CopilotExceptionCard = z.infer<typeof CopilotExceptionCardSchema>;
+
+/** 指挥塔实时运行脉搏中的单条事件日志。 */
+export const CopilotActivityItemSchema = z.object({
+  id: z.string(),
+  at: z.string(),
+  specialistId: MaintenanceSpecialistIdEnum,
+  specialistName: z.string(),
+  tone: z.enum(["ok", "info", "warn", "error"]),
+  text: z.string(),
+});
+export type CopilotActivityItem = z.infer<typeof CopilotActivityItemSchema>;
+
+/** 多 Agent 对话派单时的分步推理与协同状态条目。 */
+export const CopilotReasoningStepSchema = z.object({
+  step: z.string(),
+  specialistId: MaintenanceSpecialistIdEnum,
+  status: z.enum(["done", "pending_approval", "ready"]),
+});
+export type CopilotReasoningStep = z.infer<typeof CopilotReasoningStepSchema>;
+
+/** AI 站点运营指挥塔全量聚合状态响应载荷（uptimeRatio 为 0–1 比例值）。 */
+export interface MaintenanceCopilotStateResponse {
+  slug: string;
+  siteName: string;
+  generatedAt: string;
+  autonomyMode: MaintenanceAutonomyMode;
+  overallScore: number;
+  grade: "S" | "A" | "B" | "C" | "D";
+  totalPages: number;
+  activeAgentsCount: number;
+  uptimeRatio: number;
+  avgTtfbMs: number;
+  specialists: SpecialistAgentState[];
+  exceptions: CopilotExceptionCard[];
+  activities: CopilotActivityItem[];
+  analytics: SiteAnalyticsDashboardResponse;
+  canExecuteAdminActions: boolean;
+  hasUndoSnapshot: boolean;
+}
+
+/** AI 站点运营指挥塔指令派发、动作执行、自主度切换与一键撤销请求契约。 */
+export const MaintenanceCopilotCommandRequestSchema = z
+  .object({
+    action: z.enum(["dispatch", "execute", "set_autonomy", "undo"]),
+    prompt: z.string().trim().max(1000, "指令内容不超过 1000 字").optional(),
+    specialistId: MaintenanceSpecialistIdEnum.optional(),
+    autonomyMode: MaintenanceAutonomyModeEnum.optional(),
+    exceptionId: z.string().trim().max(200).optional(),
+    actionKind: CopilotActionKindEnum.optional(),
+    proposalId: z.string().trim().max(200).optional(),
+    targetModule: MaintenanceDrawerModuleEnum.optional(),
+    botPolicyPatch: UpdateBotPolicyRequestSchema.optional(),
+    confirm: z.boolean().optional(),
+    days: z.number().int().min(1).max(90).optional(),
+  })
+  .strict();
+export type MaintenanceCopilotCommandRequest = z.infer<
+  typeof MaintenanceCopilotCommandRequestSchema
+>;
+
+/** AI 站点运营指挥塔指令执行与对话派单统一响应载荷。 */
+export interface MaintenanceCopilotCommandResponse {
+  ok: true;
+  reply: string;
+  dispatchedSpecialists: MaintenanceSpecialistId[];
+  reasoningSteps: CopilotReasoningStep[];
+  executed: boolean;
+  needsApproval: boolean;
+  pendingAction?: CopilotExceptionCard;
+  openDrawerModule?: MaintenanceDrawerModule;
+  state: MaintenanceCopilotStateResponse;
 }
 
 export * from "./intake";

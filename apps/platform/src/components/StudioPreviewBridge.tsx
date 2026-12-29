@@ -11,6 +11,7 @@ import type {
 } from "@siteforge/contracts";
 
 type StudioPreviewMode = "inspect" | "interact";
+type ModularBridgeAction = "insert-after" | "cycle-variant";
 
 const BRIDGE_CHANNEL: StudioBridgeMessage["channel"] = "sf-studio-v2";
 const OVERLAY_HOST_ATTR = "data-sf-studio-overlay-host";
@@ -102,20 +103,91 @@ const OVERLAY_STYLES = `
   align-items: center;
   gap: 5px;
   padding: 3px 8px;
-  border-radius: 4px;
-  background: rgba(15, 23, 42, 0.9);
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.92);
   color: #f8fafc;
   font-size: 11px;
   font-weight: 600;
   line-height: 1.3;
   letter-spacing: 0.01em;
   white-space: nowrap;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.28);
-  pointer-events: none;
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.3);
+  pointer-events: auto;
+  z-index: 3;
 }
 
 .sf-ov-hover-badge.is-visible {
   display: inline-flex;
+}
+
+.sf-ov-hover-btn {
+  appearance: none;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(255, 255, 255, 0.08);
+  color: #e2e8f0;
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.sf-ov-hover-btn:hover {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+
+.sf-ov-insert-bar {
+  position: fixed;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.sf-ov-insert-bar.is-visible {
+  display: flex;
+}
+
+.sf-ov-insert-bar::before {
+  content: "";
+  position: absolute;
+  inset-inline: 12px;
+  block-size: 2px;
+  background: rgba(37, 99, 235, 0.72);
+  border-radius: 999px;
+}
+
+.sf-ov-insert-pill {
+  position: relative;
+  z-index: 1;
+  appearance: none;
+  pointer-events: auto;
+  border: 1px solid #1d4ed8;
+  background: #ffffff;
+  color: #1d4ed8;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 11px;
+  border-radius: 999px;
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.18);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.sf-ov-insert-pill:hover {
+  background: #1d4ed8;
+  color: #ffffff;
+}
+
+.sf-ov-insert-pill:focus-visible,
+.sf-ov-hover-btn:focus-visible {
+  outline: 2px solid #facc15;
+  outline-offset: 2px;
 }
 
 .sf-ov-hover-kind {
@@ -579,7 +651,24 @@ export function StudioPreviewBridge({ pageRoute, locale }: StudioPreviewBridgePr
     contextMenuEl.setAttribute("role", "menu");
     contextMenuEl.setAttribute("aria-label", "祖先模块选择器");
 
-    ovRoot.append(hoverBox, hoverBadge, selectedBox, chromeBar, contextMenuEl);
+    const insertBelowBar = document.createElement("div");
+    insertBelowBar.className = "sf-ov-insert-bar";
+    const insertBelowBtn = document.createElement("button");
+    insertBelowBtn.type = "button";
+    insertBelowBtn.className = "sf-ov-insert-pill";
+    insertBelowBtn.textContent = "+ 下方插入模块";
+    insertBelowBtn.setAttribute("aria-label", "在当前模块下方插入新模块");
+    let insertAnchorDesc: StudioTargetDescriptor | null = null;
+    insertBelowBtn.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (insertAnchorDesc) {
+        postModularAction("insert-after", insertAnchorDesc);
+      }
+    });
+    insertBelowBar.appendChild(insertBelowBtn);
+
+    ovRoot.append(hoverBox, hoverBadge, selectedBox, chromeBar, insertBelowBar, contextMenuEl);
     shadow.appendChild(ovRoot);
 
     // 2) 注入动画暂停样式表（按需激活）
@@ -597,6 +686,24 @@ export function StudioPreviewBridge({ pageRoute, locale }: StudioPreviewBridgePr
     const postV2 = (payload: StudioBridgeMessage) => {
       if (window.parent && window.parent !== window) {
         window.parent.postMessage(payload, origin);
+      }
+    };
+
+    /** 向同源父窗口发送模块拼接快捷动作（下方插入模块 / 循环切换版式）。 */
+    const postModularAction = (
+      action: ModularBridgeAction,
+      target: StudioTargetDescriptor
+    ) => {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage(
+          {
+            channel: BRIDGE_CHANNEL,
+            type: "sf-studio:modular-action",
+            action,
+            target,
+          },
+          origin
+        );
       }
     };
 
@@ -753,6 +860,34 @@ export function StudioPreviewBridge({ pageRoute, locale }: StudioPreviewBridgePr
 
       addAction("ai-edit", "AI 改版", "AI 局部改版当前选区", true);
 
+      if (currentDesc.kind === "block" && !currentDesc.parent_target_id) {
+        const cycleBtn = document.createElement("button");
+        cycleBtn.type = "button";
+        cycleBtn.className = "sf-ov-act";
+        cycleBtn.textContent = "换版式";
+        cycleBtn.setAttribute("aria-label", "循环切换当前模块版式变体");
+        cycleBtn.title = "循环切换当前模块版式变体";
+        cycleBtn.addEventListener("click", (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          postModularAction("cycle-variant", currentDesc);
+        });
+        actionsEl.appendChild(cycleBtn);
+
+        const insertBtn = document.createElement("button");
+        insertBtn.type = "button";
+        insertBtn.className = "sf-ov-act";
+        insertBtn.textContent = "+ 下方插入";
+        insertBtn.setAttribute("aria-label", "在此模块下方插入新模块");
+        insertBtn.title = "在此模块下方插入新模块";
+        insertBtn.addEventListener("click", (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          postModularAction("insert-after", currentDesc);
+        });
+        actionsEl.appendChild(insertBtn);
+      }
+
       if (supportsMediaSwap(selectedEl, currentDesc)) {
         addAction("swap-media", "换图", "从已核验图库更换图片");
       }
@@ -800,12 +935,16 @@ export function StudioPreviewBridge({ pageRoute, locale }: StudioPreviewBridgePr
         hoverBadge.classList.remove("is-visible");
         selectedBox.classList.remove("is-visible");
         chromeBar.classList.remove("is-visible");
+        insertBelowBar.classList.remove("is-visible");
+        insertAnchorDesc = null;
         closeContextMenu();
         return;
       }
 
       const vw = window.innerWidth;
       const vh = window.innerHeight;
+      let bottomAnchorEl: HTMLElement | null = null;
+      let bottomAnchorDesc: StudioTargetDescriptor | null = null;
 
       // Hover Spot
       if (
@@ -838,8 +977,39 @@ export function StudioPreviewBridge({ pageRoute, locale }: StudioPreviewBridgePr
             textSpan.textContent = `· ${desc.label}`;
             hoverBadge.append(kindSpan, textSpan);
 
-            const badgeTop = rect.top < 32 ? Math.min(vh - 28, Math.max(4, rect.top + 6)) : rect.top - 26;
-            const badgeLeft = Math.max(8, Math.min(vw - 180, rect.left));
+            if (desc.kind === "block" && !desc.parent_target_id) {
+              bottomAnchorEl = hoveredEl;
+              bottomAnchorDesc = desc;
+
+              const hoverCycleBtn = document.createElement("button");
+              hoverCycleBtn.type = "button";
+              hoverCycleBtn.className = "sf-ov-hover-btn";
+              hoverCycleBtn.textContent = "换版式";
+              hoverCycleBtn.title = "一键切换版式变体";
+              hoverCycleBtn.addEventListener("click", (ev) => {
+                ev.preventDefault();
+                ev.stopPropagation();
+                if (hoveredEl) selectElement(hoveredEl, true);
+                postModularAction("cycle-variant", desc);
+              });
+
+              const hoverInsertBtn = document.createElement("button");
+              hoverInsertBtn.type = "button";
+              hoverInsertBtn.className = "sf-ov-hover-btn";
+              hoverInsertBtn.textContent = "+ 插入";
+              hoverInsertBtn.title = "在此模块下方插入新模块";
+              hoverInsertBtn.addEventListener("click", (ev) => {
+                ev.preventDefault();
+                ev.stopPropagation();
+                if (hoveredEl) selectElement(hoveredEl, true);
+                postModularAction("insert-after", desc);
+              });
+
+              hoverBadge.append(hoverCycleBtn, hoverInsertBtn);
+            }
+
+            const badgeTop = rect.top < 32 ? Math.min(vh - 28, Math.max(4, rect.top + 6)) : rect.top - 28;
+            const badgeLeft = Math.max(8, Math.min(vw - 260, rect.left));
             hoverBadge.style.top = `${badgeTop}px`;
             hoverBadge.style.left = `${badgeLeft}px`;
             hoverBadge.classList.add("is-visible");
@@ -872,6 +1042,12 @@ export function StudioPreviewBridge({ pageRoute, locale }: StudioPreviewBridgePr
           selectedBox.style.height = `${rect.height}px`;
           selectedBox.classList.add("is-visible");
 
+          const selectedDesc = extractTargetDescriptor(selectedEl, resolvedRoute, resolvedLocale);
+          if (!bottomAnchorEl && selectedDesc?.kind === "block" && !selectedDesc.parent_target_id) {
+            bottomAnchorEl = selectedEl;
+            bottomAnchorDesc = selectedDesc;
+          }
+
           chromeBar.classList.add("is-visible");
           const barRect = chromeBar.getBoundingClientRect();
           const barHeight = Math.max(30, barRect.height || 30);
@@ -896,6 +1072,25 @@ export function StudioPreviewBridge({ pageRoute, locale }: StudioPreviewBridgePr
       } else {
         selectedBox.classList.remove("is-visible");
         chromeBar.classList.remove("is-visible");
+      }
+
+      // Bottom "+ 下方插入模块" trigger bar for hovered or selected top-level block
+      if (bottomAnchorEl && bottomAnchorDesc) {
+        const anchorRect = bottomAnchorEl.getBoundingClientRect();
+        const bottomInView = anchorRect.bottom > 24 && anchorRect.bottom <= vh + 12 && anchorRect.width > 120;
+        if (bottomInView) {
+          insertAnchorDesc = bottomAnchorDesc;
+          insertBelowBar.style.left = `${Math.max(4, anchorRect.left)}px`;
+          insertBelowBar.style.width = `${Math.min(vw - 8, anchorRect.width)}px`;
+          insertBelowBar.style.top = `${Math.min(vh - 28, Math.max(8, anchorRect.bottom - 12))}px`;
+          insertBelowBar.classList.add("is-visible");
+        } else {
+          insertAnchorDesc = null;
+          insertBelowBar.classList.remove("is-visible");
+        }
+      } else {
+        insertAnchorDesc = null;
+        insertBelowBar.classList.remove("is-visible");
       }
     };
 
@@ -1005,6 +1200,36 @@ export function StudioPreviewBridge({ pageRoute, locale }: StudioPreviewBridgePr
         });
         contextMenuEl.appendChild(aiBtn);
         items.push(aiBtn);
+
+        if (hitDesc.kind === "block" && !hitDesc.parent_target_id) {
+          const cycleVariantItem = document.createElement("button");
+          cycleVariantItem.type = "button";
+          cycleVariantItem.setAttribute("role", "menuitem");
+          cycleVariantItem.className = "sf-ov-menu-item";
+          cycleVariantItem.textContent = "循环切换版式变体";
+          cycleVariantItem.addEventListener("click", (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            selectElement(hitEl, true);
+            postModularAction("cycle-variant", hitDesc);
+          });
+          contextMenuEl.appendChild(cycleVariantItem);
+          items.push(cycleVariantItem);
+
+          const insertBelowItem = document.createElement("button");
+          insertBelowItem.type = "button";
+          insertBelowItem.setAttribute("role", "menuitem");
+          insertBelowItem.className = "sf-ov-menu-item";
+          insertBelowItem.textContent = "+ 在下方插入模块";
+          insertBelowItem.addEventListener("click", (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            selectElement(hitEl, true);
+            postModularAction("insert-after", hitDesc);
+          });
+          contextMenuEl.appendChild(insertBelowItem);
+          items.push(insertBelowItem);
+        }
 
         if (selectedEl) {
           const clearBtn = document.createElement("button");
@@ -1427,6 +1652,7 @@ export function StudioPreviewBridge({ pageRoute, locale }: StudioPreviewBridgePr
         "pause-animations",
         "carousel-slide",
         "quick-actions",
+        "modular-actions",
         "context-menu",
         "capture",
       ],

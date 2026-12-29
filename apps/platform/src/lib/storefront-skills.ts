@@ -4,16 +4,95 @@ import { z } from "zod";
 
 const breadcrumbList = z.array(z.object({ item: z.string(), name: z.string(), position: z.number() }));
 
-// 固定取自项目 .agents/skills 的建站规则。外部手册中的工具调用、联网和营销流程不进入运行时。
+// 固定取自项目 .agents/skills 的建站规则（融入 B2B 外贸 60/30/10 单强调色、8pt 节律、视觉同源、WCAG 叠图蒙层与行动导向 CTA 约束）。外部手册中的工具调用、联网和营销流程不进入运行时。
 const guidance = {
-  "site-architecture": "按买家目的安排简短主导航。首页到品类再到详情，每级可回溯。有系列和款号时并列提供浏览与检索，证据不足不得猜分类。",
-  copywriting: "首屏用短标题说明品牌和品类，保留事实限定词。集团标题避免单款货号。每款用不同的选购要点，数字紧跟所属地点和统计范围。",
-  cro: "先确定买家需要查目录、看实证还是比规格。主按钮给出明确下一步，询盘保留语言、型号、规格和来源，禁止承诺价格或交期。",
-  "ai-seo": "摘要要能独立理解。将可追溯参数或细节写为采购者的具体问题和直接回答。缺证据时保留待核查，不跨款复制答案。",
-  "seo-audit": "首页解决品牌定位，系列页解释选择范围，款式页说明具体差异。检查同语言标题和摘要是否重复，保留对等译文链接。",
-  schema: "面包屑对应真实入口。产品名称、编号与问答必须跟可见事实一致。禁止代写交易、评级、合作或认证信息。",
-  "modern-web-guidance": "首屏突出主图和主动作，其他图片保留宽高与替代文字。移动端保留足够触控区、可见焦点、语义链接，实测加载与交互。",
+  "site-architecture": "按买家目的安排简短主导航与8pt间距节律。首页前3屏前置信任证据，资料支持1-2次点击获取；首页到品类再到详情可回溯，证据不足不猜分类。",
+  copywriting: "首屏7秒内说清品牌、品类与优势，严禁Learn More、Submit、Best Quality、Leading Manufacturer等空洞套话；每款给出差异化选购要点与可溯源数字。",
+  cro: "先明确买家需查目录、看实证还是比规格。主按钮用行动导向结果文案，询盘保留语言、型号、规格和来源，禁止承诺价格或交期。",
+  "ai-seo": "摘要可独立理解。将可追溯参数与认证写为采购者具体问答。缺证据时保留待核查，不跨款复制答案。",
+  "seo-audit": "首页解决品牌定位，系列页解释选择范围，款式页说明具体差异。同语言标题与摘要去重，保留对等译文链接。",
+  schema: "面包屑对应真实入口。产品名称、编号与问答必须与可见事实一致。禁止代写交易、评级、合作或认证信息。",
+  "modern-web-guidance": "严守60/30/10单强调色与视觉隐喻同源（统一底盒光影，禁混搭插画与抠图）；叠图文字加WCAG AA压暗蒙层或底卡；图片保留宽高与alt，移动主按钮>=44px。",
 };
+
+const HOLLOW_PRIMARY_CTA_EXACT_RE =
+  /^(?:learn\s+more|read\s+more|click\s+here|submit|submit\s+now|more\s+info|view\s+more|get\s+started|了解更多|查看更多|点击这里|提交|立即提交)$/i;
+const HOLLOW_CTA_CLICHE_RE =
+  /\b(?:best\s+quality|leading\s+manufacturer|top\s+quality|world[- ]class)\b|最佳品质|最佳质量|行业领先|领先制造商/i;
+
+const TRUST_EVIDENCE_BLOCK_TYPES = new Set([
+  "BrandLogoWallBlock",
+  "FactoryProofGalleryBlock",
+  "CaseStudiesBlock",
+  "TestimonialsBlock",
+  "BentoGridBlock",
+  "FeatureHighlightsBlock",
+]);
+
+/** 判断主 CTA 文案是否落入 Learn More / Submit / Best Quality 等空洞外贸套话。 */
+function isHollowPrimaryCta(label: string): boolean {
+  const trimmed = label.trim();
+  if (!trimmed) return false;
+  return HOLLOW_PRIMARY_CTA_EXACT_RE.test(trimmed) || HOLLOW_CTA_CLICHE_RE.test(trimmed);
+}
+
+/** 核查首页前 3 屏区块是否前置了档案中真实存在的信任证据（认证/指标/合作品牌/案例）。 */
+function hasTrustEvidenceInFirstThreeScreens(page: CompiledTenantSite["pages"][number]): boolean {
+  const firstThree = page.blocks
+    .slice(0, 3)
+    .flatMap((block) => [block, ...Object.values(block.slots ?? {}).flat()]);
+  for (const block of firstThree) {
+    if (TRUST_EVIDENCE_BLOCK_TYPES.has(block.blockType)) {
+      return true;
+    }
+    if (block.blockType === "HeroMetricsBlock") {
+      const badge = String(block.props.badge ?? "").trim();
+      const metrics = block.props.metrics;
+      if (badge.length > 0 || (Array.isArray(metrics) && metrics.length > 0)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/** 核查目标语种站点是否在 1–2 次点击内可达档案中的技术资料与证书下载链接。 */
+function hasReachableResourceLinks(
+  site: CompiledTenantSite,
+  locale: string,
+  resources: NonNullable<EnterpriseDossier["resources"]>
+): boolean {
+  const expectedHrefs = new Set(resources.map((r) => r.href.trim()).filter(Boolean));
+  const localePages = site.pages.filter((page) => page.locale === locale);
+  for (const page of localePages) {
+    const allBlocks = page.blocks.flatMap((b) => [b, ...Object.values(b.slots ?? {}).flat()]);
+    for (const block of allBlocks) {
+      if (block.blockType === "ResourceDownloadsBlock") {
+        const items = block.props.items;
+        if (
+          Array.isArray(items) &&
+          items.some(
+            (row) =>
+              row &&
+              typeof row === "object" &&
+              "href" in row &&
+              typeof row.href === "string" &&
+              row.href.trim().length > 0
+          )
+        ) {
+          return true;
+        }
+      }
+      if (expectedHrefs.size > 0) {
+        const serialized = JSON.stringify(block.props);
+        for (const href of expectedHrefs) {
+          if (serialized.includes(href)) return true;
+        }
+      }
+    }
+  }
+  return false;
+}
 
 /** 精修阶段只提供与建站补丁有关的简短规则，短上下文引擎同样完整接收。 */
 export function storefrontSkillGuidance(): string {
@@ -120,8 +199,14 @@ export function inspectStorefrontSkills(dossier: EnterpriseDossier, site: Compil
     }
   }
   const titles = new Set<string>();
+  const hasTrustAssets =
+    dossier.trustSignals.certifications.length > 0 ||
+    dossier.trustSignals.factoryMetrics.length > 0 ||
+    (dossier.partnerBrands?.length ?? 0) > 0 ||
+    (dossier.caseStudies?.length ?? 0) > 0;
+  const dossierResources = dossier.resources ?? [];
   /** 每项保留少量异常路由，避免大型目录撑大后台响应。 */
-  function check(skill: keyof typeof guidance, label: string, route: string, pass: boolean) {
+  function check(skill: keyof typeof guidance | "b2b-export-craft", label: string, route: string, pass: boolean) {
     let row = checks.get(skill);
     if (!row) {
       row = { skill, label, checked: 0, failed: 0, examples: [] };
@@ -147,6 +232,28 @@ export function inspectStorefrontSkills(dossier: EnterpriseDossier, site: Compil
       check("copywriting", deep ? "首页主张有实义且摘要一致" : "首页摘要对应首屏主张", route,
         Boolean(hero?.subheadline) && page.description === hero?.subheadline &&
         (!deep || Boolean(title && !models.has(title.toLowerCase()) && title !== hero?.subheadline)));
+
+      if (deep) {
+        const primaryCta = String(hero?.primaryCtaLabel ?? "").trim();
+        const rfqProps = blocks.find((b) => b.blockType === "RfqInquiryFormBlock")?.props;
+        const rfqFormLabels =
+          rfqProps?.formLabels && typeof rfqProps.formLabels === "object"
+            ? (rfqProps.formLabels as { submitLabel?: unknown })
+            : undefined;
+        const rfqSubmit = typeof rfqFormLabels?.submitLabel === "string" ? rfqFormLabels.submitLabel.trim() : "";
+        const hollowCtaDetected = isHollowPrimaryCta(primaryCta) || isHollowPrimaryCta(rfqSubmit);
+        if (hasTrustAssets || dossierResources.length > 0 || hollowCtaDetected) {
+          const trustOk = !hasTrustAssets || hasTrustEvidenceInFirstThreeScreens(page);
+          const resourcesOk =
+            dossierResources.length === 0 || hasReachableResourceLinks(site, locale, dossierResources);
+          check(
+            "b2b-export-craft",
+            "首页前3屏信任证据、1-2次点击资料与行动导向CTA",
+            route,
+            trustOk && resourcesOk && !hollowCtaDetected
+          );
+        }
+      }
     }
     if (page.pageType === "home" || page.pageType === "product-detail") {
       const contact = "/" + locale + "/contact";

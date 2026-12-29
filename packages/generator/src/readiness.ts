@@ -144,7 +144,14 @@ function resolveSupplementCategory(code: string): string {
   if (code.startsWith("photo-") || code.startsWith("media-") || code.includes("photo")) return "media";
   if (code.startsWith("spec-")) return "specs";
   if (code.startsWith("contact-")) return "contact";
-  if (code.startsWith("certifications-") || code.startsWith("factory-metrics-")) return "trust";
+  if (code === "export_resources_downloadable") return "resources";
+  if (
+    code.startsWith("certifications-") ||
+    code.startsWith("factory-metrics-") ||
+    code.startsWith("export_")
+  ) {
+    return "trust";
+  }
   if (code.startsWith("case-studies-")) return "cases";
   if (code.startsWith("catalog-review")) return "review";
   if (code === "catalog-empty" || code === "duplicate-product" || code === "unknown-category" || code === "manual-review") {
@@ -582,6 +589,49 @@ export function evaluateBuildReadiness(
       item: "未提供工厂量化实力数据（如厂房面积、年产能、产线数、检测设备）",
       why: "首屏与工厂实力区的量化数字条能快速建立制造规模信任感。",
       accepted_formats: "公司简介 PDF/PPT 中的真实数字及页码（如 厂房面积 15,000 m² · 简介.pdf#p3）",
+    });
+  }
+
+  // 3b. B2B 外贸信任弹药非阻塞检查项（仅提醒补齐，不阻断正式建站或改变阻断判定）
+  if (!dossier.resources?.length) {
+    pushGap({
+      code: "export_resources_downloadable",
+      severity: "advisory",
+      owner: "fact-dossier-agent",
+      field: "resources",
+      page: "/",
+      slot: "resource-download-center",
+      item: "缺少可 1–2 次点击直链下载的外贸技术资料（型录、规格书、CAD/BIM 或 ISO/CE 证书 PDF）",
+      why: "海外 B2B 采购需快速获取 PDF 规格书、电子目录与合规文件用于内部立项审批，补齐可显著缩短决策链路。",
+      accepted_formats: "PDF 电子目录 / Datasheet / ISO·CE·FSC 证书扫描件 / STEP·DXF·BIM 文件及原件出处",
+    });
+  }
+
+  if (!dossier.trustSignals.certifications.length && !dossier.caseStudies?.length) {
+    pushGap({
+      code: "export_certs_or_cases",
+      severity: "advisory",
+      owner: "fact-dossier-agent",
+      field: "trustSignals.certifications",
+      page: "/",
+      slot: "trust-bar",
+      item: "同时缺少国际资质认证与标杆项目案例，首页前 3 屏缺乏核心风险排除背书",
+      why: "海外陌生买家首看风险排除与能力验证，建议至少补齐 1 项国际认证（ISO/CE/UL/FSC）或真实客户交付案例。",
+      accepted_formats: "有效认证证书编号/扫描件，或带实景图与量化交付结果的真实客户项目说明",
+    });
+  }
+
+  if (!dossier.trustSignals.clientRegions.length && !dossier.partnerBrands?.length) {
+    pushGap({
+      code: "export_regions_or_brands",
+      severity: "advisory",
+      owner: "fact-dossier-agent",
+      field: "trustSignals.clientRegions",
+      page: "/",
+      slot: "global-delivery-proof",
+      item: "缺少真实出口交付区域或合作品牌背书，无法展示全球供应链履约覆盖",
+      why: "真实的出口市场版图或合作品牌名录能直观证明跨境交付经验，降低外贸大单合作顾虑。",
+      accepted_formats: "原件可核实的出口国家/区域清单（如 欧盟、北美、东南亚）或已授权公开的合作品牌名录",
     });
   }
 

@@ -178,9 +178,55 @@ export interface DossierProcessStep {
   verifiedSource?: string;
 }
 
+export interface DossierResource {
+  id: string;
+  title: LocalizedMap;
+  category: "catalog" | "datasheet" | "cad" | "certificate" | "manual";
+  format: string;
+  sizeLabel?: string;
+  href: string;
+  description?: LocalizedMap;
+  verifiedSource: string;
+}
+
+export interface DossierCaseStudy {
+  id: string;
+  title: LocalizedMap;
+  industry: LocalizedMap;
+  summary: LocalizedMap;
+  outcome: LocalizedMap;
+  metrics?: Array<{ label: LocalizedMap; value: string }>;
+  image?: DossierMedia;
+  relatedProductSlug?: string;
+  verifiedSource: string;
+}
+
+export interface DossierTestimonial {
+  id: string;
+  quote: LocalizedMap;
+  author: string;
+  role: LocalizedMap;
+  company: string;
+  region?: string;
+  verifiedSource: string;
+}
+
+export interface DossierStory {
+  id: string;
+  eyebrow?: LocalizedMap;
+  title: LocalizedMap;
+  body: LocalizedMap;
+  highlights?: LocalizedMap[];
+  image?: DossierMedia;
+  ctaLabel?: LocalizedMap;
+  ctaHref?: string;
+  verifiedSource: string;
+}
+
 export interface EnterpriseDossierData {
   tenantId: string;
   industry?: string;
+  subVertical?: string;
   brandName: LocalizedMap;
   legalName: string;
   foundedYear?: number;
@@ -202,9 +248,13 @@ export interface EnterpriseDossierData {
     manufacturingMethodology?: LocalizedMap;
     factoryMetrics: DossierSpec[];
   };
-  partnerBrands?: Array<{ name: string; logoUrl?: string }>;
+  partnerBrands?: Array<{ name: string; logoUrl?: string; verifiedSource?: string }>;
   highlights?: DossierHighlight[];
   processSteps?: DossierProcessStep[];
+  resources?: DossierResource[];
+  caseStudies?: DossierCaseStudy[];
+  testimonials?: DossierTestimonial[];
+  stories?: DossierStory[];
   categories: DossierCategory[];
   products: DossierProduct[];
 }
@@ -460,7 +510,9 @@ export async function POST(req: NextRequest) {
     locale,
     fullName,
     email,
+    company: body.company || "",
     phone: body.phone || "",
+    requestType: body.requestType || "",
     productName: body.productName || "",
     sku: body.sku || "",
     sourcePage: body.sourcePage || "",
@@ -726,9 +778,10 @@ export function materializeForgeScaffold(params: {
   siteDir: string;
   dossier: EnterpriseDossier;
   rawMediaDir?: string;
+  localFontsDir?: string;
   extraPageSlugs?: string[];
 }): ForgeScaffoldResult {
-  const { siteDir, dossier, rawMediaDir, extraPageSlugs = [] } = params;
+  const { siteDir, dossier, rawMediaDir, localFontsDir, extraPageSlugs = [] } = params;
   mkdirSync(siteDir, { recursive: true });
 
   const { robotsTxt, sitemapXml } = buildForgeSeoFiles(dossier, extraPageSlugs);
@@ -860,6 +913,13 @@ export function materializeForgeScaffold(params: {
   if (rawMediaDir && existsSync(rawMediaDir)) {
     cpSync(rawMediaDir, publicMediaDir, { recursive: true, force: true });
     mediaFilesCount = readdirSync(publicMediaDir).length;
+  }
+
+  // 若配置了本地离线字体目录，同步拷贝至 public/fonts/ 供零外网请求自托管加载
+  if (localFontsDir && existsSync(localFontsDir)) {
+    const publicFontsDir = join(siteDir, "public", "fonts");
+    mkdirSync(publicFontsDir, { recursive: true });
+    cpSync(localFontsDir, publicFontsDir, { recursive: true, force: true });
   }
 
   const verifiedMediaSet = new Set<string>();

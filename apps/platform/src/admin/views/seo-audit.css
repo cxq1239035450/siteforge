@@ -202,14 +202,14 @@
 }
 
 .sf-audit-check:hover:enabled {
-  border-color: var(--adm-primary-border);
-  background: #f5f7ff;
+  border-color: var(--adm-border-strong);
+  background: var(--adm-canvas);
 }
 
 .sf-audit-check[aria-pressed="true"] {
   border-color: var(--adm-primary);
   background: var(--adm-primary-soft);
-  box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.12);
+  box-shadow: 0 0 0 1px var(--adm-primary);
 }
 
 .sf-audit-check:focus-visible {

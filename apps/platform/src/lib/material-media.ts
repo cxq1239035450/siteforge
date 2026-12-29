@@ -3,8 +3,10 @@
  * @description 从上传的 PDF 画册（提取 JPEG、Flate 包裹的 JPEG 与 RGB 位图并映射所在页码）、Word (.docx word/media/*) 及独立图片中提取高清产品与工厂实景图，
  * 写入工作区 raw-media（编译时同步至 site/public/media/），并按原文来源页码自动关联至首屏、产品卡片与工厂图集。
  */
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { extname, join } from "node:path";
 import { deflateSync, inflateSync } from "node:zlib";
 import {
@@ -21,7 +23,7 @@ import {
   type MediaSubjectBBox,
   type MediaUsage,
 } from "@siteforge/contracts";
-import { detectDossierIndustry } from "@siteforge/generator";
+import { detectDossierIndustry, ensureContrastOnWhite } from "@siteforge/generator";
 import { listZipEntries, readZipEntry } from "./zip-archive";
 
 const MAX_EXTRACTED_IMAGES = 24;
@@ -998,12 +1000,498 @@ export function artDirectMediaAsset(
   return changed;
 }
 
-/** 计算 Stage 1.5 媒体实测画像（实拍总数、主图/工厂图覆盖、产品主导纵横比与朝向），供 Stage 2 文案与架构并行分支感知。 */
+interface PixelSampleAnalysis {
+  isCutoutLike: boolean;
+  dominantAccentHex: string | null;
+  vibrantScore: number;
+}
+
+const MAX_PIXEL_SAMPLE_CACHE = 512;
+const pixelSampleCache = new Map<string, PixelSampleAnalysis | null>();
+let cachedSharpPath: string | null | undefined;
+
+const SHARP_BATCH_SAMPLE_SCRIPT = `
+const sharp = require(process.argv[1]);
+const fs = require("node:fs");
+const paths = JSON.parse(fs.readFileSync(0, "utf8"));
+function analyzeRgba(data, width, height) {
+  const total = width * height;
+  if (!total || data.length < total * 4) return null;
+  let borderCount = 0;
+  let borderCutout = 0;
+  const inset = width >= 12 && height >= 12 ? 2 : 1;
+  let nonWhiteInterior = 0;
+  let interiorTotal = 0;
+  const bins = Array.from({ length: 36 }, () => ({ weight: 0, r: 0, g: 0, b: 0, count: 0 }));
+  let opaqueSubjectCount = 0;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4;
+      const r = data[i], g = data[i + 1], b = data[i + 2], a = data[i + 3];
+      const maxC = Math.max(r, g, b);
+      const minC = Math.min(r, g, b);
+      const isTransparent = a < 200;
+      const isNearWhite = !isTransparent && r >= 240 && g >= 240 && b >= 240 && (maxC - minC) <= 16;
+      const onBorder = x < inset || x >= width - inset || y < inset || y >= height - inset;
+      if (onBorder) {
+        borderCount++;
+        if (isTransparent || isNearWhite) borderCutout++;
+      } else {
+        interiorTotal++;
+        if (!isTransparent && !isNearWhite) nonWhiteInterior++;
+      }
+      if (isTransparent || isNearWhite) continue;
+      opaqueSubjectCount++;
+      const max = maxC / 255;
+      const min = minC / 255;
+      const delta = max - min;
+      const l = (max + min) / 2;
+      const sat = delta === 0 ? 0 : delta / (1 - Math.abs(2 * l - 1));
+      const hsvSat = max === 0 ? 0 : delta / max;
+      if (sat < 0.32 || hsvSat < 0.28 || l < 0.14 || l > 0.84 || delta < 0.14) continue;
+      let hue = 0;
+      if (maxC === r) hue = ((g - b) / 255 / delta) % 6;
+      else if (maxC === g) hue = (b - r) / 255 / delta + 2;
+      else hue = (r - g) / 255 / delta + 4;
+      hue = (hue * 60 + 360) % 360;
+      const idx = Math.floor(hue / 10) % 36;
+      const w = sat * (1 - Math.abs(l - 0.48)) * (0.6 + 0.4 * hsvSat);
+      const bin = bins[idx];
+      bin.weight += w;
+      bin.r += r * w;
+      bin.g += g * w;
+      bin.b += b * w;
+      bin.count += 1;
+    }
+  }
+  const isCutoutLike =
+    borderCount > 0 &&
+    borderCutout / borderCount >= 0.72 &&
+    interiorTotal > 0 &&
+    nonWhiteInterior / interiorTotal >= 0.04;
+  let bestIdx = -1;
+  let bestClusterWeight = 0;
+  for (let i = 0; i < 36; i++) {
+    const clusterW = bins[(i + 35) % 36].weight * 0.5 + bins[i].weight + bins[(i + 1) % 36].weight * 0.5;
+    if (clusterW > bestClusterWeight) {
+      bestClusterWeight = clusterW;
+      bestIdx = i;
+    }
+  }
+  let dominantAccentHex = null;
+  let vibrantScore = 0;
+  if (bestIdx >= 0 && bestClusterWeight > 0) {
+    let sumW = 0, sumR = 0, sumG = 0, sumB = 0, sumCount = 0;
+    for (const offset of [-1, 0, 1]) {
+      const bin = bins[(bestIdx + offset + 36) % 36];
+      const factor = offset === 0 ? 1 : 0.6;
+      sumW += bin.weight * factor;
+      sumR += bin.r * factor;
+      sumG += bin.g * factor;
+      sumB += bin.b * factor;
+      sumCount += bin.count;
+    }
+    const coverage = sumCount / Math.max(1, opaqueSubjectCount);
+    if (sumW > 0 && (sumCount >= 8 || coverage >= 0.015)) {
+      const toHex = (v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0");
+      dominantAccentHex = ("#" + toHex(sumR / sumW) + toHex(sumG / sumW) + toHex(sumB / sumW)).toUpperCase();
+      vibrantScore = Math.round(sumW * 1000) / 1000;
+    }
+  }
+  return { isCutoutLike, dominantAccentHex, vibrantScore };
+}
+Promise.all(paths.map(async (filePath) => {
+  try {
+    const { data, info } = await sharp(filePath)
+      .rotate()
+      .resize(48, 48, { fit: "inside", withoutEnlargement: true })
+      .ensureAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    return [filePath, analyzeRgba(data, info.width, info.height)];
+  } catch {
+    return [filePath, null];
+  }
+})).then((entries) => {
+  process.stdout.write(JSON.stringify(Object.fromEntries(entries)));
+}).catch(() => {
+  process.stdout.write("{}");
+});
+`;
+
+/** 延迟解析仓库已安装的 sharp 依赖路径，缺失时返回 null 以便优雅降级。 */
+function resolveSharpModulePath(): string | null {
+  if (cachedSharpPath !== undefined) return cachedSharpPath;
+  try {
+    const localRequire = createRequire(import.meta.url);
+    cachedSharpPath = localRequire.resolve("sharp");
+    return cachedSharpPath;
+  } catch {
+    try {
+      const genRequire = createRequire(
+        join(process.cwd(), "packages", "generator", "package.json")
+      );
+      cachedSharpPath = genRequire.resolve("sharp");
+      return cachedSharpPath;
+    } catch {
+      cachedSharpPath = null;
+      return null;
+    }
+  }
+}
+
+/** 快速检验本地位图文件是否具备真实可解码图像载荷（跳过仅含 IHDR 头的单元测试占位图）。 */
+function hasDecodableRasterPayload(filePath: string): boolean {
+  try {
+    const ext = extname(filePath).toLowerCase();
+    const buf = readFileSync(filePath);
+    if (buf.length < 32) return false;
+    if (ext === ".png") {
+      return inspectPngDimensions(buf) !== null && buf.includes(Buffer.from("IDAT", "ascii"));
+    }
+    if (ext === ".jpg" || ext === ".jpeg") {
+      return inspectJpegDimensions(buf) !== null && buf.includes(Buffer.from([0xff, 0xda]));
+    }
+    if (ext === ".webp") {
+      return inspectWebpDimensions(buf) !== null;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+/** 在纯内存 RGBA 像素缓冲区上计算白底/透明抠图特征与非中性高饱和物理主色（与 sharp 采样口径保持一致）。 */
+function analyzeRgbaPixelBuffer(
+  data: Uint8Array,
+  width: number,
+  height: number
+): PixelSampleAnalysis | null {
+  const total = width * height;
+  if (total <= 0 || data.length < total * 4) return null;
+  let borderCount = 0;
+  let borderCutout = 0;
+  const inset = width >= 12 && height >= 12 ? 2 : 1;
+  let nonWhiteInterior = 0;
+  let interiorTotal = 0;
+  const bins = Array.from({ length: 36 }, () => ({ weight: 0, r: 0, g: 0, b: 0, count: 0 }));
+  let opaqueSubjectCount = 0;
+  const stepX = Math.max(1, Math.floor(width / 48));
+  const stepY = Math.max(1, Math.floor(height / 48));
+
+  for (let y = 0; y < height; y += stepY) {
+    for (let x = 0; x < width; x += stepX) {
+      const i = (y * width + x) * 4;
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      const a = data[i + 3];
+      const maxC = Math.max(r, g, b);
+      const minC = Math.min(r, g, b);
+      const isTransparent = a < 200;
+      const isNearWhite =
+        !isTransparent && r >= 240 && g >= 240 && b >= 240 && maxC - minC <= 16;
+      const onBorder =
+        x < inset * stepX ||
+        x >= width - inset * stepX ||
+        y < inset * stepY ||
+        y >= height - inset * stepY;
+      if (onBorder) {
+        borderCount += 1;
+        if (isTransparent || isNearWhite) borderCutout += 1;
+      } else {
+        interiorTotal += 1;
+        if (!isTransparent && !isNearWhite) nonWhiteInterior += 1;
+      }
+      if (isTransparent || isNearWhite) continue;
+      opaqueSubjectCount += 1;
+      const max = maxC / 255;
+      const min = minC / 255;
+      const delta = max - min;
+      const lightness = (max + min) / 2;
+      const sat = delta === 0 ? 0 : delta / (1 - Math.abs(2 * lightness - 1));
+      const hsvSat = max === 0 ? 0 : delta / max;
+      if (sat < 0.32 || hsvSat < 0.28 || lightness < 0.14 || lightness > 0.84 || delta < 0.14) {
+        continue;
+      }
+      let hue = 0;
+      if (maxC === r) hue = ((g - b) / 255 / delta) % 6;
+      else if (maxC === g) hue = (b - r) / 255 / delta + 2;
+      else hue = (r - g) / 255 / delta + 4;
+      hue = (hue * 60 + 360) % 360;
+      const idx = Math.floor(hue / 10) % 36;
+      const weight = sat * (1 - Math.abs(lightness - 0.48)) * (0.6 + 0.4 * hsvSat);
+      const bin = bins[idx];
+      bin.weight += weight;
+      bin.r += r * weight;
+      bin.g += g * weight;
+      bin.b += b * weight;
+      bin.count += 1;
+    }
+  }
+
+  const isCutoutLike =
+    borderCount > 0 &&
+    borderCutout / borderCount >= 0.72 &&
+    interiorTotal > 0 &&
+    nonWhiteInterior / interiorTotal >= 0.04;
+
+  let bestIdx = -1;
+  let bestClusterWeight = 0;
+  for (let i = 0; i < 36; i += 1) {
+    const clusterW =
+      bins[(i + 35) % 36].weight * 0.5 + bins[i].weight + bins[(i + 1) % 36].weight * 0.5;
+    if (clusterW > bestClusterWeight) {
+      bestClusterWeight = clusterW;
+      bestIdx = i;
+    }
+  }
+
+  let dominantAccentHex: string | null = null;
+  let vibrantScore = 0;
+  if (bestIdx >= 0 && bestClusterWeight > 0) {
+    let sumW = 0;
+    let sumR = 0;
+    let sumG = 0;
+    let sumB = 0;
+    let sumCount = 0;
+    for (const offset of [-1, 0, 1]) {
+      const bin = bins[(bestIdx + offset + 36) % 36];
+      const factor = offset === 0 ? 1 : 0.6;
+      sumW += bin.weight * factor;
+      sumR += bin.r * factor;
+      sumG += bin.g * factor;
+      sumB += bin.b * factor;
+      sumCount += bin.count;
+    }
+    const coverage = sumCount / Math.max(1, opaqueSubjectCount);
+    if (sumW > 0 && (sumCount >= 8 || coverage >= 0.015)) {
+      const toHex = (v: number) =>
+        Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0");
+      dominantAccentHex = `#${toHex(sumR / sumW)}${toHex(sumG / sumW)}${toHex(sumB / sumW)}`.toUpperCase();
+      vibrantScore = Math.round(sumW * 1000) / 1000;
+    }
+  }
+
+  return { isCutoutLike, dominantAccentHex, vibrantScore };
+}
+
+/** 纯 TypeScript 8-bit 非隔行 PNG 像素解码回退（当环境中无 sharp 依赖时仍可完成主色与抠图采样）。 */
+function decodePngFallbackSample(filePath: string): PixelSampleAnalysis | null {
+  if (extname(filePath).toLowerCase() !== ".png") return null;
+  let buf: Buffer;
+  try {
+    buf = readFileSync(filePath);
+  } catch {
+    return null;
+  }
+  if (buf.length < 45 || buf[0] !== 0x89 || buf[1] !== 0x50 || buf[2] !== 0x4e || buf[3] !== 0x47) {
+    return null;
+  }
+  let width = 0;
+  let height = 0;
+  let bitDepth = 0;
+  let colorType = 0;
+  let interlace = 0;
+  const idatParts: Buffer[] = [];
+  let palette: Buffer | null = null;
+  let offset = 8;
+  while (offset + 12 <= buf.length) {
+    const length = buf.readUInt32BE(offset);
+    const type = buf.toString("ascii", offset + 4, offset + 8);
+    const dataStart = offset + 8;
+    const dataEnd = dataStart + length;
+    if (dataEnd + 4 > buf.length) break;
+    if (type === "IHDR" && length >= 13) {
+      width = buf.readUInt32BE(dataStart);
+      height = buf.readUInt32BE(dataStart + 4);
+      bitDepth = buf[dataStart + 8];
+      colorType = buf[dataStart + 9];
+      interlace = buf[dataStart + 12];
+    } else if (type === "PLTE") {
+      palette = buf.subarray(dataStart, dataEnd);
+    } else if (type === "IDAT") {
+      idatParts.push(buf.subarray(dataStart, dataEnd));
+    } else if (type === "IEND") {
+      break;
+    }
+    offset = dataEnd + 4;
+  }
+  if (!width || !height || bitDepth !== 8 || interlace !== 0 || idatParts.length === 0) {
+    return null;
+  }
+  const bpp = colorType === 6 ? 4 : colorType === 2 ? 3 : colorType === 4 ? 2 : colorType === 0 || colorType === 3 ? 1 : 0;
+  if (!bpp) return null;
+  const stride = width * bpp;
+  if ((stride + 1) * height > MAX_RAW_PIXEL_BYTES) return null;
+
+  let inflated: Buffer;
+  try {
+    inflated = inflateSync(Buffer.concat(idatParts), { maxOutputLength: MAX_RAW_PIXEL_BYTES });
+  } catch {
+    return null;
+  }
+  if (inflated.length < (stride + 1) * height) return null;
+
+  const recon = new Uint8Array(stride * height);
+  const paeth = (a: number, b: number, c: number) => {
+    const p = a + b - c;
+    const pa = Math.abs(p - a);
+    const pb = Math.abs(p - b);
+    const pc = Math.abs(p - c);
+    return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+  };
+  for (let y = 0; y < height; y += 1) {
+    const filterType = inflated[y * (stride + 1)];
+    const srcRow = y * (stride + 1) + 1;
+    const dstRow = y * stride;
+    for (let x = 0; x < stride; x += 1) {
+      const raw = inflated[srcRow + x];
+      const left = x >= bpp ? recon[dstRow + x - bpp] : 0;
+      const up = y > 0 ? recon[dstRow - stride + x] : 0;
+      const upLeft = x >= bpp && y > 0 ? recon[dstRow - stride + x - bpp] : 0;
+      let val = raw;
+      if (filterType === 1) val = (raw + left) & 0xff;
+      else if (filterType === 2) val = (raw + up) & 0xff;
+      else if (filterType === 3) val = (raw + ((left + up) >> 1)) & 0xff;
+      else if (filterType === 4) val = (raw + paeth(left, up, upLeft)) & 0xff;
+      recon[dstRow + x] = val;
+    }
+  }
+
+  const rgba = new Uint8Array(width * height * 4);
+  for (let i = 0; i < width * height; i += 1) {
+    const dst = i * 4;
+    if (colorType === 6) {
+      rgba[dst] = recon[dst];
+      rgba[dst + 1] = recon[dst + 1];
+      rgba[dst + 2] = recon[dst + 2];
+      rgba[dst + 3] = recon[dst + 3];
+    } else if (colorType === 2) {
+      const src = i * 3;
+      rgba[dst] = recon[src];
+      rgba[dst + 1] = recon[src + 1];
+      rgba[dst + 2] = recon[src + 2];
+      rgba[dst + 3] = 255;
+    } else if (colorType === 4) {
+      const src = i * 2;
+      rgba[dst] = recon[src];
+      rgba[dst + 1] = recon[src];
+      rgba[dst + 2] = recon[src];
+      rgba[dst + 3] = recon[src + 1];
+    } else if (colorType === 3 && palette) {
+      const pIdx = recon[i] * 3;
+      rgba[dst] = palette[pIdx] ?? 0;
+      rgba[dst + 1] = palette[pIdx + 1] ?? 0;
+      rgba[dst + 2] = palette[pIdx + 2] ?? 0;
+      rgba[dst + 3] = 255;
+    } else {
+      rgba[dst] = recon[i];
+      rgba[dst + 1] = recon[i];
+      rgba[dst + 2] = recon[i];
+      rgba[dst + 3] = 255;
+    }
+  }
+  return analyzeRgbaPixelBuffer(rgba, width, height);
+}
+
+/** 批量采样本地实拍图的白底抠图属性与物理主色（优先单次批量调用 sharp，缺失依赖或异常时自动降级不报错）。 */
+function sampleLocalImagesBatch(filePaths: string[]): Map<string, PixelSampleAnalysis | null> {
+  const results = new Map<string, PixelSampleAnalysis | null>();
+  const uniquePaths = Array.from(new Set(filePaths)).slice(0, 12);
+  const uncached: Array<{ filePath: string; cacheKey: string }> = [];
+
+  for (const filePath of uniquePaths) {
+    if (!existsSync(filePath)) {
+      results.set(filePath, null);
+      continue;
+    }
+    let cacheKey: string;
+    try {
+      const stat = statSync(filePath);
+      cacheKey = `${filePath}:${stat.size}:${Math.round(stat.mtimeMs)}`;
+    } catch {
+      results.set(filePath, null);
+      continue;
+    }
+    if (pixelSampleCache.has(cacheKey)) {
+      results.set(filePath, pixelSampleCache.get(cacheKey) ?? null);
+      continue;
+    }
+    if (!hasDecodableRasterPayload(filePath)) {
+      pixelSampleCache.set(cacheKey, null);
+      results.set(filePath, null);
+      continue;
+    }
+    uncached.push({ filePath, cacheKey });
+  }
+
+  if (uncached.length === 0) return results;
+
+  const setCached = (cacheKey: string, value: PixelSampleAnalysis | null) => {
+    if (pixelSampleCache.size >= MAX_PIXEL_SAMPLE_CACHE) {
+      const firstKey = pixelSampleCache.keys().next().value;
+      if (firstKey) pixelSampleCache.delete(firstKey);
+    }
+    pixelSampleCache.set(cacheKey, value);
+  };
+
+  let sharpParsed: Record<string, PixelSampleAnalysis | null> | null = null;
+  const sharpPath = resolveSharpModulePath();
+  if (sharpPath) {
+    try {
+      const proc = spawnSync(process.execPath, ["-e", SHARP_BATCH_SAMPLE_SCRIPT, sharpPath], {
+        input: JSON.stringify(uncached.map((item) => item.filePath)),
+        encoding: "utf8",
+        timeout: 4500,
+        maxBuffer: 1024 * 1024,
+      });
+      if (proc.status === 0 && proc.stdout?.trim()) {
+        sharpParsed = JSON.parse(proc.stdout.trim()) as Record<string, PixelSampleAnalysis | null>;
+      }
+    } catch {
+      sharpParsed = null;
+    }
+  }
+
+  for (const { filePath, cacheKey } of uncached) {
+    const sampled =
+      sharpParsed && Object.prototype.hasOwnProperty.call(sharpParsed, filePath)
+        ? sharpParsed[filePath]
+        : decodePngFallbackSample(filePath);
+    setCached(cacheKey, sampled ?? null);
+    results.set(filePath, sampled ?? null);
+  }
+
+  return results;
+}
+
+/** 结合像素抠图检测与资产元数据判断单张实拍产品图属于白底抠图还是实景拍摄。 */
+function classifyProductVisualMetaphor(
+  asset: MediaAsset,
+  pixelSample?: PixelSampleAnalysis | null
+): "cutout" | "scene" {
+  if (pixelSample) {
+    return pixelSample.isCutoutLike ? "cutout" : "scene";
+  }
+  if (asset.mediaRole === "cutout") return "cutout";
+  const hint = `${asset.path} ${Object.values(asset.alt).join(" ")}`;
+  if (/cutout|isolated|packshot|transparent|studio-white|white-bg/i.test(hint)) {
+    return "cutout";
+  }
+  return "scene";
+}
+
+/**
+ * 计算 Stage 1.5 媒体实测画像（实拍总数、主图/工厂图覆盖、产品主导纵横比与离散度、
+ * 视觉隐喻一致性及经 WCAG AA >= 4.5:1 校准的产品物理品牌强调色），供 Stage 2 文案与架构并行分支感知。
+ */
 export function computeMediaProfile(dossier: EnterpriseDossier, rawMediaDir?: string): MediaProfile {
   const uniqueRealPhotos = countUniqueRealPhotos(dossier);
   const hasHeroPhoto = isRealPhotoAsset(dossier.heroMedia);
   const hasFactoryPhoto = (dossier.factoryMedia ?? []).some(isRealPhotoAsset);
 
+  const primaryProducts: Array<{ asset: MediaAsset; localFile?: string }> = [];
   const ratios: number[] = [];
   for (const product of dossier.products) {
     const realAssets = product.mediaAssets.filter(isRealPhotoAsset);
@@ -1011,13 +1499,16 @@ export function computeMediaProfile(dossier: EnterpriseDossier, rawMediaDir?: st
     if (!primary) continue;
     let width = primary.width;
     let height = primary.height;
+    let localFile: string | undefined;
     if (rawMediaDir && /^\/media\/[^/\\]+$/.test(primary.path)) {
-      const inspected = inspectLocalImageFile(join(rawMediaDir, primary.path.slice("/media/".length)));
+      localFile = join(rawMediaDir, primary.path.slice("/media/".length));
+      const inspected = inspectLocalImageFile(localFile);
       if (inspected) {
         width = inspected.width;
         height = inspected.height;
       }
     }
+    primaryProducts.push({ asset: primary, localFile });
     if (width > 0 && height > 0) {
       ratios.push(width / height);
     }
@@ -1025,6 +1516,7 @@ export function computeMediaProfile(dossier: EnterpriseDossier, rawMediaDir?: st
 
   let dominantProductRatio: number | null = null;
   let productOrientation: MediaProfile["productOrientation"] = "none";
+  let aspectRatioSpread = 0;
   if (ratios.length > 0) {
     const sorted = [...ratios].sort((a, b) => a - b);
     const mid = Math.floor(sorted.length / 2);
@@ -1034,7 +1526,64 @@ export function computeMediaProfile(dossier: EnterpriseDossier, rawMediaDir?: st
     if (dominantProductRatio >= 1.1) productOrientation = "landscape";
     else if (dominantProductRatio <= 0.9) productOrientation = "portrait";
     else productOrientation = "square";
+    if (sorted.length >= 2 && sorted[0] > 0) {
+      aspectRatioSpread = Math.round(((sorted[sorted.length - 1] / sorted[0]) - 1) * 1000) / 1000;
+    }
   }
+
+  // 批量采样主产品图与首屏主图的物理色彩及白底抠图属性（文件缺失或无图像处理依赖时静默降级）
+  const heroLocalFile =
+    rawMediaDir &&
+    hasHeroPhoto &&
+    dossier.heroMedia &&
+    /^\/media\/[^/\\]+$/.test(dossier.heroMedia.path)
+      ? join(rawMediaDir, dossier.heroMedia.path.slice("/media/".length))
+      : undefined;
+  const filesToSample: string[] = [];
+  for (const item of primaryProducts.slice(0, 10)) {
+    if (item.localFile) filesToSample.push(item.localFile);
+  }
+  if (heroLocalFile) filesToSample.push(heroLocalFile);
+  const pixelSamples = filesToSample.length > 0 ? sampleLocalImagesBatch(filesToSample) : new Map<string, PixelSampleAnalysis | null>();
+
+  let cutoutCount = 0;
+  let sceneCount = 0;
+  for (const item of primaryProducts) {
+    const sample = item.localFile ? pixelSamples.get(item.localFile) : undefined;
+    const kind = classifyProductVisualMetaphor(item.asset, sample);
+    if (kind === "cutout") cutoutCount += 1;
+    else sceneCount += 1;
+  }
+
+  const visualMetaphorMode: NonNullable<MediaProfile["visualMetaphorMode"]> =
+    primaryProducts.length === 0
+      ? "none"
+      : cutoutCount > 0 && sceneCount > 0
+        ? "mixed-needs-framing"
+        : cutoutCount > 0
+          ? "uniform-cutout"
+          : "uniform-scene";
+
+  // 落地 Formlabs 单一物理品牌色法则：优先从主产品实拍图、其次从 Hero 主图提取非中性高饱和物理主色并校准至白底 WCAG AA >= 4.5:1
+  let bestAccentHex: string | undefined;
+  let bestAccentScore = 0;
+  const accentCandidates: Array<{ file?: string; priorityWeight: number }> = [
+    ...primaryProducts.slice(0, 6).map((item) => ({ file: item.localFile, priorityWeight: 1.15 })),
+    ...(heroLocalFile ? [{ file: heroLocalFile, priorityWeight: 1.0 }] : []),
+  ];
+  for (const candidate of accentCandidates) {
+    if (!candidate.file) continue;
+    const sample = pixelSamples.get(candidate.file);
+    if (!sample?.dominantAccentHex) continue;
+    const weighted = sample.vibrantScore * candidate.priorityWeight;
+    if (weighted > bestAccentScore) {
+      bestAccentScore = weighted;
+      bestAccentHex = sample.dominantAccentHex;
+    }
+  }
+  const suggestedAccentHex = bestAccentHex
+    ? ensureContrastOnWhite(bestAccentHex, bestAccentHex, 4.5)
+    : undefined;
 
   return MediaProfileSchema.parse({
     uniqueRealPhotos,
@@ -1042,6 +1591,9 @@ export function computeMediaProfile(dossier: EnterpriseDossier, rawMediaDir?: st
     hasFactoryPhoto,
     dominantProductRatio,
     productOrientation,
+    ...(suggestedAccentHex ? { suggestedAccentHex } : {}),
+    visualMetaphorMode,
+    aspectRatioSpread,
   });
 }
 

@@ -30,6 +30,9 @@ import type {
   ProfileFactSuggestions,
   LoginResult,
   MaintenanceAction,
+  MaintenanceCopilotCommandRequest,
+  MaintenanceCopilotCommandResponse,
+  MaintenanceCopilotStateResponse,
   MaintenanceExecutionSummary,
   CreateMaterialIntakeInput,
   MaterialIntakeAction,
@@ -40,6 +43,8 @@ import type {
   SeoFixApplyResult,
   SeoFixOverride,
   SeoFixWorkspaceResponse,
+  SelfOperateAction,
+  SelfOperateWorkspace,
   SessionProfile,
   SiteAnalyticsDashboardResponse,
   SiteArticle,
@@ -1046,6 +1051,48 @@ export function dismissSeoFixProposals(
   );
 }
 
+/** 读取指定站点的自运营工作台状态、周期报告与提案台账（仅管理员可访问）。 */
+export function getSelfOperateWorkspace(
+  slug: string
+): Promise<SelfOperateWorkspace> {
+  return requestAdmin<SelfOperateWorkspace>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/self-operate`,
+    { cache: "no-store" }
+  );
+}
+
+/** 手动触发一次站点自运营周期并返回最新工作台状态（仅管理员可调用）。 */
+export function runSelfOperateCycleApi(
+  slug: string,
+  options?: { use_model?: boolean }
+): Promise<SelfOperateWorkspace> {
+  const payload: Extract<SelfOperateAction, { action: "run" }> =
+    options?.use_model !== undefined
+      ? { action: "run", use_model: options.use_model }
+      : { action: "run" };
+  return requestAdmin<SelfOperateWorkspace>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/self-operate`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+/** 提交管理员对运营提案的批量批准或否决决策并返回最新工作台状态。 */
+export function decideSelfOperateProposals(
+  slug: string,
+  payload: Extract<SelfOperateAction, { action: "approve" | "dismiss" }>
+): Promise<SelfOperateWorkspace> {
+  return requestAdmin<SelfOperateWorkspace>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/self-operate`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
 /** 获取指定站点的每日爬虫抓取、L1–L8 八层评测趋势、网站拓扑结构与询盘 AI 归因数据看板。 */
 export function fetchSiteAnalytics(
   slug: string,
@@ -1114,6 +1161,32 @@ export function updateSiteBotPolicy(
     `/api/admin/sites/${encodeURIComponent(slug)}/analytics?${qs.toString()}`,
     {
       method: "PATCH",
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+/** 获取指定站点的 5 专家 AI 运营指挥塔状态、待拍板异常与实时运行脉搏。 */
+export function fetchMaintenanceCopilotState(
+  slug: string,
+  days = 30
+): Promise<MaintenanceCopilotStateResponse> {
+  const qs = new URLSearchParams({ days: String(days) });
+  return requestAdmin<MaintenanceCopilotStateResponse>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/maintenance-copilot?${qs.toString()}`,
+    { cache: "no-store" }
+  );
+}
+
+/** 向指定站点的 AI 运营指挥塔发送多专员指令、审批执行异常项、调整自主度或撤销变更。 */
+export function sendMaintenanceCopilotCommand(
+  slug: string,
+  payload: MaintenanceCopilotCommandRequest
+): Promise<MaintenanceCopilotCommandResponse> {
+  return requestAdmin<MaintenanceCopilotCommandResponse>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/maintenance-copilot`,
+    {
+      method: "POST",
       body: JSON.stringify(payload),
     }
   );

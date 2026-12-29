@@ -177,7 +177,7 @@ function SourceLabel({ source }: { source?: string }) {
   if (line) {
     return (
       <span className="sf-source-pill" title={source}>
-        <FileTextOutlined style={{ color: "#4f46e5" }} />
+        <FileTextOutlined style={{ color: "#2563eb" }} />
         建站录入表 · 第 {line[1]} 行
       </span>
     );
@@ -186,7 +186,7 @@ function SourceLabel({ source }: { source?: string }) {
   if (page) {
     return (
       <span className="sf-source-pill" title={source}>
-        <FileProtectOutlined style={{ color: "#4f46e5" }} />
+        <FileProtectOutlined style={{ color: "#2563eb" }} />
         {page[1]} · 第 {page[2]} 页
       </span>
     );
@@ -1130,7 +1130,7 @@ export function ProductsDossierView({
                           onChange={() => setCompletenessFilter(opt.value)}
                           style={{
                             border: activePill
-                              ? "1px solid #4f46e5"
+                              ? "1px solid #2563eb"
                               : "1px solid #e2e8f0",
                             borderRadius: 999,
                             padding: "2px 10px",

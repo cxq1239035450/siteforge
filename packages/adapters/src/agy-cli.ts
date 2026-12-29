@@ -16,7 +16,7 @@ import { AgentError } from "./agent-error";
 /** 当未显式配置 AGY_CLI_MODEL 时，为 `--mode plan` 提供的跨套餐可用默认模型。 */
 export const DEFAULT_AGY_MODEL = "gemini-4-hydrogen-medium";
 
-const MAX_PROMPT_CHARS = 200_000;
+const MAX_PROMPT_CHARS = 450_000;
 const INLINE_PROMPT_MAX_CHARS = 6_000;
 const MAX_OUTPUT_BYTES = 1_000_000;
 const STDERR_TAIL_CHARS = 4_000;

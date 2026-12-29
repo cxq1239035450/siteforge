@@ -35,6 +35,7 @@ import {
   CheckCircleOutlined,
   CloseCircleOutlined,
   CloudUploadOutlined,
+  CodeOutlined,
   DeleteOutlined,
   DesktopOutlined,
   DownloadOutlined,
@@ -53,6 +54,7 @@ import {
   PictureOutlined,
   PlayCircleOutlined,
   PlusOutlined,
+  RedoOutlined,
   ReloadOutlined,
   RocketOutlined,
   RollbackOutlined,
@@ -60,6 +62,8 @@ import {
   SaveOutlined,
   SendOutlined,
   SlidersOutlined,
+  TabletOutlined,
+  ThunderboltOutlined,
   UndoOutlined,
   WarningOutlined,
 } from "@ant-design/icons";
@@ -70,6 +74,24 @@ import {
   INDUSTRY_LABELS,
   MOOD_LABELS,
 } from "./ReferenceStylePreview";
+import {
+  AI_ASSEMBLY_PRESETS,
+  MODULAR_CATEGORY_ORDER,
+  MODULAR_COLUMNS_OPTIONS,
+  MODULAR_DENSITY_OPTIONS,
+  MODULAR_MEDIA_RATIO_OPTIONS,
+  MODULAR_TONE_OPTIONS,
+  SCOPED_AI_QUICK_PROMPTS,
+  getBlockVariants,
+  getModularBlockMeta,
+  isRequiredModularBlock,
+  mergeLibraryWithCatalog,
+  type ModularPickerItem,
+} from "./modular/ModularBlockCatalog";
+import { BlockWireframeThumb } from "./modular/BlockWireframeThumb";
+import { ModularPickerModal } from "./modular/ModularPickerModal";
+import { BlueprintExportModal } from "./modular/BlueprintExportModal";
+import "./modular/modular-builder.css";
 import {
   STUDIO_BRIDGE_CHANNEL,
   deriveCanonicalBlockKey,
@@ -152,6 +174,18 @@ interface LastAiDiffState {
   target: StudioTargetDescriptor;
   localeScope: LocaleEditScope;
   diff: ScopedOptimizeDiffItem[];
+}
+
+interface LocalDraftSnapshot {
+  tokens: DesignTokens;
+  clearedOptionalTokens: Partial<Record<NullableOptionalTokenKey, true>>;
+  overrides: ThemeOverrides;
+  blockVariants: Record<string, BlockPresentation>;
+  blockOverrides: Record<string, BlockContentOverride>;
+  chromeOverrides: ChromeOverrides;
+  hiddenBlocks: string[];
+  customBlocks: CustomBlockPlacement[];
+  pageLayouts: Array<{ pageType: PageType; sections: string[] }>;
 }
 
 const SAFE_INTERNAL_HREF_RE = /^(?:\/[A-Za-z0-9/_?#=&%-]*|#[A-Za-z0-9_-]+)$/;
@@ -1002,6 +1036,46 @@ function resolveBlockCanonicalKey(
   return own;
 }
 
+/** 判断指定区块在当前页面草稿中是否处于隐藏状态（兼容块 ID、跨语种键、页类型作用域键与旧版类型键）。 */
+function isBlockHiddenForPage(
+  block: DesignStudioBlockItem,
+  pageType: PageType | undefined,
+  hiddenList: readonly string[],
+  blockTargetId: string,
+  canonical: string
+): boolean {
+  if (block.locked) return false;
+  const scopedTypeKey = pageType ? `${pageType}:${block.block_type}` : "";
+  return (
+    hiddenList.includes(block.block_id) ||
+    hiddenList.includes(blockTargetId) ||
+    hiddenList.includes(canonical) ||
+    (block.canonical_key ? hiddenList.includes(block.canonical_key) : false) ||
+    (scopedTypeKey ? hiddenList.includes(scopedTypeKey) : false) ||
+    hiddenList.includes(block.block_type)
+  );
+}
+
+/** 按优先级合并区块生效表现（默认 → 类型键 → 页类型作用域键 → 跨语种键 → 精确块 ID）。 */
+function resolveBlockPresentationForPage(
+  block: DesignStudioBlockItem,
+  pageType: PageType | undefined,
+  variantsMap: Record<string, BlockPresentation>,
+  blockTargetId: string,
+  canonical: string
+): BlockPresentation {
+  const scopedTypeKey = pageType ? `${pageType}:${block.block_type}` : "";
+  return {
+    ...block.presentation,
+    ...(variantsMap[block.block_type] ?? {}),
+    ...(scopedTypeKey ? variantsMap[scopedTypeKey] ?? {} : {}),
+    ...(block.canonical_key ? variantsMap[block.canonical_key] ?? {} : {}),
+    ...(variantsMap[block.block_id] ?? {}),
+    ...(canonical ? variantsMap[canonical] ?? {} : {}),
+    ...(blockTargetId ? variantsMap[blockTargetId] ?? {} : {}),
+  };
+}
+
 /** 构造区块的标准选区描述符。 */
 function buildBlockDescriptor(
   block: DesignStudioBlockItem,
@@ -1137,12 +1211,20 @@ export function DesignStudioView({
   const [activeLocale, setActiveLocale] = useState("");
   const [activePageType, setActivePageType] = useState<PageType>("home");
   const [activeRoute, setActiveRoute] = useState<string>("");
-  const [viewport, setViewport] = useState<"desktop" | "mobile">("desktop");
+  const [viewport, setViewport] = useState<"desktop" | "tablet" | "mobile">("desktop");
   const [previewMode, setPreviewMode] = useState<"inspect" | "interact">("inspect");
   const [animationsPaused, setAnimationsPaused] = useState(false);
   const [stageZoom, setStageZoom] = useState<"fit" | "75" | "100">("fit");
   const [stageFullscreen, setStageFullscreen] = useState(false);
   const [inspectorTab, setInspectorTab] = useState<string>("block");
+  const [leftPanelTab, setLeftPanelTab] = useState<"outline" | "library">("outline");
+  const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [aiAssembleIndex, setAiAssembleIndex] = useState(0);
+  const [pickerInsertAfter, setPickerInsertAfter] = useState<string | undefined>(undefined);
+  const [pickerInsertHint, setPickerInsertHint] = useState<string | undefined>(undefined);
+  const [localUndoStack, setLocalUndoStack] = useState<LocalDraftSnapshot[]>([]);
+  const [localRedoStack, setLocalRedoStack] = useState<LocalDraftSnapshot[]>([]);
 
   // 统一三层选区状态（chrome / block / subitem）+ 面包屑祖先链
   const [selectedTarget, setSelectedTarget] = useState<StudioTargetDescriptor | null>(null);
@@ -1206,7 +1288,69 @@ export function DesignStudioView({
   const [stageSize, setStageSize] = useState({ width: 820, height: 640 });
   const [frameReady, setFrameReady] = useState(0);
   const [overflow, setOverflow] = useState(0);
-  const frameWidth = viewport === "desktop" ? 1440 : 375;
+  const frameWidth = viewport === "desktop" ? 1440 : viewport === "tablet" ? 768 : 390;
+
+  const draftStateRef = useRef<LocalDraftSnapshot | null>(null);
+  draftStateRef.current = tokens
+    ? {
+        tokens,
+        clearedOptionalTokens,
+        overrides,
+        blockVariants,
+        blockOverrides,
+        chromeOverrides,
+        hiddenBlocks,
+        customBlocks,
+        pageLayouts,
+      }
+    : null;
+
+  /** 记录当前本地草稿快照以便执行本地撤销/重做。 */
+  const pushLocalUndo = useCallback(() => {
+    const current = draftStateRef.current;
+    if (!current) return;
+    const snap = structuredClone(current);
+    setLocalUndoStack((prev) => [...prev.slice(-39), snap]);
+    setLocalRedoStack([]);
+  }, []);
+
+  /** 将指定本地草稿快照还原到当前编辑态。 */
+  const applyLocalSnapshot = useCallback((snap: LocalDraftSnapshot) => {
+    setTokens(snap.tokens);
+    setClearedOptionalTokens(snap.clearedOptionalTokens);
+    setOverrides(snap.overrides);
+    setBlockVariants(snap.blockVariants);
+    setBlockOverrides(snap.blockOverrides);
+    setChromeOverrides(snap.chromeOverrides);
+    setHiddenBlocks(snap.hiddenBlocks);
+    setCustomBlocks(snap.customBlocks);
+    setPageLayouts(snap.pageLayouts);
+    setDirty(true);
+  }, []);
+
+  /** 撤销上一步本地草稿调整（未保存前实时生效）。 */
+  const handleLocalUndo = useCallback(() => {
+    const current = draftStateRef.current;
+    if (!current || localUndoStack.length === 0) return;
+    const previous = localUndoStack[localUndoStack.length - 1];
+    const currentClone = structuredClone(current);
+    setLocalUndoStack((prev) => prev.slice(0, -1));
+    setLocalRedoStack((prev) => [...prev.slice(-39), currentClone]);
+    applyLocalSnapshot(previous);
+    messageApi.info("已撤销上一步本地编辑");
+  }, [localUndoStack, applyLocalSnapshot, messageApi]);
+
+  /** 重做已撤销的本地草稿调整。 */
+  const handleLocalRedo = useCallback(() => {
+    const current = draftStateRef.current;
+    if (!current || localRedoStack.length === 0) return;
+    const next = localRedoStack[localRedoStack.length - 1];
+    const currentClone = structuredClone(current);
+    setLocalRedoStack((prev) => prev.slice(0, -1));
+    setLocalUndoStack((prev) => [...prev.slice(-39), currentClone]);
+    applyLocalSnapshot(next);
+    messageApi.info("已重做本地编辑");
+  }, [localRedoStack, applyLocalSnapshot, messageApi]);
 
   /** 向预览 iframe 发送强类型 sf-studio-v2 桥接消息。 */
   const postToPreview = useCallback((payload: StudioBridgeMessage) => {
@@ -1255,6 +1399,8 @@ export function DesignStudioView({
     setHiddenBlocks(data.hidden_blocks ?? []);
     setCustomBlocks(data.custom_blocks ?? []);
     setPageLayouts(data.page_layouts ?? []);
+    setLocalUndoStack([]);
+    setLocalRedoStack([]);
     setDirty(false);
 
     const targetRoute = preferredRoute || data.active_route || "";
@@ -1709,6 +1855,7 @@ export function DesignStudioView({
 
   /** 更新全局设计令牌的单个字段，显式清空可选令牌时记录以便保存时发送 null 删除键。 */
   const patchToken = <K extends keyof DesignTokens>(key: K, value: DesignTokens[K]) => {
+    pushLocalUndo();
     setTokens((prev) => {
       if (!prev) return prev;
       if (value === undefined) {
@@ -1747,6 +1894,7 @@ export function DesignStudioView({
   /** 更新选中区块的受控 presentation 字段（受多语种作用域控制，自动兼容嵌套槽位限定键）。 */
   const patchBlockPresentation = useCallback(
     (block: DesignStudioBlockItem, patch: Partial<BlockPresentation>) => {
+      pushLocalUndo();
       const parentBlock = block.parent_block_id ? blockById.get(block.parent_block_id) : undefined;
       const targetId = resolveBlockTargetId(block);
       const canonical = resolveBlockCanonicalKey(block, activeLocale, parentBlock);
@@ -1760,16 +1908,23 @@ export function DesignStudioView({
         if (!next.mediaRatio || next.mediaRatio === "auto") delete next.mediaRatio;
         const updated = { ...prev, [writeKey]: next };
         // 若同步全语言写入 canonicalKey，清理精确键中的同字段覆写以便预览立刻反映
-        for (const exactKey of new Set([targetId, block.block_id])) {
-          if (writeKey !== exactKey && updated[exactKey]) {
-            const exactCopy: BlockPresentation = { ...updated[exactKey] };
+        const scopedTypeKey = activePage ? `${activePage.page_type}:${block.block_type}` : "";
+        const clearTargets = new Set([
+          targetId,
+          block.block_id,
+          ...(scopedTypeKey ? [scopedTypeKey] : []),
+          block.block_type,
+        ]);
+        for (const keyToPrune of clearTargets) {
+          if (writeKey !== keyToPrune && updated[keyToPrune]) {
+            const copy: BlockPresentation = { ...updated[keyToPrune] };
             for (const field of Object.keys(patch) as Array<keyof BlockPresentation>) {
-              delete exactCopy[field];
+              delete copy[field];
             }
-            if (Object.keys(exactCopy).length === 0) {
-              delete updated[exactKey];
+            if (Object.keys(copy).length === 0) {
+              delete updated[keyToPrune];
             } else {
-              updated[exactKey] = exactCopy;
+              updated[keyToPrune] = copy;
             }
           }
         }
@@ -1777,7 +1932,7 @@ export function DesignStudioView({
       });
       setDirty(true);
     },
-    [blockById, activeLocale, resolveWriteKey]
+    [pushLocalUndo, blockById, activeLocale, activePage, resolveWriteKey]
   );
 
   /** 更新单区块内容、横幅开关、局部样式或 Hero 轮播单帧覆写，按差量保留不冲突的单语种覆写字段。 */
@@ -1840,16 +1995,19 @@ export function DesignStudioView({
     []
   );
 
-  /** 切换非核心区块在当前站点的显隐状态（受多语种作用域控制，自动兼容嵌套槽位限定键）。 */
+  /** 切换非核心区块在当前站点的显隐状态（受多语种作用域控制，自动兼容嵌套槽位限定键与页类型作用域键）。 */
   const toggleBlockHidden = useCallback(
     (blockId: string, hide: boolean) => {
       const block = blockById.get(blockId);
       if (block?.locked) return;
+      pushLocalUndo();
       const parentBlock = block?.parent_block_id ? blockById.get(block.parent_block_id) : undefined;
       const exactKey = block ? resolveBlockTargetId(block) : blockId;
       const canonical = block
         ? resolveBlockCanonicalKey(block, activeLocale, parentBlock)
         : deriveCanonicalBlockKey(blockId, activeLocale);
+      const scopedTypeKey =
+        block && activePage ? `${activePage.page_type}:${block.block_type}` : "";
       const writeKey = resolveWriteKey(exactKey, canonical);
       setHiddenBlocks((prev) => {
         const set = new Set(prev);
@@ -1860,13 +2018,14 @@ export function DesignStudioView({
           set.delete(exactKey);
           set.delete(canonical);
           if (block?.canonical_key) set.delete(block.canonical_key);
+          if (scopedTypeKey) set.delete(scopedTypeKey);
           if (block?.block_type) set.delete(block.block_type);
         }
         return [...set];
       });
       setDirty(true);
     },
-    [blockById, activeLocale, resolveWriteKey]
+    [pushLocalUndo, blockById, activeLocale, activePage, resolveWriteKey]
   );
 
   const heroFirst = topLevelBlocks[0]?.block_type === "HeroMetricsBlock";
@@ -1885,6 +2044,7 @@ export function DesignStudioView({
       ) {
         return;
       }
+      pushLocalUndo();
       const order = topLevelBlocks.map((b) => b.block_type);
       const [moved] = order.splice(from, 1);
       order.splice(to, 0, moved);
@@ -1897,7 +2057,129 @@ export function DesignStudioView({
       );
       setDirty(true);
     },
-    [activePage, studio, topLevelBlocks, heroFirst]
+    [activePage, studio, topLevelBlocks, heroFirst, pushLocalUndo]
+  );
+
+  /** 打开「选择模块插入」可视化画廊弹窗并记录目标锚点位置。 */
+  const openModularPicker = useCallback(
+    (insertAfterBlockType?: string, insertHint?: string) => {
+      setPickerInsertAfter(insertAfterBlockType);
+      setPickerInsertHint(insertHint);
+      setLibraryOpen(true);
+    },
+    []
+  );
+
+  /** 循环切换指定模块的版式变体（支持画布悬浮按钮与检查器联动）。 */
+  const handleCycleBlockVariant = useCallback(
+    (targetBlock: DesignStudioBlockItem) => {
+      if (!studio?.can_manage) {
+        messageApi.info("当前为只读预览账号，不可修改模块版式");
+        return;
+      }
+      const variants = getBlockVariants(targetBlock.block_type, targetBlock.allowed_variants);
+      if (variants.length === 0) {
+        messageApi.info("该模块当前采用标准固定排版，可在右侧调整色调与留白密度");
+        return;
+      }
+      const parentBlock = targetBlock.parent_block_id
+        ? blockById.get(targetBlock.parent_block_id)
+        : undefined;
+      const targetId = resolveBlockTargetId(targetBlock);
+      const canonical = resolveBlockCanonicalKey(targetBlock, activeLocale, parentBlock);
+      const merged = resolveBlockPresentationForPage(
+        targetBlock,
+        activePage?.page_type,
+        blockVariants,
+        targetId,
+        canonical
+      );
+      const curIdx = variants.findIndex((v) => v.id === merged.variant);
+      const next = variants[(curIdx + 1) % variants.length];
+      patchBlockPresentation(targetBlock, { variant: next.id });
+      const blockLabel =
+        BLOCK_TYPE_LABELS[targetBlock.block_type] ??
+        getModularBlockMeta(targetBlock.block_type).label;
+      messageApi.success(`已将「${blockLabel}」切换为「${next.label}」`);
+    },
+    [
+      studio?.can_manage,
+      blockById,
+      activeLocale,
+      activePage?.page_type,
+      blockVariants,
+      patchBlockPresentation,
+      messageApi,
+    ]
+  );
+
+  /** 移除非必选顶层模块：自定义块从 customBlocks 清理，内置块仅写入当前页/块级 hiddenBlocks（不删 pageLayouts 避免 422）。 */
+  const handleDeleteOutlineBlock = useCallback(
+    (block: DesignStudioBlockItem) => {
+      if (!studio?.can_manage || !activePage) return;
+      if (
+        block.locked ||
+        isRequiredModularBlock(block.block_type) ||
+        block.block_type === "ProductSpecTableBlock"
+      ) {
+        messageApi.warning("核心首屏、规格表与询盘模块受转化护栏保护，不可移除");
+        return;
+      }
+      pushLocalUndo();
+      const parentBlock = block.parent_block_id ? blockById.get(block.parent_block_id) : undefined;
+      const exactKey = resolveBlockTargetId(block);
+      const canonical = resolveBlockCanonicalKey(block, activeLocale, parentBlock);
+
+      if (block.custom_block_id) {
+        setCustomBlocks((prev) => prev.filter((item) => item.id !== block.custom_block_id));
+        setHiddenBlocks((prev) =>
+          prev.filter(
+            (key) =>
+              key !== block.block_id &&
+              key !== exactKey &&
+              key !== canonical &&
+              key !== block.canonical_key
+          )
+        );
+      } else {
+        const scopedKey =
+          localeScope === "all-locales"
+            ? `${activePage.page_type}:${block.block_type}`
+            : resolveWriteKey(exactKey, canonical);
+        setHiddenBlocks((prev) => [...new Set([...prev, scopedKey])]);
+      }
+
+      if (
+        selectedTarget?.kind === "block" &&
+        (selectedTarget.target_id === block.block_id || selectedTarget.target_id === exactKey)
+      ) {
+        const fallback = topLevelBlocks.find((item) => item.block_id !== block.block_id);
+        selectAndHighlightTarget(
+          fallback ? buildBlockDescriptor(fallback, activePage.route, activePage.locale) : null
+        );
+      }
+      setDirty(true);
+      const label =
+        BLOCK_TYPE_LABELS[block.block_type] ?? getModularBlockMeta(block.block_type).label;
+      messageApi.info(
+        block.custom_block_id
+          ? `已删除自定义模块「${label}」（可随时点击本地撤销恢复）`
+          : `已在本页隐藏「${label}」（可随时点击本地撤销或恢复显示）`
+      );
+    },
+    [
+      studio,
+      activePage,
+      pushLocalUndo,
+      blockById,
+      activeLocale,
+      localeScope,
+      resolveWriteKey,
+      selectedTarget,
+      topLevelBlocks,
+      selectAndHighlightTarget,
+      messageApi,
+    ]
   );
 
   /** 响应 Shadow DOM 浮动快捷操作条发出的动作指令。 */
@@ -2012,9 +2294,11 @@ export function DesignStudioView({
             messageApi.warning("该核心事实/转化区块已锁定，禁止隐藏");
             return;
           }
+          const scopedTypeKey = activePage ? `${activePage.page_type}:${target.target_type}` : "";
           const currentlyHidden =
             hiddenBlocks.includes(target.target_id) ||
             hiddenBlocks.includes(target.canonical_key) ||
+            (scopedTypeKey ? hiddenBlocks.includes(scopedTypeKey) : false) ||
             hiddenBlocks.includes(target.target_type);
           toggleBlockHidden(target.target_id, !currentlyHidden);
         } else if (target.target_id === "chrome:utility-banner") {
@@ -2134,6 +2418,26 @@ export function DesignStudioView({
           return;
         }
 
+        if (raw.type === "sf-studio:modular-action") {
+          const modAction = raw.action;
+          const modTarget = raw.target as StudioTargetDescriptor | undefined;
+          if (!modTarget || typeof modAction !== "string") return;
+          selectAndHighlightTarget(modTarget, { scroll: false });
+          if (modAction === "insert-after") {
+            if (!studio?.can_manage) {
+              messageApi.info("当前为只读预览账号，不可插入模块");
+              return;
+            }
+            openModularPicker(modTarget.target_type, `插入到「${modTarget.label}」下方`);
+          } else if (modAction === "cycle-variant") {
+            const targetBlock = blockById.get(modTarget.target_id);
+            if (targetBlock) {
+              handleCycleBlockVariant(targetBlock);
+            }
+          }
+          return;
+        }
+
         if (msg.type === "sf-studio:route-changed" && msg.route) {
           if (msg.route !== activePage?.route) {
             handleRouteChange(msg.route);
@@ -2172,6 +2476,11 @@ export function DesignStudioView({
     activePage,
     handleRouteChange,
     blockById,
+    selectAndHighlightTarget,
+    studio?.can_manage,
+    openModularPicker,
+    handleCycleBlockVariant,
+    messageApi,
   ]);
 
   /** 切换选区编辑与真实交互模式时同步通知 iframe 桥接器。 */
@@ -2248,13 +2557,31 @@ export function DesignStudioView({
       return;
     }
     if (dirty) {
+      const pageType = activePage?.page_type;
+      const previewVariants: Record<string, BlockPresentation> = { ...blockVariants };
+      const previewHiddenSet = new Set<string>(hiddenBlocks);
+      if (pageType) {
+        for (const block of orderedAllBlocks) {
+          const scopedTypeKey = `${pageType}:${block.block_type}`;
+          const scopedPres = blockVariants[scopedTypeKey];
+          if (scopedPres) {
+            previewVariants[block.block_id] = {
+              ...scopedPres,
+              ...(blockVariants[block.block_id] ?? {}),
+            };
+          }
+          if (!block.locked && hiddenBlocks.includes(scopedTypeKey)) {
+            previewHiddenSet.add(block.block_id);
+          }
+        }
+      }
       previewStudioDraft(
         frame,
         tokens,
         overrides,
         orderedAllBlocks,
-        blockVariants,
-        hiddenBlocks,
+        previewVariants,
+        [...previewHiddenSet],
         {
           locale: activePage?.locale || activeLocale,
           blockOverrides,
@@ -2283,6 +2610,7 @@ export function DesignStudioView({
     chromeOverrides,
     hiddenBlocks,
     activePage?.locale,
+    activePage?.page_type,
     activeLocale,
     frameReady,
     frameWidth,
@@ -2293,6 +2621,7 @@ export function DesignStudioView({
   const applyPreset = (presetId: string) => {
     const preset = studio?.presets.find((p) => p.id === presetId);
     if (!preset) return;
+    pushLocalUndo();
     setTokens((prev) => ({
       ...prev,
       ...preset.tokens,
@@ -2333,41 +2662,266 @@ export function DesignStudioView({
     );
   }, [selectedTarget, selectedBlock]);
 
-  /** 向当前页面插入一个新区块或双层受控布局容器，保存候选后即时编译生效。 */
-  const handleAddLibraryBlock = (blockType: string) => {
+  /** 向当前页面指定锚点下方插入模块或双层受控布局容器，仅对原蓝图已有且隐藏的内置块走取消隐藏+重排，其余走 customBlocks 避免 422。 */
+  const handleAddLibraryBlock = (
+    blockType: string,
+    item?: ModularPickerItem,
+    explicitInsertAfter?: string
+  ) => {
     if (!activePage || !studio?.can_manage) return;
-    const suffix = `${blockType.replace(/Block$/, "").toLowerCase()}-${Date.now().toString(36).slice(-4)}`;
+    pushLocalUndo();
+
     const anchorBlock =
-      selectedBlock && selectedBlock.block_type !== "RfqInquiryFormBlock"
+      explicitInsertAfter ??
+      pickerInsertAfter ??
+      (selectedBlock && selectedBlock.block_type !== "RfqInquiryFormBlock"
         ? selectedBlock.block_type
-        : undefined;
-    const placement: CustomBlockPlacement = {
-      id: suffix,
-      blockType,
-      pageType: activePage.page_type,
-      ...(anchorBlock ? { insertAfter: anchorBlock } : {}),
-      ...(blockType === "SplitLayoutBlock"
-        ? {
-            config: { ratio: "50-50" },
-            slotBlocks: {
-              left: ["FactoryProofGalleryBlock"],
-              right: ["ProcessTimelineBlock"],
-            },
+        : undefined);
+
+    const isContainer = blockType === "SplitLayoutBlock" || blockType === "BentoGridBlock";
+    const baselineLayout = studio.page_layouts.find((l) => l.pageType === activePage.page_type);
+    const allowedInOriginalLayout = Boolean(baselineLayout?.sections.includes(blockType));
+    const scopedTypeKey = `${activePage.page_type}:${blockType}`;
+    const matchingBlocks = topLevelBlocks.filter((b) => b.block_type === blockType);
+    const wasHiddenInPage =
+      hiddenBlocks.includes(blockType) ||
+      hiddenBlocks.includes(scopedTypeKey) ||
+      matchingBlocks.some((b) => {
+        const bTargetId = resolveBlockTargetId(b);
+        const bCanonical = resolveBlockCanonicalKey(b, activeLocale);
+        return isBlockHiddenForPage(b, activePage.page_type, hiddenBlocks, bTargetId, bCanonical);
+      });
+
+    if (studio.layout_editable && !isContainer && allowedInOriginalLayout && wasHiddenInPage) {
+      const keysToClear = new Set<string>([blockType, scopedTypeKey]);
+      for (const b of matchingBlocks) {
+        keysToClear.add(b.block_id);
+        keysToClear.add(resolveBlockTargetId(b));
+        keysToClear.add(resolveBlockCanonicalKey(b, activeLocale));
+        if (b.canonical_key) keysToClear.add(b.canonical_key);
+      }
+      setHiddenBlocks((prev) => prev.filter((key) => !keysToClear.has(key)));
+      setPageLayouts((prev) =>
+        prev.map((layout) => {
+          if (layout.pageType !== activePage.page_type) return layout;
+          const without = layout.sections.filter((s) => s !== blockType);
+          if (anchorBlock && without.includes(anchorBlock)) {
+            const next = [...without];
+            next.splice(without.indexOf(anchorBlock) + 1, 0, blockType);
+            return { ...layout, sections: next };
           }
-        : {}),
-    };
-    setCustomBlocks((prev) => [...prev, placement]);
+          const rfqIdx = without.indexOf("RfqInquiryFormBlock");
+          if (rfqIdx >= 0) {
+            const next = [...without];
+            next.splice(rfqIdx, 0, blockType);
+            return { ...layout, sections: next };
+          }
+          return { ...layout, sections: [...without, blockType] };
+        })
+      );
+    } else if (item?.canInsertCustom === false) {
+      if (allowedInOriginalLayout && matchingBlocks[0]) {
+        selectAndHighlightTarget(
+          buildBlockDescriptor(matchingBlocks[0], activePage.route, activePage.locale)
+        );
+        setLibraryOpen(false);
+        setPickerInsertAfter(undefined);
+        setPickerInsertHint(undefined);
+        messageApi.info(
+          `「${item.label}」已在当前页面中，已为您定位选中，可直接在大纲调整顺序或版式`
+        );
+        return;
+      }
+      messageApi.warning(
+        `「${item.label}」属于专页内置模块，不支持在当前页面额外自定义插入`
+      );
+      return;
+    } else {
+      const suffix = `${blockType.replace(/Block$/, "").toLowerCase()}-${Date.now().toString(36).slice(-4)}`;
+      const placement: CustomBlockPlacement = {
+        id: suffix,
+        blockType,
+        pageType: activePage.page_type,
+        ...(anchorBlock ? { insertAfter: anchorBlock } : {}),
+        ...(blockType === "SplitLayoutBlock"
+          ? {
+              config: { ratio: "50-50" },
+              slotBlocks: {
+                left: ["FactoryProofGalleryBlock"],
+                right: ["ProcessTimelineBlock"],
+              },
+            }
+          : {}),
+      };
+      setCustomBlocks((prev) => [...prev, placement]);
+    }
+
+    if (item?.defaultPresentation) {
+      const defPres = item.defaultPresentation;
+      setBlockVariants((prev) => {
+        if (prev[scopedTypeKey] || prev[blockType]) return prev;
+        const seeded: BlockPresentation = {
+          ...(defPres.variant ? { variant: defPres.variant } : {}),
+          ...(defPres.tone && defPres.tone !== "default" ? { tone: defPres.tone } : {}),
+          ...(defPres.columns ? { columns: defPres.columns } : {}),
+          ...(defPres.mediaRatio && defPres.mediaRatio !== "auto"
+            ? { mediaRatio: defPres.mediaRatio }
+            : {}),
+        };
+        if (Object.keys(seeded).length === 0) return prev;
+        return { ...prev, [scopedTypeKey]: seeded };
+      });
+    }
+
     setDirty(true);
     setLibraryOpen(false);
-    messageApi.info(
-      `已加入「${BLOCK_TYPE_LABELS[blockType] ?? blockType}」，点击“保存为预览草稿”后将在预览画布中完整渲染`
+    setPickerInsertAfter(undefined);
+    setPickerInsertHint(undefined);
+    const label = item?.label ?? BLOCK_TYPE_LABELS[blockType] ?? getModularBlockMeta(blockType).label;
+    messageApi.success(
+      `已拼接「${label}」${anchorBlock ? `（位于 ${BLOCK_TYPE_LABELS[anchorBlock] ?? anchorBlock} 下方）` : ""}，点击“保存为预览草稿”后将在画布中完整渲染`
     );
   };
 
   /** 移除尚未固化或已添加的自定义扩展区块 / 布局容器。 */
   const handleRemoveCustomBlock = (customId: string) => {
+    pushLocalUndo();
     setCustomBlocks((prev) => prev.filter((item) => item.id !== customId));
     setDirty(true);
+  };
+
+  /** AI 智能拼接：按 3 套行业结构预设（高转化短节奏 / 采购参数优先 / B2B 旗舰标准）安全重排与显隐当前页已有区块，严格对齐后端校验规则。 */
+  const handleAiSmartAssemble = () => {
+    if (!studio?.can_manage || !activePage) return;
+    pushLocalUndo();
+    const backendPresets = studio.assembly_presets;
+    const totalPresets =
+      backendPresets && backendPresets.length > 0
+        ? backendPresets.length
+        : AI_ASSEMBLY_PRESETS.length;
+    const nextIdx = (aiAssembleIndex + 1) % totalPresets;
+    setAiAssembleIndex(nextIdx);
+
+    const backendPreset = backendPresets?.[nextIdx];
+    const fallbackPreset = AI_ASSEMBLY_PRESETS[nextIdx % AI_ASSEMBLY_PRESETS.length];
+    const presetLabel = backendPreset?.label ?? fallbackPreset.label;
+    const presetSections = backendPreset?.sections ?? fallbackPreset.sections;
+    const presetHidden = backendPreset?.hidden_block_types ?? fallbackPreset.hiddenBlocks;
+    const presetVariants = backendPreset?.block_variants ?? fallbackPreset.blockVariants;
+    const presetDensity =
+      backendPreset?.design_tokens_patch?.density ?? fallbackPreset.density;
+    const presetHeroVariant = backendPreset?.design_tokens_patch?.heroVariant;
+    const presetRhythm = backendPreset?.design_tokens_patch?.sectionRhythm;
+    const pageType = activePage.page_type;
+
+    const baselineLayout = studio.page_layouts.find((l) => l.pageType === pageType);
+    if (studio.layout_editable && baselineLayout) {
+      const allowedSet = new Set<string>(baselineLayout.sections);
+      for (const block of topLevelBlocks) {
+        allowedSet.add(block.block_type);
+      }
+      const ordered: string[] = [];
+      const pushUnique = (bt: string) => {
+        if (allowedSet.has(bt) && !ordered.includes(bt)) {
+          ordered.push(bt);
+        }
+      };
+      if (pageType === "home" || baselineLayout.sections[0] === "HeroMetricsBlock") {
+        pushUnique("HeroMetricsBlock");
+      }
+      for (const bt of presetSections) {
+        pushUnique(bt);
+      }
+      for (const bt of baselineLayout.sections) {
+        pushUnique(bt);
+      }
+      setPageLayouts((prev) =>
+        prev.map((layout) =>
+          layout.pageType === pageType ? { ...layout, sections: ordered } : layout
+        )
+      );
+    }
+
+    const pageBlockTypes = new Set(topLevelBlocks.map((b) => b.block_type));
+    const lockedTypes = new Set(
+      topLevelBlocks.filter((b) => b.locked).map((b) => b.block_type)
+    );
+    const presetHiddenSet = new Set(
+      presetHidden.filter(
+        (bt) =>
+          !lockedTypes.has(bt) &&
+          !isRequiredModularBlock(bt) &&
+          bt !== "ProductSpecTableBlock" &&
+          pageBlockTypes.has(bt)
+      )
+    );
+    setHiddenBlocks((prev) => {
+      const nextSet = new Set(prev);
+      for (const block of topLevelBlocks) {
+        if (
+          block.locked ||
+          isRequiredModularBlock(block.block_type) ||
+          block.block_type === "ProductSpecTableBlock"
+        ) {
+          continue;
+        }
+        const exactKey = resolveBlockTargetId(block);
+        const canonical = resolveBlockCanonicalKey(block, activeLocale);
+        const scopedTypeKey = `${pageType}:${block.block_type}`;
+        if (presetHiddenSet.has(block.block_type)) {
+          nextSet.add(scopedTypeKey);
+        } else {
+          nextSet.delete(block.block_id);
+          nextSet.delete(exactKey);
+          nextSet.delete(canonical);
+          if (block.canonical_key) nextSet.delete(block.canonical_key);
+          nextSet.delete(block.block_type);
+          nextSet.delete(scopedTypeKey);
+        }
+      }
+      return [...nextSet];
+    });
+
+    setBlockVariants((prev) => {
+      const next: Record<string, BlockPresentation> = { ...prev };
+      for (const [rawKey, pres] of Object.entries(presetVariants)) {
+        const colonIdx = rawKey.indexOf(":");
+        const keyPage = colonIdx > 0 ? rawKey.slice(0, colonIdx) : "";
+        const bType = colonIdx > 0 ? rawKey.slice(colonIdx + 1) : rawKey;
+        if (!keyPage || keyPage === pageType) {
+          next[`${pageType}:${bType}`] = { ...pres };
+        }
+      }
+      for (const block of topLevelBlocks) {
+        const matched =
+          presetVariants[`${pageType}:${block.block_type}`] ??
+          presetVariants[block.block_type];
+        if (!matched) continue;
+        const exactKey = resolveBlockTargetId(block);
+        const canonical = resolveBlockCanonicalKey(block, activeLocale);
+        next[block.block_id] = { ...matched };
+        if (exactKey !== block.block_id) next[exactKey] = { ...matched };
+        if (canonical) next[canonical] = { ...matched };
+        if (block.canonical_key) next[block.canonical_key] = { ...matched };
+      }
+      return next;
+    });
+
+    setTokens((prev) =>
+      prev
+        ? {
+            ...prev,
+            density: presetDensity,
+            ...(presetHeroVariant ? { heroVariant: presetHeroVariant } : {}),
+            ...(presetRhythm ? { sectionRhythm: presetRhythm } : {}),
+          }
+        : prev
+    );
+
+    setDirty(true);
+    messageApi.success(
+      `AI 智能拼接已套用「${presetLabel}」，画布已实时更新，点击“保存为预览草稿”持久化`
+    );
   };
 
   /** 放弃当前所有未保存草稿，还原至最近一次服务端保存状态并刷新预览画布。 */
@@ -2730,6 +3284,94 @@ export function DesignStudioView({
     return [...set].map((font) => ({ value: font, label: font }));
   }, [tokens?.bodyFont]);
 
+  const mergedLibraryItems = useMemo(() => {
+    const raw = mergeLibraryWithCatalog(
+      studio?.library_blocks ?? studio?.available_library_blocks,
+      topLevelBlocks.map((b) => b.block_type)
+    );
+    const baselineLayout = activePage
+      ? studio?.page_layouts.find((l) => l.pageType === activePage.page_type)
+      : undefined;
+    return raw.map((item) => {
+      if (item.canInsertCustom !== false) return item;
+      const inCurrentLayout = Boolean(baselineLayout?.sections.includes(item.blockType));
+      if (inCurrentLayout) return item;
+      return {
+        ...item,
+        available: false,
+        reason: item.reason ?? "该内置模块仅适用于对应专页，当前页面不支持插入",
+      };
+    });
+  }, [
+    studio?.library_blocks,
+    studio?.available_library_blocks,
+    studio?.page_layouts,
+    topLevelBlocks,
+    activePage,
+  ]);
+
+  const blueprintExportPayload = useMemo(
+    () => ({
+      tenantId: slug,
+      revision: studio?.revision ?? "",
+      design: {
+        designTokens: tokens,
+        themeOverrides: overrides,
+      },
+      structure: {
+        activeRoute: activePage?.route ?? activeRoute,
+        activeLocale: activePage?.locale ?? activeLocale,
+        pageLayouts,
+        hiddenBlocks,
+        customBlocks,
+        blockVariants,
+        blockOverrides,
+        chromeOverrides,
+        activePageBlocks: orderedAllBlocks.map((b) => {
+          const bTargetId = resolveBlockTargetId(b);
+          const bCanonical = resolveBlockCanonicalKey(b, activePage?.locale ?? activeLocale);
+          return {
+            blockId: b.block_id,
+            canonicalKey: b.canonical_key,
+            blockType: b.block_type,
+            hidden: isBlockHiddenForPage(
+              b,
+              activePage?.page_type,
+              hiddenBlocks,
+              bTargetId,
+              bCanonical
+            ),
+            presentation: resolveBlockPresentationForPage(
+              b,
+              activePage?.page_type,
+              blockVariants,
+              bTargetId,
+              bCanonical
+            ),
+          };
+        }),
+      },
+    }),
+    [
+      slug,
+      studio?.revision,
+      tokens,
+      overrides,
+      activePage?.route,
+      activePage?.locale,
+      activePage?.page_type,
+      activeRoute,
+      activeLocale,
+      pageLayouts,
+      hiddenBlocks,
+      customBlocks,
+      blockVariants,
+      blockOverrides,
+      chromeOverrides,
+      orderedAllBlocks,
+    ]
+  );
+
   if (loading && !studio) {
     return (
       <Card>
@@ -2759,14 +3401,13 @@ export function DesignStudioView({
     : "";
 
   const currentPres: BlockPresentation = selectedBlock
-    ? {
-        ...selectedBlock.presentation,
-        ...(blockVariants[selectedBlock.block_type] ?? {}),
-        ...(selectedBlock.canonical_key ? blockVariants[selectedBlock.canonical_key] ?? {} : {}),
-        ...(blockVariants[selectedBlock.block_id] ?? {}),
-        ...(selectedCanonicalKey ? blockVariants[selectedCanonicalKey] ?? {} : {}),
-        ...(selectedBlockTargetId ? blockVariants[selectedBlockTargetId] ?? {} : {}),
-      }
+    ? resolveBlockPresentationForPage(
+        selectedBlock,
+        activePage?.page_type,
+        blockVariants,
+        selectedBlockTargetId,
+        selectedCanonicalKey
+      )
     : {};
 
   const currentBlockOverride: BlockContentOverride = selectedBlock
@@ -2869,20 +3510,20 @@ export function DesignStudioView({
     const isSelected =
       selectedTarget?.kind === "block" &&
       (selectedTarget.target_id === blockTargetId || selectedTarget.target_id === block.block_id);
-    const isHidden =
-      !block.locked &&
-      (hiddenBlocks.includes(block.block_id) ||
-        hiddenBlocks.includes(blockTargetId) ||
-        hiddenBlocks.includes(canonical) ||
-        hiddenBlocks.includes(block.block_type));
-    const pres: BlockPresentation = {
-      ...block.presentation,
-      ...(blockVariants[block.block_type] ?? {}),
-      ...(block.canonical_key ? blockVariants[block.canonical_key] ?? {} : {}),
-      ...(blockVariants[block.block_id] ?? {}),
-      ...(blockVariants[canonical] ?? {}),
-      ...(blockVariants[blockTargetId] ?? {}),
-    };
+    const isHidden = isBlockHiddenForPage(
+      block,
+      activePage?.page_type,
+      hiddenBlocks,
+      blockTargetId,
+      canonical
+    );
+    const pres = resolveBlockPresentationForPage(
+      block,
+      activePage?.page_type,
+      blockVariants,
+      blockTargetId,
+      canonical
+    );
     const childBlocks = childrenByParent.get(block.block_id) ?? [];
     const subitems = block.subitems ?? [];
     const hasNested = childBlocks.length > 0 || subitems.length > 0;
@@ -2894,6 +3535,20 @@ export function DesignStudioView({
       block.block_id
     );
 
+    const isTopDraggable =
+      isTopLevel &&
+      studio.can_manage &&
+      studio.layout_editable &&
+      !(heroFirst && idx === 0);
+    const canDeleteBlock =
+      isTopLevel &&
+      studio.can_manage &&
+      !block.locked &&
+      !isRequiredModularBlock(block.block_type) &&
+      block.block_type !== "ProductSpecTableBlock";
+    const blockDisplayLabel =
+      BLOCK_TYPE_LABELS[block.block_type] ?? getModularBlockMeta(block.block_type).label;
+
     return (
       <div
         key={block.block_id}
@@ -2904,27 +3559,31 @@ export function DesignStudioView({
         }}
       >
         <div
-          draggable={
-            isTopLevel &&
-            studio.can_manage &&
-            studio.layout_editable &&
-            !(heroFirst && idx === 0)
-          }
+          draggable={isTopDraggable}
           onDragStart={(e) => {
-            if (isTopLevel) e.dataTransfer.setData("application/x-siteforge-block", String(idx));
+            if (isTopLevel) {
+              e.dataTransfer.effectAllowed = "move";
+              e.dataTransfer.setData("application/x-siteforge-block", String(idx));
+            }
           }}
           onDragOver={(e) => {
             if (isTopLevel && e.dataTransfer.types.includes("application/x-siteforge-block")) {
               e.preventDefault();
+              if (dragOverIdx !== idx) setDragOverIdx(idx);
             }
           }}
+          onDragLeave={() => {
+            if (dragOverIdx === idx) setDragOverIdx(null);
+          }}
+          onDragEnd={() => setDragOverIdx(null)}
           onDrop={(e) => {
             if (!isTopLevel) return;
             e.preventDefault();
+            setDragOverIdx(null);
             const from = e.dataTransfer.getData("application/x-siteforge-block");
             if (from) moveBlockOrder(Number(from), idx);
           }}
-          className={`design-studio-block-item ${isSelected ? "is-selected" : ""} ${isHidden ? "is-hidden" : ""}`}
+          className={`design-studio-block-item ${isSelected ? "is-selected" : ""} ${isHidden ? "is-hidden" : ""} ${isTopLevel && dragOverIdx === idx ? "is-drag-over" : ""}`}
           onClick={() => {
             if (!activePage) return;
             selectAndHighlightTarget(
@@ -2945,6 +3604,11 @@ export function DesignStudioView({
             }
           }}
         >
+          {isTopDraggable ? (
+            <span className="sf-mod-drag-handle" aria-hidden="true" title="按住拖拽排序">
+              ⋮⋮
+            </span>
+          ) : null}
           <div className="design-studio-block-meta">
             <Space size={5} wrap>
               {hasNested ? (
@@ -2969,9 +3633,9 @@ export function DesignStudioView({
                   {SLOT_LABELS[block.slot_name] ?? block.slot_name}
                 </Tag>
               ) : null}
-              <strong>{BLOCK_TYPE_LABELS[block.block_type] ?? block.block_type}</strong>
+              <strong>{blockDisplayLabel}</strong>
               {block.locked ? (
-                <Tooltip title="核心事实/转化区块禁止隐藏">
+                <Tooltip title="核心事实/转化区块禁止隐藏或删除">
                   <LockOutlined style={{ color: "#94a3b8", fontSize: 12 }} />
                 </Tooltip>
               ) : null}
@@ -3030,14 +3694,44 @@ export function DesignStudioView({
                   <Button
                     type="text"
                     size="small"
+                    aria-label={isHidden ? "恢复显示该区块" : "隐藏该区块"}
                     icon={isHidden ? <EyeInvisibleOutlined /> : <EyeOutlined />}
                     onClick={() => toggleBlockHidden(block.block_id, !isHidden)}
+                  />
+                </Tooltip>
+              ) : null}
+              {canDeleteBlock ? (
+                <Tooltip title="从当前页面移除该模块">
+                  <Button
+                    type="text"
+                    danger
+                    size="small"
+                    aria-label="删除模块"
+                    icon={<DeleteOutlined />}
+                    onClick={() => handleDeleteOutlineBlock(block)}
                   />
                 </Tooltip>
               ) : null}
             </Space>
           ) : null}
         </div>
+
+        {/* 顶层区块下方悬停快捷插入槽 */}
+        {isTopLevel && studio.can_manage ? (
+          <div
+            className={`sf-mod-insert-slot ${idx === topLevelBlocks.length - 1 ? "is-always-visible" : ""}`}
+          >
+            <button
+              type="button"
+              className="sf-mod-insert-slot-btn"
+              onClick={() =>
+                openModularPicker(block.block_type, `插入到「${blockDisplayLabel}」下方`)
+              }
+            >
+              + 在此插入模块
+            </button>
+          </div>
+        ) : null}
 
         {/* 展开后的子区块（SplitLayout / BentoGrid 嵌套槽位） */}
         {isExpanded && childBlocks.length > 0 ? (
@@ -3153,51 +3847,78 @@ export function DesignStudioView({
     );
   };
 
-  /** 渲染右侧检查器中的 AI 选区局部改版卡片及结构化 Diff 回执。 */
+  /** 渲染右侧检查器中的 AI 选区局部改版卡片、快捷指令胶囊与绿色事实源护栏条。 */
   const renderScopedAiCard = () => {
-    if (!studio.can_manage || !selectedTarget) return null;
+    if (!selectedTarget) return null;
     return (
-      <div className="design-studio-ai-box" style={{ marginTop: 6 }}>
-        <Space
-          size={6}
-          wrap
-          style={{ width: "100%", justifyContent: "space-between", marginBottom: 6 }}
-        >
-          <span className="design-studio-field-label" style={{ marginBottom: 0 }}>
-            AI 选区局部改版
-          </span>
-          <Tag color="blue" style={{ marginInlineEnd: 0, fontSize: 11 }}>
-            {KIND_LABELS[selectedTarget.kind]} · {selectedTarget.label}
-          </Tag>
-        </Space>
+      <>
+        {studio.can_manage ? (
+          <div className="sf-mod-ai-box" style={{ marginTop: 6 }}>
+            <Space
+              size={6}
+              wrap
+              style={{ width: "100%", justifyContent: "space-between", marginBottom: 4 }}
+            >
+              <span
+                className="design-studio-field-label"
+                style={{ marginBottom: 0, color: "#1e3a8a" }}
+              >
+                ✦ 选区级 AI 局部改版
+              </span>
+              <Tag color="blue" style={{ marginInlineEnd: 0, fontSize: 11 }}>
+                {KIND_LABELS[selectedTarget.kind]} · {selectedTarget.label}
+              </Tag>
+            </Space>
 
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 6,
-            fontSize: 11.5,
-            color: "#64748b",
-            marginBottom: 6,
-            flexWrap: "wrap",
-          }}
-        >
-          <span>
-            仅改版当前选中区域 ·{" "}
-            {localeScope === "all-locales" ? "多语种同步生效" : `仅 ${effectiveLocale.toUpperCase()}`}
-          </span>
-          <Tooltip title={`技术标识：${selectedTarget.canonical_key}`}>
-            <Tag style={{ marginInlineEnd: 0, fontSize: 10, color: "#64748b", cursor: "help" }}>
-              技术标识
-            </Tag>
-          </Tooltip>
-        </div>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 6,
+                fontSize: 11.5,
+                color: "#475569",
+                marginBottom: 4,
+                flexWrap: "wrap",
+              }}
+            >
+              <span>
+                仅改版当前选中区域 ·{" "}
+                {localeScope === "all-locales"
+                  ? "多语种同步生效"
+                  : `仅 ${effectiveLocale.toUpperCase()}`}
+              </span>
+              <Tooltip title={`技术标识：${selectedTarget.canonical_key}`}>
+                <Tag
+                  style={{ marginInlineEnd: 0, fontSize: 10, color: "#64748b", cursor: "help" }}
+                >
+                  技术标识
+                </Tag>
+              </Tooltip>
+            </div>
 
-        <Input.TextArea
-          ref={aiInputRef}
-          rows={2}
-          maxLength={400}
+            <div className="sf-mod-chip-row" aria-label="选区 AI 快捷指令">
+              {SCOPED_AI_QUICK_PROMPTS.map((chip) => (
+                <button
+                  key={chip.label}
+                  type="button"
+                  className="sf-mod-prompt-chip"
+                  disabled={aiBusy}
+                  title={chip.command}
+                  onClick={() => {
+                    setAiPrompt(chip.command);
+                    window.setTimeout(() => aiInputRef.current?.focus(), 30);
+                  }}
+                >
+                  {chip.label}
+                </button>
+              ))}
+            </div>
+
+            <Input.TextArea
+              ref={aiInputRef}
+              rows={2}
+              maxLength={400}
           value={aiPrompt}
           onChange={(e) => setAiPrompt(e.target.value)}
           placeholder={
@@ -3383,7 +4104,15 @@ export function DesignStudioView({
             </Popconfirm>
           </div>
         ) : null}
-      </div>
+          </div>
+        ) : null}
+
+        <div className="sf-mod-fact-guard" role="note" style={{ marginTop: 8 }}>
+          <strong>事实源护栏已开启：</strong>本面板仅修改 <code>structure.json</code> 与{" "}
+          <code>design.json</code>；产品规格、SKU 与认证由 <code>dossier.json</code>{" "}
+          只读注入，防止拼接改版产生虚假参数。
+        </div>
+      </>
     );
   };
 
@@ -4114,89 +4843,150 @@ export function DesignStudioView({
           </Tooltip>
         </div>
 
-        {selectedBlock.allowed_variants.length > 0 ? (
+        {(() => {
+          const variantOptions = getBlockVariants(
+            selectedBlock.block_type,
+            selectedBlock.allowed_variants
+          );
+          if (variantOptions.length === 0) {
+            return (
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                该区块使用标准排版，仍可调整明暗色调、网格列数、留白密度与受控文案。
+              </Typography.Text>
+            );
+          }
+          return (
+            <div>
+              <div className="design-studio-inline-row" style={{ marginBottom: 6 }}>
+                <span className="design-studio-field-label" style={{ marginBottom: 0 }}>
+                  版式变体（一键切换结构）
+                </span>
+                {studio.can_manage && currentPres.variant ? (
+                  <Button
+                    type="link"
+                    size="small"
+                    style={{ padding: 0, height: "auto", fontSize: 11 }}
+                    onClick={() => patchBlockPresentation(selectedBlock, { variant: undefined })}
+                  >
+                    恢复自动
+                  </Button>
+                ) : null}
+              </div>
+              <div className="sf-mod-variant-grid" role="group" aria-label="模块版式变体">
+                {variantOptions.map((opt) => {
+                  const active = currentPres.variant === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      disabled={!studio.can_manage}
+                      aria-pressed={active}
+                      className="sf-mod-variant-pill"
+                      onClick={() => patchBlockPresentation(selectedBlock, { variant: opt.id })}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()}
+
+        <div>
+          <div className="design-studio-field-label">区块明暗色调（Tone）</div>
+          <div className="sf-mod-tone-swatches" role="group" aria-label="区块明暗色调四色快选">
+            {MODULAR_TONE_OPTIONS.map((opt) => {
+              const active = (currentPres.tone ?? "default") === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  disabled={!studio.can_manage}
+                  aria-pressed={active}
+                  className="sf-mod-tone-btn"
+                  onClick={() => patchBlockPresentation(selectedBlock, { tone: opt.value })}
+                >
+                  <span
+                    className="sf-mod-tone-dot"
+                    style={{ background: opt.swatch }}
+                    aria-hidden="true"
+                  />
+                  <span>{opt.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
           <div>
-            <div className="design-studio-field-label">版式样式</div>
+            <div className="design-studio-field-label">网格列数</div>
             <Select
+              size="small"
               style={{ width: "100%" }}
               disabled={!studio.can_manage}
-              value={currentPres.variant ?? ""}
+              value={currentPres.columns ?? ""}
               onChange={(val) =>
-                patchBlockPresentation(selectedBlock, { variant: val || undefined })
+                patchBlockPresentation(selectedBlock, {
+                  columns: (val || undefined) as BlockPresentation["columns"],
+                })
               }
               options={[
-                { value: "", label: "自动默认" },
-                ...selectedBlock.allowed_variants.map((v) => ({
-                  value: v,
-                  label: VARIANT_LABELS[v] ?? v,
-                })),
+                { value: "", label: "自动列数" },
+                ...MODULAR_COLUMNS_OPTIONS.map((c) => ({ value: c.value, label: c.label })),
               ]}
             />
           </div>
-        ) : (
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            该区块使用标准排版，仍可调整背景色调、文案内容与区块留白。
-          </Typography.Text>
-        )}
-
-        <div>
-          <div className="design-studio-field-label">背景色调</div>
-          <Segmented
-            block
-            disabled={!studio.can_manage}
-            value={currentPres.tone ?? "default"}
-            onChange={(val) =>
-              patchBlockPresentation(selectedBlock, {
-                tone: val as BlockPresentation["tone"],
-              })
-            }
-            options={[
-              { label: "默认", value: "default" },
-              { label: "浅底色", value: "tinted" },
-              { label: "深主色", value: "dark" },
-              { label: "品牌色", value: "brand" },
-            ]}
-          />
+          <div>
+            <div className="design-studio-field-label">图片画幅</div>
+            <Select
+              size="small"
+              style={{ width: "100%" }}
+              disabled={!studio.can_manage}
+              value={currentPres.mediaRatio ?? "auto"}
+              onChange={(val) =>
+                patchBlockPresentation(selectedBlock, {
+                  mediaRatio: val as BlockPresentation["mediaRatio"],
+                })
+              }
+              options={MODULAR_MEDIA_RATIO_OPTIONS.map((r) => ({
+                value: r.value,
+                label: r.label,
+              }))}
+            />
+          </div>
         </div>
 
         <div>
-          <div className="design-studio-field-label">每行列数</div>
+          <div className="design-studio-field-label">留白密度（Density）</div>
           <Segmented
             block
+            size="small"
             disabled={!studio.can_manage}
-            value={currentPres.columns ?? ""}
-            onChange={(val) =>
-              patchBlockPresentation(selectedBlock, {
-                columns: (val || undefined) as BlockPresentation["columns"],
-              })
+            value={
+              localStyle.paddingScale === "compact"
+                ? "compact"
+                : localStyle.paddingScale === "spacious"
+                  ? "airy"
+                  : "balanced"
             }
-            options={[
-              { label: "自动", value: "" },
-              { label: "2 列", value: "2" },
-              { label: "3 列", value: "3" },
-              { label: "4 列", value: "4" },
-            ]}
-          />
-        </div>
-
-        <div>
-          <div className="design-studio-field-label">图片比例</div>
-          <Select
-            style={{ width: "100%" }}
-            disabled={!studio.can_manage}
-            value={currentPres.mediaRatio ?? "auto"}
-            onChange={(val) =>
-              patchBlockPresentation(selectedBlock, {
-                mediaRatio: val as BlockPresentation["mediaRatio"],
-              })
-            }
-            options={[
-              { value: "auto", label: "自动原比例" },
-              { value: "16:9", label: "16:9 宽屏" },
-              { value: "4:3", label: "4:3 标准" },
-              { value: "1:1", label: "1:1 方图" },
-              { value: "3:4", label: "3:4 竖版画册" },
-            ]}
+            onChange={(val) => {
+              const targetOpt = MODULAR_DENSITY_OPTIONS.find((item) => item.value === val);
+              if (!targetOpt) return;
+              pushLocalUndo();
+              updateBlockOverride(selectedBlock.block_id, selectedCanonicalKey, (cur) => ({
+                ...cur,
+                localStyle: {
+                  ...cur.localStyle,
+                  paddingScale: targetOpt.paddingScale,
+                },
+              }));
+            }}
+            options={MODULAR_DENSITY_OPTIONS.map((opt) => ({
+              label: opt.label,
+              value: opt.value,
+            }))}
           />
         </div>
 
@@ -4205,15 +4995,13 @@ export function DesignStudioView({
             <span>在站点中隐藏该区块</span>
             <Switch
               disabled={!studio.can_manage}
-              checked={
-                hiddenBlocks.includes(selectedBlock.block_id) ||
-                hiddenBlocks.includes(selectedBlockTargetId) ||
-                hiddenBlocks.includes(selectedCanonicalKey) ||
-                (selectedBlock.canonical_key
-                  ? hiddenBlocks.includes(selectedBlock.canonical_key)
-                  : false) ||
-                hiddenBlocks.includes(selectedBlock.block_type)
-              }
+              checked={isBlockHiddenForPage(
+                selectedBlock,
+                activePage?.page_type,
+                hiddenBlocks,
+                selectedBlockTargetId,
+                selectedCanonicalKey
+              )}
               onChange={(checked) =>
                 toggleBlockHidden(selectedBlockTargetId || selectedBlock.block_id, checked)
               }
@@ -4886,10 +5674,11 @@ export function DesignStudioView({
           />
           <Segmented
             value={viewport}
-            onChange={(val) => setViewport(val as "desktop" | "mobile")}
+            onChange={(val) => setViewport(val as "desktop" | "tablet" | "mobile")}
             options={[
-              { label: "1440 桌面", value: "desktop", icon: <DesktopOutlined /> },
-              { label: "375 手机", value: "mobile", icon: <MobileOutlined /> },
+              { label: "桌面", value: "desktop", icon: <DesktopOutlined /> },
+              { label: "平板 768", value: "tablet", icon: <TabletOutlined /> },
+              { label: "手机 390", value: "mobile", icon: <MobileOutlined /> },
             ]}
           />
           <Segmented
@@ -4936,6 +5725,41 @@ export function DesignStudioView({
         </Space>
 
         <Space wrap size={8}>
+          {studio.can_manage ? (
+            <>
+              <Tooltip title="撤销本地草稿编辑">
+                <Button
+                  icon={<UndoOutlined />}
+                  disabled={localUndoStack.length === 0}
+                  onClick={handleLocalUndo}
+                >
+                  撤销
+                </Button>
+              </Tooltip>
+              <Tooltip title="重做已撤销的本地草稿编辑">
+                <Button
+                  aria-label="重做本地草稿编辑"
+                  icon={<RedoOutlined />}
+                  disabled={localRedoStack.length === 0}
+                  onClick={handleLocalRedo}
+                />
+              </Tooltip>
+              <Tooltip title="一键轮换 3 套行业结构预设（高转化短节奏 / 采购参数优先 / B2B 旗舰标准）">
+                <Button
+                  className="sf-mod-btn-ai"
+                  icon={<ThunderboltOutlined />}
+                  onClick={handleAiSmartAssemble}
+                >
+                  AI 智能拼接
+                </Button>
+              </Tooltip>
+            </>
+          ) : null}
+          <Tooltip title="查看并复制当前页面的 structure.json + design.json 蓝图协议">
+            <Button icon={<CodeOutlined />} onClick={() => setExportModalOpen(true)}>
+              导出蓝图 JSON
+            </Button>
+          </Tooltip>
           <Button
             icon={<ReloadOutlined />}
             disabled={!hasPreview}
@@ -5026,177 +5850,289 @@ export function DesignStudioView({
       ) : null}
 
       <div className="design-studio-grid">
-        {/* 左栏：三层折叠层级大纲树（壳体通栏 + 页面嵌套区块 + Hero 轮播单帧） */}
+        {/* 左栏：页面大纲 / + 模块积木库双 Tab 拼接面板 */}
         <Card
           size="small"
-          title="页面结构大纲"
           className="design-studio-outline"
-          extra={
+          title={
             <Space size={6}>
-              <Typography.Text type="secondary">{orderedAllBlocks.length} 块</Typography.Text>
-              {studio.can_manage ? (
-                <Button
-                  type="primary"
-                  ghost
-                  size="small"
-                  icon={<PlusOutlined />}
-                  onClick={() => setLibraryOpen(true)}
-                >
-                  添加区块
-                </Button>
-              ) : null}
+              <span>模块拼接工作栏</span>
+              <Tag color="blue" style={{ marginInlineEnd: 0, fontSize: 11 }}>
+                {topLevelBlocks.length} 屏
+              </Tag>
             </Space>
           }
+          extra={
+            studio.can_manage ? (
+              <Button
+                type="primary"
+                size="small"
+                icon={<PlusOutlined />}
+                onClick={() =>
+                  openModularPicker(
+                    selectedBlock && selectedBlock.block_type !== "RfqInquiryFormBlock"
+                      ? selectedBlock.block_type
+                      : undefined,
+                    selectedBlock
+                      ? `插入到「${BLOCK_TYPE_LABELS[selectedBlock.block_type] ?? selectedBlock.block_type}」下方`
+                      : "添加到当前页面"
+                  )
+                }
+              >
+                添模块
+              </Button>
+            ) : null
+          }
         >
-          {/* 1) 页头与页脚横幅可折叠分组 */}
-          <div style={{ marginBottom: 12 }}>
-            <button
-              type="button"
-              onClick={() => setChromeSectionOpen((open) => !open)}
-              aria-expanded={chromeSectionOpen}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                width: "100%",
-                padding: "4px 2px",
-                border: 0,
-                background: "transparent",
-                cursor: "pointer",
-                fontSize: 12,
-                fontWeight: 600,
-                color: "#334155",
-              }}
-            >
-              <Space size={5}>
-                {chromeSectionOpen ? <CaretDownOutlined /> : <CaretRightOutlined />}
-                <AppstoreOutlined />
-                <span>页头与页脚横幅</span>
-              </Space>
-              <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-                {CHROME_OUTLINE_ITEMS.length} 项
-              </Typography.Text>
-            </button>
-
-            {chromeSectionOpen ? (
-              <div className="design-studio-block-list" style={{ marginTop: 6 }}>
-                {CHROME_OUTLINE_ITEMS.map((item) => {
-                  const isSelected =
-                    selectedTarget?.kind === "chrome" &&
-                    selectedTarget.target_id === item.target_id;
-                  const isDisabled =
-                    (item.target_id === "chrome:utility-banner" &&
-                      chromeOverrides.utilityBanner?.enabled === false) ||
-                    (item.target_id === "chrome:footer-cta" &&
-                      chromeOverrides.footerCta?.enabled === false);
-                  const tone =
-                    item.target_id === "chrome:utility-banner"
-                      ? chromeOverrides.utilityBanner?.tone
-                      : item.target_id === "chrome:footer-cta"
-                        ? chromeOverrides.footerCta?.tone
-                        : undefined;
-
-                  return (
-                    <div
-                      key={item.target_id}
-                      className={`design-studio-block-item ${isSelected ? "is-selected" : ""} ${isDisabled ? "is-hidden" : ""}`}
-                      style={{ padding: "6px 8px" }}
-                      onClick={() => {
-                        if (!activePage) return;
-                        selectAndHighlightTarget(
-                          buildChromeDescriptor(
-                            item.target_id,
-                            activePage.route,
-                            activePage.locale
-                          )
-                        );
-                        setInspectorTab("block");
-                      }}
-                      role="button"
-                      tabIndex={0}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          if (!activePage) return;
-                          selectAndHighlightTarget(
-                            buildChromeDescriptor(
-                              item.target_id,
-                              activePage.route,
-                              activePage.locale
-                            )
-                          );
-                          setInspectorTab("block");
-                        }
-                      }}
-                    >
-                      <div className="design-studio-block-meta">
-                        <Space size={5} wrap>
-                          <Tag color="gold" style={{ marginInlineEnd: 0, fontSize: 10 }}>
-                            页头/页脚
-                          </Tag>
-                          <strong style={{ fontSize: 12.5 }}>{item.label}</strong>
-                          {isDisabled ? (
-                            <Tag style={{ marginInlineEnd: 0, fontSize: 10 }}>已隐藏</Tag>
-                          ) : null}
-                          {tone ? (
-                            <Tag color="geekblue" style={{ marginInlineEnd: 0, fontSize: 10 }}>
-                              {TONE_LABELS[tone] ?? tone}
-                            </Tag>
-                          ) : null}
+          <Tabs
+            size="small"
+            activeKey={leftPanelTab}
+            onChange={(key) => setLeftPanelTab(key as "outline" | "library")}
+            items={[
+              {
+                key: "outline",
+                label: "页面大纲",
+                children: (
+                  <>
+                    {/* 1) 页头与页脚横幅可折叠分组 */}
+                    <div style={{ marginBottom: 12 }}>
+                      <button
+                        type="button"
+                        onClick={() => setChromeSectionOpen((open) => !open)}
+                        aria-expanded={chromeSectionOpen}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          width: "100%",
+                          padding: "4px 2px",
+                          border: 0,
+                          background: "transparent",
+                          cursor: "pointer",
+                          fontSize: 12,
+                          fontWeight: 600,
+                          color: "#334155",
+                        }}
+                      >
+                        <Space size={5}>
+                          {chromeSectionOpen ? <CaretDownOutlined /> : <CaretRightOutlined />}
+                          <AppstoreOutlined />
+                          <span>页头与页脚横幅</span>
                         </Space>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : null}
-          </div>
+                        <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                          {CHROME_OUTLINE_ITEMS.length} 项
+                        </Typography.Text>
+                      </button>
 
-          {/* 2) 自定义扩展区块 */}
-          {customBlocks.filter((c) => c.pageType === activePage?.page_type).length > 0 ? (
-            <div style={{ marginBottom: 10 }}>
-              <div className="design-studio-field-label">自定义插入的扩展区块 / 容器</div>
-              <Space direction="vertical" size={6} style={{ width: "100%" }}>
-                {customBlocks
-                  .filter((c) => c.pageType === activePage?.page_type)
-                  .map((item) => (
-                    <div key={item.id} className="design-studio-block-item">
-                      <div className="design-studio-block-meta">
-                        <Space size={4} wrap>
-                          <strong>{BLOCK_TYPE_LABELS[item.blockType] ?? item.blockType}</strong>
-                          <Tag color="purple" className="design-studio-custom-badge">
-                            自定义
-                          </Tag>
-                          <Tooltip title={`自定义区块标识：${item.id}`}>
-                            <Tag style={{ marginInlineEnd: 0, fontSize: 10, color: "#64748b", cursor: "help" }}>
-                              技术标识
-                            </Tag>
-                          </Tooltip>
-                        </Space>
-                      </div>
-                      {studio.can_manage ? (
-                        <Button
-                          type="text"
-                          danger
-                          size="small"
-                          aria-label="移除自定义区块"
-                          icon={<DeleteOutlined />}
-                          onClick={() => handleRemoveCustomBlock(item.id)}
-                        />
+                      {chromeSectionOpen ? (
+                        <div className="design-studio-block-list" style={{ marginTop: 6 }}>
+                          {CHROME_OUTLINE_ITEMS.map((item) => {
+                            const isSelected =
+                              selectedTarget?.kind === "chrome" &&
+                              selectedTarget.target_id === item.target_id;
+                            const isDisabled =
+                              (item.target_id === "chrome:utility-banner" &&
+                                chromeOverrides.utilityBanner?.enabled === false) ||
+                              (item.target_id === "chrome:footer-cta" &&
+                                chromeOverrides.footerCta?.enabled === false);
+                            const tone =
+                              item.target_id === "chrome:utility-banner"
+                                ? chromeOverrides.utilityBanner?.tone
+                                : item.target_id === "chrome:footer-cta"
+                                  ? chromeOverrides.footerCta?.tone
+                                  : undefined;
+
+                            return (
+                              <div
+                                key={item.target_id}
+                                className={`design-studio-block-item ${isSelected ? "is-selected" : ""} ${isDisabled ? "is-hidden" : ""}`}
+                                style={{ padding: "6px 8px" }}
+                                onClick={() => {
+                                  if (!activePage) return;
+                                  selectAndHighlightTarget(
+                                    buildChromeDescriptor(
+                                      item.target_id,
+                                      activePage.route,
+                                      activePage.locale
+                                    )
+                                  );
+                                  setInspectorTab("block");
+                                }}
+                                role="button"
+                                tabIndex={0}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter" || e.key === " ") {
+                                    e.preventDefault();
+                                    if (!activePage) return;
+                                    selectAndHighlightTarget(
+                                      buildChromeDescriptor(
+                                        item.target_id,
+                                        activePage.route,
+                                        activePage.locale
+                                      )
+                                    );
+                                    setInspectorTab("block");
+                                  }
+                                }}
+                              >
+                                <div className="design-studio-block-meta">
+                                  <Space size={5} wrap>
+                                    <Tag color="gold" style={{ marginInlineEnd: 0, fontSize: 10 }}>
+                                      页头/页脚
+                                    </Tag>
+                                    <strong style={{ fontSize: 12.5 }}>{item.label}</strong>
+                                    {isDisabled ? (
+                                      <Tag style={{ marginInlineEnd: 0, fontSize: 10 }}>已隐藏</Tag>
+                                    ) : null}
+                                    {tone ? (
+                                      <Tag color="geekblue" style={{ marginInlineEnd: 0, fontSize: 10 }}>
+                                        {TONE_LABELS[tone] ?? tone}
+                                      </Tag>
+                                    ) : null}
+                                  </Space>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
                       ) : null}
                     </div>
-                  ))}
-              </Space>
-            </div>
-          ) : null}
 
-          {/* 3) 页面区块层级树（支持槽位嵌套与 Hero 轮播单帧展开） */}
-          <div className="design-studio-field-label">
-            页面区块树（{activePage ? PAGE_TYPE_LABELS[activePage.page_type] ?? activePage.page_type : "当前页"}）
-          </div>
-          <div className="design-studio-block-list">
-            {topLevelBlocks.map((block, idx) => renderOutlineBlockNode(block, idx, true))}
-          </div>
+                    {/* 2) 自定义扩展区块 */}
+                    {customBlocks.filter((c) => c.pageType === activePage?.page_type).length > 0 ? (
+                      <div style={{ marginBottom: 10 }}>
+                        <div className="design-studio-field-label">自定义插入的扩展区块 / 容器</div>
+                        <Space direction="vertical" size={6} style={{ width: "100%" }}>
+                          {customBlocks
+                            .filter((c) => c.pageType === activePage?.page_type)
+                            .map((item) => (
+                              <div key={item.id} className="design-studio-block-item">
+                                <div className="design-studio-block-meta">
+                                  <Space size={4} wrap>
+                                    <strong>
+                                      {BLOCK_TYPE_LABELS[item.blockType] ?? item.blockType}
+                                    </strong>
+                                    <Tag color="purple" className="design-studio-custom-badge">
+                                      自定义
+                                    </Tag>
+                                    <Tooltip title={`自定义区块标识：${item.id}`}>
+                                      <Tag
+                                        style={{
+                                          marginInlineEnd: 0,
+                                          fontSize: 10,
+                                          color: "#64748b",
+                                          cursor: "help",
+                                        }}
+                                      >
+                                        技术标识
+                                      </Tag>
+                                    </Tooltip>
+                                  </Space>
+                                </div>
+                                {studio.can_manage ? (
+                                  <Button
+                                    type="text"
+                                    danger
+                                    size="small"
+                                    aria-label="移除自定义区块"
+                                    icon={<DeleteOutlined />}
+                                    onClick={() => handleRemoveCustomBlock(item.id)}
+                                  />
+                                ) : null}
+                              </div>
+                            ))}
+                        </Space>
+                      </div>
+                    ) : null}
+
+                    {/* 3) 页面区块层级树（支持拖拽排序、上移/下移、显隐、删除与任意位置插槽） */}
+                    <div className="design-studio-field-label">
+                      当前页模块（
+                      {activePage
+                        ? PAGE_TYPE_LABELS[activePage.page_type] ?? activePage.page_type
+                        : "当前页"}
+                      ）· 支持拖拽排序
+                    </div>
+                    <div className="design-studio-block-list">
+                      {topLevelBlocks.map((block, idx) => renderOutlineBlockNode(block, idx, true))}
+                    </div>
+                  </>
+                ),
+              },
+              {
+                key: "library",
+                label: "+ 模块积木库",
+                children: (
+                  <div>
+                    <Typography.Paragraph
+                      type="secondary"
+                      style={{ fontSize: 11.5, margin: "0 0 8px" }}
+                    >
+                      点击任意模块卡片即可直接拼接到当前选中模块下方，自动绑定已核验企业事实源。
+                    </Typography.Paragraph>
+                    {MODULAR_CATEGORY_ORDER.map((cat) => {
+                      const catItems = mergedLibraryItems.filter((item) => item.category === cat);
+                      if (catItems.length === 0) return null;
+                      return (
+                        <div key={cat}>
+                          <div className="sf-mod-lib-group-title">{cat}</div>
+                          <div className="sf-mod-lib-list">
+                            {catItems.map((item) => {
+                              const disabled = !studio.can_manage || !item.available;
+                              return (
+                                <button
+                                  key={item.blockType}
+                                  type="button"
+                                  disabled={disabled}
+                                  className={`sf-mod-lib-card ${disabled ? "is-disabled" : ""}`}
+                                  onClick={() =>
+                                    handleAddLibraryBlock(
+                                      item.blockType,
+                                      item,
+                                      selectedBlock &&
+                                        selectedBlock.block_type !== "RfqInquiryFormBlock"
+                                        ? selectedBlock.block_type
+                                        : undefined
+                                    )
+                                  }
+                                >
+                                  <BlockWireframeThumb
+                                    blockType={item.blockType}
+                                    wireframeKind={item.wireframeKind}
+                                  />
+                                  <div style={{ minWidth: 0 }}>
+                                    <div className="sf-mod-lib-card-title">
+                                      <span>{item.label}</span>
+                                      {!item.available ? (
+                                        <Tag
+                                          color="warning"
+                                          style={{
+                                            marginInlineEnd: 0,
+                                            fontSize: 10,
+                                            lineHeight: "15px",
+                                          }}
+                                        >
+                                          待补档案
+                                        </Tag>
+                                      ) : null}
+                                    </div>
+                                    <div className="sf-mod-lib-card-desc">{item.description}</div>
+                                    {!item.available && item.reason ? (
+                                      <div className="sf-mod-lib-card-reason">{item.reason}</div>
+                                    ) : null}
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ),
+              },
+            ]}
+          />
         </Card>
 
         {/* 中栏：双视口双模式缩放预览画布 */}
@@ -6219,69 +7155,28 @@ export function DesignStudioView({
         </Space>
       </Modal>
 
-      {/* 添加区块或布局容器模态框 */}
-      <Modal
-        title={`添加区块或布局容器（当前页：${activePage ? PAGE_TYPE_LABELS[activePage.page_type] ?? activePage.page_type : "首页"}）`}
+      {/* 带微型线框缩略图的「选择模块插入」可视化画廊弹窗 */}
+      <ModularPickerModal
         open={libraryOpen}
-        onCancel={() => setLibraryOpen(false)}
-        footer={null}
-        width={620}
-      >
-        <Typography.Paragraph type="secondary" style={{ fontSize: 12.5, marginBottom: 12 }}>
-          所有可插入的区块与双层布局容器均绑定当前企业已核验档案，绝不生成虚构数字或占位文案。插入后请点击顶部「保存为预览草稿」完成预览渲染。
-        </Typography.Paragraph>
-        <div className="design-studio-library-list">
-          {(studio.available_library_blocks ?? []).map((item) => (
-            <div
-              key={item.block_type}
-              className={`design-studio-library-item ${item.available ? "" : "is-disabled"}`}
-            >
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <Space size={6} wrap>
-                  <strong>{item.label}</strong>
-                  <Tag
-                    color={
-                      item.category === "layout"
-                        ? "purple"
-                        : item.category === "conversion"
-                          ? "blue"
-                          : "default"
-                    }
-                  >
-                    {item.category === "layout"
-                      ? "布局容器"
-                      : item.category === "conversion"
-                        ? "转化与背书"
-                        : "内容展示"}
-                  </Tag>
-                  {item.available ? (
-                    <Tag color="success">数据已就绪</Tag>
-                  ) : (
-                    <Tag color="warning">待补档案</Tag>
-                  )}
-                </Space>
-                <div style={{ fontSize: 12, color: "#475569", marginTop: 4 }}>
-                  {item.description}
-                </div>
-                {!item.available && item.reason ? (
-                  <div style={{ fontSize: 11.5, color: "#b45309", marginTop: 3 }}>
-                    {item.reason}
-                  </div>
-                ) : null}
-              </div>
-              <Button
-                type={item.available ? "primary" : "default"}
-                size="small"
-                disabled={!item.available}
-                icon={<PlusOutlined />}
-                onClick={() => handleAddLibraryBlock(item.block_type)}
-              >
-                插入当前页
-              </Button>
-            </div>
-          ))}
-        </div>
-      </Modal>
+        onClose={() => {
+          setLibraryOpen(false);
+          setPickerInsertAfter(undefined);
+          setPickerInsertHint(undefined);
+        }}
+        onSelect={(blockType, item) => handleAddLibraryBlock(blockType, item)}
+        items={mergedLibraryItems}
+        existingBlockTypes={topLevelBlocks.map((b) => b.block_type)}
+        title={`选择要拼接的页面模块（${activePage ? PAGE_TYPE_LABELS[activePage.page_type] ?? activePage.page_type : "首页"}）`}
+        insertHint={pickerInsertHint}
+      />
+
+      {/* 导出与复制蓝图协议（structure.json + design.json）弹窗 */}
+      <BlueprintExportModal
+        open={exportModalOpen}
+        onClose={() => setExportModalOpen(false)}
+        slug={slug}
+        payload={blueprintExportPayload}
+      />
 
       {/* 素材槽位与局部重做抽屉：原图 vs 派生图对照、单槽位锁定/解锁、单槽位局部重做与一键导出补拍清单 */}
       <Drawer

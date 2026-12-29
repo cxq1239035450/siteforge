@@ -5,10 +5,12 @@ import {
   AdminHttpError,
   handleAdminApiError,
   okJson,
+  requireAdminSession,
   requireSiteAccess,
 } from "../../../../../../lib/admin-auth";
 import {
   getSiteAnalyticsDashboard,
+  redactAnalyticsForRole,
   rollbackSiteRobotsPolicy,
   runLiveBotProbe,
   updateSiteSeoPolicy,
@@ -50,10 +52,12 @@ export async function GET(
 ) {
   try {
     const { slug } = await params;
-    requireSiteAccess(req, slug);
+    const session = requireSiteAccess(req, slug);
     validateSlug(slug);
     const days = parseDaysParam(req, 30);
-    const response = okJson(await getSiteAnalyticsDashboard(slug, days));
+    const response = okJson(
+      redactAnalyticsForRole(await getSiteAnalyticsDashboard(slug, days), session.role)
+    );
     response.headers.set("Cache-Control", "private, no-store");
     return response;
   } catch (error) {
@@ -76,6 +80,9 @@ export async function POST(
         ? rawBody
         : {}
     );
+    if (body.action === "rollback_robots" && session.role !== "admin") {
+      throw new AdminHttpError(403, "抓取策略只能由管理员修改");
+    }
     const days = body.days ?? parseDaysParam(req, 30);
 
     let data;
@@ -90,7 +97,7 @@ export async function POST(
       data = await runLiveBotProbe(slug, origin, days);
     }
 
-    const response = okJson(data);
+    const response = okJson(redactAnalyticsForRole(data, session.role));
     response.headers.set("Cache-Control", "private, no-store");
     return response;
   } catch (error) {
@@ -98,19 +105,19 @@ export async function POST(
   }
 }
 
-/** 更新已授权站点的 RULE-2026-001/007 爬虫分流策略、生命周期覆盖与负面业务边界声明。 */
+/** 管理员更新站点的 RULE-2026-001/007 爬虫分流策略、生命周期覆盖与负面业务边界声明。 */
 export async function PATCH(
   req: NextRequest,
   { params }: { params: Promise<{ slug: string }> }
 ) {
   try {
     const { slug } = await params;
-    const session = requireSiteAccess(req, slug);
+    const session = requireAdminSession(req);
     validateSlug(slug);
     const input = UpdateBotPolicyRequestSchema.parse(await req.json());
     const days = parseDaysParam(req, 30);
     const data = await updateSiteSeoPolicy(slug, session.username, input, days);
-    const response = okJson(data);
+    const response = okJson(redactAnalyticsForRole(data, session.role));
     response.headers.set("Cache-Control", "private, no-store");
     return response;
   } catch (error) {

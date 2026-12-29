@@ -128,6 +128,20 @@ Web 与 Worker 使用同一 PostgreSQL、Redis、`SITEFORGE_QUEUE_NAME` 及部�
 
 至少在一个 Worker 上启用 `SITEFORGE_SCHEDULER=1`。管理员在站点运维面板按站配置巡检、线上检查和 Lighthouse，周期为 1–720 小时。Worker 每分钟扫描，按租户申请 PostgreSQL 咨询锁。改动计划或切换发布版本会在下一次扫描重新检查。正式询盘通知由配置 SMTP 的 Worker 独立处理，无需开启周期巡检。
 
+### 站点自运营周期与命令行
+
+调度配置支持按站独立开启自运营周期（`self_operate`，默认 `false`）及间隔天数（`self_operate_interval_days`，1–90 天，默认 7 天）。开启自运营不要求配置正式站域名，调整这两个字段也不会重置或提前触发原有线上检查与 `operations/last.json`。
+
+- 启用 `SITEFORGE_SCHEDULER=1` 后，开启自运营的站点每个 UTC 自然日自动采集一次 L1–L8 SEO 趋势快照（落盘至 `dossier/analytics/daily-seo.json`），并在到达间隔天数时运行自运营周期，汇总 SEO/GEO 修复建议、文章选题与维护飞轮 FAQ 草案，写入 `dossier/artifacts/operations/self-operate/` 下的 `state.json`、`ledger.json` 与 `cycles/<cycle_id>.json`。
+- 定时周期仅产出提案草案与报告，绝不修改线上发布指针；定时模型调用经 `operate` 任务计入每站日额度，未配置任务数据库或当日额度耗尽时自动退回确定性规则完成周期，错误信息记录在 `self-operate/state.json` 并合并展示于运维面板。
+- 管理员可通过命令行手动触发单站周期（校验管理员权限，只生成提案，不提供批准入口，退出码 `0` 表示完成、`1` 表示无法执行）：
+
+```powershell
+pnpm site:operate <slug> [--actor admin] [--use-model]
+```
+
+- 提案审批与否决仅限系统管理员在后台「站点维护 → 运营提案队列」（`/api/admin/sites/<slug>/self-operate`）集中操作。批准 SEO 修复或 FAQ 草案走既有热发布与回滚链路，批准文章选题仅生成草稿。
+
 在工作区的 `dossier/artifacts/` 下查看 `operations/`、`mail-outbox/`、`probes/` 和各次建站证据。敏感档案请按企业保留政策单独备份和清理。
 
 ## 回归验证

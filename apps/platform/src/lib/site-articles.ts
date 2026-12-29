@@ -1789,18 +1789,72 @@ export function getSiteArticle(slug: string, articleId: string): SiteArticle {
   return found;
 }
 
-/** 结合企业档案、买家询盘热点与 SEO/GEO 缺口生成 5–8 条高价值 B2B 文章选题，并持久化缓存。 */
-export async function suggestArticleTopics(
+const ARTICLE_TOPIC_DEDUPE_MAX_LEN = 200;
+
+export interface SuggestArticleTopicsKernelOptions {
+  focus?: string;
+  useModel?: boolean;
+  excludedKeys?: ReadonlySet<string>;
+  beforeModelCall?: () => Promise<void> | void;
+}
+
+export interface SuggestArticleTopicsKernelResult {
+  topics: ArticleTopicSuggestion[];
+  model_called: boolean;
+  model_error?: string;
+}
+
+/** 计算文章选题的确定性去重键（归一化目标关键词 + 排序去重关联产品，超长时截断并附加 SHA-256 摘要以适配 200 字符上限）。 */
+export function computeArticleTopicDedupeKey(
+  targetKeyword: string,
+  relatedProductSlugs: readonly string[]
+): string {
+  const normKeyword = targetKeyword
+    .normalize("NFKC")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+  const sortedSlugs = Array.from(
+    new Set(
+      relatedProductSlugs
+        .map((item) => item.normalize("NFKC").trim().toLowerCase())
+        .filter((item) => item.length > 0)
+    )
+  )
+    .sort()
+    .join(",");
+  const full = `article_topic:${normKeyword}|${sortedSlugs}`;
+  if (full.length <= ARTICLE_TOPIC_DEDUPE_MAX_LEN) return full;
+  const digest = createHash("sha256").update(full).digest("hex").slice(0, 16);
+  return `article_topic:${normKeyword.slice(0, 120)}#${digest}`;
+}
+
+/** 无会话依赖的文章选题策划内核：支持仅运行确定性规则、排除已否决去重键，并在过滤后写入选题缓存。 */
+export async function suggestArticleTopicsKernel(
   slug: string,
-  _session: SessionProfile,
-  focus?: string
-): Promise<ArticleTopicSuggestion[]> {
+  options?: SuggestArticleTopicsKernelOptions
+): Promise<SuggestArticleTopicsKernelResult> {
   assertSiteSlug(slug);
   const root = resolveWorkspaceRoot();
   const dossier = loadDossier(root, slug);
   const existingArticles = readStoredArticles(root, slug);
   const inquiries = readRecentInquiries(root, slug, 15);
   const audit = auditCurrentSiteForTopics(root, slug);
+  const focus = options?.focus;
+  const useModel = options?.useModel !== false;
+  const excludedKeys = options?.excludedKeys;
+  const isExcluded = (topic: ArticleTopicSuggestion): boolean =>
+    Boolean(
+      excludedKeys &&
+        excludedKeys.size > 0 &&
+        excludedKeys.has(
+          computeArticleTopicDedupeKey(
+            topic.target_keyword,
+            topic.related_product_slugs
+          )
+        )
+    );
+
   const fallbackTopics = buildDeterministicTopics(
     dossier,
     inquiries,
@@ -1810,137 +1864,176 @@ export async function suggestArticleTopics(
   );
 
   let finalTopics = fallbackTopics;
+  let modelCalled = false;
+  let modelError: string | undefined;
 
-  if (getAgentStatus().configured) {
-    const validProductSlugs = new Set(dossier.products.map((p) => p.slug));
-    const briefPayload = {
-      brand: dossier.brandName,
-      legalName: dossier.legalName,
-      industry: dossier.industry ?? "general",
-      locales: dossier.locales,
-      defaultLocale: dossier.defaultLocale,
-      focus: focus?.trim() || null,
-      certifications: dossier.trustSignals.certifications.slice(0, 10),
-      products: dossier.products.slice(0, 12).map((p) => ({
-        slug: p.slug,
-        sku: p.sku ?? "",
-        name: pickLocalized(p.names, dossier.defaultLocale, dossier.defaultLocale, p.slug),
-        specs: p.specs.slice(0, 4).map((s) => `${s.key}=${s.value}${s.unit ?? ""}`),
-        applications: p.applications.slice(0, 3),
-        faqsCount: p.faqs.length,
-      })),
-      recentInquiries: inquiries.slice(0, 8).map((inq) => ({
-        id: inq.id,
-        product: inq.productName ?? inq.sku ?? "",
-        requirements: inq.requirements,
-      })),
-      seoGaps: audit
-        ? {
-            overallScore: audit.overallScore,
-            scores: audit.scores,
-            blockers: audit.confirmedBlockers.slice(0, 5).map((b) => b.message),
-            recommendations: audit.recommendations.slice(0, 5).map((r) => r.message),
-          }
-        : null,
-      existingTitles: existingArticles
-        .slice(0, 20)
-        .map((a) => pickLocalized(a.title, dossier.defaultLocale, dossier.defaultLocale)),
-    };
+  if (useModel && getAgentStatus().configured) {
+    let allowed = true;
+    if (options?.beforeModelCall) {
+      try {
+        await options.beforeModelCall();
+      } catch (error) {
+        allowed = false;
+        modelError = error instanceof Error ? error.message : String(error);
+      }
+    }
 
-    const prompt = [
-      "你是 B2B 外贸独立站 SEO/GEO 内容主编，请严格基于下方企业核验档案、真实买家询盘和 SEO 审计缺口，策划 6 条高转化、零幻觉的文章选题。",
-      "要求：",
-      "1. 只返回符合给定 JSON Schema 的结构，不要输出任何额外解释。",
-      "2. 选题语言与站点 defaultLocale 保持一致，切忌空洞营销套话（禁止 world-leading / revolutionary / 行业领先 等虚词）。",
-      "3. related_product_slugs 只能填写下方 products 中真实存在的 slug。",
-      "4. 覆盖不同排版模式（editorial-guide / case-deep-dive / comparison-brief / product-spotlight）并避免与 existingTitles 重复。",
-      JSON.stringify(briefPayload),
-    ].join("\n");
+    if (allowed) {
+      const validProductSlugs = new Set(dossier.products.map((p) => p.slug));
+      const briefPayload = {
+        brand: dossier.brandName,
+        legalName: dossier.legalName,
+        industry: dossier.industry ?? "general",
+        locales: dossier.locales,
+        defaultLocale: dossier.defaultLocale,
+        focus: focus?.trim() || null,
+        certifications: dossier.trustSignals.certifications.slice(0, 10),
+        products: dossier.products.slice(0, 12).map((p) => ({
+          slug: p.slug,
+          sku: p.sku ?? "",
+          name: pickLocalized(p.names, dossier.defaultLocale, dossier.defaultLocale, p.slug),
+          specs: p.specs.slice(0, 4).map((s) => `${s.key}=${s.value}${s.unit ?? ""}`),
+          applications: p.applications.slice(0, 3),
+          faqsCount: p.faqs.length,
+        })),
+        recentInquiries: inquiries.slice(0, 8).map((inq) => ({
+          id: inq.id,
+          product: inq.productName ?? inq.sku ?? "",
+          requirements: inq.requirements,
+        })),
+        seoGaps: audit
+          ? {
+              overallScore: audit.overallScore,
+              scores: audit.scores,
+              blockers: audit.confirmedBlockers.slice(0, 5).map((b) => b.message),
+              recommendations: audit.recommendations.slice(0, 5).map((r) => r.message),
+            }
+          : null,
+        existingTitles: existingArticles
+          .slice(0, 20)
+          .map((a) => pickLocalized(a.title, dossier.defaultLocale, dossier.defaultLocale)),
+      };
 
-    try {
-      const res = await runAgentTask(
-        prompt,
-        AbortSignal.timeout(45_000),
-        TOPICS_JSON_SCHEMA
-      );
-      const parsedJson = parseJsonFromAgentText(res.text);
-      const rawTopics =
-        isRecord(parsedJson) && Array.isArray(parsedJson.topics)
-          ? parsedJson.topics
-          : Array.isArray(parsedJson)
-            ? parsedJson
+      const prompt = [
+        "你是 B2B 外贸独立站 SEO/GEO 内容主编，请严格基于下方企业核验档案、真实买家询盘和 SEO 审计缺口，策划 6 条高转化、零幻觉的文章选题。",
+        "要求：",
+        "1. 只返回符合给定 JSON Schema 的结构，不要输出任何额外解释。",
+        "2. 选题语言与站点 defaultLocale 保持一致，切忌空洞营销套话（禁止 world-leading / revolutionary / 行业领先 等虚词）。",
+        "3. related_product_slugs 只能填写下方 products 中真实存在的 slug。",
+        "4. 覆盖不同排版模式（editorial-guide / case-deep-dive / comparison-brief / product-spotlight）并避免与 existingTitles 重复。",
+        JSON.stringify(briefPayload),
+      ].join("\n");
+
+      modelCalled = true;
+      try {
+        const res = await runAgentTask(
+          prompt,
+          AbortSignal.timeout(45_000),
+          TOPICS_JSON_SCHEMA
+        );
+        const parsedJson = parseJsonFromAgentText(res.text);
+        const rawTopics =
+          isRecord(parsedJson) && Array.isArray(parsedJson.topics)
+            ? parsedJson.topics
+            : Array.isArray(parsedJson)
+              ? parsedJson
+              : [];
+        const validated: ArticleTopicSuggestion[] = [];
+        const seen = new Set<string>();
+        for (const item of rawTopics) {
+          if (!isRecord(item)) continue;
+          const rawTopicStr =
+            typeof item.topic === "string" ? clampText(item.topic, 240) : "";
+          if (!rawTopicStr || seen.has(rawTopicStr.toLowerCase())) continue;
+          const related = Array.isArray(item.related_product_slugs)
+            ? item.related_product_slugs
+                .filter(
+                  (s): s is string =>
+                    typeof s === "string" && validProductSlugs.has(s)
+                )
+                .slice(0, 6)
             : [];
-      const validated: ArticleTopicSuggestion[] = [];
-      const seen = new Set<string>();
-      for (const item of rawTopics) {
-        if (!isRecord(item)) continue;
-        const rawTopicStr =
-          typeof item.topic === "string" ? clampText(item.topic, 240) : "";
-        if (!rawTopicStr || seen.has(rawTopicStr.toLowerCase())) continue;
-        const related = Array.isArray(item.related_product_slugs)
-          ? item.related_product_slugs
-              .filter(
-                (s): s is string =>
-                  typeof s === "string" && validProductSlugs.has(s)
-              )
-              .slice(0, 6)
-          : [];
-        const originParsed = ArticleOriginEnum.safeParse(item.origin);
-        const layoutParsed = ArticleLayoutEnum.safeParse(item.recommended_layout);
-        const candidate = ArticleTopicSuggestionSchema.safeParse({
-          id: `topic-${createHash("sha256").update(rawTopicStr).digest("hex").slice(0, 10)}`,
-          topic: rawTopicStr,
-          angle:
-            typeof item.angle === "string" && item.angle.trim()
-              ? clampText(item.angle, 400)
-              : rawTopicStr,
-          target_keyword:
-            typeof item.target_keyword === "string" && item.target_keyword.trim()
-              ? clampText(item.target_keyword, 160)
-              : rawTopicStr.slice(0, 80),
-          recommended_layout: layoutParsed.success
-            ? layoutParsed.data
-            : "editorial-guide",
-          category:
-            typeof item.category === "string" && item.category.trim()
-              ? clampText(item.category, 60)
-              : isZhLocale(dossier.defaultLocale)
-                ? "行业洞察"
-                : "Insights",
-          related_product_slugs: related,
-          origin: originParsed.success ? originParsed.data : "ai-topic",
-          ...(typeof item.origin_ref === "string" && item.origin_ref.trim()
-            ? { origin_ref: clampText(item.origin_ref, 200) }
-            : {}),
-          reason:
-            typeof item.reason === "string" && item.reason.trim()
-              ? clampText(item.reason, 400)
-              : "基于站点核验事实与搜索需求策划。",
-        });
-        if (candidate.success) {
-          seen.add(rawTopicStr.toLowerCase());
-          validated.push(candidate.data);
-        }
-      }
-
-      if (validated.length > 0) {
-        const merged = [...validated];
-        for (const fb of fallbackTopics) {
-          if (merged.length >= 6) break;
-          if (!seen.has(fb.topic.toLowerCase())) {
-            seen.add(fb.topic.toLowerCase());
-            merged.push(fb);
+          const originParsed = ArticleOriginEnum.safeParse(item.origin);
+          const layoutParsed = ArticleLayoutEnum.safeParse(item.recommended_layout);
+          const candidate = ArticleTopicSuggestionSchema.safeParse({
+            id: `topic-${createHash("sha256").update(rawTopicStr).digest("hex").slice(0, 10)}`,
+            topic: rawTopicStr,
+            angle:
+              typeof item.angle === "string" && item.angle.trim()
+                ? clampText(item.angle, 400)
+                : rawTopicStr,
+            target_keyword:
+              typeof item.target_keyword === "string" && item.target_keyword.trim()
+                ? clampText(item.target_keyword, 160)
+                : rawTopicStr.slice(0, 80),
+            recommended_layout: layoutParsed.success
+              ? layoutParsed.data
+              : "editorial-guide",
+            category:
+              typeof item.category === "string" && item.category.trim()
+                ? clampText(item.category, 60)
+                : isZhLocale(dossier.defaultLocale)
+                  ? "行业洞察"
+                  : "Insights",
+            related_product_slugs: related,
+            origin: originParsed.success ? originParsed.data : "ai-topic",
+            ...(typeof item.origin_ref === "string" && item.origin_ref.trim()
+              ? { origin_ref: clampText(item.origin_ref, 200) }
+              : {}),
+            reason:
+              typeof item.reason === "string" && item.reason.trim()
+                ? clampText(item.reason, 400)
+                : "基于站点核验事实与搜索需求策划。",
+          });
+          if (candidate.success && !isExcluded(candidate.data)) {
+            seen.add(rawTopicStr.toLowerCase());
+            validated.push(candidate.data);
           }
         }
-        finalTopics = merged.slice(0, 8);
+
+        if (validated.length > 0) {
+          const merged = [...validated];
+          for (const fb of fallbackTopics) {
+            if (merged.length >= 6) break;
+            if (isExcluded(fb)) continue;
+            if (!seen.has(fb.topic.toLowerCase())) {
+              seen.add(fb.topic.toLowerCase());
+              merged.push(fb);
+            }
+          }
+          finalTopics = merged.slice(0, 8);
+        }
+      } catch (error) {
+        modelError = error instanceof Error ? error.message : String(error);
+        finalTopics = fallbackTopics;
       }
-    } catch {
-      finalTopics = fallbackTopics;
     }
   }
 
-  writeTopicsCache(root, slug, finalTopics, focus);
-  return finalTopics;
+  const filteredTopics =
+    excludedKeys && excludedKeys.size > 0
+      ? finalTopics.filter((item) => !isExcluded(item))
+      : finalTopics;
+
+  writeTopicsCache(root, slug, filteredTopics, focus);
+  return {
+    topics: filteredTopics,
+    model_called: modelCalled,
+    ...(modelError ? { model_error: modelError } : {}),
+  };
+}
+
+/** 结合企业档案、买家询盘热点与 SEO/GEO 缺口生成 5–8 条高价值 B2B 文章选题，并持久化缓存。 */
+export async function suggestArticleTopics(
+  slug: string,
+  _session: SessionProfile,
+  focus?: string
+): Promise<ArticleTopicSuggestion[]> {
+  const result = await suggestArticleTopicsKernel(slug, {
+    focus,
+    useModel: true,
+  });
+  return result.topics;
 }
 
 /** 按主题、企业核验档案与已核验媒体池生成自主排版的多语种草稿文章，并原子落盘。 */

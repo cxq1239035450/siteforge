@@ -348,7 +348,7 @@ export function AgentArchitectureView({
           className="panel-card"
           title={
             <Space size={8}>
-              <ExperimentOutlined style={{ color: "#4f46e5" }} />
+              <ExperimentOutlined style={{ color: "#2563eb" }} />
               <span>LLM / 多模态视觉就绪自检与「确定性 vs LLM」能力矩阵</span>
             </Space>
           }
@@ -520,7 +520,7 @@ export function AgentArchitectureView({
       <Card className="panel-card sf-agent-topo-card">
         <div className="sf-agent-topo-head">
           <div className="sf-toolbar-title">
-            <ClusterOutlined style={{ color: "#4f46e5" }} />
+            <ClusterOutlined style={{ color: "#2563eb" }} />
             <span>建站与验收流水线拓扑</span>
             <span className="sf-count-pill">{stages.length || 5} 阶段</span>
           </div>
@@ -723,7 +723,7 @@ export function AgentArchitectureView({
                   <div className="sf-agent-card-mission">
                     <p>{agent.mission}</p>
                     <div className="sf-agent-engine-bar">
-                      <ThunderboltOutlined style={{ color: "#4f46e5", flexShrink: 0 }} />
+                      <ThunderboltOutlined style={{ color: "#2563eb", flexShrink: 0 }} />
                       <span>{agent.engine_summary}</span>
                     </div>
                     {roleStats.get(agent.id)?.runs ? (

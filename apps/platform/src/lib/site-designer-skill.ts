@@ -39,12 +39,18 @@ import {
   stripAiFluffText,
   type ScoringVersion,
 } from "@siteforge/seo-geo";
-import { pruneUnusedLocaleKeys } from "./brand-copywriter-agent";
+import {
+  localizeCompiledSiteMetricUnits,
+  localizeMetricUnit,
+  localizeMetricValueWithUnit,
+  pruneUnusedLocaleKeys,
+} from "./brand-copywriter-agent";
 import { countUniqueRealPhotos } from "./material-media";
 import { evaluateMediaCoverage, applySkillChecks, evaluateTemplateFeel, reviewCopyCoverage } from "./storefront-score";
 import { MaintainerEngine } from "@siteforge/maintainer";
 import { inspectStorefrontSkills, storefrontSkillGuidance } from "./storefront-skills";
 import { applySitePlan, planSite, reviewSitePlan, type DesignPlan, type DesignPlanningOptions } from "./storefront-workflow";
+import { slimBloatedHomeBlueprint } from "./web-designer-agent";
 
 export interface ThemePresetDefinition {
   id: string;
@@ -1082,7 +1088,40 @@ function industryNounPair(industry: IndustryKind): { zh: string; en: string } {
   return { zh: "在册优选产品", en: "Verified Catalog Product" };
 }
 
-/** 按行业校准主题与语言，保留缺失事实供人工复核。 */
+const DEFAULT_CLICHE_PRIMARY_HEX = "#0F172A";
+const DEFAULT_CLICHE_ACCENT_HEX = "#4F46E5";
+
+/** 判断主色与强调色组合是否为系统未定制的默认紫蓝模板色。 */
+function isDefaultClichePalette(primary?: string, accent?: string): boolean {
+  return (
+    primary?.trim().toUpperCase() === DEFAULT_CLICHE_PRIMARY_HEX &&
+    accent?.trim().toUpperCase() === DEFAULT_CLICHE_ACCENT_HEX
+  );
+}
+
+/** 判断颜色是否偏冷蓝或低饱和中性色（用于工业冷底暖点预设拦截冷蓝同色洗白）。 */
+function isCoolBlueAccentHex(hex: string): boolean {
+  const m = hex.trim().match(/^#([0-9a-f]{6})$/i);
+  if (!m) return true;
+  const r = parseInt(m[1].slice(0, 2), 16) / 255;
+  const g = parseInt(m[1].slice(2, 4), 16) / 255;
+  const b = parseInt(m[1].slice(4, 6), 16) / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const delta = max - min;
+  if (delta === 0) return true;
+  const l = (max + min) / 2;
+  const s = delta / (1 - Math.abs(2 * l - 1));
+  if (s < 0.18) return true;
+  let h = 0;
+  if (max === r) h = 60 * (((g - b) / delta) % 6);
+  else if (max === g) h = 60 * ((b - r) / delta + 2);
+  else h = 60 * ((r - g) / delta + 4);
+  if (h < 0) h += 360;
+  return h >= 175 && h <= 275;
+}
+
+/** 按行业校准主题与语言，永久封堵默认紫蓝 #4F46E5 穿透，并保留缺失事实供人工复核。 */
 export function applyDeterministicSkillRefinement(params: {
   dossier: EnterpriseDossier;
   blueprint: TemplateBlueprint;
@@ -1090,6 +1129,7 @@ export function applyDeterministicSkillRefinement(params: {
   designerArchetypeId?: string;
   designOverrides?: { primaryColor?: string; accentColor?: string };
   preserveDesignerArchitecture?: boolean;
+  suggestedAccentHex?: string;
 }): { appliedPreset: string } {
   const {
     dossier,
@@ -1098,6 +1138,7 @@ export function applyDeterministicSkillRefinement(params: {
     designerArchetypeId,
     designOverrides,
     preserveDesignerArchitecture,
+    suggestedAccentHex,
   } = params;
   const industry = dossier.industry ?? detectDossierIndustry(dossier);
   dossier.industry = industry;
@@ -1107,12 +1148,29 @@ export function applyDeterministicSkillRefinement(params: {
   const resolvedPresetId =
     preserveDesignerArchitecture && designerArchetypeId ? designerArchetypeId : preset.id;
 
-  // 1. 反模板美学 Token 升级（保留首席网页设计师 Agent 构思、参考站与管理员显式颜色覆盖，消除默认 #4F46E5 模板感）
+  // 1. 反模板美学 Token 升级（保留首席网页设计师 Agent 构思、参考站与管理员显式颜色覆盖，无论 preserveDesignerArchitecture 真假均永久封堵默认 #4F46E5 穿透）
+  const overridesIsClichePair = isDefaultClichePalette(
+    designOverrides?.primaryColor,
+    designOverrides?.accentColor
+  );
+  const explicitPrimaryOverride =
+    designOverrides?.primaryColor && !overridesIsClichePair
+      ? designOverrides.primaryColor
+      : undefined;
+  const explicitAccentOverride =
+    designOverrides?.accentColor && !overridesIsClichePair
+      ? designOverrides.accentColor
+      : undefined;
+  const explicitClicheAccent =
+    explicitAccentOverride?.trim().toUpperCase() === DEFAULT_CLICHE_ACCENT_HEX;
+
   const isRawDefault =
     !preserveDesignerArchitecture &&
     !blueprint.sourceUrl &&
-    blueprint.designTokens.primaryColor.toUpperCase() === "#0F172A" &&
-    blueprint.designTokens.accentColor.toUpperCase() === "#4F46E5";
+    isDefaultClichePalette(
+      blueprint.designTokens.primaryColor,
+      blueprint.designTokens.accentColor
+    );
 
   if (isRawDefault) {
     const { storefrontLayout } = blueprint.designTokens;
@@ -1132,24 +1190,51 @@ export function applyDeterministicSkillRefinement(params: {
     ) {
       blueprint.designTokens.headingFont = preset.tokens.headingFont;
     }
-    if (!designOverrides?.primaryColor && contrastWithWhite(blueprint.designTokens.primaryColor) < 4.5) {
+    if (!explicitPrimaryOverride && contrastWithWhite(blueprint.designTokens.primaryColor) < 4.5) {
       blueprint.designTokens.primaryColor = ensureContrastOnWhite(
         blueprint.designTokens.primaryColor,
         preset.tokens.primaryColor
       );
     }
-    if (!designOverrides?.accentColor && contrastWithWhite(blueprint.designTokens.accentColor) < 4.5) {
+    if (!explicitAccentOverride && contrastWithWhite(blueprint.designTokens.accentColor) < 4.5) {
       blueprint.designTokens.accentColor = ensureContrastOnWhite(
         blueprint.designTokens.accentColor,
         preset.tokens.accentColor
       );
     }
   }
-  if (designOverrides?.primaryColor) {
-    blueprint.designTokens.primaryColor = designOverrides.primaryColor;
+
+  if (explicitPrimaryOverride) {
+    blueprint.designTokens.primaryColor = explicitPrimaryOverride;
   }
-  if (designOverrides?.accentColor) {
-    blueprint.designTokens.accentColor = designOverrides.accentColor;
+  if (explicitAccentOverride) {
+    blueprint.designTokens.accentColor = explicitAccentOverride;
+  }
+
+  // 无论 preserveDesignerArchitecture 为 true 还是 false，只要非参考站且非管理员显式指定 #4F46E5，强制替换为行业暖强调色或安全物理主色
+  if (
+    !blueprint.sourceUrl &&
+    !explicitClicheAccent &&
+    blueprint.designTokens.accentColor.trim().toUpperCase() === DEFAULT_CLICHE_ACCENT_HEX
+  ) {
+    const isWarmIndustrialPreset =
+      preset.id === "industrial-valve" || preset.id === "precision-cnc";
+    const usablePhysicalHex =
+      suggestedAccentHex &&
+      suggestedAccentHex.trim().toUpperCase() !== DEFAULT_CLICHE_ACCENT_HEX &&
+      !(isWarmIndustrialPreset && isCoolBlueAccentHex(suggestedAccentHex))
+        ? suggestedAccentHex
+        : undefined;
+    blueprint.designTokens.accentColor = usablePhysicalHex
+      ? ensureContrastOnWhite(usablePhysicalHex, preset.tokens.accentColor, 4.5)
+      : preset.tokens.accentColor;
+
+    if (
+      !explicitPrimaryOverride &&
+      blueprint.designTokens.primaryColor.trim().toUpperCase() === DEFAULT_CLICHE_PRIMARY_HEX
+    ) {
+      blueprint.designTokens.primaryColor = preset.tokens.primaryColor;
+    }
   }
   if (!preserveDesignerArchitecture && !blueprint.pageLayouts.some((l) => l.pageType === "faq")) {
     blueprint.pageLayouts.push({
@@ -1297,7 +1382,11 @@ export function applyDeterministicSkillRefinement(params: {
     const factSnippetsZh = [
       ...prod.specs
         .slice(0, 3)
-        .map((s) => `${s.label.zh || s.key}：${s.value}${s.unit ? ` ${s.unit}` : ""}`),
+        .map((s) => {
+          const unitZh = localizeMetricUnit(s.unit, "zh");
+          const valZh = localizeMetricValueWithUnit(s.value, "zh");
+          return `${s.label.zh || s.key}：${valZh}${unitZh ? ` ${unitZh}` : ""}`;
+        }),
       ...(prod.attributes ?? [])
         .slice(0, 3)
         .map((a) => `${a.label.zh || a.key}：${a.value.zh || Object.values(a.value)[0] || ""}`)
@@ -1430,7 +1519,11 @@ export function applyDeterministicSkillRefinement(params: {
     const metricZh = includeZh
       ? dossier.trustSignals.factoryMetrics
           .slice(0, 2)
-          .map((m) => `${m.label.zh || m.key} ${m.value}${m.unit ? ` ${m.unit}` : ""}`)
+          .map((m) => {
+            const unitZh = localizeMetricUnit(m.unit, "zh");
+            const valZh = localizeMetricValueWithUnit(m.value, "zh");
+            return `${m.label.zh || m.key} ${valZh}${unitZh ? ` ${unitZh}` : ""}`;
+          })
           .join("、")
       : "";
     const metricVi = includeVi
@@ -2600,6 +2693,7 @@ export async function forgeStorefront(params: DesignPlanningOptions & {
   });
   if (!preserveDesignerArchitecture) {
     applySitePlan(plan, blueprint);
+    slimBloatedHomeBlueprint(dossier, blueprint);
   }
 
   // 已有实拍图 100% 保留，只为空槽位合成行业矢量技术图版。
@@ -2609,6 +2703,7 @@ export async function forgeStorefront(params: DesignPlanningOptions & {
     rawMediaDir,
   });
   const draft = new SiteGeneratorEngine().compileSiteManifest(dossier, blueprint);
+  localizeCompiledSiteMetricUnits(draft);
   return { aiApplied: aiPass.applied, appliedPreset, realPhotosCount, generatedVisualsCount, draft };
 }
 

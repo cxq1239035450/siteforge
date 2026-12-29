@@ -16,7 +16,7 @@ interface LoginViewProps {
 
 const SHOW_DEMO_ACCOUNTS = process.env.NODE_ENV !== "production";
 
-/** 渲染通透浅色企业 SaaS 风格的分屏管理控制台登录页。 */
+/** 渲染 Sleek 海洋蓝玻璃态分屏管理控制台登录页。 */
 export function LoginView({ onSuccess }: LoginViewProps) {
   const [form] = Form.useForm<LoginFormValues>();
   const passwordField = React.useRef<InputRef>(null);

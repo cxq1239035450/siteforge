@@ -88,8 +88,8 @@
   grid-template-columns: minmax(270px, 1.15fr) minmax(0, 1.85fr);
   gap: 16px;
   padding: 18px 20px;
-  border-radius: 12px;
-  background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 55%, #eef2ff 100%);
+  border-radius: 10px;
+  background: var(--adm-surface);
   border: 1px solid var(--adm-border);
 }
 
@@ -309,9 +309,9 @@
 /* ==================== Post-Apply Score Delta Celebratory Banner ==================== */
 .sf-seo-delta-banner {
   padding: 16px 20px;
-  border-radius: 12px;
-  background: linear-gradient(135deg, #ecfdf5 0%, #f0fdf4 55%, #eef2ff 100%);
-  border: 1px solid #a7f3d0;
+  border-radius: 10px;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
   box-shadow: var(--adm-shadow-xs);
   display: grid;
   gap: 12px;
@@ -530,8 +530,8 @@
 
 .sf-seo-proposal-card.is-selected {
   border-color: var(--adm-primary);
-  background: #fafbff;
-  box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.1);
+  background: var(--adm-canvas);
+  box-shadow: 0 0 0 1px var(--adm-primary);
 }
 
 .sf-seo-proposal-card.is-blocker {
