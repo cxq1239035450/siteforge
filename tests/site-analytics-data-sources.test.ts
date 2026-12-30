@@ -54,6 +54,9 @@ describe("Site analytics dashboard data-source states", () => {
   let root: string;
 
   beforeAll(() => {
+    // 询盘和巡检分别回溯 1、2 小时，固定在 UTC 白天，确保与当天的抓取记录落在同一日。
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-30T12:00:00.000Z"));
     root = mkdtempSync(join(tmpdir(), "sf-analytics-sources-"));
     vi.stubEnv("SITEFORGE_ROOT", root);
     vi.stubEnv("SITEFORGE_LIVE_ORIGINS", "");
@@ -64,6 +67,7 @@ describe("Site analytics dashboard data-source states", () => {
   });
 
   afterAll(() => {
+    vi.useRealTimers();
     vi.unstubAllEnvs();
     rmSync(root, { recursive: true, force: true });
   });
