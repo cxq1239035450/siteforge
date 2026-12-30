@@ -89,6 +89,7 @@ export interface ArticleTopicPrefill {
 /** 文章中心工作台组件入参契约。 */
 export interface ArticlesStudioViewProps {
   selectedSiteSlug: string;
+  fromWall?: boolean;
   site?: TenantSiteItem;
   session: SessionProfile;
   initialTopic?: ArticleTopicPrefill | null;
@@ -761,6 +762,7 @@ export function ArticlesStudioView(props: ArticlesStudioViewProps) {
 /** 站点自主文章中心主工作台：涵盖文章管理、AI 选题与生成、双栏自设计编辑与实时杂志级预览。 */
 function ArticlesStudioWorkspace({
   selectedSiteSlug: slug,
+  fromWall,
   site,
   session,
   initialTopic,
@@ -1329,8 +1331,32 @@ function ArticlesStudioWorkspace({
   );
 
   // ==================== 衍生统计与过滤列表 ====================
-  const articles = useMemo(() => workspace?.articles ?? [], [workspace?.articles]);
+  const articles = useMemo(() => {
+    const list = workspace?.articles ?? [];
+    if (!fromWall) return list;
+    return [...list].sort((a, b) => Number(b.status === "draft") - Number(a.status === "draft"));
+  }, [fromWall, workspace?.articles]);
   const topics = useMemo(() => workspace?.topics ?? [], [workspace?.topics]);
+
+  /** 将已有选题带入可编辑表单，实际生成与发布仍需用户分别操作。 */
+  function prepareTopic(item: ArticleTopicSuggestion) {
+    if (!canManage || generatingKey) return;
+    setCustomForm({
+      topic: item.topic,
+      angle: item.angle,
+      category: item.category,
+      layout: item.recommended_layout,
+      relatedProductSlugs: [...item.related_product_slugs],
+      origin: item.origin,
+      originRef: item.origin_ref,
+    });
+    setPrefillHighlight("已带入选题，可修改主题、角度与关联产品后再生成。");
+    setActiveTab("topics");
+    window.requestAnimationFrame(() => {
+      customCardRef.current?.scrollIntoView({ block: "nearest" });
+      customCardRef.current?.querySelector<HTMLInputElement>("#sf-custom-topic")?.focus();
+    });
+  }
 
   const statusCounts = useMemo(() => {
     let published = 0;
@@ -1540,7 +1566,9 @@ function ArticlesStudioWorkspace({
       {/* ==================== 1. Top Hero Strip & 3-Step Flow ==================== */}
       <section className="sf-articles-hero" aria-label="文章中心工作台概览">
         <div className="sf-articles-hero-top">
-          <div className="sf-articles-hero-copy">
+          {fromWall ? <div className="sf-wall-panel-heading">
+            <h1>文章发布</h1><span>草稿 {draftCount} 篇 · 已发布 {publishedCount} 篇</span>
+          </div> : <div className="sf-articles-hero-copy">
             <span className="sf-articles-hero-eyebrow">
               <StarOutlined /> 自主排版 · 多语种发布 · AI 搜索引用引擎
             </span>
@@ -1548,7 +1576,7 @@ function ArticlesStudioWorkspace({
             <p>
               结合本站核验产品档案、真实客户询盘与 SEO/GEO 缺口，由 AI 自动挑选杂志级版式并配齐站内实拍图，在线实时预览后一键发布同步至独立站与站点地图。
             </p>
-          </div>
+          </div>}
           <div className="sf-articles-hero-actions">
             <Button
               icon={<BulbOutlined />}
@@ -1592,7 +1620,7 @@ function ArticlesStudioWorkspace({
           </div>
         </div>
 
-        <div className="sf-articles-hero-meta">
+        {!fromWall && <><div className="sf-articles-hero-meta">
           <span className="sf-articles-stat-chip">
             当前站点：<strong>{siteDisplayName}</strong>
           </span>
@@ -1629,7 +1657,7 @@ function ArticlesStudioWorkspace({
               <span>即时重编独立站文章频道、Article + FAQPage 结构化数据与站点地图</span>
             </div>
           </div>
-        </div>
+        </div></>}
       </section>
 
       {!canManage && (
@@ -1788,6 +1816,21 @@ function ArticlesStudioWorkspace({
 
                   {loading ? (
                     <Skeleton active paragraph={{ rows: 6 }} />
+                  ) : fromWall && !articles.length && topics.length > 0 && statusFilter === "all" && !searchKeyword.trim() ? (
+                    <section aria-label="首篇文章推荐选题" className="sf-wall-topics">
+                      <div>
+                        <strong>首篇文章可以从这些选题开始</strong>
+                        <Button type="link" onClick={() => setActiveTab("topics")}>查看全部 {topics.length} 个选题</Button>
+                      </div>
+                      {topics.slice(0, 3).map(item => <article key={item.id}>
+                        <Tag color={ORIGIN_META[item.origin].color}>{ORIGIN_META[item.origin].topicLabel}</Tag>
+                        <div>
+                          <h3>{item.topic}</h3>
+                          <p>{item.angle || item.reason}</p>
+                        </div>
+                        {canManage && <Button disabled={!!generatingKey} onClick={() => prepareTopic(item)}>编辑选题</Button>}
+                      </article>)}
+                    </section>
                   ) : filteredArticles.length === 0 ? (
                     <Empty
                       description={
@@ -2374,24 +2417,7 @@ function ArticlesStudioWorkspace({
                               <Button
                                 size="small"
                                 disabled={!canManage || Boolean(generatingKey)}
-                                onClick={() => {
-                                  setCustomForm({
-                                    topic: item.topic,
-                                    angle: item.angle,
-                                    category: item.category,
-                                    layout: item.recommended_layout,
-                                    relatedProductSlugs: [...item.related_product_slugs],
-                                    origin: item.origin,
-                                    originRef: item.origin_ref,
-                                  });
-                                  setPrefillHighlight(
-                                    `已将选题「${item.topic}」填入上方自定义表单，微调后即可生成`
-                                  );
-                                  customCardRef.current?.scrollIntoView({
-                                    behavior: "smooth",
-                                    block: "nearest",
-                                  });
-                                }}
+                                onClick={() => prepareTopic(item)}
                               >
                                 填入上方微调
                               </Button>

@@ -10,6 +10,7 @@ import {
   Modal,
   Popconfirm,
   Segmented,
+  Select,
   Skeleton,
   Space,
   Switch,
@@ -20,21 +21,20 @@ import {
   message,
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
-import type { LineSeriesOption, ScatterSeriesOption } from "echarts/charts";
 import {
   Activity,
   ArrowDownWideNarrow,
   ArrowRight,
   ArrowUpNarrowWide,
-  BarChart3,
   Bot,
+  ChartNoAxesCombined,
+  SlidersHorizontal,
   CalendarRange,
   Check,
   Clock,
   Copy,
   ExternalLink,
   FileSpreadsheet,
-  GitCommitHorizontal,
   Globe,
   History,
   Info,
@@ -53,10 +53,8 @@ import {
   Table as TableIcon,
   Terminal,
   TrendingUp,
-  Zap,
 } from "lucide-react";
 import type {
-  BotTier,
   CrawlerEventRecord,
   SeoLayerId,
   SeoLayerSummary,
@@ -80,7 +78,17 @@ import {
   type EChartClickPayload,
 } from "../components/EChartPanel";
 import { buildSiteAnalyticsDemoData } from "./site-analytics-demo";
+import { AnalyticsOverview, type OverviewMetric } from "./analytics/AnalyticsOverview";
+import {
+  aggregateLifecycleBuckets, defaultServiceMetric, formatMonthHeading, PERIOD_DAYS, periodLength, periodResponseTime, shortDateLabel, summarizeEvents,
+  type HistoryCategoryFilter, type LifecycleChartBucket, type LifecycleGranularityMode,
+  type LifecycleRangePreset, type ServiceMetricMode,
+} from "./analytics/lifecycle";
+import {
+  buildLifecycleChart, formatCount, HISTORY_CATEGORY_HEX, HISTORY_CATEGORY_META, TIER_META,
+} from "./analytics/lifecycle-chart";
 import "./maintenance-hub.css";
+import "./analytics/analytics-dashboard.css";
 
 export type MaintenanceSubTab =
   | "analytics"
@@ -92,6 +100,9 @@ export type MaintenanceSubTab =
   | "self-operate";
 
 export interface SiteAnalyticsDashboardViewProps {
+  demoMode: boolean;
+  onDemoChange: (demo: boolean) => void;
+  initialRange: LifecycleRangePreset;
   selectedSiteSlug: string;
   site?: TenantSiteItem;
   session: SessionProfile;
@@ -126,317 +137,10 @@ interface DataLedgerRow {
   explanation: string;
 }
 
-interface LifecycleChartBucket {
-  key: string;
-  label: string;
-  fullLabel: string;
-  startDate: string;
-  endDate: string;
-  daysCount: number;
-  trafficCollected: boolean;
-  human: number;
-  bot: number;
-  search: number;
-  live: number;
-  training: number;
-  avgTtfbMs: number | null;
-  status2xx: number;
-  status3xx: number;
-  status4xx: number;
-  status5xx: number;
-  error4xx5xx: number;
-  httpSuccessRate: number | null;
-  liveCheckTotal: number;
-  liveCheckPassed: number;
-  liveCheckFailed: number;
-  liveCheckPassRate: number | null;
-  seoScore: number | null;
-  seoBlockers: number | null;
-  pagesCount: number | null;
-  inquiriesCount: number;
-  aiInquiriesCount: number;
-  events: SiteHistoryEvent[];
-  allEvents: SiteHistoryEvent[];
-  primaryCategory: SiteHistoryCategory | null;
-}
-
-interface ChartTooltipParam {
-  dataIndex?: number;
-  axisValueIndex?: number;
-}
-
 type SourceChipStatus = "ok" | "warn" | "off";
-type LifecycleRangePreset = "all" | "7d" | "30d" | "90d";
-type LifecycleGranularityMode = "auto" | "day" | "week" | "month";
-type ServiceMetricMode = "ttfb" | "health" | "growth";
 type RecordFilterMode = "all" | "bot" | "human";
-type HistoryCategoryFilter = "all" | SiteHistoryCategory;
 type HistoryViewMode = "timeline" | "table";
 type HistorySortOrder = "desc" | "asc";
-
-const HISTORY_CATEGORY_HEX: Record<SiteHistoryCategory, string> = {
-  release: "#2563eb",
-  content: "#10b981",
-  seo: "#7c3aed",
-  ops: "#ea580c",
-  traffic: "#0284c7",
-};
-
-const EVENT_PRIORITY_ORDER: Record<SiteHistoryCategory, number> = {
-  release: 0,
-  content: 1,
-  ops: 2,
-  seo: 3,
-  traffic: 4,
-};
-
-/** 计算指定 UTC 日期所在自然周的周一日期（YYYY-MM-DD），用于按周聚合生命周期折线。 */
-function getUtcWeekMonday(dateStr: string): string {
-  const [y, m, d] = dateStr.split("-").map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d));
-  const dayOfWeek = dt.getUTCDay();
-  const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
-  dt.setUTCDate(dt.getUTCDate() + diffToMonday);
-  return dt.toISOString().slice(0, 10);
-}
-
-/** 从事件集合中挑出优先级最高的主分类，用于事件轨着色。 */
-function resolvePrimaryEventCategory(
-  events: SiteHistoryEvent[]
-): SiteHistoryCategory | null {
-  if (events.length === 0) return null;
-  let best = events[0].category;
-  for (let i = 1; i < events.length; i += 1) {
-    if (EVENT_PRIORITY_ORDER[events[i].category] < EVENT_PRIORITY_ORDER[best]) {
-      best = events[i].category;
-    }
-  }
-  return best;
-}
-
-/** 按视野与时间粒度将全生命周期日度序列聚合为统一的折线与事件轨数据桶。 */
-function aggregateLifecycleBuckets(params: {
-  daily: SiteLifecycleDayPoint[];
-  eventById: Map<string, SiteHistoryEvent>;
-  rangePreset: LifecycleRangePreset;
-  granularityMode: LifecycleGranularityMode;
-  eventCategoryFilter: HistoryCategoryFilter;
-}): {
-  buckets: LifecycleChartBucket[];
-  effectiveGranularity: "day" | "week" | "month";
-} {
-  const { daily, eventById, rangePreset, granularityMode, eventCategoryFilter } = params;
-  const sliceSize =
-    rangePreset === "7d"
-      ? 7
-      : rangePreset === "30d"
-        ? 30
-        : rangePreset === "90d"
-          ? 90
-          : daily.length;
-  const sliced = sliceSize < daily.length ? daily.slice(-sliceSize) : daily;
-
-  const effectiveGranularity: "day" | "week" | "month" =
-    granularityMode !== "auto"
-      ? granularityMode
-      : sliced.length <= 90
-        ? "day"
-        : sliced.length <= 365
-          ? "week"
-          : "month";
-
-  interface BucketAcc {
-    key: string;
-    startDate: string;
-    endDate: string;
-    daysCount: number;
-    trafficCollected: boolean;
-    human: number;
-    bot: number;
-    search: number;
-    live: number;
-    training: number;
-    ttfbWeightedSum: number;
-    ttfbWeight: number;
-    ttfbSimpleSum: number;
-    ttfbSimpleCount: number;
-    status2xx: number;
-    status3xx: number;
-    status4xx: number;
-    status5xx: number;
-    liveCheckTotal: number;
-    liveCheckPassed: number;
-    liveCheckFailed: number;
-    seoScore: number | null;
-    seoBlockers: number | null;
-    pagesCount: number | null;
-    inquiriesCount: number;
-    aiInquiriesCount: number;
-    allEventsMap: Map<string, SiteHistoryEvent>;
-  }
-
-  const accMap = new Map<string, BucketAcc>();
-  for (const pt of sliced) {
-    const key =
-      effectiveGranularity === "day"
-        ? pt.date
-        : effectiveGranularity === "week"
-          ? getUtcWeekMonday(pt.date)
-          : pt.date.slice(0, 7);
-
-    let acc = accMap.get(key);
-    if (!acc) {
-      acc = {
-        key,
-        startDate: pt.date,
-        endDate: pt.date,
-        daysCount: 0,
-        trafficCollected: false,
-        human: 0,
-        bot: 0,
-        search: 0,
-        live: 0,
-        training: 0,
-        ttfbWeightedSum: 0,
-        ttfbWeight: 0,
-        ttfbSimpleSum: 0,
-        ttfbSimpleCount: 0,
-        status2xx: 0,
-        status3xx: 0,
-        status4xx: 0,
-        status5xx: 0,
-        liveCheckTotal: 0,
-        liveCheckPassed: 0,
-        liveCheckFailed: 0,
-        seoScore: null,
-        seoBlockers: null,
-        pagesCount: null,
-        inquiriesCount: 0,
-        aiInquiriesCount: 0,
-        allEventsMap: new Map<string, SiteHistoryEvent>(),
-      };
-      accMap.set(key, acc);
-    }
-
-    acc.endDate = pt.date;
-    acc.daysCount += 1;
-    if (pt.trafficCollected) {
-      acc.trafficCollected = true;
-      acc.human += pt.humanHits;
-      acc.bot += pt.botHits;
-      acc.search += pt.searchCitationHits;
-      acc.live += pt.openaiLiveAdsHits;
-      acc.training += pt.aiTrainingHits;
-    }
-    if (pt.avgTtfbMs !== null && pt.avgTtfbMs > 0) {
-      if (pt.totalHits > 0) {
-        acc.ttfbWeightedSum += pt.avgTtfbMs * pt.totalHits;
-        acc.ttfbWeight += pt.totalHits;
-      } else {
-        acc.ttfbSimpleSum += pt.avgTtfbMs;
-        acc.ttfbSimpleCount += 1;
-      }
-    }
-    acc.status2xx += pt.status2xx;
-    acc.status3xx += pt.status3xx;
-    acc.status4xx += pt.status4xx;
-    acc.status5xx += pt.status5xx;
-    acc.liveCheckTotal += pt.liveCheckTotal;
-    acc.liveCheckPassed += pt.liveCheckPassed;
-    acc.liveCheckFailed += pt.liveCheckFailed;
-    if (pt.seoScore !== null) acc.seoScore = pt.seoScore;
-    if (pt.seoBlockers !== null) acc.seoBlockers = pt.seoBlockers;
-    if (pt.pagesCount !== null) acc.pagesCount = pt.pagesCount;
-    acc.inquiriesCount += pt.inquiriesCount;
-    acc.aiInquiriesCount += pt.aiInquiriesCount;
-    for (const id of pt.eventIds) {
-      const ev = eventById.get(id);
-      if (ev) acc.allEventsMap.set(ev.id, ev);
-    }
-  }
-
-  const buckets: LifecycleChartBucket[] = Array.from(accMap.values()).map((acc) => {
-    const statusTotal = acc.status2xx + acc.status3xx + acc.status4xx + acc.status5xx;
-    const error4xx5xx = acc.status4xx + acc.status5xx;
-    const httpSuccessRate =
-      statusTotal > 0
-        ? Number((((acc.status2xx + acc.status3xx) / statusTotal) * 100).toFixed(1))
-        : null;
-    const avgTtfbMs =
-      acc.ttfbWeight > 0
-        ? Math.round(acc.ttfbWeightedSum / acc.ttfbWeight)
-        : acc.ttfbSimpleCount > 0
-          ? Math.round(acc.ttfbSimpleSum / acc.ttfbSimpleCount)
-          : null;
-    const liveCheckPassRate =
-      acc.liveCheckTotal > 0
-        ? Number(((acc.liveCheckPassed / acc.liveCheckTotal) * 100).toFixed(1))
-        : null;
-    const allEvents = Array.from(acc.allEventsMap.values()).sort((a, b) =>
-      b.at.localeCompare(a.at)
-    );
-    const events =
-      eventCategoryFilter === "all"
-        ? allEvents
-        : allEvents.filter((ev) => ev.category === eventCategoryFilter);
-
-    const label =
-      effectiveGranularity === "day"
-        ? shortDateLabel(acc.startDate)
-        : effectiveGranularity === "week"
-          ? `${shortDateLabel(acc.startDate)}周`
-          : acc.key.slice(2);
-    const fullLabel =
-      effectiveGranularity === "day"
-        ? acc.startDate
-        : effectiveGranularity === "week"
-          ? `${acc.startDate} ~ ${acc.endDate}`
-          : formatMonthHeading(acc.key);
-
-    return {
-      key: acc.key,
-      label,
-      fullLabel,
-      startDate: acc.startDate,
-      endDate: acc.endDate,
-      daysCount: acc.daysCount,
-      trafficCollected: acc.trafficCollected,
-      human: acc.human,
-      bot: acc.bot,
-      search: acc.search,
-      live: acc.live,
-      training: acc.training,
-      avgTtfbMs,
-      status2xx: acc.status2xx,
-      status3xx: acc.status3xx,
-      status4xx: acc.status4xx,
-      status5xx: acc.status5xx,
-      error4xx5xx,
-      httpSuccessRate,
-      liveCheckTotal: acc.liveCheckTotal,
-      liveCheckPassed: acc.liveCheckPassed,
-      liveCheckFailed: acc.liveCheckFailed,
-      liveCheckPassRate,
-      seoScore: acc.seoScore,
-      seoBlockers: acc.seoBlockers,
-      pagesCount: acc.pagesCount,
-      inquiriesCount: acc.inquiriesCount,
-      aiInquiriesCount: acc.aiInquiriesCount,
-      events,
-      allEvents,
-      primaryCategory: resolvePrimaryEventCategory(events),
-    };
-  });
-
-  return { buckets, effectiveGranularity };
-}
-
-const TIER_META: Record<BotTier, { label: string; color: string; hex: string }> = {
-  search_citation: { label: "搜索与 AI 引用爬虫", color: "geekblue", hex: "#4f46e5" },
-  openai_live_ads: { label: "ChatGPT 实时/广告爬虫", color: "cyan", hex: "#0ea5e9" },
-  ai_training: { label: "AI 训练爬虫", color: "orange", hex: "#f59e0b" },
-  human: { label: "个人访问（疑似真人）", color: "green", hex: "#10b981" },
-};
 
 const ATTRIBUTION_COLORS: Record<string, string> = {
   chatgpt: "#10b981",
@@ -447,18 +151,6 @@ const ATTRIBUTION_COLORS: Record<string, string> = {
   yandex: "#f59e0b",
   referral: "#64748b",
   direct: "#94a3b8",
-};
-
-const HISTORY_CATEGORY_META: Record<
-  HistoryCategoryFilter,
-  { label: string; short: string; tagColor: string; dotClass: string; symbol: string }
-> = {
-  all: { label: "全部进程", short: "全部", tagColor: "default", dotClass: "is-release", symbol: "全" },
-  release: { label: "版本发布/回滚", short: "发布", tagColor: "blue", dotClass: "is-release", symbol: "V" },
-  seo: { label: "SEO/GEO 演进", short: "SEO", tagColor: "purple", dotClass: "is-seo", symbol: "S" },
-  content: { label: "内容与产品", short: "内容", tagColor: "green", dotClass: "is-content", symbol: "C" },
-  traffic: { label: "爬虫与流量里程碑", short: "流量", tagColor: "cyan", dotClass: "is-traffic", symbol: "T" },
-  ops: { label: "巡检与异常处置", short: "巡检", tagColor: "orange", dotClass: "is-ops", symbol: "O" },
 };
 
 const LAYER_PLAIN_META: Record<
@@ -477,20 +169,6 @@ const LAYER_PLAIN_META: Record<
 
 const PRIORITY_ORDER: Record<PendingItem["priority"], number> = { P0: 0, P1: 1, P2: 2 };
 const IMPACT_ORDER: Record<"high" | "medium" | "low", number> = { high: 0, medium: 1, low: 2 };
-
-/** 将日期字符串裁剪为紧凑的 MM-DD 坐标轴标签。 */
-function shortDateLabel(dateStr: string): string {
-  const parts = dateStr.split("-");
-  if (parts.length === 3) return `${parts[1]}-${parts[2]}`;
-  return dateStr;
-}
-
-/** 将 YYYY-MM 月份键格式化为可读中文月份标签。 */
-function formatMonthHeading(monthKey: string): string {
-  const parts = monthKey.split("-");
-  if (parts.length === 2) return `${parts[0]} 年 ${parts[1]} 月`;
-  return monthKey;
-}
 
 /** 把 ISO 时间格式化为本地「MM-DD HH:mm」，用于标注数据新鲜度与历史节点。 */
 function formatShortTime(iso: string | undefined | null): string {
@@ -530,20 +208,6 @@ function formatEventTime(iso: string): string {
     second: "2-digit",
     hour12: false,
   });
-}
-
-/** 千分位格式化计数，保持数字列对齐易读。 */
-function formatCount(value: number): string {
-  return value.toLocaleString("zh-CN");
-}
-
-/** 转义 ECharts 富文本 Tooltip 中的 HTML 特殊字符，防止动态文案注入。 */
-function escapeTooltipHtml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
 }
 
 /** 按得分返回三档视觉颜色类与主色。 */
@@ -683,8 +347,11 @@ function SourceChip({
   return tip ? <Tooltip title={tip}>{chip}</Tooltip> : chip;
 }
 
-/** 渲染优化版站点数据看板：第一板块全宽呈现站点全生命周期综合折线图（爬虫、服务与文章/网站更新事件轨），其下承接整站体征、实时流水、全量历史进程与深度治理模块。 */
+/** 以站点全生命周期综合折线图为核心，按需展开访问、进程、健康与治理明细。 */
 export function SiteAnalyticsDashboardView({
+  demoMode,
+  onDemoChange,
+  initialRange,
   selectedSiteSlug,
   site,
   session,
@@ -698,18 +365,19 @@ export function SiteAnalyticsDashboardView({
   onSwitchMaintenanceTab,
 }: SiteAnalyticsDashboardViewProps) {
   const [messageApi, contextHolder] = message.useMessage();
-  const historySectionRef = useRef<HTMLElement | null>(null);
-
-  const [demoMode, setDemoMode] = useState<boolean>(false);
+  const reportRef = useRef<HTMLElement | null>(null);
+  const [report, setReport] = useState("visits");
+  const [layersOpen, setLayersOpen] = useState(false);
+  const [focus, setFocus] = useState<OverviewMetric | null>(null);
   const [probing, setProbing] = useState(false);
   const [updatingPolicyKey, setUpdatingPolicyKey] = useState<string | null>(null);
   const [rollingBack, setRollingBack] = useState(false);
   const [copiedSummary, setCopiedSummary] = useState(false);
 
-  const [rangePreset, setRangePreset] = useState<LifecycleRangePreset>("all");
+  const [rangePreset, setRangePreset] = useState<LifecycleRangePreset>(initialRange);
   const [granularityMode, setGranularityMode] = useState<LifecycleGranularityMode>("auto");
   const [showServiceAxis, setShowServiceAxis] = useState<boolean>(true);
-  const [serviceMetricMode, setServiceMetricMode] = useState<ServiceMetricMode>("ttfb");
+  const [serviceOverride, setServiceMetricMode] = useState<ServiceMetricMode | null>(null);
   const [showBotLine, setShowBotLine] = useState(true);
   const [showHumanLine, setShowHumanLine] = useState(true);
   const [splitBots, setSplitBots] = useState(false);
@@ -732,21 +400,37 @@ export function SiteAnalyticsDashboardView({
     [rawData, demoMode, site]
   );
 
-  /** 在真实数据与 120 天全功能模拟数据之间切换预览，并清空当前展开节点避免跨数据集索引错位。 */
-  const handleDemoModeChange = (nextDemo: boolean) => {
-    setDemoMode(nextDemo);
-    setSelectedBucketKey(null);
-    setHistoryMonthFilter("");
-    setHighlightedEventId(null);
+  /** 指标再次选中时恢复综合图，手动图层设置不会残留到其他预设。 */
+  const applyFocus = (metric: OverviewMetric | null) => {
+    const next = metric === focus ? null : metric;
+    setFocus(next);
+    setShowBotLine(!next || next === "bots");
+    setShowHumanLine(!next || next === "human");
+    setShowServiceAxis(next !== "bots" && next !== "human");
+    setServiceMetricMode(next === "health" ? "health" : next === "pages" || next === "inquiries" ? "growth" : null);
+    setSplitBots(false);
+    setShowChartTable(false);
   };
 
-  /** 切换全生命周期折线图时间视野（全生命周期 / 近 7 天 / 近 30 天 / 近 90 天），并同步下方滚动统计窗口。 */
+  /** 切换数据源时关闭跨数据集详情，并重置筛选和手动图层。 */
+  const handleDemoModeChange = (nextDemo: boolean) => {
+    onDemoChange(nextDemo);
+    applyFocus(null);
+    setSelectedBucketKey(null);
+    setSelectedHistoryEvent(null);
+    setHistoryCategory("all");
+    setHistorySearch("");
+    setHistoryMonthFilter("");
+    setHighlightedEventId(null);
+    setEventTrackFilter("all");
+  };
+
+  /** 切换主图日期范围并同步下方滚动统计窗口。 */
   const handleRangePresetChange = (next: LifecycleRangePreset) => {
     setRangePreset(next);
     setSelectedBucketKey(null);
-    if (next === "7d" && days !== 7) onDaysChange(7);
-    else if (next === "30d" && days !== 30) onDaysChange(30);
-    else if (next === "90d" && days !== 90) onDaysChange(90);
+    const period = periodLength(next);
+    if (period && days !== period) onDaysChange(period);
   };
 
   /** 模拟搜索与 AI 爬虫请求本站并重新计算站点体检，结果以「探针」身份写入访问记录。 */
@@ -808,20 +492,19 @@ export function SiteAnalyticsDashboardView({
     }
   };
 
-  /** 平滑滚动并高亮定位至指定历史进程节点，支持从折线图标记点击直达。 */
-  const jumpToHistoryEvent = (eventId: string) => {
+  /** 激活历史面板后再定位事件，尊重浏览器减少动态效果的偏好。 */
+  const jumpToHistoryEvent = (eventId?: string) => {
+    setReport("history");
     setHistoryCategory("all");
     setHistoryMonthFilter("");
     setHistorySearch("");
     setHistoryView("timeline");
-    setHighlightedEventId(eventId);
+    setHighlightedEventId(eventId ?? null);
     window.requestAnimationFrame(() => {
-      const node = document.getElementById(`sf-hist-node-${eventId}`);
-      if (node) {
-        node.scrollIntoView({ behavior: "smooth", block: "center" });
-      } else {
-        historySectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-      }
+      const node = eventId ? document.getElementById(`sf-hist-node-${eventId}`) : null;
+      const target = node ?? reportRef.current;
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      target?.scrollIntoView({ behavior: reduced ? "instant" : "smooth", block: node ? "center" : "start" });
     });
   };
 
@@ -885,7 +568,8 @@ export function SiteAnalyticsDashboardView({
       daily,
       eventById,
       rangePreset,
-      granularityMode,
+      granularityMode: granularityMode === "auto" && rangePreset === "all"
+        ? data?.lifecycleTimeline.defaultGranularity ?? "auto" : granularityMode,
       eventCategoryFilter: eventTrackFilter,
     });
     const bucketByKey = new Map<string, LifecycleChartBucket>();
@@ -896,6 +580,7 @@ export function SiteAnalyticsDashboardView({
   }, [
     data?.history.events,
     data?.lifecycleTimeline.daily,
+    data?.lifecycleTimeline.defaultGranularity,
     eventTrackFilter,
     granularityMode,
     rangePreset,
@@ -906,545 +591,12 @@ export function SiteAnalyticsDashboardView({
     ? lifecycleView.bucketByKey.get(selectedBucketKey) ?? null
     : null;
 
-  /** 基于项目 ECharts 构建单画布「站点全生命周期综合折线图」：图内顶部挂标 + 竖向虚线统一融合事件与爬虫/服务曲线，点击节点弹出信息弹窗。 */
-  const lifecycleChartOption = useMemo<DashboardChartOption>(() => {
-    const showPointDots = lifecycleBuckets.length <= 24;
-    const labels = lifecycleBuckets.map((b) => b.label);
-
-    const eventGuideLines = lifecycleBuckets
-      .map((b, idx) => {
-        if (b.events.length === 0) return null;
-        const primary = b.primaryCategory ?? "release";
-        return {
-          xAxis: idx,
-          lineStyle: {
-            color: `${HISTORY_CATEGORY_HEX[primary]}42`,
-            type: "dashed" as const,
-            width: 1.25,
-          },
-        };
-      })
-      .filter((item): item is NonNullable<typeof item> => item !== null);
-
-    const lineSeries: LineSeriesOption[] = [];
-
-    if (showBotLine) {
-      if (splitBots) {
-        lineSeries.push(
-          {
-            name: TIER_META.search_citation.label,
-            type: "line",
-            xAxisIndex: 0,
-            yAxisIndex: 0,
-            smooth: 0.22,
-            showSymbol: showPointDots,
-            symbol: "circle",
-            symbolSize: 6,
-            lineStyle: { color: TIER_META.search_citation.hex, width: 2.2 },
-            itemStyle: { color: TIER_META.search_citation.hex },
-            data: lifecycleBuckets.map((b) => (b.trafficCollected ? b.search : null)),
-          },
-          {
-            name: TIER_META.openai_live_ads.label,
-            type: "line",
-            xAxisIndex: 0,
-            yAxisIndex: 0,
-            smooth: 0.22,
-            showSymbol: showPointDots,
-            symbol: "circle",
-            symbolSize: 5,
-            lineStyle: { color: TIER_META.openai_live_ads.hex, width: 2 },
-            itemStyle: { color: TIER_META.openai_live_ads.hex },
-            data: lifecycleBuckets.map((b) => (b.trafficCollected ? b.live : null)),
-          },
-          {
-            name: TIER_META.ai_training.label,
-            type: "line",
-            xAxisIndex: 0,
-            yAxisIndex: 0,
-            smooth: 0.22,
-            showSymbol: showPointDots,
-            symbol: "circle",
-            symbolSize: 5,
-            lineStyle: { color: TIER_META.ai_training.hex, width: 1.8, type: "dashed" },
-            itemStyle: { color: TIER_META.ai_training.hex },
-            data: lifecycleBuckets.map((b) => (b.trafficCollected ? b.training : null)),
-          }
-        );
-      } else {
-        lineSeries.push({
-          name: "站点爬虫 (左轴)",
-          type: "line",
-          xAxisIndex: 0,
-          yAxisIndex: 0,
-          smooth: 0.22,
-          showSymbol: showPointDots,
-          symbol: "circle",
-          symbolSize: 6,
-          lineStyle: { color: "#2563eb", width: 2.5 },
-          itemStyle: { color: "#2563eb", borderColor: "#ffffff", borderWidth: 1.5 },
-          areaStyle: {
-            color: {
-              type: "linear",
-              x: 0,
-              y: 0,
-              x2: 0,
-              y2: 1,
-              colorStops: [
-                { offset: 0, color: "rgba(37, 99, 235, 0.14)" },
-                { offset: 1, color: "rgba(37, 99, 235, 0.01)" },
-              ],
-            },
-          },
-          data: lifecycleBuckets.map((b) => (b.trafficCollected ? b.bot : null)),
-        });
-      }
-    }
-
-    if (showHumanLine) {
-      lineSeries.push({
-        name: "个人访问 (左轴)",
-        type: "line",
-        xAxisIndex: 0,
-        yAxisIndex: 0,
-        smooth: 0.22,
-        showSymbol: showPointDots,
-        symbol: "circle",
-        symbolSize: 6,
-        lineStyle: { color: "#10b981", width: 2.3 },
-        itemStyle: { color: "#10b981", borderColor: "#ffffff", borderWidth: 1.5 },
-        areaStyle: {
-          color: {
-            type: "linear",
-            x: 0,
-            y: 0,
-            x2: 0,
-            y2: 1,
-            colorStops: [
-              { offset: 0, color: "rgba(16, 185, 129, 0.14)" },
-              { offset: 1, color: "rgba(16, 185, 129, 0.01)" },
-            ],
-          },
-        },
-        data: lifecycleBuckets.map((b) => (b.trafficCollected ? b.human : null)),
-      });
-    }
-
-    // 右轴服务数据曲线（支持一键开关及按量纲分维度展示）
-    if (showServiceAxis) {
-      if (serviceMetricMode === "ttfb") {
-        const anomalyPoints = lifecycleBuckets
-          .map((b, idx) => {
-            if (b.error4xx5xx === 0 && b.liveCheckFailed === 0) return null;
-            return {
-              name: b.key,
-              coord: [idx, b.avgTtfbMs ?? 0] as [number, number],
-              value:
-                b.liveCheckFailed > 0
-                  ? `巡检异常 ${b.liveCheckFailed}`
-                  : `4xx/5xx ${b.error4xx5xx}`,
-              symbol: "triangle",
-              symbolSize: 11,
-              itemStyle: { color: "#dc2626", borderColor: "#ffffff", borderWidth: 1.5 },
-              label: { show: false },
-            };
-          })
-          .filter((item): item is NonNullable<typeof item> => item !== null);
-
-        lineSeries.push({
-          name: "服务响应 TTFB (ms·右轴)",
-          type: "line",
-          xAxisIndex: 0,
-          yAxisIndex: 1,
-          smooth: 0.22,
-          showSymbol: showPointDots,
-          symbol: "circle",
-          symbolSize: 6,
-          lineStyle: { color: "#d97706", width: 2.2 },
-          itemStyle: { color: "#d97706", borderColor: "#ffffff", borderWidth: 1.5 },
-          data: lifecycleBuckets.map((b) => b.avgTtfbMs),
-          ...(anomalyPoints.length > 0 ? { markPoint: { data: anomalyPoints } } : {}),
-        });
-      } else if (serviceMetricMode === "health") {
-        lineSeries.push(
-          {
-            name: "HTTP 成功率 (%·右轴)",
-            type: "line",
-            xAxisIndex: 0,
-            yAxisIndex: 1,
-            smooth: 0.2,
-            showSymbol: showPointDots,
-            symbol: "circle",
-            symbolSize: 5,
-            lineStyle: { color: "#059669", width: 2.1 },
-            itemStyle: { color: "#059669" },
-            data: lifecycleBuckets.map((b) => b.httpSuccessRate),
-          },
-          {
-            name: "八层 SEO/GEO 健康分 (右轴)",
-            type: "line",
-            xAxisIndex: 0,
-            yAxisIndex: 1,
-            smooth: 0.2,
-            connectNulls: true,
-            showSymbol: true,
-            symbol: "circle",
-            symbolSize: 6,
-            lineStyle: { color: "#7c3aed", width: 2.2 },
-            itemStyle: { color: "#7c3aed", borderColor: "#ffffff", borderWidth: 1.5 },
-            data: lifecycleBuckets.map((b) => b.seoScore),
-          }
-        );
-        if (lifecycleBuckets.some((b) => b.liveCheckTotal > 0)) {
-          lineSeries.push({
-            name: "线上巡检通过率 (%·右轴)",
-            type: "line",
-            xAxisIndex: 0,
-            yAxisIndex: 1,
-            smooth: 0.2,
-            connectNulls: true,
-            showSymbol: true,
-            symbol: "diamond",
-            symbolSize: 7,
-            lineStyle: { color: "#0284c7", width: 1.8, type: "dashed" },
-            itemStyle: { color: "#0284c7" },
-            data: lifecycleBuckets.map((b) => b.liveCheckPassRate),
-          });
-        }
-      } else {
-        lineSeries.push(
-          {
-            name: "站点页面规模 (右轴)",
-            type: "line",
-            xAxisIndex: 0,
-            yAxisIndex: 1,
-            smooth: 0.15,
-            connectNulls: true,
-            showSymbol: true,
-            symbol: "circle",
-            symbolSize: 5,
-            lineStyle: { color: "#6366f1", width: 2.1 },
-            itemStyle: { color: "#6366f1" },
-            data: lifecycleBuckets.map((b) => b.pagesCount),
-          },
-          {
-            name: "有效询盘 (右轴)",
-            type: "line",
-            xAxisIndex: 0,
-            yAxisIndex: 1,
-            smooth: 0.2,
-            showSymbol: showPointDots || lifecycleBuckets.some((b) => b.inquiriesCount > 0),
-            symbol: "circle",
-            symbolSize: 6,
-            lineStyle: { color: "#059669", width: 2.2 },
-            itemStyle: { color: "#059669", borderColor: "#ffffff", borderWidth: 1.5 },
-            data: lifecycleBuckets.map((b) => b.inquiriesCount),
-          }
-        );
-      }
-    }
-
-    // 图内顶部事件挂标（锚定在单画布顶端竖虚线顶点，不遮挡任何曲线且点击直接弹出信息弹窗）
-    const eventPinData = lifecycleBuckets
-      .map((b, idx) => {
-        if (b.events.length === 0) return null;
-        const primary = b.primaryCategory ?? "release";
-        const isSelected = selectedBucketKey === b.key;
-        const color = HISTORY_CATEGORY_HEX[primary];
-        const isBotFirstVisit =
-          b.events.length === 1 &&
-          b.events[0].source === "crawler" &&
-          Boolean(b.events[0].version?.includes("首访"));
-        const singleBadgeGlyph = isBotFirstVisit
-          ? "爬"
-          : primary === "release"
-            ? "发"
-            : primary === "content"
-              ? "文"
-              : primary === "ops"
-                ? "检"
-                : primary === "seo"
-                  ? "S"
-                  : "流";
-        return {
-          name: b.key,
-          value: [idx, 105] as [number, number],
-          symbol: primary === "release" ? "diamond" : "circle",
-          symbolSize: isSelected
-            ? b.events.length > 1
-              ? 24
-              : 20
-            : b.events.length > 1
-              ? 21
-              : 17,
-          itemStyle: {
-            color,
-            borderColor: isSelected ? "#0f172a" : "#ffffff",
-            borderWidth: isSelected ? 2.4 : 2,
-            shadowBlur: isSelected ? 9 : 4,
-            shadowColor: "rgba(15, 23, 42, 0.24)",
-          },
-          label: {
-            show: true,
-            formatter: b.events.length > 1 ? String(b.events.length) : singleBadgeGlyph,
-            color: "#ffffff",
-            fontSize: 10,
-            fontWeight: 700,
-          },
-        };
-      })
-      .filter((item): item is NonNullable<typeof item> => item !== null);
-
-    const eventPinSeries: ScatterSeriesOption = {
-      name: "事件挂标",
-      type: "scatter",
-      xAxisIndex: 0,
-      yAxisIndex: 2,
-      clip: false,
-      z: 9,
-      cursor: "pointer",
-      data: eventPinData,
-      ...(eventGuideLines.length > 0
-        ? {
-            markLine: {
-              silent: true,
-              symbol: ["none", "none"],
-              label: { show: false },
-              data: eventGuideLines,
-            },
-          }
-        : {}),
-    };
-
-    const rightYAxis =
-      serviceMetricMode === "ttfb"
-        ? {
-            type: "value" as const,
-            show: showServiceAxis,
-            name: "TTFB (ms·右轴)",
-            nameLocation: "end" as const,
-            nameGap: 34,
-            nameTextStyle: {
-              color: "#92400e",
-              fontSize: 11,
-              fontWeight: 600,
-              align: "right" as const,
-              padding: [0, -56, 0, 0],
-            },
-            min: 0,
-            splitLine: { show: false },
-            axisLabel: { color: "#92400e", fontSize: 11, formatter: "{value}ms" },
-          }
-        : serviceMetricMode === "health"
-          ? {
-              type: "value" as const,
-              show: showServiceAxis,
-              name: "健康 / 成功率 (%·右轴)",
-              nameLocation: "end" as const,
-              nameGap: 34,
-              nameTextStyle: {
-                color: "#5b21b6",
-                fontSize: 11,
-                fontWeight: 600,
-                align: "right" as const,
-                padding: [0, -56, 0, 0],
-              },
-              min: 0,
-              max: 100,
-              interval: 25,
-              splitLine: { show: false },
-              axisLabel: { color: "#5b21b6", fontSize: 11, formatter: "{value}%" },
-            }
-          : {
-              type: "value" as const,
-              show: showServiceAxis,
-              name: "询盘 / 页面数 (右轴)",
-              nameLocation: "end" as const,
-              nameGap: 34,
-              nameTextStyle: {
-                color: "#4338ca",
-                fontSize: 11,
-                fontWeight: 600,
-                align: "right" as const,
-                padding: [0, -56, 0, 0],
-              },
-              minInterval: 1,
-              splitLine: { show: false },
-              axisLabel: { color: "#4338ca", fontSize: 11 },
-            };
-
-    const lineLegendNames = lineSeries
-      .map((s) => (typeof s.name === "string" ? s.name : ""))
-      .filter(Boolean);
-
-    return {
-      tooltip: {
-        trigger: "axis",
-        confine: true,
-        backgroundColor: "rgba(15, 23, 42, 0.96)",
-        borderColor: "rgba(148, 163, 184, 0.25)",
-        borderWidth: 1,
-        padding: [10, 12],
-        textStyle: { color: "#f8fafc", fontSize: 12 },
-        formatter: (rawParams: unknown) => {
-          const list = Array.isArray(rawParams) ? (rawParams as ChartTooltipParam[]) : [];
-          const firstParam = list[0];
-          const idx =
-            typeof firstParam?.axisValueIndex === "number"
-              ? firstParam.axisValueIndex
-              : firstParam?.dataIndex;
-          if (idx === undefined || !lifecycleBuckets[idx]) return "";
-          const b = lifecycleBuckets[idx];
-
-          const headerMeta =
-            b.daysCount > 1 ? `汇总 ${b.daysCount} 天` : "UTC 自然日";
-          const trafficRows = b.trafficCollected
-            ? [
-                `<div style="display:flex;justify-content:space-between;gap:14px;line-height:1.65"><span><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:#2563eb;margin-right:6px"></span>站点爬虫</span><strong>${formatCount(b.bot)} 次</strong></div>`,
-                `<div style="display:flex;justify-content:space-between;gap:14px;font-size:11px;color:#cbd5e1;padding-left:14px;line-height:1.5"><span>搜索/AI · 实时 · 训练</span><span>${formatCount(b.search)} / ${formatCount(b.live)} / ${formatCount(b.training)}</span></div>`,
-                `<div style="display:flex;justify-content:space-between;gap:14px;line-height:1.65"><span><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:#10b981;margin-right:6px"></span>个人访问（真人）</span><strong>${formatCount(b.human)} 次</strong></div>`,
-              ].join("")
-            : `<div style="color:#94a3b8;font-size:11.5px;line-height:1.6">爬虫/个人访问：当日尚未采集</div>`;
-
-          const serviceLines: string[] = [];
-          serviceLines.push(
-            `TTFB ${b.avgTtfbMs !== null ? `${b.avgTtfbMs}ms` : "—"} · HTTP 成功率 ${b.httpSuccessRate !== null ? `${b.httpSuccessRate}%` : "—"}`
-          );
-          if (b.error4xx5xx > 0) {
-            serviceLines.push(
-              `<span style="color:#fca5a5">异常响应：4xx ${b.status4xx} / 5xx ${b.status5xx}</span>`
-            );
-          }
-          const healthParts: string[] = [];
-          if (b.seoScore !== null) healthParts.push(`八层体检 ${b.seoScore} 分`);
-          if (b.pagesCount !== null) healthParts.push(`页面 ${b.pagesCount} 页`);
-          if (b.liveCheckTotal > 0) {
-            healthParts.push(
-              b.liveCheckFailed > 0
-                ? `<span style="color:#fca5a5">线上巡检 ${b.liveCheckPassed}/${b.liveCheckTotal}</span>`
-                : `线上巡检 ${b.liveCheckPassed}/${b.liveCheckTotal}`
-            );
-          }
-          if (b.inquiriesCount > 0) {
-            healthParts.push(
-              `询盘 ${b.inquiriesCount} 条${b.aiInquiriesCount > 0 ? `（AI ${b.aiInquiriesCount}）` : ""}`
-            );
-          }
-          if (healthParts.length > 0) {
-            serviceLines.push(healthParts.join(" · "));
-          }
-
-          const visibleEvents = b.allEvents.slice(0, 4);
-          const eventsBlock =
-            visibleEvents.length > 0
-              ? `<div style="margin-top:7px;padding-top:6px;border-top:1px solid rgba(148,163,184,0.22)">
-                  <div style="font-size:11px;color:#93c5fd;font-weight:600;margin-bottom:4px">事件记录（共 ${b.allEvents.length} 条 · 点击弹出详情）</div>
-                  ${visibleEvents
-                    .map((ev) => {
-                      const dotColor = HISTORY_CATEGORY_HEX[ev.category];
-                      const short = HISTORY_CATEGORY_META[ev.category].short;
-                      return `<div style="font-size:11.5px;line-height:1.5;max-width:296px;white-space:normal;color:#e2e8f0"><span style="display:inline-block;width:7px;height:7px;border-radius:99px;background:${dotColor};margin-right:6px"></span>[${escapeTooltipHtml(short)}] ${escapeTooltipHtml(ev.title)}</div>`;
-                    })
-                    .join("")}
-                  ${b.allEvents.length > 4 ? `<div style="font-size:11px;color:#94a3b8;margin-top:2px">+ 其余 ${b.allEvents.length - 4} 条事件，点击弹出完整详情</div>` : ""}
-                </div>`
-              : `<div style="margin-top:6px;font-size:11px;color:#94a3b8">点击节点可打开当日运行信息弹窗</div>`;
-
-          return [
-            `<div style="display:flex;justify-content:space-between;gap:14px;border-bottom:1px solid rgba(148,163,184,0.22);padding-bottom:5px;margin-bottom:6px;font-weight:700"><span>${escapeTooltipHtml(b.fullLabel)}</span><span style="color:#94a3b8;font-weight:500">${headerMeta}</span></div>`,
-            trafficRows,
-            `<div style="margin-top:6px;padding-top:6px;border-top:1px solid rgba(148,163,184,0.22);font-size:11.5px;color:#fde68a;line-height:1.55">${serviceLines.join("<br/>")}</div>`,
-            eventsBlock,
-          ].join("");
-        },
-      },
-      axisPointer: {
-        lineStyle: { color: "#94a3b8", width: 1, type: "dashed" },
-      },
-      legend: {
-        type: "scroll",
-        top: 4,
-        left: 10,
-        right: 10,
-        data: lineLegendNames,
-        icon: "roundRect",
-        itemWidth: 10,
-        itemHeight: 10,
-        itemGap: 16,
-        textStyle: { color: "#475569", fontSize: 12 },
-      },
-      grid: {
-        left: 58,
-        right: showServiceAxis ? 74 : 24,
-        top: 90,
-        bottom: 72,
-      },
-      xAxis: {
-        type: "category",
-        boundaryGap: lifecycleBuckets.length <= 1,
-        data: labels,
-        axisLine: { lineStyle: { color: "#cbd5e1" } },
-        axisLabel: { color: "#64748b", fontSize: 11, margin: 10 },
-      },
-      yAxis: [
-        {
-          type: "value",
-          name: "访问 / 爬虫 (次·左轴)",
-          nameLocation: "end",
-          nameGap: 34,
-          nameTextStyle: {
-            color: "#334155",
-            fontSize: 11,
-            fontWeight: 600,
-            align: "left",
-            padding: [0, 0, 0, -46],
-          },
-          minInterval: 1,
-          splitLine: { lineStyle: { color: "#f1f5f9", type: "dashed" } },
-          axisLabel: { color: "#64748b", fontSize: 11 },
-        },
-        rightYAxis,
-        {
-          type: "value",
-          min: 0,
-          max: 100,
-          show: false,
-        },
-      ],
-      ...(lifecycleBuckets.length >= 2
-        ? {
-            dataZoom: [
-              {
-                type: "inside" as const,
-                xAxisIndex: 0,
-                filterMode: "none" as const,
-              },
-              {
-                type: "slider" as const,
-                xAxisIndex: 0,
-                height: 24,
-                bottom: 10,
-                borderColor: "#e2e8f0",
-                backgroundColor: "#f8fafc",
-                fillerColor: "rgba(37, 99, 235, 0.12)",
-                handleStyle: { color: "#2563eb", borderColor: "#ffffff" },
-                textStyle: { color: "#64748b", fontSize: 10.5 },
-                filterMode: "none" as const,
-              },
-            ],
-          }
-        : {}),
-      series: [...lineSeries, eventPinSeries],
-    };
-  }, [
-    lifecycleBuckets,
-    selectedBucketKey,
-    serviceMetricMode,
-    showBotLine,
-    showHumanLine,
-    showServiceAxis,
-    splitBots,
-  ]);
+  const serviceMetricMode = serviceOverride ?? defaultServiceMetric(lifecycleBuckets);
+  const hasInquiryStore = Boolean(data?.dataSources.inquiries.storeExists);
+  const lifecycleChartOption = useMemo<DashboardChartOption>(() =>
+    buildLifecycleChart({
+      lifecycleBuckets, showBotLine, showHumanLine, showServiceAxis, serviceMetricMode, splitBots, focus, hasInquiryStore,
+    }), [lifecycleBuckets, showBotLine, showHumanLine, showServiceAxis, serviceMetricMode, splitBots, focus, hasInquiryStore]);
 
   /** 点击折线图内顶部事件挂标或任意折线节点时，弹出该日期/周期的完整信息弹窗。 */
   const handleLifecycleChartClick = (params: EChartClickPayload) => {
@@ -1817,8 +969,12 @@ export function SiteAnalyticsDashboardView({
             ? "自然周 (UTC)"
             : "日期 (UTC)",
       dataIndex: "fullLabel",
-      width: 152,
-      render: (val: string) => <span className="sf-an-mono-time">{val}</span>,
+      width: lifecycleView.effectiveGranularity === "week" ? 206 : 148,
+      render: (val: string, row) => (
+        <Button type="link" size="small" onClick={() => setSelectedBucketKey(row.key)}>
+          {val}
+        </Button>
+      ),
     },
     {
       title: "站点爬虫 (搜索/实时/训练)",
@@ -1887,9 +1043,9 @@ export function SiteAnalyticsDashboardView({
       title: "文章发布 / 网站更新等事件",
       key: "events",
       render: (_val, row) =>
-        row.allEvents.length > 0 ? (
+        row.events.length > 0 ? (
           <Space size={4} wrap>
-            {row.allEvents.slice(0, 2).map((ev) => (
+            {row.events.slice(0, 2).map((ev) => (
               <Button
                 key={ev.id}
                 type="link"
@@ -1900,13 +1056,13 @@ export function SiteAnalyticsDashboardView({
                 [{HISTORY_CATEGORY_META[ev.category].short}] {ev.title}
               </Button>
             ))}
-            {row.allEvents.length > 2 ? (
+            {row.events.length > 2 ? (
               <Button
                 size="small"
                 type="text"
                 onClick={() => setSelectedBucketKey(row.key)}
               >
-                +{row.allEvents.length - 2} 条
+                +{row.events.length - 2} 条
               </Button>
             ) : null}
           </Space>
@@ -2079,14 +1235,9 @@ export function SiteAnalyticsDashboardView({
   const weakestLayer = sortedLayers[0];
   const strongestLayer = sortedLayers[sortedLayers.length - 1];
 
-  const windowScope =
-    rangePreset === "all"
-      ? `全生命周期（${data.lifecycleTimeline.totalDays} 天）`
-      : rangePreset === "7d"
-        ? "近 7 天"
-        : rangePreset === "30d"
-          ? "近 30 天"
-          : "近 90 天";
+  const windowScope = rangePreset === "all"
+    ? `全生命周期（${data.lifecycleTimeline.totalDays} 天）`
+    : `近 ${periodLength(rangePreset)} 天`;
   const totalPages = lifecycle.totalPages;
   const touchedPages =
     telemetry.collected && totalPages >= data.zeroCrawlPageTotal
@@ -2166,20 +1317,16 @@ export function SiteAnalyticsDashboardView({
       ? Number(((periodStatusOk / periodStatusTotal) * 100).toFixed(1))
       : null;
   const periodError4xx5xx = lifecycleBuckets.reduce((sum, b) => sum + b.error4xx5xx, 0);
-  const periodAvgTtfb = (() => {
-    const withTtfb = lifecycleBuckets.filter((b) => b.avgTtfbMs !== null && b.avgTtfbMs > 0);
-    if (withTtfb.length === 0) return traffic.avgTtfbMs;
-    return Math.round(
-      withTtfb.reduce((sum, b) => sum + (b.avgTtfbMs ?? 0), 0) / withTtfb.length
-    );
-  })();
-  const periodEventsCount = lifecycleBuckets.reduce((sum, b) => sum + b.allEvents.length, 0);
-  const periodArticleOrReleaseCount = lifecycleBuckets.reduce(
-    (sum, b) =>
-      sum +
-      b.allEvents.filter((ev) => ev.category === "release" || ev.category === "content").length,
-    0
-  );
+  const firstBucket = lifecycleBuckets[0];
+  const lastBucket = lifecycleBuckets[lifecycleBuckets.length - 1];
+  const rangeDays = lifecycleBuckets.reduce((sum, bucket) => sum + bucket.daysCount, 0);
+  const periodAvgTtfb = periodResponseTime(data.lifecycleTimeline.daily, firstBucket?.startDate);
+  const periodInquiries = lifecycleBuckets.reduce((sum, bucket) => sum + bucket.inquiriesCount, 0);
+  const periodEvents = summarizeEvents(lifecycleBuckets);
+  const periodEventsCount = periodEvents[eventTrackFilter];
+  const periodArticleOrReleaseCount = periodEvents.release + periodEvents.content;
+  const noTraffic = !collectedLifecycleBuckets.length;
+  const noCurves = Array.isArray(lifecycleChartOption.series) && lifecycleChartOption.series.length === 1;
   const maxBotRankHits = Math.max(1, ...traffic.botRows.map(([, c]) => c));
 
   const dataLedgerRows: DataLedgerRow[] = [
@@ -2212,7 +1359,7 @@ export function SiteAnalyticsDashboardView({
           ? `已触达 ${touchedPages}/${totalPages} 页（${coveragePct}%）· 从未访问 ${data.zeroCrawlPageTotal} 页 · 孤岛 ${structure.orphanPages.length} 页 · 最深 ${structure.maxDepth} 层`
           : `全站 ${totalPages} 页 · 孤岛 ${structure.orphanPages.length} 页 · 最深 ${structure.maxDepth} 层`,
       statusTone:
-        data.zeroCrawlPageTotal > 0 || structure.orphanPages.length > 0 ? "warn" : "ok",
+        structure.orphanPages.length || (telemetry.collected && data.zeroCrawlPageTotal) ? "warn" : "ok",
       scopeAndSource: "建站累计 · 访问记录 + BFS 拓扑",
       explanation: "访问记录包含真人、爬虫与探针；被抓取不等于被搜索引擎收录，确认收录需接入 Search Console。",
     },
@@ -2253,7 +1400,7 @@ export function SiteAnalyticsDashboardView({
   /** 一键复制纯文本/Markdown 站点数据简报，便于直接发群或向管理层汇报。 */
   const handleCopyBrief = async () => {
     const lines = [
-      `【${siteDisplayName} · 站点状态简报（${windowScope} · 更新于 ${formatShortTime(data.generatedAt)}）】`,
+      `【${demoMode ? "模拟演示 · " : ""}${siteDisplayName} · 站点状态简报（${windowScope} · 更新于 ${formatShortTime(data.generatedAt)}）】`,
       `一、整站状态：${liveBadge.text}；八层体检 ${eightLayer.weightedScore} 分（${gradeMeta.short}），过关 ${passedGateCount}/8，必改 ${blockerTotal} 项。`,
       `二、具体数据总账：`,
       ...dataLedgerRows.map((row) => `- [${row.dimension}] ${row.metric}：${row.value}（${row.scopeAndSource}）`),
@@ -2272,7 +1419,7 @@ export function SiteAnalyticsDashboardView({
   };
 
   return (
-    <div className="sf-maint-stack sf-an-dashboard-root sf-an-v2-root">
+    <div className="sf-maint-stack sf-an-dashboard-root sf-an-master-root sf-an-v2-root sf-insights" data-source={demoMode ? "sample" : "actual"}>
       {contextHolder}
 
       {error ? (
@@ -2284,32 +1431,22 @@ export function SiteAnalyticsDashboardView({
         />
       ) : null}
 
-      {/* ==================== 紧凑顶部站点身份与快捷操作栏 ==================== */}
-      <header className="sf-an-v3-topbar" aria-label="站点身份与快捷操作">
-        <div className="sf-an-v2-site-id">
-          <div className="sf-an-v2-title-row">
-            <h2>{siteDisplayName}</h2>
+      <header className="sf-insight-head" aria-label="站点身份与快捷操作">
+        <div className="sf-insight-identity">
+          <h1>站点数据看板</h1>
+          <div>
+            <strong title={[site?.domain, history.currentVersionLabel, lifecycle.label].filter(Boolean).join(" · ")}>{siteDisplayName}</strong>
             <span className={`sf-an-v2-live-pill is-${liveBadge.tone}`}>
-              <span className="sf-an-v2-pulse-dot" aria-hidden="true" />
-              <span>{liveBadge.text}</span>
+              <span className="sf-an-v2-pulse-dot" aria-hidden="true" />{demoMode ? "模拟站点" : liveBadge.text}
             </span>
-            {history.currentVersionLabel ? (
-              <span className="mono-chip">当前线上 {history.currentVersionLabel}</span>
-            ) : null}
-          </div>
-          <div className="sf-an-v2-meta-row">
-            {site?.domain ? <span className="mono-chip">{site.domain}</span> : null}
-            <span>生命周期起点 {data.lifecycleTimeline.originDate}</span>
-            <span aria-hidden="true">·</span>
-            <span>累计 {history.totalEvents} 条事件</span>
-            <span aria-hidden="true">·</span>
-            <span>更新于 {formatShortTime(data.generatedAt)}</span>
+            <time dateTime={data.generatedAt}>更新于 {formatShortTime(data.generatedAt)}</time>
           </div>
         </div>
 
         <div className="sf-an-header-actions">
           <Segmented
-            size="middle"
+            aria-label="数据来源"
+            disabled={probing || rollingBack || Boolean(updatingPolicyKey)}
             value={demoMode ? "demo" : "real"}
             options={[
               { label: "真实数据", value: "real" },
@@ -2319,14 +1456,9 @@ export function SiteAnalyticsDashboardView({
           />
           <Button
             icon={<History size={14} strokeWidth={2} />}
-            onClick={() =>
-              historySectionRef.current?.scrollIntoView({
-                behavior: "smooth",
-                block: "start",
-              })
-            }
+            onClick={() => jumpToHistoryEvent()}
           >
-            历史进程 ({history.totalEvents})
+            历史进程
           </Button>
           <Button
             icon={<RefreshCw size={14} strokeWidth={2} />}
@@ -2336,197 +1468,147 @@ export function SiteAnalyticsDashboardView({
           >
             刷新
           </Button>
-          <Tooltip title="模拟 8 类搜索与 AI 爬虫巡查本站并重新计算八层体检分（探针请求会单独标注）">
+          <Tooltip title={demoMode ? "切回真实数据后可运行探针" : "模拟 8 类搜索与 AI 爬虫巡查本站并重新计算体检分，探针请求会单独标注"}>
             <Button
               type="primary"
-              icon={<Zap size={14} strokeWidth={2.2} />}
+              icon={<Activity size={16} strokeWidth={2.2} />}
               loading={probing}
+              disabled={demoMode}
               onClick={() => void handleRunProbe()}
             >
               探针体检
             </Button>
           </Tooltip>
         </div>
+        {demoMode && (
+          <div className="sf-insight-status" role="status">
+            <span><Info size={14} aria-hidden />120 天模拟样本，不计入真实统计</span>
+          </div>
+        )}
       </header>
 
-      {demoMode ? (
-        <div className="sf-an-v3-demo-banner" role="status">
-          <div className="sf-an-v3-demo-banner-copy">
-            <Tag color="processing" style={{ marginInlineEnd: 0, fontWeight: 600 }}>
-              演示数据预览
-            </Tag>
-            <span>
-              当前展示 120 天全生命周期模拟样本（覆盖爬虫/真人、服务 TTFB 与 5xx 异常、版本发版/回滚、多篇发文、同日多事件聚合、巡检恢复与 AI 询盘归因），不修改站点真实数据。
-            </span>
-          </div>
-          <Button size="small" onClick={() => handleDemoModeChange(false)}>
-            切回真实数据
-          </Button>
-        </div>
-      ) : null}
+      <AnalyticsOverview key={demoMode ? "sample" : "actual"} timeline={data.lifecycleTimeline}
+        score={eightLayer.weightedScore} pages={totalPages} hasInquiryStore={hasInquiryStore}
+        focus={focus} onFocus={applyFocus} />
 
-      {/* ==================== 第一板块：站点全生命周期综合折线图（爬虫 + 服务 + 文章/更新事件） ==================== */}
       <section className="sf-an-v3-lifecycle-section" aria-label="站点全生命周期综合折线图">
         <Card className="panel-card sf-an-editorial-card sf-an-v3-lifecycle-card">
-          <div className="sf-an-card-head sf-an-v3-card-head">
-            <div className="sf-an-v3-head-copy">
-              <div className="sf-an-card-title sf-an-v3-title-line">
-                <BarChart3 size={17} strokeWidth={2.2} color="#2563eb" />
-                <h3>站点全生命周期综合折线图</h3>
-                <Tag color="geekblue" style={{ marginInlineEnd: 0 }}>
-                  {data.lifecycleTimeline.originDate} → {data.lifecycleTimeline.endDate} · 共{" "}
-                  {data.lifecycleTimeline.totalDays} 天
-                </Tag>
-              </div>
-              <div className="sf-an-card-sub">
-                同一时间轴联动呈现爬虫抓取、个人访问、服务运行指标，以及文章发布、网站更新、SEO 变更与巡检事件
-              </div>
+          <div className="sf-insight-toolbar">
+            <div className="sf-insight-chart-label">
+              <ChartNoAxesCombined size={24} strokeWidth={2.2} aria-hidden />
+              <h2>站点全生命周期综合折线图</h2>
+              {firstBucket && lastBucket && (
+                <span>{firstBucket.startDate} 至 {lastBucket.endDate}（共 {rangeDays} 天）
+                  · 按{{ day: "日", week: "周", month: "月" }[lifecycleView.effectiveGranularity]}统计
+                </span>
+              )}
             </div>
-
-            <div className="sf-an-v3-head-controls">
+            <div className="sf-insight-controls">
               <Segmented
-                size="small"
+                aria-label="日期范围"
                 value={rangePreset}
                 options={[
                   { label: "全周期", value: "all" },
-                  { label: "7天", value: "7d" },
-                  { label: "30天", value: "30d" },
-                  { label: "90天", value: "90d" },
+                  ...PERIOD_DAYS.map(period => ({ label: period + "天", value: period + "d" })),
                 ]}
                 onChange={(val) => handleRangePresetChange(val as LifecycleRangePreset)}
               />
-              <Segmented
-                size="small"
-                value={granularityMode}
+              <Select<LifecycleGranularityMode> value={granularityMode} aria-label="时间粒度" popupMatchSelectWidth={132}
                 options={[
-                  { label: "自动", value: "auto" },
-                  { label: "日", value: "day" },
-                  { label: "周", value: "week" },
-                  { label: "月", value: "month" },
+                  { label: "自动粒度", value: "auto" },
+                  { label: "按日", value: "day" },
+                  { label: "按周", value: "week" },
+                  { label: "按月", value: "month" },
                 ]}
-                onChange={(val) => {
-                  setGranularityMode(val as LifecycleGranularityMode);
-                  setSelectedBucketKey(null);
-                }}
+                onChange={(value) => { setGranularityMode(value); setSelectedBucketKey(null); }}
               />
-              <Button
-                size="small"
-                type={showChartTable ? "primary" : "default"}
-                ghost={showChartTable}
-                icon={<TableIcon size={13} strokeWidth={2} />}
-                onClick={() => setShowChartTable((prev) => !prev)}
-              >
+              <Button icon={<SlidersHorizontal size={15} />} aria-expanded={layersOpen}
+                type={layersOpen ? "primary" : "default"} ghost={layersOpen}
+                onClick={() => setLayersOpen(value => !value)}>
+                图层
+              </Button>
+              <Button icon={showChartTable ? <ChartNoAxesCombined size={15} /> : <TableIcon size={15} />}
+                onClick={() => setShowChartTable(value => !value)}>
                 {showChartTable ? "折线图" : "数据表"}
               </Button>
             </div>
           </div>
-
-          {/* 整合式图层与事件筛选控制区（两行紧凑一体，消除多余碎片条） */}
-          <div className="sf-an-v3-control-deck">
-            <div className="sf-an-v3-deck-row">
-              <div className="sf-an-v3-layer-group" role="group" aria-label="爬虫与访问曲线开关">
-                <span className="sf-an-v3-group-label">
-                  <Bot size={13} strokeWidth={2.1} color="#2563eb" />
-                  曲线图层
-                </span>
-                <Button
-                  size="small"
-                  type={showBotLine ? "primary" : "default"}
-                  ghost={showBotLine}
-                  onClick={() => setShowBotLine((prev) => !prev)}
-                >
-                  站点爬虫
-                </Button>
-                {showBotLine ? (
+          {layersOpen && (
+            <div className="sf-an-v3-control-deck">
+              <div className="sf-an-v3-deck-row">
+                <div className="sf-an-v3-layer-group" role="group" aria-label="爬虫与访问曲线开关">
+                  <span className="sf-an-v3-group-label">
+                    <Bot size={13} strokeWidth={2.1} color="#2563eb" />
+                    曲线图层
+                  </span>
                   <Button
                     size="small"
-                    type={splitBots ? "primary" : "default"}
-                    ghost={splitBots}
-                    onClick={() => setSplitBots((prev) => !prev)}
+                    type={showBotLine ? "primary" : "default"}
+                    ghost={showBotLine}
+                    aria-pressed={showBotLine}
+                    onClick={() => { setFocus(null); setShowBotLine((prev) => !prev); setShowChartTable(false); }}
                   >
-                    {splitBots ? "已细分3通道" : "细分通道"}
+                    站点爬虫
                   </Button>
-                ) : null}
-                <Button
-                  size="small"
-                  type={showHumanLine ? "primary" : "default"}
-                  ghost={showHumanLine}
-                  onClick={() => setShowHumanLine((prev) => !prev)}
-                >
-                  个人访问
-                </Button>
-              </div>
-
-              <div className="sf-an-v3-layer-group sf-an-v3-layer-right" role="group" aria-label="右轴服务数据维度选择">
-                <span className="sf-an-v3-group-label">
-                  <Server size={13} strokeWidth={2.1} color="#d97706" />
-                  服务右轴
-                </span>
-                <Button
-                  size="small"
-                  type={showServiceAxis ? "primary" : "default"}
-                  ghost={showServiceAxis}
-                  onClick={() => setShowServiceAxis((prev) => !prev)}
-                >
-                  {showServiceAxis ? "已显示" : "已隐藏"}
-                </Button>
-                {showServiceAxis ? (
-                  <Segmented
-                    size="small"
-                    value={serviceMetricMode}
-                    options={[
-                      { label: "TTFB 耗时 & 异常", value: "ttfb" },
-                      { label: "可用率 & 健康分", value: "health" },
-                      { label: "询盘 & 页面规模", value: "growth" },
-                    ]}
-                    onChange={(val) => setServiceMetricMode(val as ServiceMetricMode)}
-                  />
-                ) : null}
-              </div>
-            </div>
-
-            <div className="sf-an-v3-deck-row is-events" role="group" aria-label="图内事件挂标分类筛选">
-              <div className="sf-an-v3-event-legend">
-                <span className="sf-an-v3-group-label">
-                  <GitCommitHorizontal size={13} strokeWidth={2.1} color="#4f46e5" />
-                  图内事件挂标
-                </span>
-                {(Object.keys(HISTORY_CATEGORY_META) as HistoryCategoryFilter[]).map((cat) => {
-                  const isSelected = eventTrackFilter === cat;
-                  const dotColor = cat === "all" ? "#334155" : HISTORY_CATEGORY_HEX[cat];
-                  return (
-                    <button
-                      key={cat}
-                      type="button"
-                      className={`sf-an-v3-ev-pill ${isSelected ? "is-active" : ""}`}
-                      aria-pressed={isSelected}
-                      onClick={() => setEventTrackFilter(cat)}
+                  {showBotLine ? (
+                    <Button
+                      size="small"
+                      type={splitBots ? "primary" : "default"}
+                      ghost={splitBots}
+                      aria-pressed={splitBots}
+                      onClick={() => { setFocus(null); setSplitBots((prev) => !prev); setShowChartTable(false); }}
                     >
-                      <span
-                        className="sf-an-v3-ev-dot"
-                        style={{ background: dotColor }}
-                        aria-hidden="true"
-                      />
-                      <span>
-                        {cat === "all"
-                          ? `全部 (${historyViewData.counts.all})`
-                          : `${HISTORY_CATEGORY_META[cat].short} (${historyViewData.counts[cat]})`}
-                      </span>
-                    </button>
-                  );
-                })}
+                      {splitBots ? "已细分3通道" : "细分通道"}
+                    </Button>
+                  ) : null}
+                  <Button
+                    size="small"
+                    type={showHumanLine ? "primary" : "default"}
+                    ghost={showHumanLine}
+                    aria-pressed={showHumanLine}
+                    onClick={() => { setFocus(null); setShowHumanLine((prev) => !prev); setShowChartTable(false); }}
+                  >
+                    个人访问
+                  </Button>
+                </div>
+
+                <div className="sf-an-v3-layer-group sf-an-v3-layer-right" role="group" aria-label="右轴服务数据维度选择">
+                  <span className="sf-an-v3-group-label">
+                    <Server size={13} strokeWidth={2.1} color="#d97706" />
+                    服务右轴
+                  </span>
+                  <Button
+                    size="small"
+                    type={showServiceAxis ? "primary" : "default"}
+                    ghost={showServiceAxis}
+                    aria-pressed={showServiceAxis}
+                    onClick={() => { setFocus(null); setShowServiceAxis((prev) => !prev); setShowChartTable(false); }}
+                  >
+                    {showServiceAxis ? "已显示" : "已隐藏"}
+                  </Button>
+                  {showServiceAxis ? (
+                    <Segmented
+                      size="small"
+                      value={serviceMetricMode}
+                      options={[
+                        { label: "响应耗时", value: "ttfb" },
+                        { label: "可用率与健康", value: "health" },
+                        { label: "询盘与页面", value: "growth" },
+                      ]}
+                      onChange={(val) => {
+                        setFocus(null);
+                        setServiceMetricMode(val as ServiceMetricMode);
+                        setShowChartTable(false);
+                      }}
+                    />
+                  ) : null}
+                </div>
+                <Button size="small" type="link" onClick={() => applyFocus(null)} icon={<RotateCcw size={13} />}>
+                  恢复默认
+                </Button>
               </div>
-
-              <span className="sf-an-v3-day1-hint">
-                <CalendarRange size={12} strokeWidth={2} />
-                {lifecycleBuckets.length === 1
-                  ? "上线第 1 天 · 随后续每日访问与更新自动延伸曲线"
-                  : "点击图内顶部事件徽标或曲线节点，直接弹出完整信息弹窗"}
-              </span>
             </div>
-          </div>
-
-          {/* 统一单画布 ECharts 全生命周期折线图 / 无障碍语义数据表 */}
+          )}
           {lifecycleBuckets.length === 0 ? (
             <Empty
               image={Empty.PRESENTED_IMAGE_SIMPLE}
@@ -2540,6 +1622,7 @@ export function SiteAnalyticsDashboardView({
               aria-label="站点全生命周期爬虫、服务与事件明细表"
             >
               <Table<LifecycleChartBucket>
+                key={rangePreset + granularityMode + eventTrackFilter}
                 rowKey="key"
                 size="small"
                 columns={lifecycleTableColumns}
@@ -2556,1301 +1639,1337 @@ export function SiteAnalyticsDashboardView({
             <div className="sf-an-v3-chart-frame">
               <EChartPanel
                 option={lifecycleChartOption}
-                height={428}
+                height={400}
                 ariaLabel={`${windowScope}站点全生命周期爬虫、服务运行与文章/网站更新及爬虫首访事件综合折线图`}
                 onChartClick={handleLifecycleChartClick}
               />
-            </div>
-          )}
-
-          {/* 第一板块底部 4 项周期综合摘要 */}
-          <div className="sf-an-v2-chart-foot">
-            <div className="sf-an-v2-cf-item">
-              <span>{windowScope} 爬虫 / 个人访问</span>
-              <strong>
-                {collectedLifecycleBuckets.length > 0
-                  ? `${formatCount(periodBotSum)} / ${formatCount(periodHumanSum)} 次`
-                  : "暂无访问记录"}
-              </strong>
-            </div>
-            <div className="sf-an-v2-cf-item">
-              <span>服务平均响应 TTFB</span>
-              <strong>{periodAvgTtfb > 0 ? `${periodAvgTtfb} ms` : "待测"}</strong>
-            </div>
-            <div className="sf-an-v2-cf-item">
-              <span>HTTP 2xx/3xx 成功率</span>
-              <strong>
-                {periodHttpSuccessRate !== null
-                  ? `${periodHttpSuccessRate}%${periodError4xx5xx > 0 ? `（异常 ${periodError4xx5xx}）` : ""}`
-                  : "待采集"}
-              </strong>
-            </div>
-            <div className="sf-an-v2-cf-item">
-              <span>视野内事件 / 发文与更新</span>
-              <strong>
-                {formatCount(periodEventsCount)} 条（更新/发文 {formatCount(periodArticleOrReleaseCount)}）
-              </strong>
-            </div>
-          </div>
-        </Card>
-      </section>
-
-      {/* ==================== 第二板块：站点核心状态体征带 + 五大数据源透明核验 ==================== */}
-      <section className="sf-an-v2-hero sf-an-v3-status-strip-card" aria-label="站点核心状态体征与数据源核验">
-        <div className="sf-an-v2-vital-strip">
-          <div className="sf-an-v2-vital-cell">
-            <div className="sf-an-v2-vital-head">
-              <span>可用率与速度</span>
-              <Tag
-                color={
-                  liveCheck.last
-                    ? liveCheck.last.ok
-                      ? "success"
-                      : "error"
-                    : "default"
-                }
-                style={{ marginInlineEnd: 0, fontSize: 11 }}
-              >
-                {liveCheck.last
-                  ? liveCheck.last.ok
-                    ? "巡检通过"
-                    : "巡检异常"
-                  : liveCheck.configured
-                    ? "暂无记录"
-                    : "未配置"}
-              </Tag>
-            </div>
-            <div className="sf-an-v2-vital-val">
-              <strong
-                className={
-                  liveCheckPct !== undefined
-                    ? liveCheckPct >= 95
-                      ? "is-emerald"
-                      : "is-amber"
-                    : "is-muted"
-                }
-              >
-                {liveCheckPct !== undefined ? `${liveCheckPct}%` : "未配置"}
-              </strong>
-              <span>
-                {liveCheckValue ? `通过 ${liveCheckValue}` : liveFrequency}
-              </span>
-            </div>
-            <div className="sf-an-v2-vital-sub">
-              <span>
-                响应{" "}
-                <strong>{periodAvgTtfb > 0 ? `${periodAvgTtfb}ms` : "待测"}</strong>
-              </span>
-              <span>·</span>
-              <span>现场性能 {vitalsChip.detail}</span>
-            </div>
-          </div>
-
-          <div className="sf-an-v2-vital-cell">
-            <div className="sf-an-v2-vital-head">
-              <span>八层 SEO/GEO 健康</span>
-              <Tag color={gradeMeta.color} style={{ marginInlineEnd: 0, fontSize: 11 }}>
-                {gradeMeta.short}
-              </Tag>
-            </div>
-            <div className="sf-an-v2-vital-val">
-              <strong>{eightLayer.weightedScore}</strong>
-              <span>/ 100 · {passedGateCount}/{eightLayer.layers.length} 过关</span>
-            </div>
-            <div className="sf-an-v2-l8-micro" aria-label="L1 到 L8 门禁状态微条">
-              {eightLayer.layers.map((layer) => (
-                <Tooltip
-                  key={layer.id}
-                  title={`${layer.id} ${LAYER_PLAIN_META[layer.id]?.shortName ?? layer.name}：${layer.score} 分（${layer.gatePassed ? "已过关" : "需整改"}）`}
-                >
-                  <span
-                    className={`sf-an-v2-l8-seg ${
-                      !layer.gatePassed
-                        ? "is-fail"
-                        : layer.score >= 85
-                          ? "is-ok"
-                          : "is-warn"
-                    }`}
-                  />
-                </Tooltip>
-              ))}
-            </div>
-          </div>
-
-          <div className="sf-an-v2-vital-cell">
-            <div className="sf-an-v2-vital-head">
-              <span>站点资产与抓取覆盖</span>
-              <Tag
-                color={
-                  coveragePct === undefined
-                    ? "default"
-                    : coveragePct >= 85
-                      ? "success"
-                      : "warning"
-                }
-                style={{ marginInlineEnd: 0, fontSize: 11 }}
-              >
-                {coveragePct !== undefined ? `覆盖 ${coveragePct}%` : "待采集"}
-              </Tag>
-            </div>
-            <div className="sf-an-v2-vital-val">
-              <strong>{formatCount(totalPages)}</strong>
-              <span>页 · {localesList.length > 0 ? localesList.join("/") : "默认语种"}</span>
-            </div>
-            <div className="sf-an-v2-vital-sub">
-              <span>
-                <strong>{productsCount !== undefined ? formatCount(productsCount) : "—"}</strong> 产品
-              </span>
-              <span>·</span>
-              <span>
-                <strong>{formatCount(articlesCount)}</strong> 文章
-              </span>
-              <span>·</span>
-              <span>
-                未触达 <strong>{telemetry.collected ? data.zeroCrawlPageTotal : "—"}</strong> 页
-              </span>
-            </div>
-          </div>
-
-          <div className="sf-an-v2-vital-cell">
-            <div className="sf-an-v2-vital-head">
-              <span>个人访问（{windowScope}）</span>
-              <Tag
-                color={traffic.collected ? "green" : "default"}
-                style={{ marginInlineEnd: 0, fontSize: 11 }}
-              >
-                {traffic.collected ? "已采集" : "未采集"}
-              </Tag>
-            </div>
-            <div className="sf-an-v2-vital-val">
-              <strong className={traffic.collected ? "is-emerald" : "is-muted"}>
-                {traffic.collected ? formatCount(periodHumanSum) : "未采集"}
-              </strong>
-              <span>{traffic.collected ? "次疑似真人" : "尚无访问记录"}</span>
-            </div>
-            <div className="sf-an-v2-vital-sub">
-              <span>
-                站点爬虫{" "}
-                <strong>
-                  {traffic.collected ? `${formatCount(periodBotSum)} 次` : "—"}
-                </strong>
-              </span>
-              {traffic.collected ? (
-                <>
-                  <span>·</span>
-                  <span>搜索/AI {formatCount(traffic.totals.search)}</span>
-                </>
-              ) : null}
-            </div>
-          </div>
-
-          <div className="sf-an-v2-vital-cell">
-            <div className="sf-an-v2-vital-head">
-              <span>询盘转化与待办</span>
-              <Tag
-                color={
-                  blockerTotal > 0
-                    ? "error"
-                    : pendingItems.length > 0
-                      ? "warning"
-                      : "success"
-                }
-                style={{ marginInlineEnd: 0, fontSize: 11 }}
-              >
-                {pendingItems.length > 0 ? `${pendingItems.length} 项待办` : "无异常待办"}
-              </Tag>
-            </div>
-            <div className="sf-an-v2-vital-val">
-              <strong className={inquiries.storeExists ? "is-primary" : "is-muted"}>
-                {inquiries.storeExists
-                  ? formatCount(data.inquiryAttribution.last30d)
-                  : "暂无"}
-              </strong>
-              <span>{inquiries.storeExists ? "条近30天询盘" : "尚未收到询盘"}</span>
-            </div>
-            <div className="sf-an-v2-vital-sub">
-              <span>
-                累计 <strong>{formatCount(data.inquiryAttribution.total)}</strong> 条
-              </span>
-              <span>·</span>
-              <span>
-                待审 FAQ <strong>{pendingFaqsCount}</strong>
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* 数据源透明核验微带 */}
-        <div className="sf-an-v2-source-bar" aria-label="五大真实数据源接入状态">
-          <div className="sf-an-v2-source-left">
-            <span className="sf-an-source-title">数据源核验</span>
-            <SourceChip
-              label="访问记录"
-              status={telemetry.collected ? "ok" : "off"}
-              detail={
-                telemetry.collected
-                  ? `最近 ${formatShortTime(telemetry.lastRecordedAt)}`
-                  : "未采集"
-              }
-              tip={
-                telemetry.collected
-                  ? `近 48 小时含探针 ${telemetry.probeEventsLast48h} 条，已与真实访问区分标注。`
-                  : "尚无访问记录"
-              }
-            />
-            <SourceChip
-              label="Search Console"
-              status={searchConsole.connected ? "ok" : "off"}
-              detail={searchConsole.connected ? "已接入" : "未接入"}
-              tip="接入后可展示真实搜索展示量、点击与收录状态（爬虫抓取 ≠ 收录）"
-            />
-            <SourceChip label="线上巡检" status={liveChip.status} detail={liveChip.detail} />
-            <SourceChip label="现场性能" status={vitalsChip.status} detail={vitalsChip.detail} />
-            <SourceChip
-              label="询盘库"
-              status={inquiries.storeExists ? "ok" : "off"}
-              detail={
-                inquiries.storeExists
-                  ? inquiries.lastReceivedAt
-                    ? `最近 ${formatShortTime(inquiries.lastReceivedAt)}`
-                    : "已就绪"
-                  : "暂无记录"
-              }
-            />
-          </div>
-          <Tooltip title="个人访问与站点爬虫按 User-Agent 分流统计（探针请求单独标注）；未接入或未配置的数据源如实显示，绝不伪造为 0。">
-            <span className="sf-an-kpi-def" tabIndex={0}>
-              <Info size={12} strokeWidth={2.2} />
-              UTC 口径说明
-            </span>
-          </Tooltip>
-        </div>
-      </section>
-
-      {/* ==================== 第三板块：近 48h 实时访问记录流水 + 活跃爬虫排行 ==================== */}
-      <section className="sf-an-v3-records-grid" aria-label="近48小时实时访问流水与活跃爬虫排行">
-        <Card className="panel-card sf-an-editorial-card sf-an-v2-records-card">
-          <div className="sf-an-v2-rec-wrap">
-            <div className="sf-an-v2-rec-toolbar">
-              <div className="sf-an-card-title">
-                <Activity size={15} strokeWidth={2.1} color="#10b981" />
-                <span>近 48 小时实时访问与爬虫流水 ({data.recentBotEvents.length})</span>
-              </div>
-              <Space size={8} wrap>
-                <Segmented
-                  size="small"
-                  value={recordFilter}
-                  options={[
-                    { label: "全部", value: "all" },
-                    { label: "仅爬虫", value: "bot" },
-                    { label: "仅个人", value: "human" },
-                  ]}
-                  onChange={(val) => setRecordFilter(val as RecordFilterMode)}
-                />
-                <span className="sf-an-v2-rec-count">
-                  匹配 {filteredRecentEvents.length} 条
-                </span>
-              </Space>
-            </div>
-
-            {filteredRecentEvents.length === 0 ? (
-              <Empty
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description="最近 48 小时无匹配的访问或爬虫记录"
-              />
-            ) : (
-              <div
-                className="sf-an-v2-rec-scroll"
-                role="region"
-                aria-label="近48小时实时个人与爬虫访问记录"
-                tabIndex={0}
-              >
-                {filteredRecentEvents.slice(0, 40).map((ev, idx) => {
-                  const meta = TIER_META[ev.tier];
-                  const isOk = ev.status >= 200 && ev.status < 300;
-                  return (
-                    <div
-                      key={`${ev.at}-${ev.bot}-${ev.path}-${idx}`}
-                      className="sf-an-v2-rec-row"
-                    >
-                      <div className="sf-an-v2-rec-top">
-                        <span className="sf-an-v2-rec-who">
-                          <strong>{ev.bot}</strong>
-                          <Tag
-                            color={meta.color}
-                            style={{ marginInlineEnd: 0, fontSize: 10.5, lineHeight: "16px" }}
-                          >
-                            {ev.tier === "human"
-                              ? "个人访问"
-                              : ev.tier === "search_citation"
-                                ? "搜索/AI"
-                                : ev.tier === "openai_live_ads"
-                                  ? "ChatGPT实时"
-                                  : "AI训练"}
-                          </Tag>
-                        </span>
-                        <span className="sf-an-mono-time">
-                          {formatEventTime(ev.at)}
-                        </span>
-                      </div>
-                      <div className="sf-an-v2-rec-bottom">
-                        <Tooltip title={ev.path}>
-                          <span className="sf-an-v2-rec-path">{ev.path}</span>
-                        </Tooltip>
-                        <span className="sf-an-v2-rec-metrics">
-                          {ev.source === "live_traffic" ? (
-                            <Tag
-                              color="success"
-                              style={{ marginInlineEnd: 0, fontSize: 10.5 }}
-                            >
-                              已渲染
-                            </Tag>
-                          ) : (
-                            <Tag
-                              color={
-                                isOk
-                                  ? "success"
-                                  : ev.status >= 400
-                                    ? "error"
-                                    : "warning"
-                              }
-                              style={{ marginInlineEnd: 0, fontSize: 10.5 }}
-                            >
-                              HTTP {ev.status}
-                            </Tag>
-                          )}
-                          <span>{Math.round(ev.ttfbMs)}ms</span>
-                          <Tag
-                            color={ev.source === "live_traffic" ? "purple" : "default"}
-                            style={{ marginInlineEnd: 0, fontSize: 10.5 }}
-                          >
-                            {ev.source === "live_traffic" ? "真实" : "探针"}
-                          </Tag>
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </Card>
-
-        <Card className="panel-card sf-an-editorial-card sf-an-v2-records-card">
-          <div className="sf-an-v2-rec-wrap">
-            <div className="sf-an-v2-rec-toolbar">
-              <div className="sf-an-card-title">
-                <Bot size={15} strokeWidth={2.1} color="#2563eb" />
-                <span>近 {days} 天活跃爬虫排行 ({traffic.botRows.length})</span>
-              </div>
-              <Tag color="success" style={{ marginInlineEnd: 0, fontSize: 11 }}>
-                搜索/AI 永久放行
-              </Tag>
-            </div>
-            {traffic.botRows.length === 0 ? (
-              <Empty
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description="当前统计窗口尚无已知爬虫抓取记录"
-              />
-            ) : (
-              <div className="sf-an-v2-rec-scroll" tabIndex={0}>
-                {traffic.botRows.slice(0, 14).map(([botName, count]) => {
-                  const pct = Math.max(8, Math.round((count / maxBotRankHits) * 100));
-                  const policyBadge = resolveBotPolicyBadge(botName, botPolicy);
-                  return (
-                    <div key={botName} className="sf-an-v2-bot-rank-row">
-                      <div className="sf-an-v2-rec-top">
-                        <span className="sf-an-v2-rec-who">
-                          <Bot size={13} strokeWidth={2} color="#2563eb" />
-                          <strong>{botName}</strong>
-                        </span>
-                        <Space size={6}>
-                          <span
-                            className="sf-an-mono-time"
-                            style={{ fontWeight: 700, color: "#0f172a" }}
-                          >
-                            {formatCount(count)} 次
-                          </span>
-                          <Tag
-                            color={policyBadge.color}
-                            style={{ marginInlineEnd: 0, fontSize: 10.5 }}
-                          >
-                            {policyBadge.label}
-                          </Tag>
-                        </Space>
-                      </div>
-                      <div className="sf-url-heat-track" aria-hidden="true">
-                        <span
-                          className="sf-url-heat-fill"
-                          style={{ inlineSize: `${pct}%` }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </Card>
-      </section>
-
-      {/* ==================== 核心区域 3：站点从发布到现在的所有历史进程 ==================== */}
-      <section
-        ref={historySectionRef}
-        id="sf-site-history-section"
-        className="sf-an-v2-history-card"
-        aria-label="站点从发布到现在的所有历史进程"
-      >
-        <div className="sf-an-v2-history-head">
-          <div>
-            <div className="sf-an-v2-history-title-row">
-              <History size={17} strokeWidth={2.2} color="#2563eb" />
-              <h3>站点全生命周期历史进程（从首次发布至今）</h3>
-              <Tag color="geekblue" style={{ marginInlineEnd: 0 }}>
-                {formatDateOnly(history.publishedAt)} → 至今 · 共运行 {history.runningDays} 天
-              </Tag>
-            </div>
-            <p className="sf-an-v2-history-sub">
-              统一聚合发布/回滚快照、建站编译、八层 SEO/GEO 评分演进、文章与 FAQ 上线、爬虫首抓与线上巡检真实留痕
-            </p>
-          </div>
-
-          <Space size={8} wrap>
-            <Segmented
-              size="small"
-              value={historyView}
-              options={[
-                { label: "时间轴视图", value: "timeline" },
-                { label: "全量总表", value: "table" },
-              ]}
-              onChange={(val) => setHistoryView(val as HistoryViewMode)}
-            />
-            <Button
-              size="small"
-              icon={
-                historyOrder === "desc" ? (
-                  <ArrowDownWideNarrow size={13} strokeWidth={2} />
-                ) : (
-                  <ArrowUpNarrowWide size={13} strokeWidth={2} />
-                )
-              }
-              onClick={() =>
-                setHistoryOrder((prev) => (prev === "desc" ? "asc" : "desc"))
-              }
-            >
-              {historyOrder === "desc" ? "最新优先" : "从发布起点看"}
-            </Button>
-          </Space>
-        </div>
-
-        {/* 发布至今累计成长轨迹横幅 */}
-        <div className="sf-an-v2-ribbon">
-          <div className="sf-an-v2-ribbon-top">
-            <span className="sf-an-v2-ribbon-kicker">
-              <Clock size={14} strokeWidth={2.1} color="#60a5fa" />
-              <span>从发布至今累计演进摘要（点击月份胶囊快速定位阶段）</span>
-            </span>
-            <div className="sf-an-v2-ribbon-deltas">
-              <span className="sf-an-v2-delta-chip">
-                <span>发布版本</span>
-                <strong>{history.releasesCount} 次</strong>
-                {history.rollbacksCount > 0 ? <em>回滚 {history.rollbacksCount}</em> : null}
-              </span>
-              <span className="sf-an-v2-delta-chip">
-                <span>八层体检</span>
-                <strong>
-                  {history.scoreFrom !== undefined
-                    ? `${history.scoreFrom} → ${history.scoreNow} 分`
-                    : `${history.scoreNow} 分`}
-                </strong>
-                {history.scoreFrom !== undefined && history.scoreNow !== history.scoreFrom ? (
-                  <em>
-                    {history.scoreNow > history.scoreFrom ? "+" : ""}
-                    {history.scoreNow - history.scoreFrom}
-                  </em>
-                ) : null}
-              </span>
-              <span className="sf-an-v2-delta-chip">
-                <span>页面规模</span>
-                <strong>
-                  {history.pagesFrom !== undefined
-                    ? `${history.pagesFrom} → ${history.pagesNow} 页`
-                    : `${history.pagesNow} 页`}
-                </strong>
-              </span>
-              <span className="sf-an-v2-delta-chip">
-                <span>真实留痕</span>
-                <strong>{history.totalEvents} 条进程</strong>
-              </span>
-            </div>
-          </div>
-
-          {historyViewData.monthsAsc.length > 0 ? (
-            <div className="sf-an-v2-stage-pills" role="group" aria-label="按月份快捷筛选历史进程">
-              {historyViewData.monthsAsc.map((m) => {
-                const isSelected = historyMonthFilter === m.month;
-                return (
-                  <button
-                    key={m.month}
-                    type="button"
-                    className={`sf-an-v2-stage-pill ${isSelected ? "is-active" : ""}`}
-                    aria-pressed={isSelected}
-                    onClick={() =>
-                      setHistoryMonthFilter((prev) => (prev === m.month ? "" : m.month))
-                    }
-                  >
-                    <span className="sf-an-v2-stage-month">{formatMonthHeading(m.month)}</span>
-                    <span className="sf-an-v2-stage-meta">
-                      {m.total} 条进程{m.releases > 0 ? ` · ${m.releases} 发布` : ""}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          ) : null}
-        </div>
-
-        {/* 分类筛选与搜索栏 */}
-        <div className="sf-an-v2-history-toolbar">
-          <div className="sf-an-v2-cat-pills" role="group" aria-label="按历史事件分类筛选">
-            {(Object.keys(HISTORY_CATEGORY_META) as HistoryCategoryFilter[]).map((cat) => {
-              const isSelected = historyCategory === cat;
-              return (
-                <button
-                  key={cat}
-                  type="button"
-                  className={`sf-an-v2-cat-btn ${isSelected ? "is-active" : ""}`}
-                  aria-pressed={isSelected}
-                  onClick={() => setHistoryCategory(cat)}
-                >
-                  <span>{HISTORY_CATEGORY_META[cat].label}</span>
-                  <span className="sf-an-v2-cat-num">{historyViewData.counts[cat]}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          <Space size={8} wrap>
-            <Input
-              size="small"
-              allowClear
-              prefix={<Search size={13} strokeWidth={2} color="#94a3b8" />}
-              placeholder="搜索版本、页面、事件或执行者"
-              value={historySearch}
-              style={{ inlineSize: 220 }}
-              onChange={(e) => setHistorySearch(e.target.value)}
-            />
-            {historyViewData.hasFilter ? (
-              <Button
-                size="small"
-                onClick={() => {
-                  setHistoryCategory("all");
-                  setHistoryMonthFilter("");
-                  setHistorySearch("");
-                  setHighlightedEventId(null);
-                }}
-              >
-                重置筛选
-              </Button>
-            ) : null}
-          </Space>
-        </div>
-
-        {/* 历史进程内容区：时间轴 vs 全量总表 */}
-        {historyViewData.sorted.length === 0 ? (
-          <Empty
-            image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description={
-              historyViewData.hasFilter
-                ? "当前筛选条件下暂无匹配的历史进程"
-                : "尚无记录的历史进程"
-            }
-          />
-        ) : historyView === "table" ? (
-          <div
-            className="sf-an-table-region"
-            tabIndex={0}
-            role="region"
-            aria-label="站点发布至今全部历史进程台账"
-          >
-            <Table<SiteHistoryEvent>
-              rowKey="id"
-              size="small"
-              columns={historyTableColumns}
-              dataSource={historyViewData.sorted}
-              scroll={{ x: 860 }}
-              pagination={
-                historyViewData.sorted.length > 10
-                  ? { pageSize: 10, showSizeChanger: false, size: "small" }
-                  : false
-              }
-            />
-          </div>
-        ) : (
-          <div className="sf-an-v2-timeline-groups">
-            {historyViewData.grouped.map((group) => (
-              <div key={group.month} className="sf-an-v2-month-group">
-                <div className="sf-an-v2-month-head">
-                  <h4>{group.heading}</h4>
-                  <span className="sf-an-mono-time">共 {group.events.length} 条进程</span>
-                </div>
-                <ol className="sf-an-v2-timeline-list">
-                  {group.events.map((ev) => {
-                    const catMeta = HISTORY_CATEGORY_META[ev.category];
-                    const dayNum = calcDaySinceOrigin(ev.at, history.publishedAt);
-                    const isHighlighted = highlightedEventId === ev.id;
-                    return (
-                      <li
-                        key={ev.id}
-                        id={`sf-hist-node-${ev.id}`}
-                        className="sf-an-v2-tl-item"
-                      >
-                        <div className="sf-an-v2-tl-time">
-                          <div className="sf-an-mono-time">{formatShortTime(ev.at)}</div>
-                          {dayNum !== null ? (
-                            <span className="sf-an-v2-day-tag">第 {dayNum} 天</span>
-                          ) : null}
-                        </div>
-                        <div className="sf-an-v2-tl-dotcol">
-                          <span
-                            className={`sf-an-v2-tl-dot ${catMeta.dotClass}`}
-                            aria-hidden="true"
-                          >
-                            {catMeta.symbol}
-                          </span>
-                        </div>
-                        <div
-                          className={`sf-an-v2-tl-card ${isHighlighted ? "is-highlighted" : ""}`}
-                        >
-                          <div className="sf-an-v2-tl-head">
-                            <div className="sf-an-v2-tl-title-wrap">
-                              <Tag color={catMeta.tagColor} style={{ marginInlineEnd: 0 }}>
-                                {catMeta.short}
-                              </Tag>
-                              {ev.version ? (
-                                <span className="mono-chip">{ev.version}</span>
-                              ) : null}
-                              <strong className="sf-an-v2-tl-title">{ev.title}</strong>
-                            </div>
-                            <span className="sf-an-v2-tl-actor">执行：{ev.actor}</span>
-                          </div>
-                          <p className="sf-an-v2-tl-desc">{ev.summary}</p>
-                          <div className="sf-an-v2-tl-foot">
-                            <Space size={6} wrap>
-                              {ev.diffs.map((d) => (
-                                <Tag
-                                  key={d.label}
-                                  color={
-                                    d.tone === "good"
-                                      ? "success"
-                                      : d.tone === "warn"
-                                        ? "warning"
-                                        : "default"
-                                  }
-                                  style={{ marginInlineEnd: 0, fontSize: 11 }}
-                                >
-                                  {d.label}
-                                </Tag>
-                              ))}
-                            </Space>
-                            <Button
-                              size="small"
-                              onClick={() => setSelectedHistoryEvent(ev)}
-                            >
-                              查看快照与证据
-                            </Button>
-                          </div>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ol>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* ==================== 区域 4：八层健康快览 + 真实待办 ==================== */}
-      <section className="sf-an-v2-bottom-bento" aria-label="八层健康快览与优先待办">
-        <Card className="panel-card sf-an-editorial-card">
-          <div className="sf-an-card-head">
-            <div>
-              <div className="sf-an-card-title">
-                <Layers size={16} strokeWidth={2.1} color="#2563eb" />
-                <span>L1–L8 八层健康快览</span>
-              </div>
-              <div className="sf-an-card-sub">
-                一眼识别短板维度，点击任意卡片直达修复页面
-              </div>
-            </div>
-            <Tag color={gradeMeta.color} style={{ marginInlineEnd: 0 }}>
-              加权 {eightLayer.weightedScore} 分 · {passedGateCount}/8 过关
-            </Tag>
-          </div>
-          <div className="sf-an-v2-l8-grid">
-            {eightLayer.layers.map((layer: SeoLayerSummary) => {
-              const style = resolveScoreStyle(layer.score);
-              const plain = LAYER_PLAIN_META[layer.id];
-              return (
-                <button
-                  key={layer.id}
-                  type="button"
-                  className={`sf-an-v2-l8-tile ${layer.gatePassed ? "" : "is-fail"}`}
-                  onClick={() =>
-                    onSwitchMaintenanceTab?.(layer.id === "L7" ? "structure" : "seo-geo")
-                  }
-                >
-                  <div className="sf-an-v2-l8-top">
-                    <span>
-                      {layer.id} · {plain?.shortName ?? layer.name}
-                    </span>
-                    <span className={`sf-an-v2-l8-state ${layer.gatePassed ? "is-ok" : "is-fail"}`}>
-                      {layer.gatePassed ? "过关" : "必改"}
-                    </span>
-                  </div>
-                  <div className="sf-an-v2-l8-score">
-                    <strong>{layer.score}</strong>
-                    <small> 分</small>
-                  </div>
-                  <div className="sf-an-v2-l8-track" aria-hidden="true">
-                    <span
-                      style={{
-                        inlineSize: `${layer.score}%`,
-                        background: style.strokeColor,
-                      }}
-                    />
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </Card>
-
-        <Card className="panel-card sf-an-editorial-card">
-          <div className="sf-an-card-head">
-            <div>
-              <div className="sf-an-card-title">
-                <ListChecks size={16} strokeWidth={2.1} color="#2563eb" />
-                <span>当前触发待办（真实信号）</span>
-              </div>
-              <div className="sf-an-card-sub">
-                仅由真实体检、巡检与遥测触发，按严重程度排序
-              </div>
-            </div>
-            <Tag color={pendingItems.length > 0 ? "warning" : "success"} style={{ marginInlineEnd: 0 }}>
-              {pendingItems.length} 项
-            </Tag>
-          </div>
-          {pendingItems.length === 0 ? (
-            <Alert
-              type="success"
-              showIcon
-              message="已接入数据源暂未发现异常待办"
-              description="未接入的外部数据源（如 Search Console / 定时线上巡检）不在自动判定范围内。"
-            />
-          ) : (
-            <ul className="sf-an-action-list">
-              {pendingItems.map((item) => (
-                <li key={item.key} className="sf-an-action-item">
-                  <div className="sf-an-action-copy">
-                    <div className="sf-an-action-title-row">
-                      <Tag
-                        color={
-                          item.priority === "P0"
-                            ? "error"
-                            : item.priority === "P1"
-                              ? "warning"
-                              : "default"
-                        }
-                        style={{ marginInlineEnd: 0, fontWeight: 700 }}
-                      >
-                        {item.priority}
-                      </Tag>
-                      <strong>{item.title}</strong>
-                    </div>
-                    <p>{item.detail}</p>
-                  </div>
-                  {item.ctaLabel && item.targetTab ? (
-                    <Button
-                      size="small"
-                      type={item.priority === "P0" ? "primary" : "default"}
-                      onClick={() => item.targetTab && onSwitchMaintenanceTab?.(item.targetTab)}
-                    >
-                      <span>{item.ctaLabel}</span>
-                      <ArrowRight size={13} strokeWidth={2} />
-                    </Button>
+              {(noCurves || (noTraffic && !focus)) && (
+                <div className="sf-insight-gap" role="status">
+                  <span>{noCurves ? "当前图层没有可展示的样本" : "尚未采集访问数据，已保留体检和事件记录"}</span>
+                  {noCurves && (focus || serviceOverride || !showServiceAxis || !showBotLine || !showHumanLine) ? (
+                    <Button type="link" size="small" onClick={() => applyFocus(null)}>恢复综合图</Button>
+                  ) : !demoMode && noTraffic ? (
+                    <Button type="link" size="small" onClick={() => handleDemoModeChange(true)}>查看模拟曲线</Button>
                   ) : null}
-                </li>
-              ))}
-            </ul>
+                </div>
+              )}
+            </div>
           )}
+
+          <div className="sf-insight-events" role="group" aria-label="图内事件分类筛选">
+            <strong>事件筛选</strong>
+            {(Object.keys(HISTORY_CATEGORY_META) as HistoryCategoryFilter[]).map(cat => (
+              <button key={cat} type="button" aria-pressed={eventTrackFilter === cat}
+                onClick={() => setEventTrackFilter(cat)}>
+                {cat !== "all" && <i aria-hidden="true" style={{ background: HISTORY_CATEGORY_HEX[cat] }} />}
+                {HISTORY_CATEGORY_META[cat].short} ({periodEvents[cat]})
+              </button>
+            ))}
+            <span aria-live="polite">当前展示 <b>{periodEventsCount}</b> 条事件</span>
+          </div>
+          <div className="sf-an-v2-source-bar" aria-label={demoMode ? "模拟数据源状态" : "数据源接入状态"}>
+            <div className="sf-an-v2-source-left">
+              <span className="sf-an-source-title">{demoMode ? "模拟数据源" : "数据源核验"}</span>
+              <SourceChip
+                label="访问记录"
+                status={telemetry.collected ? "ok" : "off"}
+                detail={
+                  telemetry.collected
+                    ? `最近 ${formatShortTime(telemetry.lastRecordedAt)}`
+                    : "未采集"
+                }
+                tip={
+                  telemetry.collected
+                    ? `近 48 小时含探针 ${telemetry.probeEventsLast48h} 条，已与真实访问区分标注。`
+                    : "尚无访问记录"
+                }
+              />
+              <SourceChip
+                label="Search Console"
+                status={searchConsole.connected ? "ok" : "off"}
+                detail={searchConsole.connected ? "已接入" : "未接入"}
+                tip="接入后可展示真实搜索展示量、点击与收录状态（爬虫抓取 ≠ 收录）"
+              />
+              <SourceChip label="线上巡检" status={liveChip.status} detail={liveChip.detail} />
+              <SourceChip label="现场性能" status={vitalsChip.status} detail={vitalsChip.detail} />
+              <SourceChip
+                label="询盘库"
+                status={inquiries.storeExists ? "ok" : "off"}
+                detail={
+                  inquiries.storeExists
+                    ? inquiries.lastReceivedAt
+                      ? `最近 ${formatShortTime(inquiries.lastReceivedAt)}`
+                      : "已就绪"
+                    : "暂无记录"
+                }
+              />
+            </div>
+            <Tooltip title="个人访问与站点爬虫按 User-Agent 分流统计，按 UTC 自然日统计，探针请求会单独标注。">
+              <span className="sf-an-kpi-def" tabIndex={0}>
+                <Info size={12} strokeWidth={2.2} />
+                UTC 口径说明
+              </span>
+            </Tooltip>
+          </div>
         </Card>
       </section>
 
-      {/* ==================== 区域 5：深度拆解与治理工具（按需切换，保持首屏精炼） ==================== */}
-      <Card className="panel-card sf-an-editorial-card" aria-label="深度分析、爬虫治理与数据总账">
-        <Tabs
-          defaultActiveKey="coverage"
-          tabBarExtraContent={
-            <Button
-              size="small"
-              icon={
-                copiedSummary ? (
-                  <Check size={13} strokeWidth={2.2} />
-                ) : (
-                  <Copy size={13} strokeWidth={2} />
-                )
-              }
-              onClick={() => void handleCopyBrief()}
-            >
-              {copiedSummary ? "已复制数据简报" : "复制本页数据简报"}
-            </Button>
-          }
-          items={[
-            {
-              key: "coverage",
-              label: (
-                <span className="sf-an-v2-tab-label">
-                  <Globe size={14} strokeWidth={2} />
-                  页面覆盖与结构
-                </span>
-              ),
-              children: (
-                <div className="sf-maint-stack" style={{ gap: 12 }}>
-                  <div className="sf-an-card-head">
-                    <div className="sf-an-card-sub">
-                      对比建站累计最常被请求的页面与从未有访问记录的页面（抓取 ≠ 收录，确认收录需接入 Search Console）
-                    </div>
-                    <Space size={8} wrap>
-                      <Tag color="geekblue" style={{ marginInlineEnd: 0 }}>
-                        覆盖率 {coveragePct !== undefined ? `${coveragePct}%` : "—"}
-                      </Tag>
-                      <Tag
-                        color={structure.orphanPages.length > 0 ? "warning" : "success"}
-                        style={{ marginInlineEnd: 0 }}
-                      >
-                        孤岛 {structure.orphanPages.length} · 最深 {structure.maxDepth} 层
-                      </Tag>
-                      <Button
-                        size="small"
-                        icon={<Network size={13} strokeWidth={2} />}
-                        onClick={() => onSwitchMaintenanceTab?.("structure")}
-                      >
-                        优化页面结构
-                      </Button>
-                    </Space>
-                  </div>
-                  <div className="sf-an-two-col sf-an-url-compare-grid">
-                    <div className="sf-an-url-col">
-                      <div className="sf-an-subcol-title">
-                        <span>
-                          累计请求最多（Top {Math.min(8, data.topCrawledPaths.length)}）
-                        </span>
+      <section className="sf-insight-reports" ref={reportRef} aria-label="站点分析明细">
+        <Tabs activeKey={report} onChange={setReport} destroyOnHidden items={[
+          {
+            key: "visits", label: "访问与爬虫",
+            children: <div className="sf-insight-report-body">
+              <div className="sf-an-v2-chart-foot">
+                <div className="sf-an-v2-cf-item">
+                  <span>{windowScope} 爬虫 / 个人访问</span>
+                  <strong>
+                    {collectedLifecycleBuckets.length > 0
+                      ? `${formatCount(periodBotSum)} / ${formatCount(periodHumanSum)} 次`
+                      : "暂无访问记录"}
+                  </strong>
+                </div>
+                <div className="sf-an-v2-cf-item">
+                  <span>区间询盘</span>
+                  <strong>{hasInquiryStore ? formatCount(periodInquiries) + " 条" : "暂无记录"}</strong>
+                </div>
+                <div className="sf-an-v2-cf-item">
+                  <span>服务平均响应 TTFB</span>
+                  <strong>{periodAvgTtfb !== null ? `${periodAvgTtfb} ms` : "待测"}</strong>
+                </div>
+                <div className="sf-an-v2-cf-item">
+                  <span>HTTP 2xx/3xx 成功率</span>
+                  <strong>
+                    {periodHttpSuccessRate !== null
+                      ? `${periodHttpSuccessRate}%${periodError4xx5xx > 0 ? `（异常 ${periodError4xx5xx}）` : ""}`
+                      : "待采集"}
+                  </strong>
+                </div>
+                <div className="sf-an-v2-cf-item">
+                  <span>区间全部事件 / 发文与更新</span>
+                  <strong>
+                    {formatCount(periodEvents.all)} 条（更新/发文 {formatCount(periodArticleOrReleaseCount)}）
+                  </strong>
+                </div>
+              </div>
+              <section className="sf-an-v3-records-grid" aria-label="近48小时实时访问流水与活跃爬虫排行">
+                <Card className="panel-card sf-an-editorial-card sf-an-v2-records-card">
+                  <div className="sf-an-v2-rec-wrap">
+                    <div className="sf-an-v2-rec-toolbar">
+                      <div className="sf-an-card-title">
+                        <Activity size={15} strokeWidth={2.1} color="#10b981" />
+                        <span>近 48 小时实时访问与爬虫流水 ({data.recentBotEvents.length})</span>
                       </div>
-                      {data.topCrawledPaths.length === 0 ? (
-                        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="尚无页面访问记录" />
-                      ) : (
-                        <ul className="sf-url-list">
-                          {data.topCrawledPaths.slice(0, 8).map((item) => (
-                            <li key={item.path} className="sf-url-row is-with-bar">
-                              <div className="sf-url-row-top">
-                                <span className="sf-url-path" title={item.path}>
-                                  {item.path}
+                      <Space size={8} wrap>
+                        <Segmented
+                          size="small"
+                          value={recordFilter}
+                          options={[
+                            { label: "全部", value: "all" },
+                            { label: "仅爬虫", value: "bot" },
+                            { label: "仅个人", value: "human" },
+                          ]}
+                          onChange={(val) => setRecordFilter(val as RecordFilterMode)}
+                        />
+                        <span className="sf-an-v2-rec-count">
+                          匹配 {filteredRecentEvents.length} 条
+                        </span>
+                      </Space>
+                    </div>
+
+                    {filteredRecentEvents.length === 0 ? (
+                      <Empty
+                        image={Empty.PRESENTED_IMAGE_SIMPLE}
+                        description="最近 48 小时无匹配的访问或爬虫记录"
+                      />
+                    ) : (
+                      <div
+                        className="sf-an-v2-rec-scroll"
+                        role="region"
+                        aria-label="近48小时实时个人与爬虫访问记录"
+                        tabIndex={0}
+                      >
+                        {filteredRecentEvents.slice(0, 40).map((ev, idx) => {
+                          const meta = TIER_META[ev.tier];
+                          const isOk = ev.status >= 200 && ev.status < 300;
+                          return (
+                            <div
+                              key={`${ev.at}-${ev.bot}-${ev.path}-${idx}`}
+                              className="sf-an-v2-rec-row"
+                            >
+                              <div className="sf-an-v2-rec-top">
+                                <span className="sf-an-v2-rec-who">
+                                  <strong>{ev.bot}</strong>
+                                  <Tag
+                                    color={meta.color}
+                                    style={{ marginInlineEnd: 0, fontSize: 10.5, lineHeight: "16px" }}
+                                  >
+                                    {ev.tier === "human"
+                                      ? "个人访问"
+                                      : ev.tier === "search_citation"
+                                        ? "搜索/AI"
+                                        : ev.tier === "openai_live_ads"
+                                          ? "ChatGPT实时"
+                                          : "AI训练"}
+                                  </Tag>
                                 </span>
-                                <Tag color="geekblue" style={{ marginInlineEnd: 0 }}>
-                                  {formatCount(item.hits)} 次
-                                </Tag>
+                                <span className="sf-an-mono-time">
+                                  {formatEventTime(ev.at)}
+                                </span>
+                              </div>
+                              <div className="sf-an-v2-rec-bottom">
+                                <Tooltip title={ev.path}>
+                                  <span className="sf-an-v2-rec-path">{ev.path}</span>
+                                </Tooltip>
+                                <span className="sf-an-v2-rec-metrics">
+                                  {ev.source === "live_traffic" ? (
+                                    <Tag
+                                      color="success"
+                                      style={{ marginInlineEnd: 0, fontSize: 10.5 }}
+                                    >
+                                      已渲染
+                                    </Tag>
+                                  ) : (
+                                    <Tag
+                                      color={
+                                        isOk
+                                          ? "success"
+                                          : ev.status >= 400
+                                            ? "error"
+                                            : "warning"
+                                      }
+                                      style={{ marginInlineEnd: 0, fontSize: 10.5 }}
+                                    >
+                                      HTTP {ev.status}
+                                    </Tag>
+                                  )}
+                                  <span>{Math.round(ev.ttfbMs)}ms</span>
+                                  <Tag
+                                    color={ev.source === "live_traffic" ? "purple" : "default"}
+                                    style={{ marginInlineEnd: 0, fontSize: 10.5 }}
+                                  >
+                                    {ev.source === "live_traffic" ? "真实" : "探针"}
+                                  </Tag>
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </Card>
+
+                <Card className="panel-card sf-an-editorial-card sf-an-v2-records-card">
+                  <div className="sf-an-v2-rec-wrap">
+                    <div className="sf-an-v2-rec-toolbar">
+                      <div className="sf-an-card-title">
+                        <Bot size={15} strokeWidth={2.1} color="#2563eb" />
+                        <span>近 {days} 天活跃爬虫排行 ({traffic.botRows.length})</span>
+                      </div>
+                      <Tag color="success" style={{ marginInlineEnd: 0, fontSize: 11 }}>
+                        搜索/AI 永久放行
+                      </Tag>
+                    </div>
+                    {traffic.botRows.length === 0 ? (
+                      <Empty
+                        image={Empty.PRESENTED_IMAGE_SIMPLE}
+                        description="当前统计窗口尚无已知爬虫抓取记录"
+                      />
+                    ) : (
+                      <div className="sf-an-v2-rec-scroll" tabIndex={0}>
+                        {traffic.botRows.slice(0, 14).map(([botName, count]) => {
+                          const pct = Math.max(8, Math.round((count / maxBotRankHits) * 100));
+                          const policyBadge = resolveBotPolicyBadge(botName, botPolicy);
+                          return (
+                            <div key={botName} className="sf-an-v2-bot-rank-row">
+                              <div className="sf-an-v2-rec-top">
+                                <span className="sf-an-v2-rec-who">
+                                  <Bot size={13} strokeWidth={2} color="#2563eb" />
+                                  <strong>{botName}</strong>
+                                </span>
+                                <Space size={6}>
+                                  <span
+                                    className="sf-an-mono-time"
+                                    style={{ fontWeight: 700, color: "#0f172a" }}
+                                  >
+                                    {formatCount(count)} 次
+                                  </span>
+                                  <Tag
+                                    color={policyBadge.color}
+                                    style={{ marginInlineEnd: 0, fontSize: 10.5 }}
+                                  >
+                                    {policyBadge.label}
+                                  </Tag>
+                                </Space>
                               </div>
                               <div className="sf-url-heat-track" aria-hidden="true">
                                 <span
                                   className="sf-url-heat-fill"
-                                  style={{
-                                    inlineSize: `${Math.max(8, Math.round((item.hits / maxTopHits) * 100))}%`,
-                                  }}
+                                  style={{ inlineSize: `${pct}%` }}
                                 />
                               </div>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-                    <div className="sf-an-url-col">
-                      <div className="sf-an-subcol-title is-danger">
-                        <span>
-                          从未有访问记录的页面（共 {data.zeroCrawlPageTotal} 页）
-                        </span>
+                            </div>
+                          );
+                        })}
                       </div>
-                      {!telemetry.collected ? (
-                        <Empty
-                          image={Empty.PRESENTED_IMAGE_SIMPLE}
-                          description="暂无访问记录，无法判定未触达页面"
-                        />
-                      ) : data.zeroCrawlPages.length === 0 ? (
-                        <Alert
-                          type="success"
-                          showIcon
-                          message="全站页面均已至少产生过一次访问或抓取记录"
-                        />
-                      ) : (
-                        <ul className="sf-url-list">
-                          {data.zeroCrawlPages.slice(0, 8).map((urlPath) => (
-                            <li key={urlPath} className="sf-url-row">
-                              <span className="sf-url-path" title={urlPath}>
-                                {urlPath}
-                              </span>
-                              <Tag color="warning" style={{ marginInlineEnd: 0 }}>
-                                从未访问
-                              </Tag>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              ),
-            },
-            {
-              key: "health-charts",
-              label: (
-                <span className="sf-an-v2-tab-label">
-                  <Radar size={14} strokeWidth={2} />
-                  八层雷达与评分走势
-                </span>
-              ),
-              children: (
-                <div className="sf-an-two-col-radar">
-                  <div>
-                    <div className="sf-an-card-head" style={{ marginBottom: 8 }}>
-                      <div className="sf-an-card-title">
-                        <Radar size={15} strokeWidth={2.1} color="#0891b2" />
-                        <span>八层体检维度均衡度</span>
-                      </div>
-                      {weakestLayer ? (
-                        <Tag
-                          color={
-                            weakestLayer.score >= 85
-                              ? "success"
-                              : weakestLayer.score >= 65
-                                ? "warning"
-                                : "error"
-                          }
-                          style={{ marginInlineEnd: 0 }}
-                        >
-                          最低：{LAYER_PLAIN_META[weakestLayer.id]?.shortName} {weakestLayer.score} 分
-                        </Tag>
-                      ) : null}
-                    </div>
-                    <EChartPanel
-                      option={radarOption}
-                      height={248}
-                      ariaLabel="八层体检均衡度雷达图"
-                    />
-                  </div>
-                  <div>
-                    <div className="sf-an-card-head" style={{ marginBottom: 8 }}>
-                      <div className="sf-an-card-title">
-                        <TrendingUp size={15} strokeWidth={2.1} color="#059669" />
-                        <span>每日八层体检总分走势</span>
-                      </div>
-                      <Button
-                        size="small"
-                        type="primary"
-                        ghost
-                        onClick={() => onSwitchMaintenanceTab?.("seo-geo")}
-                      >
-                        去 SEO/GEO 修复
-                      </Button>
-                    </div>
-                    {data.dailySeo.length === 0 ? (
-                      <Empty
-                        image={Empty.PRESENTED_IMAGE_SIMPLE}
-                        description="暂无每日体检历史快照"
-                      />
-                    ) : (
-                      <EChartPanel
-                        option={scoreTrendOption}
-                        height={248}
-                        ariaLabel="每日八层体检总分走势图"
-                      />
                     )}
                   </div>
-                </div>
-              ),
-            },
-            {
-              key: "policy",
-              label: (
-                <span className="sf-an-v2-tab-label">
-                  <ShieldCheck size={14} strokeWidth={2} />
-                  爬虫分流策略与机器文件
-                </span>
-              ),
-              children: (
-                <div className="sf-maint-stack" style={{ gap: 12 }}>
-                  <div className="sf-an-card-head">
-                    <Space size={6} wrap>
-                      {eightLayer.activeRules.map((rule) => (
-                        <Tooltip key={rule.id} title={`${rule.id}：${rule.summary}`}>
-                          <Tag
-                            color={
-                              rule.status === "compliant"
-                                ? "success"
-                                : rule.status === "warning"
-                                  ? "warning"
-                                  : "error"
-                            }
-                            style={{ marginInlineEnd: 0 }}
-                          >
-                            {plainRuleName(rule.id)}：
-                            {rule.status === "compliant" ? "已放行" : "需检查"}
-                          </Tag>
-                        </Tooltip>
-                      ))}
-                    </Space>
-                    <Space size={6} wrap>
-                      {isAdmin && botPolicy.lastRobotsSnapshot ? (
-                        <Popconfirm
-                          title="确认撤销刚才的抓取权限改动？"
-                          description="系统将恢复修改前的 robots.txt 配置。"
-                          okText="确认恢复"
-                          cancelText="取消"
-                          onConfirm={() => void handleRollbackRobots()}
-                        >
-                          <Button
-                            size="small"
-                            icon={<RotateCcw size={13} strokeWidth={2} />}
-                            loading={rollingBack}
-                          >
-                            撤销
-                          </Button>
-                        </Popconfirm>
-                      ) : null}
-                      <Button
-                        size="small"
-                        icon={<ExternalLink size={12} strokeWidth={2} />}
-                        href={`${siteBasePath}/robots.txt`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        robots.txt
-                      </Button>
-                      <Button
-                        size="small"
-                        icon={<ExternalLink size={12} strokeWidth={2} />}
-                        href={`${siteBasePath}/llms.txt`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        llms.txt
-                      </Button>
-                      <Button
-                        size="small"
-                        icon={<ExternalLink size={12} strokeWidth={2} />}
-                        href={`${siteBasePath}/specs-catalog.json`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        specs.json
-                      </Button>
-                    </Space>
+                </Card>
+              </section>
+            </div>,
+          },
+          {
+            key: "history", label: "历史进程",
+            children: <div className="sf-insight-report-body">
+              <section
+                id="sf-site-history-section"
+                className="sf-an-v2-history-card"
+                aria-label="站点从发布到现在的所有历史进程"
+              >
+                <div className="sf-an-v2-history-head">
+                  <div>
+                    <div className="sf-an-v2-history-title-row">
+                      <History size={17} strokeWidth={2.2} color="#2563eb" />
+                      <h3>站点全生命周期历史进程（从首次发布至今）</h3>
+                      <Tag color="geekblue" style={{ marginInlineEnd: 0 }}>
+                        {formatDateOnly(history.publishedAt)} → 至今 · 共运行 {history.runningDays} 天
+                      </Tag>
+                    </div>
+                    <p className="sf-an-v2-history-sub">
+                      统一聚合发布/回滚快照、建站编译、八层 SEO/GEO 评分演进、文章与 FAQ 上线、爬虫首抓与线上巡检真实留痕
+                    </p>
                   </div>
 
-                  {!isAdmin ? (
-                    <Alert
-                      type="info"
-                      showIcon
-                      message="租户只读模式：爬虫分流开关由系统管理员统一管理"
+                  <Space size={8} wrap>
+                    <Segmented
+                      size="small"
+                      value={historyView}
+                      options={[
+                        { label: "时间轴视图", value: "timeline" },
+                        { label: "全量总表", value: "table" },
+                      ]}
+                      onChange={(val) => setHistoryView(val as HistoryViewMode)}
                     />
-                  ) : null}
-
-                  <div className="sf-policy-grid">
-                    <div className="sf-policy-item is-locked">
-                      <div className="sf-policy-copy">
-                        <span className="sf-policy-name">
-                          <Lock size={13} strokeWidth={2.2} /> 谷歌搜索（Googlebot）
-                        </span>
-                        <span className="sf-policy-desc">保障自然排名与 AI 摘要，强制放行</span>
-                      </div>
-                      <Tag color="success" style={{ marginInlineEnd: 0, flexShrink: 0 }}>
-                        永久放行
-                      </Tag>
-                    </div>
-                    <div className="sf-policy-item is-locked">
-                      <div className="sf-policy-copy">
-                        <span className="sf-policy-name">
-                          <Lock size={13} strokeWidth={2.2} /> ChatGPT 搜索（OAI-SearchBot）
-                        </span>
-                        <span className="sf-policy-desc">保障 ChatGPT 检索推荐，强制放行</span>
-                      </div>
-                      <Tag color="success" style={{ marginInlineEnd: 0, flexShrink: 0 }}>
-                        永久放行
-                      </Tag>
-                    </div>
-                    <div className="sf-policy-item">
-                      <div className="sf-policy-copy">
-                        <span className="sf-policy-name">Gemini 训练（Google-Extended）</span>
-                        <span className="sf-policy-desc">关闭不影响谷歌搜索排名</span>
-                      </div>
-                      <Switch
-                        checked={botPolicy.allowGoogleExtended}
-                        disabled={!isAdmin || Boolean(updatingPolicyKey)}
-                        loading={updatingPolicyKey === "allow_google_extended"}
-                        checkedChildren="允许"
-                        unCheckedChildren="拦截"
-                        onChange={(checked) =>
-                          void handleToggleBotPolicy("allow_google_extended", {
-                            allow_google_extended: checked,
-                          })
-                        }
-                      />
-                    </div>
-                    <div className="sf-policy-item">
-                      <div className="sf-policy-copy">
-                        <span className="sf-policy-name">OpenAI 训练（GPTBot）</span>
-                        <span className="sf-policy-desc">关闭不影响 ChatGPT 搜索引用</span>
-                      </div>
-                      <Switch
-                        checked={botPolicy.allowGptBot}
-                        disabled={!isAdmin || Boolean(updatingPolicyKey)}
-                        loading={updatingPolicyKey === "allow_gpt_bot"}
-                        checkedChildren="允许"
-                        unCheckedChildren="拦截"
-                        onChange={(checked) =>
-                          void handleToggleBotPolicy("allow_gpt_bot", {
-                            allow_gpt_bot: checked,
-                          })
-                        }
-                      />
-                    </div>
-                    <div className="sf-policy-item">
-                      <div className="sf-policy-copy">
-                        <span className="sf-policy-name">Claude 训练（ClaudeBot）</span>
-                        <span className="sf-policy-desc">关闭仍保留 Claude 搜索引用</span>
-                      </div>
-                      <Switch
-                        checked={botPolicy.allowClaudeBot}
-                        disabled={!isAdmin || Boolean(updatingPolicyKey)}
-                        loading={updatingPolicyKey === "allow_claude_bot"}
-                        checkedChildren="允许"
-                        unCheckedChildren="拦截"
-                        onChange={(checked) =>
-                          void handleToggleBotPolicy("allow_claude_bot", {
-                            allow_claude_bot: checked,
-                          })
-                        }
-                      />
-                    </div>
-                    <div className="sf-policy-item">
-                      <div className="sf-policy-copy">
-                        <span className="sf-policy-name">通用采集（CCBot / Bytespider）</span>
-                        <span className="sf-policy-desc">关闭可节省服务器抓取带宽</span>
-                      </div>
-                      <Switch
-                        checked={botPolicy.allowCcBot && botPolicy.allowBytespider}
-                        disabled={!isAdmin || Boolean(updatingPolicyKey)}
-                        loading={updatingPolicyKey === "allow_cc_bytespider"}
-                        checkedChildren="允许"
-                        unCheckedChildren="拦截"
-                        onChange={(checked) =>
-                          void handleToggleBotPolicy("allow_cc_bytespider", {
-                            allow_cc_bot: checked,
-                            allow_bytespider: checked,
-                          })
-                        }
-                      />
-                    </div>
-                  </div>
+                    <Button
+                      size="small"
+                      icon={
+                        historyOrder === "desc" ? (
+                          <ArrowDownWideNarrow size={13} strokeWidth={2} />
+                        ) : (
+                          <ArrowUpNarrowWide size={13} strokeWidth={2} />
+                        )
+                      }
+                      onClick={() =>
+                        setHistoryOrder((prev) => (prev === "desc" ? "asc" : "desc"))
+                      }
+                    >
+                      {historyOrder === "desc" ? "最新优先" : "从发布起点看"}
+                    </Button>
+                  </Space>
                 </div>
-              ),
-            },
-            {
-              key: "ledger",
-              label: (
-                <span className="sf-an-v2-tab-label">
-                  <FileSpreadsheet size={14} strokeWidth={2} />
-                  询盘归因、总账与阶段参考
-                </span>
-              ),
-              children: (
-                <div className="sf-maint-stack" style={{ gap: 16 }}>
-                  {data.inquiryAttribution.total > 0 ? (
-                    <div>
-                      <div className="sf-an-card-title" style={{ marginBottom: 6 }}>
-                        <MessageSquareQuote size={15} strokeWidth={2.1} color="#d97706" />
-                        <span>累计询盘来源归因分布（共 {formatCount(data.inquiryAttribution.total)} 条）</span>
-                      </div>
-                      <EChartPanel
-                        option={attributionOption}
-                        height={Math.max(124, data.inquiryAttribution.bySource.length * 30 + 24)}
-                        ariaLabel="询盘来源归因分布柱状图"
-                      />
-                    </div>
-                  ) : (
-                    <div className="sf-an-inline-empty-note">
-                      询盘来源：{inquiries.storeExists ? "当前记录为空" : "尚无询盘记录"}（已自动开启 aiSource / UTM / Referrer 归因）
-                    </div>
-                  )}
 
-                  <div className="sf-an-ledger-table-card">
-                    <div className="sf-an-ledger-table-head">
-                      <div className="sf-an-card-title">
-                        <Terminal size={15} strokeWidth={2.1} color="#059669" />
-                        <span>全站具体数据明细总账（含统计范围、来源与口径说明）</span>
-                      </div>
-                      <span className="sf-an-ledger-hint">
-                        每一行均基于真实记录，未接入或未配置项绝不伪造为 0
+                {/* 发布至今累计成长轨迹横幅 */}
+                <div className="sf-an-v2-ribbon">
+                  <div className="sf-an-v2-ribbon-top">
+                    <span className="sf-an-v2-ribbon-kicker">
+                      <Clock size={14} strokeWidth={2.1} color="#60a5fa" />
+                      <span>从发布至今累计演进摘要（点击月份胶囊快速定位阶段）</span>
+                    </span>
+                    <div className="sf-an-v2-ribbon-deltas">
+                      <span className="sf-an-v2-delta-chip">
+                        <span>发布版本</span>
+                        <strong>{history.releasesCount} 次</strong>
+                        {history.rollbacksCount > 0 ? <em>回滚 {history.rollbacksCount}</em> : null}
+                      </span>
+                      <span className="sf-an-v2-delta-chip">
+                        <span>八层体检</span>
+                        <strong>
+                          {history.scoreFrom !== undefined
+                            ? `${history.scoreFrom} → ${history.scoreNow} 分`
+                            : `${history.scoreNow} 分`}
+                        </strong>
+                        {history.scoreFrom !== undefined && history.scoreNow !== history.scoreFrom ? (
+                          <em>
+                            {history.scoreNow > history.scoreFrom ? "+" : ""}
+                            {history.scoreNow - history.scoreFrom}
+                          </em>
+                        ) : null}
+                      </span>
+                      <span className="sf-an-v2-delta-chip">
+                        <span>页面规模</span>
+                        <strong>
+                          {history.pagesFrom !== undefined
+                            ? `${history.pagesFrom} → ${history.pagesNow} 页`
+                            : `${history.pagesNow} 页`}
+                        </strong>
+                      </span>
+                      <span className="sf-an-v2-delta-chip">
+                        <span>真实留痕</span>
+                        <strong>{history.totalEvents} 条进程</strong>
                       </span>
                     </div>
-                    <div
-                      className="sf-an-table-region"
-                      tabIndex={0}
-                      role="region"
-                      aria-label="全站具体数据明细总账表"
-                    >
-                      <Table<DataLedgerRow>
-                        rowKey="key"
+                  </div>
+
+                  {historyViewData.monthsAsc.length > 0 ? (
+                    <div className="sf-an-v2-stage-pills" role="group" aria-label="按月份快捷筛选历史进程">
+                      {historyViewData.monthsAsc.map((m) => {
+                        const isSelected = historyMonthFilter === m.month;
+                        return (
+                          <button
+                            key={m.month}
+                            type="button"
+                            className={`sf-an-v2-stage-pill ${isSelected ? "is-active" : ""}`}
+                            aria-pressed={isSelected}
+                            onClick={() =>
+                              setHistoryMonthFilter((prev) => (prev === m.month ? "" : m.month))
+                            }
+                          >
+                            <span className="sf-an-v2-stage-month">{formatMonthHeading(m.month)}</span>
+                            <span className="sf-an-v2-stage-meta">
+                              {m.total} 条进程{m.releases > 0 ? ` · ${m.releases} 发布` : ""}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                </div>
+
+                {/* 分类筛选与搜索栏 */}
+                <div className="sf-an-v2-history-toolbar">
+                  <div className="sf-an-v2-cat-pills" role="group" aria-label="按历史事件分类筛选">
+                    {(Object.keys(HISTORY_CATEGORY_META) as HistoryCategoryFilter[]).map((cat) => {
+                      const isSelected = historyCategory === cat;
+                      return (
+                        <button
+                          key={cat}
+                          type="button"
+                          className={`sf-an-v2-cat-btn ${isSelected ? "is-active" : ""}`}
+                          aria-pressed={isSelected}
+                          onClick={() => setHistoryCategory(cat)}
+                        >
+                          <span>{HISTORY_CATEGORY_META[cat].label}</span>
+                          <span className="sf-an-v2-cat-num">{historyViewData.counts[cat]}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <Space size={8} wrap>
+                    <Input
+                      size="small"
+                      allowClear
+                      prefix={<Search size={13} strokeWidth={2} color="#94a3b8" />}
+                      placeholder="搜索版本、页面、事件或执行者"
+                      value={historySearch}
+                      style={{ inlineSize: 220 }}
+                      onChange={(e) => setHistorySearch(e.target.value)}
+                    />
+                    {historyViewData.hasFilter ? (
+                      <Button
                         size="small"
-                        columns={ledgerColumns}
-                        dataSource={dataLedgerRows}
-                        pagination={false}
-                        scroll={{ x: 860 }}
-                      />
+                        onClick={() => {
+                          setHistoryCategory("all");
+                          setHistoryMonthFilter("");
+                          setHistorySearch("");
+                          setHighlightedEventId(null);
+                        }}
+                      >
+                        重置筛选
+                      </Button>
+                    ) : null}
+                  </Space>
+                </div>
+
+                {/* 历史进程内容区：时间轴 vs 全量总表 */}
+                {historyViewData.sorted.length === 0 ? (
+                  <Empty
+                    image={Empty.PRESENTED_IMAGE_SIMPLE}
+                    description={
+                      historyViewData.hasFilter
+                        ? "当前筛选条件下暂无匹配的历史进程"
+                        : "尚无记录的历史进程"
+                    }
+                  />
+                ) : historyView === "table" ? (
+                  <div
+                    className="sf-an-table-region"
+                    tabIndex={0}
+                    role="region"
+                    aria-label="站点发布至今全部历史进程台账"
+                  >
+                    <Table<SiteHistoryEvent>
+                      rowKey="id"
+                      size="small"
+                      columns={historyTableColumns}
+                      dataSource={historyViewData.sorted}
+                      scroll={{ x: 860 }}
+                      pagination={
+                        historyViewData.sorted.length > 10
+                          ? { pageSize: 10, showSizeChanger: false, size: "small" }
+                          : false
+                      }
+                    />
+                  </div>
+                ) : (
+                  <div className="sf-an-v2-timeline-groups">
+                    {historyViewData.grouped.map((group) => (
+                      <div key={group.month} className="sf-an-v2-month-group">
+                        <div className="sf-an-v2-month-head">
+                          <h4>{group.heading}</h4>
+                          <span className="sf-an-mono-time">共 {group.events.length} 条进程</span>
+                        </div>
+                        <ol className="sf-an-v2-timeline-list">
+                          {group.events.map((ev) => {
+                            const catMeta = HISTORY_CATEGORY_META[ev.category];
+                            const dayNum = calcDaySinceOrigin(ev.at, history.publishedAt);
+                            const isHighlighted = highlightedEventId === ev.id;
+                            return (
+                              <li
+                                key={ev.id}
+                                id={`sf-hist-node-${ev.id}`}
+                                className="sf-an-v2-tl-item"
+                              >
+                                <div className="sf-an-v2-tl-time">
+                                  <div className="sf-an-mono-time">{formatShortTime(ev.at)}</div>
+                                  {dayNum !== null ? (
+                                    <span className="sf-an-v2-day-tag">第 {dayNum} 天</span>
+                                  ) : null}
+                                </div>
+                                <div className="sf-an-v2-tl-dotcol">
+                                  <span
+                                    className={`sf-an-v2-tl-dot ${catMeta.dotClass}`}
+                                    aria-hidden="true"
+                                  >
+                                    {catMeta.symbol}
+                                  </span>
+                                </div>
+                                <div
+                                  className={`sf-an-v2-tl-card ${isHighlighted ? "is-highlighted" : ""}`}
+                                >
+                                  <div className="sf-an-v2-tl-head">
+                                    <div className="sf-an-v2-tl-title-wrap">
+                                      <Tag color={catMeta.tagColor} style={{ marginInlineEnd: 0 }}>
+                                        {catMeta.short}
+                                      </Tag>
+                                      {ev.version ? (
+                                        <span className="mono-chip">{ev.version}</span>
+                                      ) : null}
+                                      <strong className="sf-an-v2-tl-title">{ev.title}</strong>
+                                    </div>
+                                    <span className="sf-an-v2-tl-actor">执行：{ev.actor}</span>
+                                  </div>
+                                  <p className="sf-an-v2-tl-desc">{ev.summary}</p>
+                                  <div className="sf-an-v2-tl-foot">
+                                    <Space size={6} wrap>
+                                      {ev.diffs.map((d) => (
+                                        <Tag
+                                          key={d.label}
+                                          color={
+                                            d.tone === "good"
+                                              ? "success"
+                                              : d.tone === "warn"
+                                                ? "warning"
+                                                : "default"
+                                          }
+                                          style={{ marginInlineEnd: 0, fontSize: 11 }}
+                                        >
+                                          {d.label}
+                                        </Tag>
+                                      ))}
+                                    </Space>
+                                    <Button
+                                      size="small"
+                                      onClick={() => setSelectedHistoryEvent(ev)}
+                                    >
+                                      查看快照与证据
+                                    </Button>
+                                  </div>
+                                </div>
+                              </li>
+                            );
+                          })}
+                        </ol>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </div>,
+          },
+          {
+            key: "health", label: "健康与待办",
+            children: <div className="sf-insight-report-body">
+              <section className="sf-an-v2-hero sf-an-v3-status-strip-card" aria-label="站点核心状态">
+                <div className="sf-an-v2-vital-strip">
+                  <div className="sf-an-v2-vital-cell">
+                    <div className="sf-an-v2-vital-head">
+                      <span>可用率与速度</span>
+                      <Tag
+                        color={
+                          liveCheck.last
+                            ? liveCheck.last.ok
+                              ? "success"
+                              : "error"
+                            : "default"
+                        }
+                        style={{ marginInlineEnd: 0, fontSize: 11 }}
+                      >
+                        {liveCheck.last
+                          ? liveCheck.last.ok
+                            ? "巡检通过"
+                            : "巡检异常"
+                          : liveCheck.configured
+                            ? "暂无记录"
+                            : "未配置"}
+                      </Tag>
+                    </div>
+                    <div className="sf-an-v2-vital-val">
+                      <strong
+                        className={
+                          liveCheckPct !== undefined
+                            ? liveCheckPct >= 95
+                              ? "is-emerald"
+                              : "is-amber"
+                            : "is-muted"
+                        }
+                      >
+                        {liveCheckPct !== undefined ? `${liveCheckPct}%` : "未配置"}
+                      </strong>
+                      <span>
+                        {liveCheckValue ? `通过 ${liveCheckValue}` : liveFrequency}
+                      </span>
+                    </div>
+                    <div className="sf-an-v2-vital-sub">
+                      <span>
+                        响应{" "}
+                        <strong>{periodAvgTtfb !== null ? `${periodAvgTtfb}ms` : "待测"}</strong>
+                      </span>
+                      <span>·</span>
+                      <span>现场性能 {vitalsChip.detail}</span>
                     </div>
                   </div>
 
-                  <div className="sf-an-two-col">
-                    <div className="sf-lifecycle-box is-redline">
-                      <div className="sf-an-box-head">
-                        <ShieldAlert size={15} strokeWidth={2.2} color="#dc2626" />
-                        <h4>{lifecycle.label} · 避免做法（阶段规则参考）</h4>
-                      </div>
-                      <ul>
-                        {lifecycle.forbiddenRedlines.map((line) => (
-                          <li key={line}>{line}</li>
-                        ))}
-                      </ul>
+                  <div className="sf-an-v2-vital-cell">
+                    <div className="sf-an-v2-vital-head">
+                      <span>八层 SEO/GEO 健康</span>
+                      <Tag color={gradeMeta.color} style={{ marginInlineEnd: 0, fontSize: 11 }}>
+                        {gradeMeta.short}
+                      </Tag>
                     </div>
+                    <div className="sf-an-v2-vital-val">
+                      <strong>{eightLayer.weightedScore}</strong>
+                      <span>/ 100 · {passedGateCount}/{eightLayer.layers.length} 过关</span>
+                    </div>
+                    <div className="sf-an-v2-l8-micro" aria-label="L1 到 L8 门禁状态微条">
+                      {eightLayer.layers.map((layer) => (
+                        <Tooltip
+                          key={layer.id}
+                          title={`${layer.id} ${LAYER_PLAIN_META[layer.id]?.shortName ?? layer.name}：${layer.score} 分（${layer.gatePassed ? "已过关" : "需整改"}）`}
+                        >
+                          <span
+                            className={`sf-an-v2-l8-seg ${
+                              !layer.gatePassed
+                                ? "is-fail"
+                                : layer.score >= 85
+                                  ? "is-ok"
+                                  : "is-warn"
+                            }`}
+                          />
+                        </Tooltip>
+                      ))}
+                    </div>
+                  </div>
 
-                    <div className="sf-lifecycle-box is-grad">
-                      <div className="sf-an-box-head">
-                        <Activity size={15} strokeWidth={2.2} color="#059669" />
-                        <h4>进入下一阶段的参考条件</h4>
-                      </div>
-                      <ul>
-                        {lifecycle.graduationCriteria.map((line) => (
-                          <li key={line}>{line}</li>
-                        ))}
-                      </ul>
+                  <div className="sf-an-v2-vital-cell">
+                    <div className="sf-an-v2-vital-head">
+                      <span>站点资产与抓取覆盖</span>
+                      <Tag
+                        color={
+                          coveragePct === undefined
+                            ? "default"
+                            : coveragePct >= 85
+                              ? "success"
+                              : "warning"
+                        }
+                        style={{ marginInlineEnd: 0, fontSize: 11 }}
+                      >
+                        {coveragePct !== undefined ? `覆盖 ${coveragePct}%` : "待采集"}
+                      </Tag>
+                    </div>
+                    <div className="sf-an-v2-vital-val">
+                      <strong>{formatCount(totalPages)}</strong>
+                      <span>页 · {localesList.length > 0 ? localesList.join("/") : "默认语种"}</span>
+                    </div>
+                    <div className="sf-an-v2-vital-sub">
+                      <span>
+                        <strong>{productsCount !== undefined ? formatCount(productsCount) : "—"}</strong> 产品
+                      </span>
+                      <span>·</span>
+                      <span>
+                        <strong>{formatCount(articlesCount)}</strong> 文章
+                      </span>
+                      <span>·</span>
+                      <span>
+                        未触达 <strong>{telemetry.collected ? data.zeroCrawlPageTotal : "—"}</strong> 页
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="sf-an-v2-vital-cell">
+                    <div className="sf-an-v2-vital-head">
+                      <span>个人访问（{windowScope}）</span>
+                      <Tag
+                        color={!noTraffic ? "green" : "default"}
+                        style={{ marginInlineEnd: 0, fontSize: 11 }}
+                      >
+                        {!noTraffic ? "已采集" : "未采集"}
+                      </Tag>
+                    </div>
+                    <div className="sf-an-v2-vital-val">
+                      <strong className={!noTraffic ? "is-emerald" : "is-muted"}>
+                        {!noTraffic ? formatCount(periodHumanSum) : "未采集"}
+                      </strong>
+                      <span>{!noTraffic ? "次疑似真人" : "尚无访问记录"}</span>
+                    </div>
+                    <div className="sf-an-v2-vital-sub">
+                      <span>
+                        站点爬虫{" "}
+                        <strong>
+                          {!noTraffic ? `${formatCount(periodBotSum)} 次` : "—"}
+                        </strong>
+                      </span>
+                      {!noTraffic ? (
+                        <>
+                          <span>·</span>
+                          <span>搜索/AI {formatCount(collectedLifecycleBuckets.reduce((sum, bucket) => sum + bucket.search, 0))}</span>
+                        </>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  <div className="sf-an-v2-vital-cell">
+                    <div className="sf-an-v2-vital-head">
+                      <span>询盘转化与待办</span>
+                      <Tag
+                        color={
+                          blockerTotal > 0
+                            ? "error"
+                            : pendingItems.length > 0
+                              ? "warning"
+                              : "success"
+                        }
+                        style={{ marginInlineEnd: 0, fontSize: 11 }}
+                      >
+                        {pendingItems.length > 0 ? `${pendingItems.length} 项待办` : "无异常待办"}
+                      </Tag>
+                    </div>
+                    <div className="sf-an-v2-vital-val">
+                      <strong className={inquiries.storeExists ? "is-primary" : "is-muted"}>
+                        {inquiries.storeExists
+                          ? formatCount(data.inquiryAttribution.last30d)
+                          : "暂无"}
+                      </strong>
+                      <span>{inquiries.storeExists ? "条近30天询盘" : "尚未收到询盘"}</span>
+                    </div>
+                    <div className="sf-an-v2-vital-sub">
+                      <span>
+                        累计 <strong>{formatCount(data.inquiryAttribution.total)}</strong> 条
+                      </span>
+                      <span>·</span>
+                      <span>
+                        待审 FAQ <strong>{pendingFaqsCount}</strong>
+                      </span>
                     </div>
                   </div>
                 </div>
-              ),
-            },
-          ]}
-        />
-      </Card>
+              </section>
+              <section className="sf-an-v2-bottom-bento" aria-label="八层健康快览与优先待办">
+                <Card className="panel-card sf-an-editorial-card">
+                  <div className="sf-an-card-head">
+                    <div>
+                      <div className="sf-an-card-title">
+                        <Layers size={16} strokeWidth={2.1} color="#2563eb" />
+                        <span>L1–L8 八层健康快览</span>
+                      </div>
+                      <div className="sf-an-card-sub">
+                        一眼识别短板维度，点击任意卡片直达修复页面
+                      </div>
+                    </div>
+                    <Tag color={gradeMeta.color} style={{ marginInlineEnd: 0 }}>
+                      加权 {eightLayer.weightedScore} 分 · {passedGateCount}/8 过关
+                    </Tag>
+                  </div>
+                  <div className="sf-an-v2-l8-grid">
+                    {eightLayer.layers.map((layer: SeoLayerSummary) => {
+                      const style = resolveScoreStyle(layer.score);
+                      const plain = LAYER_PLAIN_META[layer.id];
+                      return (
+                        <button
+                          key={layer.id}
+                          type="button"
+                          className={`sf-an-v2-l8-tile ${layer.gatePassed ? "" : "is-fail"}`}
+                          onClick={() =>
+                            onSwitchMaintenanceTab?.(layer.id === "L7" ? "structure" : "seo-geo")
+                          }
+                        >
+                          <div className="sf-an-v2-l8-top">
+                            <span>
+                              {layer.id} · {plain?.shortName ?? layer.name}
+                            </span>
+                            <span className={`sf-an-v2-l8-state ${layer.gatePassed ? "is-ok" : "is-fail"}`}>
+                              {layer.gatePassed ? "过关" : "必改"}
+                            </span>
+                          </div>
+                          <div className="sf-an-v2-l8-score">
+                            <strong>{layer.score}</strong>
+                            <small> 分</small>
+                          </div>
+                          <div className="sf-an-v2-l8-track" aria-hidden="true">
+                            <span
+                              style={{
+                                inlineSize: `${layer.score}%`,
+                                background: style.strokeColor,
+                              }}
+                            />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </Card>
+
+                <Card className="panel-card sf-an-editorial-card">
+                  <div className="sf-an-card-head">
+                    <div>
+                      <div className="sf-an-card-title">
+                        <ListChecks size={16} strokeWidth={2.1} color="#2563eb" />
+                        <span>{demoMode ? "模拟待办" : "当前待办"}</span>
+                      </div>
+                      <div className="sf-an-card-sub">
+                        按体检、巡检和访问记录中的严重程度排序
+                      </div>
+                    </div>
+                    <Tag color={pendingItems.length > 0 ? "warning" : "success"} style={{ marginInlineEnd: 0 }}>
+                      {pendingItems.length} 项
+                    </Tag>
+                  </div>
+                  {pendingItems.length === 0 ? (
+                    <Alert
+                      type="success"
+                      showIcon
+                      message="已接入数据源暂未发现异常待办"
+                      description="未接入的外部数据源（如 Search Console / 定时线上巡检）不在自动判定范围内。"
+                    />
+                  ) : (
+                    <ul className="sf-an-action-list">
+                      {pendingItems.map((item) => (
+                        <li key={item.key} className="sf-an-action-item">
+                          <div className="sf-an-action-copy">
+                            <div className="sf-an-action-title-row">
+                              <Tag
+                                color={
+                                  item.priority === "P0"
+                                    ? "error"
+                                    : item.priority === "P1"
+                                      ? "warning"
+                                      : "default"
+                                }
+                                style={{ marginInlineEnd: 0, fontWeight: 700 }}
+                              >
+                                {item.priority}
+                              </Tag>
+                              <strong>{item.title}</strong>
+                            </div>
+                            <p>{item.detail}</p>
+                          </div>
+                          {!demoMode && item.ctaLabel && item.targetTab ? (
+                            <Button
+                              size="small"
+                              type={item.priority === "P0" ? "primary" : "default"}
+                              onClick={() => item.targetTab && onSwitchMaintenanceTab?.(item.targetTab)}
+                            >
+                              <span>{item.ctaLabel}</span>
+                              <ArrowRight size={13} strokeWidth={2} />
+                            </Button>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </Card>
+              </section>
+            </div>,
+          },
+          {
+            key: "analysis", label: "深度分析",
+            children: <div className="sf-insight-report-body">
+              <Card className="panel-card sf-an-editorial-card" aria-label="深度分析、爬虫治理与数据总账">
+                <Tabs
+                  defaultActiveKey="coverage"
+                  tabBarExtraContent={
+                    <Button
+                      size="small"
+                      icon={
+                        copiedSummary ? (
+                          <Check size={13} strokeWidth={2.2} />
+                        ) : (
+                          <Copy size={13} strokeWidth={2} />
+                        )
+                      }
+                      onClick={() => void handleCopyBrief()}
+                    >
+                      {copiedSummary ? "已复制数据简报" : "复制本页数据简报"}
+                    </Button>
+                  }
+                  items={[
+                    {
+                      key: "coverage",
+                      label: (
+                        <span className="sf-an-v2-tab-label">
+                          <Globe size={14} strokeWidth={2} />
+                          页面覆盖与结构
+                        </span>
+                      ),
+                      children: (
+                        <div className="sf-maint-stack" style={{ gap: 12 }}>
+                          <div className="sf-an-card-head">
+                            <div className="sf-an-card-sub">
+                              对比建站累计最常被请求的页面与从未有访问记录的页面（抓取 ≠ 收录，确认收录需接入 Search Console）
+                            </div>
+                            <Space size={8} wrap>
+                              <Tag color="geekblue" style={{ marginInlineEnd: 0 }}>
+                                覆盖率 {coveragePct !== undefined ? `${coveragePct}%` : "—"}
+                              </Tag>
+                              <Tag
+                                color={structure.orphanPages.length > 0 ? "warning" : "success"}
+                                style={{ marginInlineEnd: 0 }}
+                              >
+                                孤岛 {structure.orphanPages.length} · 最深 {structure.maxDepth} 层
+                              </Tag>
+                              <Button
+                                size="small"
+                                icon={<Network size={13} strokeWidth={2} />}
+                                onClick={() => onSwitchMaintenanceTab?.("structure")}
+                              >
+                                优化页面结构
+                              </Button>
+                            </Space>
+                          </div>
+                          <div className="sf-an-two-col sf-an-url-compare-grid">
+                            <div className="sf-an-url-col">
+                              <div className="sf-an-subcol-title">
+                                <span>
+                                  累计请求最多（Top {Math.min(8, data.topCrawledPaths.length)}）
+                                </span>
+                              </div>
+                              {data.topCrawledPaths.length === 0 ? (
+                                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="尚无页面访问记录" />
+                              ) : (
+                                <ul className="sf-url-list">
+                                  {data.topCrawledPaths.slice(0, 8).map((item) => (
+                                    <li key={item.path} className="sf-url-row is-with-bar">
+                                      <div className="sf-url-row-top">
+                                        <span className="sf-url-path" title={item.path}>
+                                          {item.path}
+                                        </span>
+                                        <Tag color="geekblue" style={{ marginInlineEnd: 0 }}>
+                                          {formatCount(item.hits)} 次
+                                        </Tag>
+                                      </div>
+                                      <div className="sf-url-heat-track" aria-hidden="true">
+                                        <span
+                                          className="sf-url-heat-fill"
+                                          style={{
+                                            inlineSize: `${Math.max(8, Math.round((item.hits / maxTopHits) * 100))}%`,
+                                          }}
+                                        />
+                                      </div>
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                            </div>
+                            <div className="sf-an-url-col">
+                              <div className="sf-an-subcol-title is-danger">
+                                <span>
+                                  未触达页面{telemetry.collected ? `（共 ${data.zeroCrawlPageTotal} 页）` : "（未采集）"}
+                                </span>
+                              </div>
+                              {!telemetry.collected ? (
+                                <Empty
+                                  image={Empty.PRESENTED_IMAGE_SIMPLE}
+                                  description="暂无访问记录，无法判定未触达页面"
+                                />
+                              ) : data.zeroCrawlPages.length === 0 ? (
+                                <Alert
+                                  type="success"
+                                  showIcon
+                                  message="全站页面均已至少产生过一次访问或抓取记录"
+                                />
+                              ) : (
+                                <ul className="sf-url-list">
+                                  {data.zeroCrawlPages.slice(0, 8).map((urlPath) => (
+                                    <li key={urlPath} className="sf-url-row">
+                                      <span className="sf-url-path" title={urlPath}>
+                                        {urlPath}
+                                      </span>
+                                      <Tag color="warning" style={{ marginInlineEnd: 0 }}>
+                                        从未访问
+                                      </Tag>
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      ),
+                    },
+                    {
+                      key: "health-charts",
+                      label: (
+                        <span className="sf-an-v2-tab-label">
+                          <Radar size={14} strokeWidth={2} />
+                          八层雷达与评分走势
+                        </span>
+                      ),
+                      children: (
+                        <div className="sf-an-two-col-radar">
+                          <div>
+                            <div className="sf-an-card-head" style={{ marginBottom: 8 }}>
+                              <div className="sf-an-card-title">
+                                <Radar size={15} strokeWidth={2.1} color="#0891b2" />
+                                <span>八层体检维度均衡度</span>
+                              </div>
+                              {weakestLayer ? (
+                                <Tag
+                                  color={
+                                    weakestLayer.score >= 85
+                                      ? "success"
+                                      : weakestLayer.score >= 65
+                                        ? "warning"
+                                        : "error"
+                                  }
+                                  style={{ marginInlineEnd: 0 }}
+                                >
+                                  最低：{LAYER_PLAIN_META[weakestLayer.id]?.shortName} {weakestLayer.score} 分
+                                </Tag>
+                              ) : null}
+                            </div>
+                            <EChartPanel
+                              option={radarOption}
+                              height={248}
+                              ariaLabel="八层体检均衡度雷达图"
+                            />
+                          </div>
+                          <div>
+                            <div className="sf-an-card-head" style={{ marginBottom: 8 }}>
+                              <div className="sf-an-card-title">
+                                <TrendingUp size={15} strokeWidth={2.1} color="#059669" />
+                                <span>每日八层体检总分走势</span>
+                              </div>
+                              <Button
+                                size="small"
+                                type="primary"
+                                ghost
+                                onClick={() => onSwitchMaintenanceTab?.("seo-geo")}
+                              >
+                                去 SEO/GEO 修复
+                              </Button>
+                            </div>
+                            {data.dailySeo.length === 0 ? (
+                              <Empty
+                                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                                description="暂无每日体检历史快照"
+                              />
+                            ) : (
+                              <EChartPanel
+                                option={scoreTrendOption}
+                                height={248}
+                                ariaLabel="每日八层体检总分走势图"
+                              />
+                            )}
+                          </div>
+                        </div>
+                      ),
+                    },
+                    {
+                      key: "policy",
+                      label: (
+                        <span className="sf-an-v2-tab-label">
+                          <ShieldCheck size={14} strokeWidth={2} />
+                          爬虫分流策略与机器文件
+                        </span>
+                      ),
+                      children: (
+                        <div className="sf-maint-stack" style={{ gap: 12 }}>
+                          <div className="sf-an-card-head">
+                            <Space size={6} wrap>
+                              {eightLayer.activeRules.map((rule) => (
+                                <Tooltip key={rule.id} title={`${rule.id}：${rule.summary}`}>
+                                  <Tag
+                                    color={
+                                      rule.status === "compliant"
+                                        ? "success"
+                                        : rule.status === "warning"
+                                          ? "warning"
+                                          : "error"
+                                    }
+                                    style={{ marginInlineEnd: 0 }}
+                                  >
+                                    {plainRuleName(rule.id)}：
+                                    {rule.status === "compliant" ? "已放行" : "需检查"}
+                                  </Tag>
+                                </Tooltip>
+                              ))}
+                            </Space>
+                            <Space size={6} wrap>
+                              {!demoMode && isAdmin && botPolicy.lastRobotsSnapshot ? (
+                                <Popconfirm
+                                  title="确认撤销刚才的抓取权限改动？"
+                                  description="系统将恢复修改前的 robots.txt 配置。"
+                                  okText="确认恢复"
+                                  cancelText="取消"
+                                  onConfirm={() => void handleRollbackRobots()}
+                                >
+                                  <Button
+                                    size="small"
+                                    icon={<RotateCcw size={13} strokeWidth={2} />}
+                                    loading={rollingBack}
+                                  >
+                                    撤销
+                                  </Button>
+                                </Popconfirm>
+                              ) : null}
+                              <Button
+                                size="small"
+                                icon={<ExternalLink size={12} strokeWidth={2} />}
+                                href={`${siteBasePath}/robots.txt`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
+                                robots.txt
+                              </Button>
+                              <Button
+                                size="small"
+                                icon={<ExternalLink size={12} strokeWidth={2} />}
+                                href={`${siteBasePath}/llms.txt`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
+                                llms.txt
+                              </Button>
+                              <Button
+                                size="small"
+                                icon={<ExternalLink size={12} strokeWidth={2} />}
+                                href={`${siteBasePath}/specs-catalog.json`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
+                                specs.json
+                              </Button>
+                            </Space>
+                          </div>
+
+                          {demoMode || !isAdmin ? (
+                            <Alert
+                              type="info"
+                              showIcon
+                              message={demoMode ? "演示模式中爬虫策略只读，切回真实数据后可按权限管理" : "爬虫分流开关由系统管理员统一管理"}
+                            />
+                          ) : null}
+
+                          <div className="sf-policy-grid">
+                            <div className="sf-policy-item is-locked">
+                              <div className="sf-policy-copy">
+                                <span className="sf-policy-name">
+                                  <Lock size={13} strokeWidth={2.2} /> 谷歌搜索（Googlebot）
+                                </span>
+                                <span className="sf-policy-desc">保障自然排名与 AI 摘要，强制放行</span>
+                              </div>
+                              <Tag color="success" style={{ marginInlineEnd: 0, flexShrink: 0 }}>
+                                永久放行
+                              </Tag>
+                            </div>
+                            <div className="sf-policy-item is-locked">
+                              <div className="sf-policy-copy">
+                                <span className="sf-policy-name">
+                                  <Lock size={13} strokeWidth={2.2} /> ChatGPT 搜索（OAI-SearchBot）
+                                </span>
+                                <span className="sf-policy-desc">保障 ChatGPT 检索推荐，强制放行</span>
+                              </div>
+                              <Tag color="success" style={{ marginInlineEnd: 0, flexShrink: 0 }}>
+                                永久放行
+                              </Tag>
+                            </div>
+                            <div className="sf-policy-item">
+                              <div className="sf-policy-copy">
+                                <span className="sf-policy-name">Gemini 训练（Google-Extended）</span>
+                                <span className="sf-policy-desc">关闭不影响谷歌搜索排名</span>
+                              </div>
+                              <Switch
+                                checked={botPolicy.allowGoogleExtended}
+                                disabled={demoMode || !isAdmin || Boolean(updatingPolicyKey)}
+                                loading={updatingPolicyKey === "allow_google_extended"}
+                                checkedChildren="允许"
+                                unCheckedChildren="拦截"
+                                onChange={(checked) =>
+                                  void handleToggleBotPolicy("allow_google_extended", {
+                                    allow_google_extended: checked,
+                                  })
+                                }
+                              />
+                            </div>
+                            <div className="sf-policy-item">
+                              <div className="sf-policy-copy">
+                                <span className="sf-policy-name">OpenAI 训练（GPTBot）</span>
+                                <span className="sf-policy-desc">关闭不影响 ChatGPT 搜索引用</span>
+                              </div>
+                              <Switch
+                                checked={botPolicy.allowGptBot}
+                                disabled={demoMode || !isAdmin || Boolean(updatingPolicyKey)}
+                                loading={updatingPolicyKey === "allow_gpt_bot"}
+                                checkedChildren="允许"
+                                unCheckedChildren="拦截"
+                                onChange={(checked) =>
+                                  void handleToggleBotPolicy("allow_gpt_bot", {
+                                    allow_gpt_bot: checked,
+                                  })
+                                }
+                              />
+                            </div>
+                            <div className="sf-policy-item">
+                              <div className="sf-policy-copy">
+                                <span className="sf-policy-name">Claude 训练（ClaudeBot）</span>
+                                <span className="sf-policy-desc">关闭仍保留 Claude 搜索引用</span>
+                              </div>
+                              <Switch
+                                checked={botPolicy.allowClaudeBot}
+                                disabled={demoMode || !isAdmin || Boolean(updatingPolicyKey)}
+                                loading={updatingPolicyKey === "allow_claude_bot"}
+                                checkedChildren="允许"
+                                unCheckedChildren="拦截"
+                                onChange={(checked) =>
+                                  void handleToggleBotPolicy("allow_claude_bot", {
+                                    allow_claude_bot: checked,
+                                  })
+                                }
+                              />
+                            </div>
+                            <div className="sf-policy-item">
+                              <div className="sf-policy-copy">
+                                <span className="sf-policy-name">通用采集（CCBot / Bytespider）</span>
+                                <span className="sf-policy-desc">关闭可节省服务器抓取带宽</span>
+                              </div>
+                              <Switch
+                                checked={botPolicy.allowCcBot && botPolicy.allowBytespider}
+                                disabled={demoMode || !isAdmin || Boolean(updatingPolicyKey)}
+                                loading={updatingPolicyKey === "allow_cc_bytespider"}
+                                checkedChildren="允许"
+                                unCheckedChildren="拦截"
+                                onChange={(checked) =>
+                                  void handleToggleBotPolicy("allow_cc_bytespider", {
+                                    allow_cc_bot: checked,
+                                    allow_bytespider: checked,
+                                  })
+                                }
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      ),
+                    },
+                    {
+                      key: "ledger",
+                      label: (
+                        <span className="sf-an-v2-tab-label">
+                          <FileSpreadsheet size={14} strokeWidth={2} />
+                          询盘归因、总账与阶段参考
+                        </span>
+                      ),
+                      children: (
+                        <div className="sf-maint-stack" style={{ gap: 16 }}>
+                          {data.inquiryAttribution.total > 0 ? (
+                            <div>
+                              <div className="sf-an-card-title" style={{ marginBottom: 6 }}>
+                                <MessageSquareQuote size={15} strokeWidth={2.1} color="#d97706" />
+                                <span>累计询盘来源归因分布（共 {formatCount(data.inquiryAttribution.total)} 条）</span>
+                              </div>
+                              <EChartPanel
+                                option={attributionOption}
+                                height={Math.max(124, data.inquiryAttribution.bySource.length * 30 + 24)}
+                                ariaLabel="询盘来源归因分布柱状图"
+                              />
+                            </div>
+                          ) : (
+                            <div className="sf-an-inline-empty-note">
+                              询盘来源：{inquiries.storeExists ? "当前记录为空" : "尚无询盘记录"}（已自动开启 aiSource / UTM / Referrer 归因）
+                            </div>
+                          )}
+
+                          <div className="sf-an-ledger-table-card">
+                            <div className="sf-an-ledger-table-head">
+                              <div className="sf-an-card-title">
+                                <Terminal size={15} strokeWidth={2.1} color="#059669" />
+                                <span>全站具体数据明细总账（含统计范围、来源与口径说明）</span>
+                              </div>
+                              <span className="sf-an-ledger-hint">
+                                每一行均基于真实记录，未接入或未配置项绝不伪造为 0
+                              </span>
+                            </div>
+                            <div
+                              className="sf-an-table-region"
+                              tabIndex={0}
+                              role="region"
+                              aria-label="全站具体数据明细总账表"
+                            >
+                              <Table<DataLedgerRow>
+                                rowKey="key"
+                                size="small"
+                                columns={ledgerColumns}
+                                dataSource={dataLedgerRows}
+                                pagination={false}
+                                scroll={{ x: 860 }}
+                              />
+                            </div>
+                          </div>
+
+                          <div className="sf-an-two-col">
+                            <div className="sf-lifecycle-box is-redline">
+                              <div className="sf-an-box-head">
+                                <ShieldAlert size={15} strokeWidth={2.2} color="#dc2626" />
+                                <h4>{lifecycle.label} · 避免做法（阶段规则参考）</h4>
+                              </div>
+                              <ul>
+                                {lifecycle.forbiddenRedlines.map((line) => (
+                                  <li key={line}>{line}</li>
+                                ))}
+                              </ul>
+                            </div>
+
+                            <div className="sf-lifecycle-box is-grad">
+                              <div className="sf-an-box-head">
+                                <Activity size={15} strokeWidth={2.2} color="#059669" />
+                                <h4>进入下一阶段的参考条件</h4>
+                              </div>
+                              <ul>
+                                {lifecycle.graduationCriteria.map((line) => (
+                                  <li key={line}>{line}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          </div>
+                        </div>
+                      ),
+                    },
+                  ]}
+                />
+              </Card>
+            </div>,
+          },
+        ]} />
+      </section>
 
       {/* 点击折线图内事件挂标或曲线节点弹出的完整信息弹窗 */}
       <Modal
@@ -3866,11 +2985,11 @@ export function SiteAnalyticsDashboardView({
                 </Tag>
               ) : null}
               <Tag
-                color={selectedLifecycleBucket.allEvents.length > 0 ? "geekblue" : "default"}
+                color={selectedLifecycleBucket.events.length > 0 ? "geekblue" : "default"}
                 style={{ marginInlineEnd: 0 }}
               >
-                {selectedLifecycleBucket.allEvents.length > 0
-                  ? `${selectedLifecycleBucket.allEvents.length} 条记录事件`
+                {selectedLifecycleBucket.events.length > 0
+                  ? `${selectedLifecycleBucket.events.length} 条记录事件`
                   : "运行数据快照"}
               </Tag>
             </Space>
@@ -3910,8 +3029,8 @@ export function SiteAnalyticsDashboardView({
                 </strong>
                 <small>
                   {selectedLifecycleBucket.inquiriesCount > 0
-                    ? `当日询盘 ${selectedLifecycleBucket.inquiriesCount} 条（AI ${selectedLifecycleBucket.aiInquiriesCount}）`
-                    : "当日无新增询盘"}
+                    ? `区间询盘 ${selectedLifecycleBucket.inquiriesCount} 条（AI ${selectedLifecycleBucket.aiInquiriesCount}）`
+                    : inquiries.storeExists ? "区间无新增询盘" : "暂无询盘记录"}
                 </small>
               </div>
               <div className="sf-an-v3-node-kpi">
@@ -3952,16 +3071,16 @@ export function SiteAnalyticsDashboardView({
             {/* 关联的全部事件详情（爬虫首访、文章发布、网站更新、SEO、巡检） */}
             <div className="sf-an-v3-node-events-section">
               <div className="sf-an-v2-modal-label">
-                当日/周期事件详情（共 {selectedLifecycleBucket.allEvents.length} 条）
+                筛选后的事件详情（共 {selectedLifecycleBucket.events.length} 条）
               </div>
-              {selectedLifecycleBucket.allEvents.length === 0 ? (
+              {selectedLifecycleBucket.events.length === 0 ? (
                 <Empty
                   image={Empty.PRESENTED_IMAGE_SIMPLE}
                   description="该时段无爬虫首访、文章发布、网站更新或巡检事件记录"
                 />
               ) : (
                 <div className="sf-an-v3-node-event-list">
-                  {selectedLifecycleBucket.allEvents.map((ev) => {
+                  {selectedLifecycleBucket.events.map((ev) => {
                     const dayNum = calcDaySinceOrigin(ev.at, history.publishedAt);
                     return (
                       <div key={ev.id} className="sf-an-v3-node-event-card">

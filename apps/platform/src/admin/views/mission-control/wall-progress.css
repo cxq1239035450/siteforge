@@ -1,0 +1,107 @@
+/* 状态区是单独的按钮，保留卡片主体原有的工作区入口。 */
+.sf-wall-module[data-state] { --stage: var(--mint); }
+.sf-wall-module[data-state="queued"] { --stage: var(--soft); }
+.sf-wall-module[data-state="running"] { --stage: var(--blue); }
+.sf-wall-module[data-state="review"] { --stage: var(--wait); }
+.sf-wall-module[data-state="manual"] { --stage: var(--wait); }
+.sf-wall-module[data-state="failed"] { --stage: var(--hot); }
+.sf-wall .sf-wall-module[data-state="running"] {
+  border-color: #539ddb;
+  box-shadow: inset 0 0 30px #508adf18;
+}
+.sf-wall .sf-card-order {
+  position: relative;
+  flex: none;
+  flex-direction: column;
+  align-items: stretch;
+  gap: .34em;
+  padding-top: .58em;
+  margin-top: .56em;
+  border-top: 1px solid color-mix(in srgb, var(--stage) 35%, var(--line));
+  font-size: clamp(12px, min(6.24cqw, 10.6cqh), 25px);
+  line-height: 1.26;
+  color: var(--ink);
+}
+.sf-wall .sf-card-order::after {
+  content: ""; position: absolute; inset: 0 -.48em -.36em; border-radius: 0 0 5px 5px;
+  background: var(--stage); opacity: 0; transition: opacity .18s;
+}
+.sf-wall .sf-card-order:is(:hover,:focus-visible)::after { opacity: .08; }
+.sf-wall .sf-card-order:hover:enabled { color: var(--stage); }
+.sf-card-status, .sf-card-status b, .sf-card-status > span {
+  display: flex; align-items: center; flex: none; gap: .35em; white-space: nowrap;
+}
+.sf-card-status { color: var(--stage); gap: .65em; }
+.sf-card-status b { font-weight: 620; }
+.sf-card-status small, .sf-card-status time { color: var(--dim); font-size: .89em; }
+.sf-card-status > span { margin-left: auto; gap: .12em; font-size: .94em; }
+.sf-card-outcome { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sf-card-order[data-state="running"]::before {
+  content: ""; position: absolute; left: 0; top: -1px; height: 2px; width: 100%;
+  background: linear-gradient(90deg, transparent 22%, var(--stage) 46%, transparent 66%) 100% 0 / 220% 100%;
+  animation: sf-card-work 1.65s ease-in-out infinite;
+}
+@keyframes sf-card-work { to { background-position: -80% 0; } }
+.sf-card-order[data-state="running"] b svg, .sf-order[data-state="running"] b svg {
+  animation: sf-card-spin 1.2s linear infinite;
+}
+@keyframes sf-card-spin { to { transform: rotate(360deg); } }
+.sf-wall-row .sf-queue-ai, .sf-wall-detail .sf-review-origin {
+  display: inline-flex; align-items: center; gap: .3em; color: var(--mint); flex: none; font-size: .84em;
+}
+.sf-wall-row .sf-queue-ai svg { color: inherit; width: 1em; height: 1em; }
+.sf-wall-row[data-review] > svg { color: var(--wait); }
+.sf-wall-detail .sf-review-origin { margin: .9em 0; font-size: .96em; }
+.sf-review-result { margin-bottom: 1em; line-height: 1.6; color: var(--soft); }
+.sf-review-result summary { cursor: pointer; color: var(--blue); }
+.sf-run-progress, .sf-run-steps { display: flex; align-items: center; gap: .8em; }
+.sf-run-progress b { font-size: clamp(12px, 1.18cqw, 21px); white-space: nowrap; font-weight: 540; color: var(--blue); }
+.sf-run-steps { gap: 4px; }
+.sf-run-steps i { width: 1.1em; height: .32em; border-radius: 3px; background: #34526a; }
+.sf-run-steps [data-step="active"] { background: var(--blue); }
+.sf-run-steps [data-step="done"] { background: var(--mint); }
+.sf-run-summary button:first-child, .sf-run-progress button { color: var(--mint); }
+.sf-run-summary button:not(:first-child) { color: var(--wait); }
+.sf-order[data-state="queued"] { --accent: var(--soft); }
+@container wall (max-width: 760px) {
+  .sf-run-steps { display: none; }
+  .sf-run-progress { justify-content: space-between; }
+  .sf-run-summary button, .sf-run-progress button { flex: 1; }
+}
+.sf-wall-module[data-state] .sf-wall-module-details > span:nth-child(3) { display: none; }
+@container wall-card (max-height: 164px) {
+  .sf-wall-module[data-state] .sf-wall-module-details { gap: 1.5cqh; }
+  .sf-wall .sf-card-order { padding-top: .45em; margin-top: .44em; gap: .2em; }
+}
+@container wall-card (max-height: 138px) {
+  .sf-wall-module[data-state] .sf-wall-module-details > span:nth-child(2) { display: none; }
+}
+@container wall-card (max-height: 112px) {
+  .sf-wall .sf-card-order { font-size: 11px; padding-top: .33em; margin-top: .3em; gap: .15em; }
+}
+@container wall-card (max-height: 96px) {
+  .sf-wall-module[data-state] .sf-wall-module-details { display: none; }
+}
+@container wall-card (max-width: 180px) {
+  .sf-wall .sf-card-order { font-size: 11px; }
+  .sf-card-status { gap: .36em; }
+  .sf-card-status time { display: none; }
+}
+@container wall-card (max-height: 82px) {
+  .sf-wall .sf-card-order { flex-direction: row; gap: .5em; align-items: center; }
+  .sf-card-status > span, .sf-card-status time, .sf-card-status small { display: none; }
+}
+@container wall-card (max-height: 62px) {
+  .sf-wall-module[data-state] .sf-wall-module-kpi { display: none; }
+}
+@container wall (max-width: 760px) {
+  .sf-wall .sf-wall-module[data-state] .sf-wall-module-details { display: grid; }
+  .sf-wall .sf-wall-module[data-state] .sf-wall-module-details > span:nth-child(2) { display: flex; }
+  .sf-wall .sf-card-order { flex-direction: row; align-items: center; gap: .6em; font-size: 12px; padding-top: .42em; }
+  .sf-card-status > span, .sf-card-status time { display: none; }
+  .sf-card-outcome { flex: 1; }
+  .sf-wall .sf-card-order::after { content: "›"; position: static; opacity: 1; background: none; color: var(--stage); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sf-card-order[data-state="running"]::before, .sf-card-order[data-state="running"] b svg, .sf-order[data-state="running"] b svg { animation: none; }
+}

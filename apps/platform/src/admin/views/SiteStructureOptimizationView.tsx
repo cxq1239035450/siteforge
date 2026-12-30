@@ -7,6 +7,7 @@ import {
   Card,
   Empty,
   Input,
+  Segmented,
   Select,
   Skeleton,
   Space,
@@ -40,6 +41,8 @@ import "./maintenance-hub.css";
 
 export interface SiteStructureOptimizationViewProps {
   selectedSiteSlug: string;
+  fromWall?: boolean;
+  onEditPage?: (route: string) => void;
   site?: TenantSiteItem;
   session: SessionProfile;
   analyticsData: SiteAnalyticsDashboardResponse | null;
@@ -54,6 +57,7 @@ type NodeIssueFilter =
   | "all"
   | "orphan"
   | "deep"
+  | "unvisited"
   | "missing-h1"
   | "non-self-canonical"
   | "missing-hreflang";
@@ -79,6 +83,8 @@ const PAGE_TYPE_LABELS: Record<string, string> = {
 /** 渲染「站点维护」支柱下的「网站结构优化」视图：拓扑深度、孤岛页、商业骨架清单与内链优化建议。 */
 export function SiteStructureOptimizationView({
   selectedSiteSlug,
+  fromWall,
+  onEditPage,
   analyticsData,
   loading,
   error,
@@ -89,6 +95,9 @@ export function SiteStructureOptimizationView({
   const [keyword, setKeyword] = useState("");
   const [localeFilter, setLocaleFilter] = useState<string>("all");
   const [issueFilter, setIssueFilter] = useState<NodeIssueFilter>("all");
+  const [section, setSection] = useState("pages");
+  const unvisited = useMemo(() => new Set(analyticsData?.dataSources.telemetry.collected
+    ? analyticsData.zeroCrawlPages : []), [analyticsData]);
 
   const structure = analyticsData?.structure ?? null;
 
@@ -114,6 +123,7 @@ export function SiteStructureOptimizationView({
       }
       if (issueFilter === "orphan" && !node.isOrphan) return false;
       if (issueFilter === "deep" && node.depth <= 3) return false;
+      if (issueFilter === "unvisited" && !unvisited.has(node.path)) return false;
       if (issueFilter === "missing-h1" && node.hasH1) return false;
       if (issueFilter === "non-self-canonical" && node.canonicalSelfRef) {
         return false;
@@ -127,7 +137,7 @@ export function SiteStructureOptimizationView({
       }
       return true;
     });
-  }, [issueFilter, keyword, localeFilter, structure?.nodes]);
+  }, [issueFilter, keyword, localeFilter, structure?.nodes, unvisited]);
 
   /** 将结构建议的 actionTab 精准路由到对应工作区。 */
   const handleJumpRecommendation = (actionTab?: string) => {
@@ -163,6 +173,7 @@ export function SiteStructureOptimizationView({
         <div>
           <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
             <span className="mono-chip">{node.path}</span>
+            {fromWall && unvisited.has(node.path) && <Tag color="gold">无访问记录</Tag>}
             {node.isOrphan ? (
               <Tag color="error" style={{ marginInlineEnd: 0, fontSize: 11 }}>
                 孤岛页
@@ -269,20 +280,22 @@ export function SiteStructureOptimizationView({
       title: "操作",
       key: "actions",
       width: 110,
+      fixed: fromWall ? "right" : undefined,
       render: (_val, node) => (
         <Button
           size="small"
           type="link"
           icon={<BgColorsOutlined />}
-          onClick={() =>
+          onClick={() => {
+            if (onEditPage && node.path.startsWith("/")) return onEditPage(node.path);
             onNavigate?.("maintenance", {
               siteSlug: selectedSiteSlug,
               subTab: "studio",
               route: node.path.startsWith("/") ? node.path : undefined,
-            })
-          }
+            });
+          }}
         >
-          去设计台
+          {onEditPage ? "打开此页" : "去设计台"}
         </Button>
       ),
     },
@@ -332,7 +345,10 @@ export function SiteStructureOptimizationView({
     <div className="sf-maint-stack">
       {/* 顶部标题条 */}
       <section className="sf-an-header-bar" aria-label="网站结构优化概览">
-        <div className="sf-an-header-left">
+        {fromWall ? <div className="sf-wall-panel-heading">
+          <h1>网站结构优化</h1>
+          <span>{structure.totalPages} 页 · 孤岛页 {structure.orphanPages.length} 页 · 超过 3 跳 {structure.deepPages.length} 页</span>
+        </div> : <div className="sf-an-header-left">
           <div className="sf-an-header-title-row">
             <h3>网站信息架构与内链拓扑优化</h3>
             <Tag color="geekblue" style={{ marginInlineEnd: 0 }}>
@@ -350,7 +366,7 @@ export function SiteStructureOptimizationView({
           <p className="sf-an-header-sub">
             基于整站 BFS 广度优先遍历计算点击深度、孤岛页、正文入链密度、双向 hreflang 互链与 B2B 核心商业页面骨架完整度。
           </p>
-        </div>
+        </div>}
 
         <Space wrap>
           <Button
@@ -371,7 +387,14 @@ export function SiteStructureOptimizationView({
         </Space>
       </section>
 
+      {fromWall && <Segmented aria-label="网站结构内容" value={section} onChange={setSection} options={[
+        { label: "页面明细", value: "pages" },
+        { label: "整改建议 " + structure.recommendations.length, value: "actions" },
+        { label: "结构概览", value: "summary" },
+      ]} />}
+
       {/* 6 项核心网站结构健康 KPI 卡片 */}
+      {(!fromWall || section === "summary") && <>
       <section className="sf-struct-kpi-grid" aria-label="网站结构关键指标">
         <div className="sf-an-kpi-card">
           <div className="sf-an-kpi-top">
@@ -563,9 +586,10 @@ export function SiteStructureOptimizationView({
           </div>
         ) : null}
       </Card>
+      </>}
 
       {/* 可执行结构优化建议 */}
-      <Card className="panel-card">
+      {(!fromWall || section === "actions") && <Card className="panel-card">
         <div className="sf-an-card-head">
           <div>
             <div className="sf-an-card-title">
@@ -631,13 +655,13 @@ export function SiteStructureOptimizationView({
             })}
           </div>
         )}
-      </Card>
+      </Card>}
 
       {/* 交互式全站页面拓扑明细表 */}
-      <Card className="panel-card">
+      {(!fromWall || section === "pages") && <Card className="panel-card">
         <div className="sf-toolbar">
           <div className="sf-toolbar-title">
-            <span>全站页面拓扑与内链诊断表</span>
+            <span>{fromWall ? "页面与内链诊断" : "全站页面拓扑与内链诊断表"}</span>
             <span className="sf-count-pill">{filteredNodes.length}</span>
           </div>
           <Space wrap size={8}>
@@ -663,6 +687,10 @@ export function SiteStructureOptimizationView({
               value={issueFilter}
               options={[
                 { label: "全部页面", value: "all" },
+                  ...(fromWall && unvisited.size ? [{
+                    label: (analyticsData?.zeroCrawlPageTotal ?? 0) > unvisited.size ? "无访问记录（前 30 页）" : "无访问记录",
+                    value: "unvisited",
+                  }] : []),
                 { label: "仅看孤岛页", value: "orphan" },
                 { label: "过深页面 (>3跳)", value: "deep" },
                 { label: "缺失 H1 标题", value: "missing-h1" },
@@ -694,7 +722,7 @@ export function SiteStructureOptimizationView({
             ),
           }}
         />
-      </Card>
+      </Card>}
     </div>
   );
 }

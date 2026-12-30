@@ -6,10 +6,8 @@ import {
   okJson,
   requireSiteAccess,
 } from "../../../../../../lib/admin-auth";
-import {
-  getMaintenanceCopilotState,
-  handleMaintenanceCopilotCommand,
-} from "../../../../../../lib/maintenance-copilot";
+import { handleMaintenanceCopilotCommand } from "../../../../../../lib/maintenance-copilot";
+import { getOperationsWallState } from "../../../../../../lib/operations-wall";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -43,7 +41,7 @@ export async function GET(
     const session = requireSiteAccess(req, slug);
     validateSlug(slug);
     const days = parseDaysParam(req, 30);
-    const state = await getMaintenanceCopilotState(slug, session, days);
+    const state = await getOperationsWallState(slug, session, days);
     const response = okJson(state);
     response.headers.set("Cache-Control", "private, no-store");
     return response;

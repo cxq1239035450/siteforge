@@ -1,9 +1,13 @@
 ﻿import { defineConfig } from "vitest/config";
 import { resolve } from "node:path";
+import { createRequire } from "node:module";
+
+const platformRequire = createRequire(resolve(__dirname, "apps/platform/package.json"));
 
 export default defineConfig({
   resolve: {
     alias: {
+      "next/server": platformRequire.resolve("next/server"),
       "@siteforge/contracts": resolve(__dirname, "packages/contracts/src/index.ts"),
       "@siteforge/blocks": resolve(__dirname, "packages/blocks/src/index.ts"),
       "@siteforge/adapters/src/mastra": resolve(__dirname, "packages/adapters/src/mastra.ts"),

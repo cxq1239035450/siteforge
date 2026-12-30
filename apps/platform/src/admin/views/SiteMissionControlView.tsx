@@ -62,9 +62,16 @@ import {
 } from "./mission-control/MissionControlTypes";
 import { SiteLivePreviewCard } from "./mission-control/SiteLivePreviewCard";
 import { MissionControlKanbanBoard } from "./mission-control/MissionControlKanbanBoard";
+import { OperationsWall } from "./mission-control/OperationsWall";
+import { WallWorkspace, type WallWorkspaceMode } from "./mission-control/WallWorkspace";
+import { PERIOD_DAYS } from "./analytics/lifecycle";
+import { hasServiceSample } from "./mission-control/wall-summary";
 import "./mission-control.css";
 
 export interface SiteMissionControlViewProps {
+  demoMode: boolean;
+  onDemoChange: (demo: boolean) => void;
+  onOpenAnalytics: (period?: number) => void;
   selectedSiteSlug: string;
   site?: TenantSiteItem;
   session: SessionProfile;
@@ -72,9 +79,9 @@ export interface SiteMissionControlViewProps {
   onDaysChange: (nextDays: number) => void;
   activeModule: MaintenanceDrawerModule | null;
   onSelectModule: (moduleKey: MaintenanceDrawerModule | null) => void;
-  renderWorkspacePanel: (moduleKey: MaintenanceDrawerModule) => React.ReactNode;
+  renderWorkspacePanel: (moduleKey: MaintenanceDrawerModule, mode?: WallWorkspaceMode) => React.ReactNode;
   panelToolbarExtra?: React.ReactNode;
-  onAnalyticsSynced?: (analytics: SiteAnalyticsDashboardResponse) => void;
+  onAnalyticsSynced?: (analytics: SiteAnalyticsDashboardResponse, hasOrders?: boolean) => void;
   onSiteChanged?: () => void;
 }
 
@@ -178,11 +185,7 @@ const AUTONOMY_OPTIONS: ReadonlyArray<AutonomyOption> = [
   },
 ];
 
-const DAYS_OPTIONS: ReadonlyArray<{ value: number; label: string }> = [
-  { value: 7, label: "7天" },
-  { value: 14, label: "14天" },
-  { value: 30, label: "30天" },
-];
+const DAYS_OPTIONS = PERIOD_DAYS.map(value => ({ value, label: value + "天" }));
 
 /** 方案 A 的 6 大 Bento 总览卡片配置（3×2 网格总览，点击任意卡原地切入全宽工作区并在顶部展开直切胶囊栏）。 */
 const SIX_BOARD_TILES: ReadonlyArray<BoardTileConfig> = [
@@ -351,13 +354,11 @@ function requiresAdminMutation(actionKind: CopilotActionKind): boolean {
   return actionKind !== "run_probe" && actionKind !== "open_module";
 }
 
-/**
- * 渲染双模式「AI 运营看板」：
- * 1. 首屏大屏区：左「实时站点缩略预览（正式站/候选切换）」+ 右「站点健康趋势与 L1–L8 矩阵」；
- * 2. 主体工作区：默认 4 列状态泳道看板（必改阻断 / 需关注优化 / 待人工审批 / 今日已完成），支持与优先级清单切换、拖拽核销与详情抽屉；
- * 3. 下方 6 大运营板块快览卡片支持页内全宽即时切换，顶栏提供「全屏专注看板模式」，底部悬浮 AI 对话栏全程在线。
- */
+/** 默认在值守大屏查看数据、派单和复核待办，工作台提供各板块的完整工具。 */
 export function SiteMissionControlView({
+  demoMode,
+  onDemoChange,
+  onOpenAnalytics,
   selectedSiteSlug,
   site,
   session,
@@ -374,7 +375,25 @@ export function SiteMissionControlView({
   const commandInputRef = useRef<HTMLInputElement | null>(null);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
   const reqSeqRef = useRef(0);
-  const todayDateKey = useMemo(() => getTodayDateKey(), []);
+  const [todayDateKey, setTodayDateKey] = useState(() => getTodayDateKey());
+  const [workspaceOpen, setWorkspaceOpen] = useState(false);
+  const [entryIssueId, setEntryIssueId] = useState<string>();
+  const onWall = !workspaceOpen && activeModule !== "self-operate";
+
+  /** 长时间投屏跨过本地午夜后，切换到新一天的任务记录。 */
+  useEffect(() => {
+    const updateDay = () => setTodayDateKey(getTodayDateKey());
+    const timer = window.setInterval(updateDay, 60_000);
+    document.addEventListener("visibilitychange", updateDay);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", updateDay);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (entryIssueId && workspaceOpen) setEntryIssueId(undefined);
+  }, [entryIssueId, workspaceOpen]);
 
   const [state, setState] = useState<MaintenanceCopilotStateResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -424,7 +443,7 @@ export function SiteMissionControlView({
         const res = await fetchMaintenanceCopilotState(selectedSiteSlug, targetDays);
         if (reqSeqRef.current !== seq) return;
         setState(res);
-        onAnalyticsSynced?.(res.analytics);
+        onAnalyticsSynced?.(res.analytics, !!res.wallOrders?.length);
       } catch (err) {
         if (reqSeqRef.current !== seq) return;
         setError(
@@ -440,19 +459,22 @@ export function SiteMissionControlView({
   );
 
   useEffect(() => {
-    setState(null);
+    // 切站时由外层 key 重建，切换日期时保留已打开的分析模块和上次成功快照。
     setPinnedException(null);
     setActiveExceptionId(null);
     setDrawerOpen(false);
     setIssueFilter("all");
     setBoardModuleFilter("all");
     setHoveredTrendIdx(null);
-    setLocalDoneIds(readTodayLocalDoneIds(selectedSiteSlug, todayDateKey));
     void loadCopilotState(days);
     return () => {
       reqSeqRef.current += 1;
     };
-  }, [days, loadCopilotState, selectedSiteSlug, todayDateKey]);
+  }, [days, loadCopilotState, selectedSiteSlug]);
+
+  useEffect(() => {
+    setLocalDoneIds(readTodayLocalDoneIds(selectedSiteSlug, todayDateKey));
+  }, [selectedSiteSlug, todayDateKey]);
 
   /** 全屏专注看板模式下锁定底层页面滚动，避免出现双滚动条。 */
   useEffect(() => {
@@ -468,8 +490,9 @@ export function SiteMissionControlView({
   useEffect(() => {
     const handleGlobalKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        if (onWall) return;
         event.preventDefault();
-        commandInputRef.current?.focus();
+        window.requestAnimationFrame(() => commandInputRef.current?.focus());
         return;
       }
       if (event.key === "Escape") {
@@ -482,7 +505,7 @@ export function SiteMissionControlView({
     };
     window.addEventListener("keydown", handleGlobalKeyDown);
     return () => window.removeEventListener("keydown", handleGlobalKeyDown);
-  }, [drawerOpen, focusMode]);
+  }, [drawerOpen, focusMode, onWall]);
 
   /** 新消息到达时自动滚动对话区至最新一条。 */
   useEffect(() => {
@@ -779,7 +802,8 @@ export function SiteMissionControlView({
         : null;
 
     const structure = analytics?.structure;
-    const zeroCrawlCount = analytics?.zeroCrawlPageTotal ?? 0;
+    const collected = analytics?.dataSources.telemetry.collected;
+    const zeroCrawlCount = collected ? analytics.zeroCrawlPageTotal : 0;
     const totalPages = structure?.totalPages ?? state?.totalPages ?? site?.pages_count ?? 0;
     const productsCount = site?.products_count ?? 0;
     const localesText = (site?.locales ?? ["en", "zh"]).map((l) => l.toUpperCase()).join(" / ");
@@ -799,7 +823,7 @@ export function SiteMissionControlView({
     const pendingFaqs = site?.pending_faq_drafts_count ?? 0;
     const pendingOps = isAdmin ? (site?.pending_ops_proposals_count ?? 0) : 0;
     const hasDraft = Boolean(site?.candidate_id || site?.forge_candidate);
-    const uptimeLabel = state ? formatUptimeRatio(state.uptimeRatio) : "—";
+    const uptimeLabel = state && hasServiceSample(state.analytics) ? formatUptimeRatio(state.uptimeRatio) : "待测";
     const ttfbLabel = state ? formatTtfbMs(state.avgTtfbMs) : "待测";
 
     const designSpec = specialistById.get("design");
@@ -981,8 +1005,8 @@ export function SiteMissionControlView({
         ],
       },
       structure: {
-        statusText: zeroCrawlCount > 0 ? `${zeroCrawlCount} 页 0 抓取` : "拓扑健康",
-        statusTone: zeroCrawlCount > 0 ? "is-warn" : "is-ok",
+        statusText: !collected ? "访问未采集" : zeroCrawlCount > 0 ? `${zeroCrawlCount} 页未触达` : "全部已触达",
+        statusTone: !collected ? "is-blue" : zeroCrawlCount > 0 ? "is-warn" : "is-ok",
         kpiVal: `${totalPages} 页`,
         kpiSub: `最大深度 ${structure?.maxDepth ?? 0} 跳 · 孤岛 ${structure?.orphanPages.length ?? 0} 页`,
         pillCount: zeroCrawlCount,
@@ -990,8 +1014,8 @@ export function SiteMissionControlView({
         sparkBars: structureDepthBars,
         rows: [
           {
-            label: "抓取与深度",
-            value: `0 抓取 ${zeroCrawlCount} 页 · 超 3 跳 ${structure?.deepPages.length ?? 0} 页 · 均入链 ${(structure?.avgInboundLinks ?? 0).toFixed(1)}`,
+            label: "触达与深度",
+            value: `${collected ? `未触达 ${zeroCrawlCount} 页` : "等待采集"} · 超 3 跳 ${structure?.deepPages.length ?? 0} 页 · 均入链 ${(structure?.avgInboundLinks ?? 0).toFixed(1)}`,
             tone: zeroCrawlCount > 0 || (structure?.deepPages.length ?? 0) > 0 ? "warn" : "ok",
           },
           {
@@ -1003,7 +1027,7 @@ export function SiteMissionControlView({
             label: "首条建议",
             value:
               structure?.recommendations[0]?.title ||
-              (analytics?.zeroCrawlPages[0]
+              (collected && analytics?.zeroCrawlPages[0]
                 ? `待引流页面：${analytics.zeroCrawlPages[0]}`
                 : "全站导航与正文内链拓扑健康"),
           },
@@ -1034,7 +1058,7 @@ export function SiteMissionControlView({
             label: "选题缺口",
             value:
               zeroCrawlCount > 0
-                ? `${zeroCrawlCount} 个 0 抓取页可结合行业指南文章做内链导流`
+                ? `${zeroCrawlCount} 个 未触达页可结合行业指南文章做内链导流`
                 : `可围绕 ${productsCount} 款在册产品扩展长尾选型与对比文`,
             tone: zeroCrawlCount > 0 ? "blue" : "default",
           },
@@ -1086,9 +1110,10 @@ export function SiteMissionControlView({
   const overallScore = state?.overallScore ?? site?.geo_score ?? 0;
   const scoreTone =
     overallScore >= 85 ? "is-good" : overallScore >= 65 ? "is-warn" : "is-danger";
-  const uptimeText = state ? formatUptimeRatio(state.uptimeRatio) : "—";
+  const uptimeText = state && hasServiceSample(state.analytics) ? formatUptimeRatio(state.uptimeRatio) : "待测";
   const ttfbText = state ? formatTtfbMs(state.avgTtfbMs) : "待测";
-  const pendingOpsCount = isAdmin ? (site?.pending_ops_proposals_count ?? 0) : 0;
+  const currentSite = state?.wallSite ?? site;
+  const pendingOpsCount = isAdmin ? (currentSite?.pending_ops_proposals_count ?? 0) : 0;
 
   /** 组装真实健康度历史趋势数据。 */
   const healthTrendMeta = useMemo(
@@ -1102,7 +1127,7 @@ export function SiteMissionControlView({
       buildTodayPriorityIssues({
         exceptions: effectiveExceptions,
         analytics: state?.analytics,
-        site,
+        site: currentSite,
         isAdmin,
         pendingOpsCount,
         localDoneIds,
@@ -1113,7 +1138,7 @@ export function SiteMissionControlView({
       isAdmin,
       localDoneIds,
       pendingOpsCount,
-      site,
+      currentSite,
       state?.analytics,
       todayDateKey,
     ]
@@ -1314,18 +1339,50 @@ export function SiteMissionControlView({
   const activeQuickPrompts =
     activeTileConfig?.quickPrompts ?? OVERVIEW_QUICK_PROMPTS;
 
+  /** 从演示大屏进入可操作的工作台，保留现有权限、审批和任务处理路径。 */
+  function enterWorkspace(module?: MaintenanceDrawerModule, issue?: TodayIssueItem) {
+    setWorkspaceOpen(!module || module === "self-operate" || !!issue);
+    setEntryIssueId(issue?.id);
+    onSelectModule(module ?? null);
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
+
+  /** 关闭编辑面板后回到值守大屏，保留本次工作台对话。 */
+  function showWall() {
+    setWorkspaceOpen(false);
+    setDrawerOpen(false);
+    setFocusMode(false);
+    onSelectModule(null);
+    void loadCopilotState(days);
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
+
+  if (onWall) {
+    return <>
+      <OperationsWall data={state} title={siteTitle} issues={todayPriorityIssues} modules={SIX_BOARD_TILES}
+        suspended={!!activeModule} site={site} demoMode={demoMode} onDemoChange={onDemoChange} onOpenAnalytics={onOpenAnalytics}
+        loading={loading} error={error} refresh={loadCopilotState} openWorkspace={enterWorkspace}
+        onSiteChanged={onSiteChanged} onMarkDone={handleMarkIssueDone} onReopen={handleReopenIssue} />
+      {activeModule && <WallWorkspace siteName={siteTitle} active={activeModule} demo={demoMode}
+        modules={SIX_BOARD_TILES} onSelect={onSelectModule} onBack={showWall}
+        extra={panelToolbarExtra} renderPanel={renderWorkspacePanel} />}
+    </>;
+  }
+
   return (
     <div className={`sf-mcb-root${focusMode ? " is-focus-mode" : ""}`}>
       {/* ── 顶部看板指挥抬头 ── */}
       <header className="sf-mcb-header">
         <div className="sf-mcb-brand">
-          <span className="sf-mcb-badge">AI 运营看板</span>
+          <button type="button" className="sf-mcb-ghost-btn" onClick={showWall}>
+            <ChevronLeft size={15} aria-hidden="true" /> 返回大屏
+          </button>
           <Tooltip title={siteTitle}>
             <h1 className="sf-mcb-site-title">{siteTitle}</h1>
           </Tooltip>
           <span className="sf-mcb-online-chip">
             <span className="sf-mcb-pulse-dot" aria-hidden="true" />
-            <span>{state?.activeAgentsCount ?? 5} 名 AI 专员在线值守</span>
+            <span>{state ? state.activeAgentsCount + " 名 AI 专员在岗" : "正在读取专员状态"}</span>
           </span>
         </div>
 
@@ -1423,7 +1480,7 @@ export function SiteMissionControlView({
               ) : (
                 <Maximize2 size={14} aria-hidden="true" />
               )}
-              <span>{focusMode ? "退出全屏" : "专注看板"}</span>
+              <span>{focusMode ? "退出专注" : "专注工作台"}</span>
             </button>
           </Tooltip>
 
@@ -1762,6 +1819,7 @@ export function SiteMissionControlView({
 
           {/* 主体工作区：四列泳道看板（Kanban）↔ 优先级清单双模式 */}
           <MissionControlKanbanBoard
+            initialIssueId={entryIssueId}
             issues={todayPriorityIssues}
             viewMode={boardViewMode}
             onViewModeChange={setBoardViewMode}

@@ -595,12 +595,7 @@ interface InquiryAttributionSummary {
   firstSourceLabel?: string;
   lastReceivedAt?: string;
   dailyCounts: Record<string, { total: number; ai: number }>;
-  bySource: Array<{
-    source: string;
-    label: string;
-    count: number;
-    share: number;
-  }>;
+  bySource: SiteAnalyticsDashboardResponse["inquiryAttribution"]["bySource"];
 }
 
 /** 汇总租户询盘记录中的 AI 与搜索来源归因分布及按自然日的询盘计数（零 PII）。 */
@@ -613,6 +608,9 @@ function readInquiryAttribution(slug: string): InquiryAttributionSummary {
   const seenFiles = new Set<string>();
   const seenIds = new Set<string>();
   const counts = new Map<string, number>();
+  const recentCounts = new Map<string, number>();
+  // 大屏按 UTC 自然日与趋势对齐，原有滚动 30 天总量保持原口径。
+  const today = Math.floor(Date.now() / 86_400_000);
   const dailyCounts: Record<string, { total: number; ai: number }> = {};
   let total = 0;
   let last30d = 0;
@@ -672,6 +670,8 @@ function readInquiryAttribution(slug: string): InquiryAttributionSummary {
         dayEntry.total += 1;
         if (isAiSource) dayEntry.ai += 1;
         dailyCounts[dayKey] = dayEntry;
+        const age = today - Math.floor(receivedMs / 86_400_000);
+        if (age >= 0 && age < 30) recentCounts.set(source, (recentCounts.get(source) ?? 0) + 1);
       }
       if (Number.isFinite(receivedMs) && receivedMs >= cutoff30d) {
         last30d += 1;
@@ -697,6 +697,7 @@ function readInquiryAttribution(slug: string): InquiryAttributionSummary {
       source,
       label: INQUIRY_SOURCE_LABELS[source] ?? source,
       count,
+      count30d: recentCounts.get(source) ?? 0,
       share: total > 0 ? Number((count / total).toFixed(4)) : 0,
     }))
     .sort((a, b) => b.count - a.count);

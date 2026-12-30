@@ -154,6 +154,7 @@ export type AdminNavigateOptions = {
 
 interface DesignStudioViewProps {
   slug: string;
+  fromWall?: boolean;
   initialRoute?: string;
   onNavigate?: (tab: string, options?: AdminNavigateOptions) => void;
   onSiteChanged?: () => void;
@@ -1182,6 +1183,7 @@ function tryCaptureTargetWebp(
 /** 三栏区块/横幅/页头页脚可视化设计台：支持三层大纲树、暂停动画、已核验图库选图、多语种作用域、AI 选区改版及发布回滚闭环。 */
 export function DesignStudioView({
   slug,
+  fromWall,
   initialRoute,
   onNavigate,
   onSiteChanged,
@@ -1189,6 +1191,7 @@ export function DesignStudioView({
   const [messageApi, contextHolder] = message.useMessage();
   const [modalApi, modalContextHolder] = Modal.useModal();
   const [studio, setStudio] = useState<DesignStudioState | null>(null);
+  const [toolsExpanded, setToolsExpanded] = useState(false);
   const [loading, setLoading] = useState(true);
   const [routeLoading, setRouteLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -5651,7 +5654,13 @@ export function DesignStudioView({
         </Space>
       </div>
 
-      <div className="design-studio-toolbar">
+      <div className="design-studio-toolbar" data-expanded={fromWall ? toolsExpanded : undefined}>
+        {fromWall && <div className="sf-wall-studio-tools">
+          <span>{activePage?.route || activeRoute || "站点预览"}</span>
+          <Button aria-expanded={toolsExpanded} onClick={() => setToolsExpanded(value => !value)}>
+            {toolsExpanded ? "收起工具" : dirty ? "编辑与保存" : "展开编辑工具"}
+          </Button>
+        </div>}
         <Space wrap size={10}>
           <Select
             size="middle"

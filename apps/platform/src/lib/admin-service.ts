@@ -24,7 +24,9 @@ import {
   type MaintenanceExecutionSummary,
   type MaintenanceHreflangItem,
   type MaintenanceRedirectItem,
+  type OperationsWallMetrics,
   type SessionProfile,
+  type SiteArticle,
   type SiteInquiryCollection,
   type SiteInquiryItem,
   type SiteProductsPayload,
@@ -578,9 +580,74 @@ function readFaqDraftProposals(
   }
 }
 
-/** 按当前登录账号的租户授权过滤可见站点列表，单站数据损坏时自动故障隔离降级展示。 */
+/** 只统计与在册产品匹配的近 30 天询盘。一封询盘内同款只计一次，忽略垃圾记录和买家自填名称。 */
+export function summarizeInquiredProducts(
+  dossier: EnterpriseDossier, inquiries: readonly SiteInquiryItem[], now = new Date()
+) {
+  const start = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 29);
+  const bySlug = new Map(dossier.products.map(product => [product.slug.toLowerCase(), product]));
+  const bySku = new Map(dossier.products.filter(product => product.sku)
+    .map(product => [product.sku!.trim().toLowerCase(), product]));
+  const counts = new Map<EnterpriseDossier["products"][number], number>();
+  for (const inquiry of inquiries) {
+    const date = Date.parse(inquiry.received_at);
+    if (inquiry.status === "spam" || !Number.isFinite(date) || date < start || date > now.getTime()) continue;
+    const selected = new Set<EnterpriseDossier["products"][number]>();
+    const context = inquiry.product_context;
+    const pageSlug = context?.source_page?.split(/[?#]/)[0].match(/\/products\/([^/]+)\/?$/i)?.[1];
+    const items = [...(inquiry.line_items ?? []), { sku: context?.sku, slug: pageSlug }];
+    for (const item of items) {
+      const product = bySku.get(item.sku?.trim().toLowerCase() || "") ?? bySlug.get(item.slug?.toLowerCase() || "");
+      if (product) selected.add(product);
+    }
+    for (const product of selected) counts.set(product, (counts.get(product) ?? 0) + 1);
+  }
+  return [...counts].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([product, count]) => ({
+    name: product.names.zh || product.names[dossier.defaultLocale] || product.names.en || product.slug,
+    count,
+  }));
+}
+
+/** 按 CRM 当前状态计算未跟进时长，统计已发布文章的近两期篇数与在册产品覆盖。 */
+export function summarizeWallMetrics(
+  dossier: EnterpriseDossier, inquiries: readonly SiteInquiryItem[],
+  articles: readonly Pick<SiteArticle, "status" | "relatedProductSlugs" | "publishedAt">[], now = new Date()
+): OperationsWallMetrics {
+  const leads: OperationsWallMetrics["leads"] = { waiting24h: 0, contacted: 0, quoted: 0, won: 0 };
+  for (const inquiry of inquiries) {
+    const state = inquiry.status ?? "new";
+    if (state === "new") {
+      // 旧记录缺少收件时间时使用 Unix 纪元占位，不能计入超时提醒。
+      const received = Date.parse(inquiry.received_at);
+      if (!Number.isFinite(received) || received <= 0 || received > now.getTime()) continue;
+      const hours = Math.floor((now.getTime() - received) / 3_600_000);
+      if (hours >= 24) leads.waiting24h++;
+      leads.oldestHours = Math.max(hours, leads.oldestHours ?? 0);
+    } else if (state === "contacted" || state === "quoted" || state === "won") {
+      leads[state]++;
+    }
+  }
+  const linked = new Set<string>();
+  const content: OperationsWallMetrics["content"] = { published30d: 0, previous30d: 0, coveredProducts: 0 };
+  const today = Math.floor(now.getTime() / 86_400_000);
+  for (const article of articles) {
+    if (article.status !== "published") continue;
+    for (const slug of article.relatedProductSlugs) linked.add(slug);
+    const time = Date.parse(article.publishedAt ?? "");
+    if (!Number.isFinite(time) || time > now.getTime()) continue;
+    const age = today - Math.floor(time / 86_400_000);
+    if (age < 30) content.published30d++;
+    else if (age < 60) content.previous30d++;
+    content.sinceLastDays = Math.min(content.sinceLastDays ?? age, age);
+  }
+  content.coveredProducts = dossier.products.filter(item => linked.has(item.slug)).length;
+  return { leads, content };
+}
+
+/** 在账号授权范围内读取全部或指定单站的汇总，单站损坏时隔离降级。 */
 export async function listAuthorizedSites(
-  session: SessionProfile
+  session: SessionProfile,
+  onlySlug?: string
 ): Promise<TenantSiteItem[]> {
   const root = resolveWorkspaceRoot();
   const auditor = new SeoGeoAuditor();
@@ -592,6 +659,7 @@ export async function listAuthorizedSites(
 
   const items: TenantSiteItem[] = [];
   for (const slug of allowedIds) {
+    if (onlySlug !== undefined && slug !== onlySlug) continue;
     const paths = resolveTenantWorkspacePaths(root, slug);
     try {
       const site = await loadCompiledTenantSite(slug);
@@ -664,6 +732,19 @@ export async function listAuthorizedSites(
         pending_faq_drafts_count: pendingFaqDraftsCount,
         seo_blockers_count: forge ? 0 : seoBlockersCount,
         published_articles_count: publishedArticlesCount,
+        ...(onlySlug ? {
+          draft_articles_count: articles.filter(article => article.status === "draft").length,
+          inquiry_products_30d: summarizeInquiredProducts(dossier, inquiries),
+          wall_metrics: {
+            ...summarizeWallMetrics(dossier, inquiries, articles),
+            ...(buildRun ? { review: {
+              score: buildRun.quality.total_score, open: buildRun.open_findings.length,
+              blocking: buildRun.open_findings.filter(item => item.resolution !== "closed" &&
+                (item.status === "blocked" || (!item.status && item.severity === "blocker"))).length,
+              finishedAt: buildRun.finished_at,
+            } } : {}),
+          },
+        } : {}),
         seo_fixable_count: forge ? 0 : seoFixableCount,
         ...(pendingOpsProposalsCount !== undefined
           ? { pending_ops_proposals_count: pendingOpsProposalsCount }

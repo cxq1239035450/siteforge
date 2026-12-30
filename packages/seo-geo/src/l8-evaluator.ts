@@ -983,6 +983,7 @@ export function evaluateEightLayerSeoGeo(
   );
   addProbe({
     id: "L1_title",
+    coverage: { checked: pagesCount, passed: pagesCount - titleIssues.length, unit: "page" },
     layer: "L1",
     impact: "high",
     priority: "P0",
@@ -1061,6 +1062,7 @@ export function evaluateEightLayerSeoGeo(
   );
   addProbe({
     id: "L1_meta_description",
+    coverage: { checked: pagesCount, passed: pagesCount - descIssues.length, unit: "page" },
     layer: "L1",
     impact: "medium",
     priority: "P1",
@@ -1438,6 +1440,7 @@ export function evaluateEightLayerSeoGeo(
     title: "单页唯一语义 H1 主题标题",
     status: missingH1Nodes.length === 0 ? "pass" : "fail",
     evidence: `${pagesCount - missingH1Nodes.length}/${pagesCount} 页具备唯一清晰 H1`,
+    coverage: { checked: pagesCount, passed: pagesCount - missingH1Nodes.length, unit: "page" },
     remediation: "为每页首屏保留且仅保留一个概括核心产品或业务主题的 H1 标题。",
     urlOrFile: missingH1Nodes[0]?.path,
   });
@@ -1463,6 +1466,7 @@ export function evaluateEightLayerSeoGeo(
   );
   addProbe({
     id: "L4_spec_table_evidence",
+    coverage: { checked: productPages.length, passed: productPagesWithTable.length, unit: "page" },
     layer: "L4",
     impact: "high",
     priority: "P0",
@@ -1514,6 +1518,7 @@ export function evaluateEightLayerSeoGeo(
           ? "warning"
           : "fail",
     evidence: `${multiSectionPages}/${pagesCount} 页具备 ≥ 3 个语义分节区块`,
+    coverage: { checked: pagesCount, passed: multiSectionPages, unit: "page" },
     remediation: "按「参数摘要 → 核心优势 → 工况/工艺 → FAQ」组织清晰 H2 分节，提高片段直答率。",
   });
 
@@ -1625,6 +1630,7 @@ export function evaluateEightLayerSeoGeo(
           ? "warning"
           : "fail",
     evidence: `${jsonLdValidPages}/${pagesCount} 页输出有效 JSON-LD 图谱`,
+    coverage: { checked: pagesCount, passed: jsonLdValidPages, unit: "page" },
     remediation: "确保每页按页面类型输出合法 JSON-LD（含 @context 与 @type）。",
   });
 
@@ -1950,6 +1956,7 @@ export function evaluateEightLayerSeoGeo(
 
   addProbe({
     id: "L8_cta_buttons",
+    coverage: { checked: ctaTotal, passed: ctaValid, unit: "cta" },
     layer: "L8",
     impact: "high",
     priority: "P0",
@@ -1967,6 +1974,7 @@ export function evaluateEightLayerSeoGeo(
 
   addProbe({
     id: "L8_form_exists",
+    coverage: { checked: rfqFormsCount, passed: validRfqEndpoints, unit: "form" },
     layer: "L8",
     impact: "high",
     priority: "P0",

@@ -35,6 +35,7 @@ import {
   type RadarComponentOption,
   type TooltipComponentOption,
 } from "echarts/components";
+import { LabelLayout } from "echarts/features";
 import { CanvasRenderer } from "echarts/renderers";
 
 echarts.use([
@@ -54,6 +55,7 @@ echarts.use([
   MarkPointComponent,
   RadarComponent,
   CanvasRenderer,
+  LabelLayout,
 ]);
 
 export type DashboardChartOption = echarts.ComposeOption<

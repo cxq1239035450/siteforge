@@ -129,6 +129,11 @@ describe("1. L1–L8 8-Layer GEO & SEO Evaluator + RULE-2026-001/007", () => {
     );
     expect(report.weightedScore).toBe(expectedWeighted);
     expect(report.probes.length).toBeGreaterThanOrEqual(45);
+    expect(report.probes.find(probe => probe.id === "L1_title")?.coverage).toMatchObject({ checked: site.pages.length, unit: "page" });
+    expect(report.probes.find(probe => probe.id === "L8_form_exists")?.coverage?.unit).toBe("form");
+    for (const probe of report.probes) {
+      if (probe.coverage) expect(probe.coverage.passed).toBeLessThanOrEqual(probe.coverage.checked);
+    }
 
     const rule001 = report.activeRules.find((r) => r.id === "RULE-2026-001");
     const rule007 = report.activeRules.find((r) => r.id === "RULE-2026-007");
@@ -576,7 +581,7 @@ describe("5. Real Bot Telemetry, Policy Store, Inquiry AI Attribution & Auth Bou
     expect(dashboardAfterInquiry.inquiryAttribution.total).toBeGreaterThanOrEqual(1);
     expect(
       dashboardAfterInquiry.inquiryAttribution.bySource.some(
-        (item) => item.source === "perplexity" && item.count >= 1
+        (item) => item.source === "perplexity" && item.count >= 1 && (item.count30d ?? 0) >= 1
       )
     ).toBe(true);
   });

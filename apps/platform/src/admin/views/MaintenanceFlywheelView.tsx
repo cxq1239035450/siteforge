@@ -36,6 +36,7 @@ import {
   type FaqDraftProposalSource,
   type FaqDraftProposalStatus,
   type MaintenanceExecutionSummary,
+  type SiteAnalyticsDataSources,
   type SessionProfile,
 } from "@siteforge/contracts";
 import {
@@ -49,6 +50,8 @@ import "./maintenance.css";
 
 interface MaintenanceFlywheelViewProps {
   selectedSiteSlug: string;
+  liveCheck?: SiteAnalyticsDataSources["liveCheck"];
+  onRefreshLiveCheck?: () => void;
   session?: SessionProfile;
   isAdmin?: boolean;
   onNavigate?: (tab: string, options?: AdminNavigateOptions) => void;
@@ -136,6 +139,8 @@ export function MaintenanceFlywheelView(props: MaintenanceFlywheelViewProps) {
 /** 读取站点最近一次巡检记录，提供可定位的链接修复清单及完整的 FAQ 编辑、审核、驳回与批量闭环。 */
 function SiteMaintenance({
   selectedSiteSlug: slug,
+  liveCheck,
+  onRefreshLiveCheck,
   session,
   isAdmin: isAdminProp,
   onNavigate,
@@ -154,7 +159,7 @@ function SiteMaintenance({
   const [statusTab, setStatusTab] =
     useState<FaqDraftProposalStatus>("draft_pending_review");
   const [patrolTab, setPatrolTab] = useState("broken-links");
-  const [patrolExpanded, setPatrolExpanded] = useState(true);
+  const [patrolExpanded, setPatrolExpanded] = useState(!liveCheck);
   const [selectedRowKeys, setSelectedRowKeys] = useState<string[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [editQuestions, setEditQuestions] = useState<Record<string, string>>({});
@@ -282,6 +287,7 @@ function SiteMaintenance({
 
   /** 使用只读接口重新加载巡检快照，清除过期审批上下文。 */
   const reload = () => {
+    onRefreshLiveCheck?.();
     setSelectedId("");
     setSelectedRowKeys([]);
     setConfirmed(false);
@@ -637,9 +643,9 @@ function SiteMaintenance({
       <div className="page-heading">
         <div>
           <h1>运维巡检与 FAQ 飞轮</h1>
-          <p>
+          {!liveCheck && <p>
             排查全站死链、多语言互链与规范网址异常，审核或编辑基于企业规格与客户询盘生成的买家 FAQ 并一键同步上线。
-          </p>
+          </p>}
         </div>
         <Space wrap>
           {isAdmin && <OperationsPanel key={slug} slug={slug} />}
@@ -735,9 +741,21 @@ function SiteMaintenance({
         />
       )}
 
+      {liveCheck && <div className="sf-wall-check" aria-label="线上巡检记录">
+        <strong>线上巡检</strong>
+        {liveCheck.last ? <>
+          <Tag color={liveCheck.last.ok ? "success" : "error"}>{liveCheck.last.ok ? "通过" : "异常"}</Tag>
+          <time dateTime={liveCheck.last.checkedAt}>{new Date(liveCheck.last.checkedAt).toLocaleString("zh-CN", { hour12: false })}</time>
+          {liveCheck.windowTotal > 0 && <span>统计期内通过 {liveCheck.windowPassed} / {liveCheck.windowTotal} 次</span>}
+          {!liveCheck.last.ok && liveCheck.last.failures.length > 0 && <details>
+            <summary>失败原因（{liveCheck.last.failures.length}）</summary>
+            <ul>{liveCheck.last.failures.map((reason, index) => <li key={index}>{reason}</li>)}</ul>
+          </details>}
+        </> : <span>{liveCheck.configured ? "已配置，等待首次检查" : "未配置"}</span>}
+      </div>}
       <Card className="panel-card" loading={status === "reading"}>
         <div className="sf-maintain-head">
-          <strong>最近一次整站巡检快照</strong>
+          <strong>{liveCheck ? "站内链接与页面巡检" : "最近一次整站巡检快照"}</strong>
           <Space wrap size={8}>
             {snapshot?.executed_at && (
               <Tag color={snapshot.geo_score >= 90 ? "success" : "processing"}>

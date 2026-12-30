@@ -4,7 +4,8 @@ import type {
   MaintenanceSpecialistId,
   SeoLayerSummary,
   SiteAnalyticsDashboardResponse,
-  TenantSiteItem,
+  OperationsWallReview,
+  OperationsWallSite,
 } from "@siteforge/contracts";
 
 /** 运营看板四列状态泳道键。 */
@@ -61,6 +62,8 @@ export interface TodayIssueItem {
   targetModule: MaintenanceDrawerModule;
   actionLabel: string;
   exceptionCard?: CopilotExceptionCard;
+  wallReview?: OperationsWallReview;
+  wallOrderId?: string;
   aiPrompt?: string;
   /** 由当日真实历史记录自动归入已完成列（不可拖回待办）。 */
   isAutoCompleted?: boolean;
@@ -84,7 +87,7 @@ export interface KanbanColumnBucket {
 export interface BuildTodayIssuesParams {
   exceptions: ReadonlyArray<CopilotExceptionCard>;
   analytics?: SiteAnalyticsDashboardResponse | null;
-  site?: TenantSiteItem;
+  site?: OperationsWallSite;
   isAdmin: boolean;
   pendingOpsCount: number;
   localDoneIds?: ReadonlySet<string> | ReadonlyArray<string>;
@@ -314,6 +317,7 @@ export function buildTodayPriorityIssues({
 
   for (const card of exceptions) {
     if (!isAdmin && card.targetModule === "self-operate") continue;
+    if (card.id === "exc-struct-zero-crawl" && !analytics?.dataSources.telemetry.collected) continue;
     const severity: TodayPrioritySeverity =
       card.severity === "critical"
         ? "critical"
@@ -351,14 +355,26 @@ export function buildTodayPriorityIssues({
       return rank(a.status, a.impact) - rank(b.status, b.impact);
     });
 
+  // 单项修复卡沿用探针的层级、证据和建议，队列保留可打开审批的那一个入口。
+  const linked = new Map(items.filter(item => item.exceptionCard?.relatedProbeId)
+    .map(item => [item.exceptionCard?.relatedProbeId, item]));
   for (const probe of failingProbes.slice(0, 8)) {
     const layerTitle = layerNameMap.get(probe.layer);
+    const layerTag = layerTitle ? `${probe.layer} ${layerTitle}` : probe.layer;
+    const repair = linked.get(probe.id);
+    if (repair) {
+      repair.layerTag = layerTag;
+      repair.why = probe.evidence || repair.why;
+      repair.how = probe.remediation || repair.how;
+      repair.targetLabel = probe.urlOrFile;
+      continue;
+    }
     const isFail = probe.status === "fail";
     pushUnique({
       id: `probe-${probe.id}`,
       severity: isFail ? "critical" : "warning",
       baseColumn: isFail ? "critical" : "warning",
-      layerTag: layerTitle ? `${probe.layer} ${layerTitle}` : probe.layer,
+      layerTag,
       title: probe.title,
       why:
         probe.evidence ||
@@ -375,8 +391,8 @@ export function buildTodayPriorityIssues({
     });
   }
 
-  const zeroCrawlCount = analytics?.zeroCrawlPageTotal ?? 0;
-  if (zeroCrawlCount > 0) {
+  const zeroCrawlCount = analytics?.dataSources.telemetry.collected ? analytics.zeroCrawlPageTotal : 0;
+  if (zeroCrawlCount > 0 && !exceptions.some(card => card.id === "exc-struct-zero-crawl")) {
     const sampleUrls = (analytics?.zeroCrawlPages ?? []).slice(0, 3).join("、");
     const isCritical = zeroCrawlCount >= 3;
     pushUnique({
@@ -384,15 +400,15 @@ export function buildTodayPriorityIssues({
       severity: isCritical ? "critical" : "warning",
       baseColumn: isCritical ? "critical" : "warning",
       layerTag: "网站结构",
-      title: `${zeroCrawlCount} 个页面近期 0 爬虫抓取，存在收录盲区`,
+      title: `${zeroCrawlCount} 个页面尚无访问记录`,
       why: sampleUrls
-        ? `受影响路径包括 ${sampleUrls}${zeroCrawlCount > 3 ? " 等" : ""}，入站内链偏弱或点击深度过深导致搜索引擎与 AI 爬虫未分配抓取预算。`
-        : "部分页面缺少来自首页、分类页或正文上下文的入站链接，爬虫未能触达。",
+        ? `未触达路径包括 ${sampleUrls}${zeroCrawlCount > 3 ? " 等" : ""}，可检查入站内链和点击深度。`
+        : "已采集的访问记录中尚未出现这些页面。",
       how: "进入「网站结构优化」核对孤岛页与 3 跳以上页面，在核心分类页与高流量文章内补充锚文本内链，再重新提交巡检。",
       targetLabel: `${zeroCrawlCount} 个页面`,
       targetModule: "structure",
       actionLabel: "去补内链",
-      aiPrompt: `帮我排查这 ${zeroCrawlCount} 个 0 抓取页面，并给出分类页与正文内链补齐方案`,
+      aiPrompt: `帮我排查这 ${zeroCrawlCount} 个 未触达页面，并给出分类页与正文内链补齐方案`,
     });
   }
 
@@ -413,6 +429,17 @@ export function buildTodayPriorityIssues({
       targetModule: "structure",
       actionLabel: "查看结构",
       aiPrompt: `请结合站内结构建议「${rec.title}」输出具体修改步骤`,
+    });
+  }
+
+  const followups = site?.new_inquiries_count ?? 0;
+  if (followups > 0) {
+    pushUnique({
+      id: "todo-followups", severity: "todo", baseColumn: "approval", layerTag: "询盘跟进",
+      title: followups + " 条新询盘待跟进",
+      why: "这些询盘还没有跟进记录，优先核对等待时间最长的买家。",
+      how: "联系买家后登记已联系或已报价。更新记录不会自动发送消息。",
+      targetModule: "analytics", actionLabel: "登记跟进",
     });
   }
 
@@ -477,7 +504,16 @@ export function buildTodayPriorityIssues({
     });
   }
 
-  if ((site?.published_articles_count ?? 0) === 0) {
+  const drafts = site?.draft_articles_count ?? 0;
+  if (drafts > 0) {
+    pushUnique({
+      id: "todo-article-drafts", severity: "todo", baseColumn: "approval", layerTag: "文章发布",
+      title: drafts + " 篇文章草稿待审",
+      why: "草稿尚未发布，买家还看不到这些内容。",
+      how: "逐篇核对各语言的产品规格、正文和来源，再由管理员确认发布。",
+      targetModule: "articles", actionLabel: "核对文章",
+    });
+  } else if ((site?.published_articles_count ?? 0) === 0) {
     pushUnique({
       id: "todo-first-article",
       severity: "todo",

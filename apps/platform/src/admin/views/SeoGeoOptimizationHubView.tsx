@@ -103,6 +103,7 @@ export interface SeoGeoOptimizationHubViewProps {
   onNavigate?: (tab: string, options?: AdminNavigateOptions) => void;
   onSiteChanged?: () => void;
   embeddedInMaintenance?: boolean;
+  fromWall?: boolean;
   eightLayerReport?: SeoEightLayerReport | null;
   onRefreshEightLayer?: () => Promise<void>;
 }
@@ -540,6 +541,7 @@ function SeoOptimizationHubWorkspace({
   onNavigate,
   onSiteChanged,
   embeddedInMaintenance = false,
+  fromWall = false,
   eightLayerReport: externalEightLayer,
   onRefreshEightLayer,
 }: SeoGeoOptimizationHubViewProps) {
@@ -552,6 +554,7 @@ function SeoOptimizationHubWorkspace({
   const [localEightLayer, setLocalEightLayer] =
     useState<SeoEightLayerReport | null>(null);
   const [loadingEightLayer, setLoadingEightLayer] = useState(false);
+  const [showWallLayers, setShowWallLayers] = useState(false);
   const [workspace, setWorkspace] = useState<SeoFixWorkspaceResponse | null>(
     null
   );
@@ -585,6 +588,9 @@ function SeoOptimizationHubWorkspace({
       : undefined;
   const currentSubTab: SeoHubSubTab = effectiveExternalSub ?? internalSubTab;
   const effectiveEightLayer = externalEightLayer ?? localEightLayer;
+  const failedChecks = effectiveEightLayer?.probes.filter(probe => probe.status === "fail") ?? [];
+  const warnings = effectiveEightLayer?.probes.filter(probe => probe.status === "warning") ?? [];
+  const firstIssue = failedChecks[0] ?? warnings[0];
   const siteLocales = useMemo(
     () => (site?.locales?.length ? site.locales : ["en", "zh"]),
     [site?.locales]
@@ -1081,8 +1087,27 @@ function SeoOptimizationHubWorkspace({
           />
         ) : null}
 
-        {/* 1. 综合评分与 6 层指标总览条 */}
-        <section
+        {/* 从大屏进入时沿用八层体检口径，首屏预留给修复方案，按需展开检查证据。 */}
+        {fromWall && effectiveEightLayer ? <section className="sf-wall-seo-overview" aria-label="八层体检结果">
+          <div>
+            <div className="sf-wall-panel-heading">
+              <h1>八层体检 {effectiveEightLayer.weightedScore} 分</h1>
+              <span>必改 {failedChecks.length} 项 · 警告 {warnings.length} 项</span>
+            </div>
+            <p>{firstIssue ? firstIssue.layer + " · " + firstIssue.title : "本次体检未发现必改项或警告"}</p>
+          </div>
+          <Space wrap>
+            <Button aria-expanded={showWallLayers} onClick={() => setShowWallLayers(value => !value)}>
+              {showWallLayers ? "收起八层明细" : "查看八层明细"}
+            </Button>
+            <Button icon={<ReloadOutlined />} loading={loading} disabled={generating || applying || dismissing}
+              onClick={() => { void loadWorkspace(); void onRefreshEightLayer?.(); }}>刷新结果</Button>
+            {canManage && <Button type="primary" icon={<ScanOutlined />} loading={generating}
+              disabled={loading || applying || dismissing} onClick={() => void handleGenerateProposals()}>
+              重新扫描并生成修复草案
+            </Button>}
+          </Space>
+        </section> : <section
           className="sf-seo-overview-strip"
           aria-label="站点 SEO 与 GEO 评分总览"
         >
@@ -1189,10 +1214,10 @@ function SeoOptimizationHubWorkspace({
               })}
             </div>
           </div>
-        </section>
+        </section>}
 
         {/* 1b. L1–L8 八层评测得分卡与可折叠探针明细 */}
-        {effectiveEightLayer ? (
+        {effectiveEightLayer && (!fromWall || showWallLayers) ? (
           <Card
             className="panel-card"
             loading={loadingEightLayer && !effectiveEightLayer}
@@ -1247,6 +1272,7 @@ function SeoOptimizationHubWorkspace({
 
             <Collapse
               size="small"
+              defaultActiveKey={fromWall && firstIssue ? [firstIssue.layer] : []}
               items={effectiveEightLayer.layers.map((layer) => {
                 const layerProbes = effectiveEightLayer.probes.filter(
                   (probe: SeoProbeResult) => probe.layer === layer.id
@@ -1899,7 +1925,7 @@ function SeoOptimizationHubWorkspace({
       label: (
         <span className="sf-seo-hub-tab-label">
           <ThunderboltOutlined />
-          <span>八层探针与一键修复</span>
+          <span>{fromWall ? "体检与修复方案" : "八层探针与一键修复"}</span>
           {statusCounts.pending > 0 ? (
             <Badge
               count={statusCounts.pending}
@@ -2013,7 +2039,7 @@ function SeoOptimizationHubWorkspace({
       ) : null}
 
       {/* 顶部 4 步闭环引导条 */}
-      <Card className="sf-seo-hub-steps-card">
+      {!fromWall && <Card className="sf-seo-hub-steps-card">
         <div className="sf-seo-hub-steps-head">
           <span className="sf-seo-hub-steps-title">
             <ThunderboltOutlined />
@@ -2045,7 +2071,7 @@ function SeoOptimizationHubWorkspace({
             },
           ]}
         />
-      </Card>
+      </Card>}
 
       {/* 统一内部页签容器 */}
       <Card className="sf-seo-hub-tabs-card">

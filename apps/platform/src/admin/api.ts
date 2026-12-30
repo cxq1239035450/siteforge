@@ -32,6 +32,12 @@ import type {
   MaintenanceAction,
   MaintenanceCopilotCommandRequest,
   MaintenanceCopilotCommandResponse,
+  OperationsWallChatRequest,
+  OperationsWallChatResponse,
+  OperationsWallOrder,
+  OperationsWallBatchRequest,
+  OperationsWallAcknowledge,
+  OperationsWallOrderRequest,
   MaintenanceCopilotStateResponse,
   MaintenanceExecutionSummary,
   CreateMaterialIntakeInput,
@@ -1175,6 +1181,47 @@ export function fetchMaintenanceCopilotState(
   return requestAdmin<MaintenanceCopilotStateResponse>(
     `/api/admin/sites/${encodeURIComponent(slug)}/maintenance-copilot?${qs.toString()}`,
     { cache: "no-store" }
+  );
+}
+
+/** 在大屏内询问站点数据，切站时取消请求。 */
+export function askOperationsWall(slug: string, input: OperationsWallChatRequest, signal: AbortSignal) {
+  return requestAdmin<OperationsWallChatResponse>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/maintenance-copilot/chat`,
+    { method: "POST", body: JSON.stringify(input), signal, cache: "no-store" }
+  );
+}
+
+/** 仅向当前授权站点提交明确的模块任务，回执可在大屏重新查看。 */
+export function dispatchOperationsWallOrder(slug: string, input: OperationsWallOrderRequest) {
+  return requestAdmin<OperationsWallOrder>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/maintenance-copilot/orders`,
+    { method: "POST", body: JSON.stringify(input), cache: "no-store" }
+  );
+}
+
+/** 整批提交后由服务端按模块逐项执行，离开对话也不会遗漏后面的任务。 */
+export function dispatchOperationsWallBatch(slug: string, input: OperationsWallBatchRequest) {
+  return requestAdmin<OperationsWallOrder[]>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/maintenance-copilot/orders`,
+    { method: "POST", body: JSON.stringify(input), cache: "no-store" }
+  );
+}
+
+/** 仅在批次尚未结束时按单号追踪进度。 */
+export function fetchWallOrderProgress(slug: string, id: string, signal?: AbortSignal) {
+  return requestAdmin<OperationsWallOrder[]>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/maintenance-copilot/orders?id=${encodeURIComponent(id)}`,
+    { cache: "no-store", signal }
+  );
+}
+
+/** 签收检查报告，不替代草稿或改动的审批。 */
+export function acknowledgeWallReport(slug: string, requestId: string) {
+  const payload: OperationsWallAcknowledge = { requestId, action: "acknowledge" };
+  return requestAdmin<OperationsWallOrder>(
+    `/api/admin/sites/${encodeURIComponent(slug)}/maintenance-copilot/orders`,
+    { method: "PATCH", body: JSON.stringify(payload), cache: "no-store" }
   );
 }
 

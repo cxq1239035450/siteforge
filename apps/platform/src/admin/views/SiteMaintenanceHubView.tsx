@@ -26,6 +26,8 @@ import type {
 } from "../SiteForgeAdminApp";
 import { fetchSiteAnalytics } from "../api";
 import { SiteAnalyticsDashboardView } from "./SiteAnalyticsDashboardView";
+import { shouldPreviewSample } from "./site-analytics-demo";
+import { periodPreset, type LifecycleRangePreset } from "./analytics/lifecycle";
 import { DesignStudioView } from "./DesignStudioView";
 import { ForgeStudioView } from "./ForgeStudioView";
 import { BlockForgePanel } from "./BlockForgePanel";
@@ -35,6 +37,8 @@ import { ArticlesStudioView } from "./ArticlesStudioView";
 import { MaintenanceFlywheelView } from "./MaintenanceFlywheelView";
 import { SelfOperateProposalsView } from "./SelfOperateProposalsView";
 import { SiteMissionControlView } from "./SiteMissionControlView";
+import { InquiriesView } from "./InquiriesView";
+import type { WallWorkspaceMode } from "./mission-control/WallWorkspace";
 import "./maintenance-hub.css";
 
 /** 站点维护支柱支持的一级子视图键（统一指挥塔 + 7 个专项工作区）。 */
@@ -76,7 +80,7 @@ const MAINTENANCE_MENU_META: Record<MaintenanceHubMenuKey, MaintenanceMenuMeta> 
   "mission-control": {
     title: "AI 运营看板",
     description:
-      "双模式站点运营看板：首屏整合实时预览与健康趋势，主体四列泳道看板流转今日阻断与审批，6 大板块页内全宽直切。",
+      "大屏展示八层体检与今日任务，切换到工作台可预览站点、处理审批和派单。",
     icon: <RobotOutlined />,
   },
   analytics: {
@@ -213,14 +217,18 @@ export function SiteMaintenanceHubView({
   const menuMeta = MAINTENANCE_MENU_META[activeMenu];
 
   const [days, setDays] = useState<number>(30);
+  const [demoChoice, setDemoChoice] = useState<boolean | null>(null);
+  const [entryRange, setEntryRange] = useState<LifecycleRangePreset>("all");
   const [analyticsData, setAnalyticsData] =
     useState<SiteAnalyticsDashboardResponse | null>(null);
   const [analyticsLoading, setAnalyticsLoading] = useState<boolean>(
     activeMenu !== "mission-control"
   );
   const [analyticsError, setAnalyticsError] = useState<string>("");
+  const demoMode = demoChoice ?? shouldPreviewSample(selectedSiteSlug, analyticsData);
   const [activeBoardModule, setActiveBoardModule] =
     useState<MaintenanceDrawerModule | null>(null);
+  const [boardRoute, setBoardRoute] = useState<string>();
   const reqSeqRef = useRef(0);
 
   const visibleBoardModule: MaintenanceDrawerModule | null =
@@ -254,10 +262,17 @@ export function SiteMaintenanceHubView({
   );
 
   useEffect(() => {
+    setDemoChoice(null);
     setActiveBoardModule(null);
+    setBoardRoute(undefined);
     setAnalyticsData(null);
     setAnalyticsError("");
   }, [selectedSiteSlug]);
+
+  useEffect(() => {
+    if (activeMenu !== "mission-control") setActiveBoardModule(null);
+    if (activeMenu !== "analytics") setEntryRange("all");
+  }, [activeMenu]);
 
   useEffect(() => {
     if (activeMenu === "mission-control") {
@@ -295,6 +310,7 @@ export function SiteMaintenanceHubView({
   const handleSelectBoardModule = useCallback(
     (moduleKey: MaintenanceDrawerModule | null) => {
       if (moduleKey === "self-operate" && !isAdmin) return;
+      if (moduleKey !== "studio") setBoardRoute(undefined);
       setActiveBoardModule(moduleKey);
     },
     [isAdmin]
@@ -311,8 +327,10 @@ export function SiteMaintenanceHubView({
 
   /** 接收指挥塔拉取回来的统一分析快照，避免同屏重复请求数据看板接口。 */
   const handleAnalyticsSynced = useCallback(
-    (next: SiteAnalyticsDashboardResponse) => {
+    (next: SiteAnalyticsDashboardResponse, hasOrders = false) => {
       setAnalyticsData(next);
+      // 已有本人派单时优先恢复本站结果，保留用户主动切换到演示的选择。
+      if (hasOrders) setDemoChoice(current => current ?? false);
       setAnalyticsLoading(false);
       setAnalyticsError("");
     },
@@ -338,16 +356,23 @@ export function SiteMaintenanceHubView({
   /** 渲染指定的 7 大专项维护模块，统一服务于独立路由页与指挥塔右侧主画布原地切换。 */
   const renderMaintenanceModule = (
     moduleKey: MaintenanceDrawerModule,
-    embeddedInMissionControl: boolean
+    embeddedInMissionControl: boolean,
+    mode?: WallWorkspaceMode,
   ): React.ReactNode => {
     const switchTargetHandler = embeddedInMissionControl
       ? (target: MaintenanceDrawerModule) => handleSelectBoardModule(target)
       : handleSwitchMaintenanceMenu;
 
     if (moduleKey === "analytics") {
+      if (mode === "inquiries") return <InquiriesView
+        selectedSiteSlug={selectedSiteSlug} session={session} isAdmin={isAdmin}
+        onNavigate={onNavigate} onSiteChanged={handleMaintenanceMutated} />;
       return (
         <SiteAnalyticsDashboardView
           key={`${selectedSiteSlug}-analytics`}
+          initialRange={mode === "wall" ? periodPreset(30) : entryRange}
+          demoMode={demoMode}
+          onDemoChange={setDemoChoice}
           selectedSiteSlug={selectedSiteSlug}
           site={site}
           session={session}
@@ -416,7 +441,8 @@ export function SiteMaintenanceHubView({
         <DesignStudioView
           key={selectedSiteSlug}
           slug={selectedSiteSlug}
-          initialRoute={initialRoute}
+          fromWall={mode === "wall"}
+          initialRoute={mode === "wall" ? boardRoute ?? initialRoute : initialRoute}
           onNavigate={onNavigate}
           onSiteChanged={handleMaintenanceMutated}
         />
@@ -431,6 +457,7 @@ export function SiteMaintenanceHubView({
           site={site}
           session={session}
           embeddedInMaintenance
+          fromWall={mode === "wall"}
           eightLayerReport={analyticsData?.eightLayer ?? null}
           onRefreshEightLayer={() => loadAnalytics(days)}
           onNavigate={onNavigate}
@@ -443,6 +470,11 @@ export function SiteMaintenanceHubView({
       return (
         <SiteStructureOptimizationView
           key={`${selectedSiteSlug}-structure`}
+          onEditPage={mode === "wall" && !site?.forge_candidate ? route => {
+            setBoardRoute(route);
+            handleSelectBoardModule("studio");
+          } : undefined}
+          fromWall={mode === "wall"}
           selectedSiteSlug={selectedSiteSlug}
           site={site}
           session={session}
@@ -460,6 +492,7 @@ export function SiteMaintenanceHubView({
       return (
         <ArticlesStudioView
           key={`${selectedSiteSlug}-articles`}
+          fromWall={mode === "wall"}
           selectedSiteSlug={selectedSiteSlug}
           site={site}
           session={session}
@@ -476,6 +509,8 @@ export function SiteMaintenanceHubView({
         <div className="sf-maint-stack">
           <MaintenanceFlywheelView
             key={`${selectedSiteSlug}-flywheel`}
+            liveCheck={mode === "wall" ? analyticsData?.dataSources.liveCheck : undefined}
+            onRefreshLiveCheck={mode === "wall" ? () => void loadAnalytics(days) : undefined}
             selectedSiteSlug={selectedSiteSlug}
             session={session}
             isAdmin={isAdmin}
@@ -550,7 +585,7 @@ export function SiteMaintenanceHubView({
 
   return (
     <div className="pillar-hub-view" style={{ minInlineSize: 0 }}>
-      {activeMenu !== "mission-control" ? (
+      {activeMenu !== "mission-control" && activeMenu !== "analytics" ? (
         <div className="pillar-hub-header">
           <div className="pillar-hub-copy">
             <div className="pillar-hub-title-row">
@@ -614,6 +649,12 @@ export function SiteMaintenanceHubView({
       {activeMenu === "mission-control" ? (
         <SiteMissionControlView
           key={selectedSiteSlug}
+          demoMode={demoMode}
+          onDemoChange={setDemoChoice}
+          onOpenAnalytics={(period) => {
+            setEntryRange(periodPreset(period));
+            handleSwitchMaintenanceMenu("analytics");
+          }}
           selectedSiteSlug={selectedSiteSlug}
           site={site}
           session={session}
@@ -621,7 +662,7 @@ export function SiteMaintenanceHubView({
           onDaysChange={setDays}
           activeModule={visibleBoardModule}
           onSelectModule={handleSelectBoardModule}
-          renderWorkspacePanel={(modKey) => renderMaintenanceModule(modKey, true)}
+          renderWorkspacePanel={(modKey, mode) => renderMaintenanceModule(modKey, true, mode)}
           panelToolbarExtra={
             visibleBoardModule === "studio" &&
             isAdmin &&

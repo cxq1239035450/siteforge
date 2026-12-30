@@ -12,6 +12,8 @@ import {
   EnterpriseDossierSchema,
   MaintenanceAutonomyModeEnum,
   MaintenanceCopilotCommandRequestSchema,
+  OperationsWallOrderSchema,
+  type OperationsWallOrder,
   type BotCrawlPolicy,
   type CopilotActionKind,
   type CopilotActivityItem,
@@ -57,7 +59,8 @@ import {
 } from "./site-analytics";
 import { readSiteBuildRun } from "./site-build-orchestrator";
 import { SKILL_QUALITY_ARTIFACT_FILE } from "./site-designer-skill";
-import { assertSiteSlug, withSiteJobLock } from "./site-job-lock";
+import { assertSiteSlug, SITE_JOB_LOCK_STALE_MS, withSiteJobLock } from "./site-job-lock";
+import { checkedWallReport, isWallOrderActive, resolvedWallOrder } from "./wall-tasks";
 import { undoOptimize } from "./site-optimizer";
 import {
   decideOpsProposals,
@@ -125,6 +128,11 @@ const StoredCopilotStateSchema = z.object({
     .enum(["robots_policy", "release_rollback", "optimize_undo"])
     .optional(),
   activities: z.array(CopilotActivityItemSchema).max(40).default([]),
+  orders: z.array(z.object({
+    owner: z.number(),
+    role: z.enum(["admin", "tenant"]),
+    receipt: OperationsWallOrderSchema,
+  })).max(60).optional(),
 });
 type StoredCopilotState = z.infer<typeof StoredCopilotStateSchema>;
 
@@ -230,6 +238,114 @@ async function updateStoredCopilotState(
     writeJson(copilotStateFilePath(paths), validated);
     return validated;
   });
+}
+
+/** 进程异常退出后，批次中尚未确认的任务不能一直占用执行位或被当作已完成。 */
+function currentWallOrders(state: StoredCopilotState) {
+  const orders = state.orders ?? [];
+  const latest = new Map<string, number>();
+  for (const { receipt } of orders) {
+    const key = receipt.batch?.id ?? receipt.id;
+    latest.set(key, Math.max(latest.get(key) ?? 0, Date.parse(receipt.at) || 0));
+  }
+  return orders.map(item => {
+    const { receipt } = item;
+    const last = latest.get(receipt.batch?.id ?? receipt.id) ?? 0;
+    if (!isWallOrderActive(receipt) || Date.now() - last < SITE_JOB_LOCK_STALE_MS) return item;
+    return { ...item, receipt: { ...receipt, status: "failed" as const,
+      summary: receipt.status === "queued" ? "批次中断，此项未启动。" : "执行超时，请核实模块结果后再派单。" } };
+  });
+}
+
+/** 回执仅对本站本账号的当前角色可见，保留各模块最近一次执行和仍需审核的任务。 */
+function personalWallOrders(state: StoredCopilotState, session: SessionProfile) {
+  const seen = new Set<string>();
+  return currentWallOrders(state).filter(item => item.owner === session.id && item.role === session.role)
+    .map(item => item.receipt).filter((order, index) => {
+      const latest = !seen.has(order.module);
+      seen.add(order.module);
+      return index < 20 || latest || !!order.review || isWallOrderActive(order);
+    });
+}
+
+/** 仅查询派单进度，不重跑整站分析与诊断。 */
+export function readWallOrderProgress(slug: string, session: SessionProfile) {
+  assertSiteSlug(slug);
+  const paths = resolveTenantWorkspacePaths(resolveWorkspaceRoot(), slug);
+  return personalWallOrders(readStoredCopilotState(paths), session);
+}
+
+/** 在站点锁内一次预留整批单号。重发只允许读取原账号同一批次的执行结果。 */
+export async function reserveWallOrders(slug: string, session: SessionProfile, pending: OperationsWallOrder[]) {
+  let prior: OperationsWallOrder[] | undefined;
+  await updateStoredCopilotState(slug, session.username, current => {
+    const orders = currentWallOrders(current);
+    const matches = pending.map(order => orders.find(item => item.receipt.id === order.id));
+    if (matches.some(Boolean)) {
+      if (!matches.every((item, i) => item && item.owner === session.id && item.role === session.role &&
+        item.receipt.task === pending[i].task && item.receipt.batch?.id === pending[i].batch?.id &&
+        item.receipt.batch?.index === pending[i].batch?.index && item.receipt.batch?.total === pending[i].batch?.total)) {
+        throw new AdminHttpError(409, "派单编号冲突，请重新发起");
+      }
+      prior = matches.map(item => item!.receipt);
+      return current;
+    }
+    if (orders.some(item => isWallOrderActive(item.receipt))) {
+      throw new AdminHttpError(409, "本站上一单仍在处理，请稍后再派单");
+    }
+    const added = pending.map(receipt => ({ owner: session.id, role: session.role, receipt }));
+    return { ...current, orders: [...added.reverse(), ...orders].slice(0, 60) };
+  });
+  return prior;
+}
+
+/** 同一次落盘结束当前任务并启动下一项，刷新页面也能还原本批次的准确位置。 */
+export async function updateWallOrders(slug: string, session: SessionProfile, receipts: OperationsWallOrder[]) {
+  await updateStoredCopilotState(slug, session.username, current => ({
+    ...current,
+    orders: current.orders?.map(item => {
+      const receipt = receipts.find(order => order.id === item.receipt.id);
+      return receipt && item.owner === session.id && item.role === session.role ? { ...item, receipt } : item;
+    }),
+  }));
+}
+
+/** 签收本人诊断结果。复核草稿、发布和应用策略不能从这个入口绕过业务确认。 */
+export async function acknowledgeWallReport(slug: string, session: SessionProfile, id: string) {
+  assertSiteSlug(slug);
+  const state = await updateStoredCopilotState(slug, session.username, current => {
+    const entry = current.orders?.find(item => item.receipt.id === id && item.owner === session.id && item.role === session.role);
+    if (!entry) throw new AdminHttpError(404, "未找到可复核的派单");
+    if (entry.receipt.checkedAt) return current;
+    if (entry.receipt.status !== "manual" || entry.receipt.review) {
+      throw new AdminHttpError(409, "仅限复核诊断报告，请通过对应的业务入口审核");
+    }
+    return { ...current, orders: current.orders?.map(item => item === entry
+      ? { ...item, receipt: checkedWallReport(item.receipt) } : item) };
+  });
+  return state.orders!.find(item => item.receipt.id === id && item.owner === session.id && item.role === session.role)!.receipt;
+}
+
+/** 按原始提案编号与当前工作区求交集，已应用、忽略或撤销的项目不会在刷新后重新入队。 */
+function projectProposalOrder(order: OperationsWallOrder, seo: SeoFixWorkspaceResponse | null,
+  ops: SelfOperateWorkspace | null): OperationsWallOrder {
+  const review = order.review;
+  if (!review || !["seo", "links", "proposals"].includes(review.kind)) return order;
+  const records = review.kind === "proposals" ? ops?.proposals.map(p => ({ id: p.id, status: p.state }))
+    : seo?.proposals.filter(p => review.kind !== "links" || p.kind === "internal_link");
+  if (!records) return order;
+  const requested = review.id ? [review.id] : review.ids;
+  const related = requested ? records.filter(p => requested.includes(p.id)) : records;
+  const ids = related.filter(p => p.status === "pending").map(p => p.id);
+  const label = review.kind === "proposals" ? "运营提案" : review.kind === "links" ? "内链方案" : "SEO 方案";
+  if (!ids.length) {
+    const applied = related.filter(p => p.status === "applied").length;
+    const dismissed = related.filter(p => p.status === "dismissed").length;
+    return resolvedWallOrder(order, label + (applied || dismissed
+      ? " · 已应用 " + applied + " 项，已忽略 " + dismissed + " 项" : "已不在待审列表中"));
+  }
+  if (requested && ids.length === requested.length) return order;
+  return { ...order, review: { ...review, ids }, cardSummary: undefined, summary: label + "剩余 " + ids.length + " 项待审" };
 }
 
 /** 追加一条或多条运行脉搏记录，并可选同步更新最近撤销类型。 */
@@ -605,7 +721,9 @@ function buildDesignSpecialist(
 function buildStructSpecialist(
   analytics: SiteAnalyticsDashboardResponse
 ): SpecialistAgentState {
-  const { structure, zeroCrawlPages, zeroCrawlPageTotal } = analytics;
+  const { structure, zeroCrawlPages } = analytics;
+  const collected = analytics.dataSources.telemetry.collected;
+  const zeroCrawlPageTotal = collected ? analytics.zeroCrawlPageTotal : 0;
   const orphanCount = structure.orphanPages.length;
   const deepCount = structure.deepPages.length;
   const needsAttention = zeroCrawlPageTotal > 0 || orphanCount > 0;
@@ -618,14 +736,12 @@ function buildStructSpecialist(
     orphanCount > 0
       ? `${orphanCount} 页缺少内链`
       : zeroCrawlPageTotal > 0
-        ? `${zeroCrawlPageTotal} 页待吸引抓取`
-        : "全站入口畅通";
+        ? `${zeroCrawlPageTotal} 页未触达`
+        : collected ? "全站入口畅通" : "等待采集";
 
-  const headline = needsAttention
-    ? `全站 ${structure.totalPages} 页中最大点击深度 ${structure.maxDepth} 层，有 ${zeroCrawlPageTotal} 页近 ${analytics.days} 天未被爬虫抓取`
-    : `全站 ${structure.totalPages} 页层级清晰（最大 ${structure.maxDepth} 层），零孤岛页且多语互链完整`;
-
-  const metricText = `深度 ${structure.maxDepth} 层 · ${zeroCrawlPageTotal} 页未抓取`;
+  const coverage = collected ? `${zeroCrawlPageTotal} 页无访问记录` : "尚未采集访问记录";
+  const headline = `全站 ${structure.totalPages} 页，最大点击深度 ${structure.maxDepth} 层，${orphanCount} 个孤岛页，${coverage}`;
+  const metricText = `深度 ${structure.maxDepth} 层 · ${coverage}`;
 
   const evidence: string[] = [
     `页面总数 ${structure.totalPages} 页，平均每页获 ${structure.avgInboundLinks.toFixed(1)} 条站内链接`,
@@ -636,7 +752,7 @@ function buildStructSpecialist(
       `无入口孤岛页：${structure.orphanPages.slice(0, 2).join("、")}${orphanCount > 2 ? ` 等 ${orphanCount} 页` : ""}`
     );
   }
-  if (zeroCrawlPages.length > 0) {
+  if (collected && zeroCrawlPages.length > 0) {
     evidence.push(
       `待抓取页面抽样：${zeroCrawlPages.slice(0, 2).join("、")}${zeroCrawlPageTotal > 2 ? ` 等 ${zeroCrawlPageTotal} 页` : ""}`
     );
@@ -752,17 +868,21 @@ function buildBotSpecialist(
       ? `2xx 正常率 ${Math.round(vitals.ratio2xx * 100)}%`
       : "等待首轮探针拨测";
 
+  const collected = analytics.dataSources.telemetry.collected;
+  const sampled = vitals.ratio2xx !== null || analytics.dataSources.liveCheck.windowTotal > 0;
   const headline = hasViolation
     ? "检测到爬虫放行规则存在合规冲突，请立即复核搜索与广告爬虫放行配置"
     : trainingRisk
       ? `当前已放开 ${openTraining.join("、")} 训练抓取，搜索引用通道保持畅通，可一键收紧防护`
-      : `今日记录 ${vitals.todayBotHits} 次爬虫抓取（${ratio2xxText}），搜索与 AI 引用放行合规`;
-
-  const metricText = `今日 ${vitals.todayBotHits} 次 · ${vitals.avgTtfbMs > 0 ? `${vitals.avgTtfbMs}ms` : "待拨测"}`;
-
+      : collected
+        ? `今日记录 ${vitals.todayBotHits} 次爬虫抓取（${ratio2xxText}）`
+        : "未采集访问记录，等待首次访问或探针体检";
+  const metricText = collected
+    ? `今日 ${vitals.todayBotHits} 次 · ${vitals.avgTtfbMs > 0 ? `${vitals.avgTtfbMs}ms` : "待拨测"}`
+    : "访问未采集";
   const evidence: string[] = [
-    `近 ${analytics.days} 天累计爬虫抓取 ${vitals.windowBotHits} 次，平均响应 ${vitals.avgTtfbMs > 0 ? `${vitals.avgTtfbMs}ms` : "暂无实测"}`,
-    `访问健康度：${ratio2xxText}，综合在线率 ${Math.round(vitals.uptimeRatio * 100)}%`,
+    collected ? `近 ${analytics.days} 天累计爬虫抓取 ${vitals.windowBotHits} 次` : "尚无爬虫访问样本",
+    sampled ? `${ratio2xxText}，综合在线率 ${Math.round(vitals.uptimeRatio * 100)}%` : "在线率尚无实测数据",
   ];
   for (const rule of activeRules.slice(0, 2)) {
     const label =
@@ -885,6 +1005,7 @@ function buildSeoBlockerExceptionCard(
   return {
     id: "exc-seo-blockers",
     specialistId: "seo",
+    relatedProbeId: headlineProbes.length === 1 ? leadProbe.id : undefined,
     severity: "critical",
     badge,
     title,
@@ -1001,23 +1122,23 @@ function buildExceptionCards(
     }
   }
 
-  // 3. 零抓取页面结构告警卡片（Warning）
-  if (analytics.zeroCrawlPages.length > 0) {
+  // 站点路径按访问记录累计，缺少采样时无法判断页面是否被触达。
+  if (analytics.dataSources.telemetry.collected && analytics.zeroCrawlPages.length > 0) {
     const samplePages = analytics.zeroCrawlPages.slice(0, 3);
     const orphanCount = analytics.structure.orphanPages.length;
     cards.push({
       id: "exc-struct-zero-crawl",
       specialistId: "struct",
       severity: "warning",
-      badge: `待收录 · ${analytics.zeroCrawlPageTotal} 页`,
-      title: `${analytics.zeroCrawlPageTotal} 个页面近 ${analytics.days} 天未被爬虫抓取`,
-      evidenceSummary: `未抓取抽样：${samplePages.join("、")}${
+      badge: `未触达 · ${analytics.zeroCrawlPageTotal} 页`,
+      title: `${analytics.zeroCrawlPageTotal} 个页面尚无访问记录`,
+      evidenceSummary: `未触达页面抽样：${samplePages.join("、")}${
         orphanCount > 0
           ? `；其中 ${orphanCount} 个页面缺少站内入口链接`
           : `；全站最大点击深度为 ${analytics.structure.maxDepth} 层`
       }`,
       proposedSummary:
-        "打开网站结构拓扑页核查页面入口深度，补齐首页与分类页内链后可触发一轮多爬虫拨测加速收录。",
+        "检查页面入口深度和内链，再核对访问记录。收录情况需通过搜索平台确认。",
       diffLines: [
         {
           kind: "context",
@@ -1025,7 +1146,7 @@ function buildExceptionCards(
         },
         {
           kind: "remove",
-          text: `未抓取页面：${samplePages[0]}${
+          text: `未触达页面：${samplePages[0]}${
             analytics.zeroCrawlPageTotal > 1
               ? ` 等 ${analytics.zeroCrawlPageTotal} 页`
               : ""
@@ -1229,6 +1350,7 @@ export async function getMaintenanceCopilotState(
     activities,
     analytics,
     canExecuteAdminActions: isAdmin,
+    wallOrders: personalWallOrders(stored, session).map(order => projectProposalOrder(order, seoFixWorkspace, selfOperate)),
     hasUndoSnapshot: undoInfo.hasAny,
   };
 }
@@ -2117,7 +2239,9 @@ async function handleDispatchPrompt(
     }
     if (intents.wantsStruct) {
       steps.push({
-        step: `站内结构架构师已定位 ${beforeState.analytics.zeroCrawlPageTotal} 个未抓取页面，可展开拓扑补链`,
+        step: beforeState.analytics.dataSources.telemetry.collected
+          ? `站内结构架构师已定位 ${beforeState.analytics.zeroCrawlPageTotal} 个未触达页面，可展开拓扑补链`
+          : "站内结构已就绪，页面触达情况等待采集",
         specialistId: "struct",
         status: "ready",
       });
@@ -2188,7 +2312,8 @@ async function handleDispatchPrompt(
   // 5. 结构 / 0 抓取页面指令
   if (intents.wantsStruct) {
     const structSpec = beforeState.specialists.find((s) => s.id === "struct");
-    const samples = beforeState.analytics.zeroCrawlPages.slice(0, 3);
+    const collected = beforeState.analytics.dataSources.telemetry.collected;
+    const samples = collected ? beforeState.analytics.zeroCrawlPages.slice(0, 3) : [];
     return {
       ok: true,
       reply: `已调度「站内结构架构师」展开网站结构拓扑。${structSpec?.headline ?? ""}${
@@ -2197,7 +2322,7 @@ async function handleDispatchPrompt(
       dispatchedSpecialists: matchedSpecialists,
       reasoningSteps: [
         {
-          step: `已统计全站 ${beforeState.totalPages} 页层级深度（最大 ${beforeState.analytics.structure.maxDepth} 层）与未抓取路径`,
+          step: `已统计全站 ${beforeState.totalPages} 页层级深度（最大 ${beforeState.analytics.structure.maxDepth} 层）${collected ? "与未触达路径" : "，访问记录尚未采集"}`,
           specialistId: "struct",
           status: "done",
         },
@@ -2251,9 +2376,12 @@ async function handleDispatchPrompt(
     0
   );
   const topException = beforeState.exceptions[0];
+  const coverage = beforeState.analytics.dataSources.telemetry.collected
+    ? `${beforeState.analytics.zeroCrawlPageTotal} 个页面尚无访问记录`
+    : "页面触达情况等待采集";
   return {
     ok: true,
-    reply: `「${beforeState.siteName}」当前 8 层综合体检 ${beforeState.overallScore} 分（${beforeState.grade} 级），全站 ${beforeState.totalPages} 页，存在 ${blockerCount} 项必改问题、${beforeState.analytics.zeroCrawlPageTotal} 个近 ${beforeState.analytics.days} 天未抓取页面，平均响应 ${
+    reply: `「${beforeState.siteName}」当前 8 层综合体检 ${beforeState.overallScore} 分（${beforeState.grade} 级），全站 ${beforeState.totalPages} 页，存在 ${blockerCount} 项必改问题，${coverage}，平均响应 ${
       beforeState.avgTtfbMs > 0 ? `${beforeState.avgTtfbMs}ms` : "待首轮探针采样"
     }。${
       topException
@@ -2268,12 +2396,12 @@ async function handleDispatchPrompt(
         status: "done",
       },
       {
-        step: `站内结构架构师：${beforeState.totalPages} 页，${beforeState.analytics.zeroCrawlPageTotal} 页待吸引抓取`,
+        step: `站内结构架构师：${beforeState.totalPages} 页，${coverage}`,
         specialistId: "struct",
         status: "done",
       },
       {
-        step: `流量与爬虫守门员：在线率 ${Math.round(beforeState.uptimeRatio * 100)}%，搜索引用放行合规`,
+        step: `流量与爬虫守门员：${beforeState.specialists.find(s => s.id === "bot")?.headline ?? "等待采集"}`,
         specialistId: "bot",
         status: "done",
       },

@@ -274,6 +274,9 @@ export interface TenantSiteItem {
   pending_faq_drafts_count?: number;
   seo_blockers_count?: number;
   published_articles_count?: number;
+  draft_articles_count?: number;
+  inquiry_products_30d?: Array<{ name: string; count: number }>;
+  wall_metrics?: OperationsWallMetrics;
   seo_fixable_count?: number;
   pending_ops_proposals_count?: number;
   degraded?: boolean;
@@ -3625,6 +3628,11 @@ export const SeoProbeResultSchema = z.object({
   title: z.string(),
   status: z.enum(["pass", "warning", "fail", "not_applicable"]),
   evidence: z.string().optional(),
+  coverage: z.object({
+    checked: z.number().int().nonnegative(),
+    passed: z.number().int().nonnegative(),
+    unit: z.enum(["page", "cta", "form"]),
+  }).optional(),
   remediation: z.string(),
   urlOrFile: z.string().optional(),
   ruleRef: z.string().optional(),
@@ -3983,6 +3991,7 @@ export interface SiteAnalyticsDashboardResponse {
       source: string;
       label: string;
       count: number;
+      count30d?: number;
       share: number;
     }>;
   };
@@ -4088,6 +4097,7 @@ export const CopilotExceptionCardSchema = z.object({
   actionKind: CopilotActionKindEnum,
   actionLabel: z.string(),
   proposalId: z.string().optional(),
+  relatedProbeId: z.string().optional(),
   targetModule: MaintenanceDrawerModuleEnum.optional(),
   botPolicyPatch: UpdateBotPolicyRequestSchema.optional(),
 });
@@ -4112,9 +4122,26 @@ export const CopilotReasoningStepSchema = z.object({
 });
 export type CopilotReasoningStep = z.infer<typeof CopilotReasoningStepSchema>;
 
+/** 单站运营抽屉的跟进时效、文章覆盖和改版验收数据，不下发原始客户、文章或构建记录。 */
+export interface OperationsWallMetrics {
+  leads: { waiting24h: number; oldestHours?: number; contacted: number; quoted: number; won: number };
+  content: { published30d: number; previous30d: number; sinceLastDays?: number; coveredProducts: number };
+  review?: { score: number; open: number; blocking: number; finishedAt: string };
+}
+
+/** 大屏定时刷新所需的站点概要，不携带询盘内容或完整档案。 */
+export type OperationsWallSite = Pick<TenantSiteItem,
+  "status" | "published" | "candidate_id" | "forge_candidate" | "locales" | "products_count"
+  | "new_inquiries_count" | "pending_faq_drafts_count" | "published_articles_count"
+  | "pending_ops_proposals_count" | "pending_facts" | "degraded" | "draft_articles_count" | "inquiry_products_30d"
+  | "wall_metrics"
+>;
+
 /** AI 站点运营指挥塔全量聚合状态响应载荷（uptimeRatio 为 0–1 比例值）。 */
 export interface MaintenanceCopilotStateResponse {
   slug: string;
+  wallSite?: OperationsWallSite;
+  wallOrders?: OperationsWallOrder[];
   siteName: string;
   generatedAt: string;
   autonomyMode: MaintenanceAutonomyMode;
@@ -4130,6 +4157,82 @@ export interface MaintenanceCopilotStateResponse {
   analytics: SiteAnalyticsDashboardResponse;
   canExecuteAdminActions: boolean;
   hasUndoSnapshot: boolean;
+}
+
+/** 派单只允许诊断、生成候选和整理待审内容。上线、审批仍由各模块独立鉴权。 */
+export const OperationsWallTaskEnum = z.enum([
+  "report", "design_review", "design_draft", "materials", "audit", "seo_plan", "structure", "link_plan",
+  "articles", "article_draft", "maintenance", "faq", "probe", "bot_policy", "ops_cycle",
+]);
+export type OperationsWallTask = z.infer<typeof OperationsWallTaskEnum>;
+export const OperationsWallModuleEnum = MaintenanceDrawerModuleEnum.exclude(["self-operate"]);
+export type OperationsWallModule = z.infer<typeof OperationsWallModuleEnum>;
+export const OperationsWallOrderRequestSchema = z.object({
+  source: z.literal("site"),
+  requestId: z.string().uuid(),
+  task: OperationsWallTaskEnum,
+  instruction: z.string().trim().min(1).max(600),
+  issueId: z.string().trim().min(1).max(200).optional(),
+}).strict();
+export type OperationsWallOrderRequest = z.infer<typeof OperationsWallOrderRequestSchema>;
+
+/** 同一批次最多覆盖六个板块，服务端还会逐项检查板块、站点和角色。 */
+export const OperationsWallBatchRequestSchema = z.object({
+  orders: z.array(OperationsWallOrderRequestSchema.omit({ issueId: true })).min(2).max(6),
+}).strict();
+export type OperationsWallBatchRequest = z.infer<typeof OperationsWallBatchRequestSchema>;
+
+/** 复核只能签收诊断报告，不替代业务对象自己的审核接口。 */
+export const OperationsWallAcknowledgeSchema = z.object({
+  action: z.literal("acknowledge"),
+  requestId: z.string().uuid(),
+}).strict();
+export type OperationsWallAcknowledge = z.infer<typeof OperationsWallAcknowledgeSchema>;
+
+/** 回执保留处理结果与复核入口，不向其他站点或账号返回派单原文。 */
+export const OperationsWallReviewSchema = z.object({
+  kind: z.enum(["leads", "candidate", "seo", "links", "articles", "faq", "bots", "proposals"]),
+  id: z.string().trim().min(1).max(200).optional(),
+  ids: z.array(z.string().min(1).max(200)).optional(),
+}).strict();
+export type OperationsWallReview = z.infer<typeof OperationsWallReviewSchema>;
+export const OperationsWallOrderSchema = z.object({
+  id: z.string().uuid(),
+  at: z.string(),
+  task: OperationsWallTaskEnum,
+  module: OperationsWallModuleEnum,
+  status: z.enum(["queued", "running", "done", "review", "manual", "failed"]),
+  batch: z.object({
+    id: z.string().uuid(),
+    index: z.number().int().min(1).max(6),
+    total: z.number().int().min(2).max(6),
+  }).strict().optional(),
+  summary: z.string().max(400),
+  cardSummary: z.string().max(240).optional(),
+  checkedAt: z.string().datetime().optional(),
+  details: z.array(z.string().max(480)).max(10),
+  review: OperationsWallReviewSchema.optional(),
+  issueId: z.string().max(200).optional(),
+}).strict();
+export type OperationsWallOrder = z.infer<typeof OperationsWallOrderSchema>;
+
+/** 大屏问答由服务端重取站点数据，与需要执行的派单请求分开校验。 */
+export const OperationsWallChatRequestSchema = z.object({
+  source: z.enum(["site", "sample"]),
+  question: z.string().trim().min(1).max(600),
+  issueId: z.string().trim().min(1).max(180).optional(),
+  history: z.array(z.object({
+    question: z.string().trim().min(1).max(600),
+    answer: z.string().trim().min(1).max(1200),
+  }).strict()).max(4).default([]),
+}).strict();
+export type OperationsWallChatRequest = z.infer<typeof OperationsWallChatRequestSchema>;
+
+/** 明示本次回答是否由模型生成，离线摘要不冒充 AI。 */
+export interface OperationsWallChatResponse {
+  answer: string;
+  mode: "ai" | "unconfigured" | "unavailable";
+  generatedAt: string;
 }
 
 /** AI 站点运营指挥塔指令派发、动作执行、自主度切换与一键撤销请求契约。 */

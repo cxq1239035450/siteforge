@@ -11,6 +11,12 @@ import type {
   TenantSiteItem,
 } from "@siteforge/contracts";
 
+/** 贝蒙阀门尚未接入访问数据且没有在册询盘时，可直接查看演示。其他站点默认展示真实数据。 */
+export function shouldPreviewSample(slug: string, snapshot: SiteAnalyticsDashboardResponse | null) {
+  return Boolean(slug === "bellmont-valves" && snapshot?.slug === slug &&
+    !snapshot.dataSources.telemetry.collected && snapshot.inquiryAttribution.total === 0);
+}
+
 /** 按指定基准日期与偏移天数计算 UTC 自然日键 YYYY-MM-DD。 */
 function shiftUtcDate(endDateMs: number, offsetDays: number): string {
   return new Date(endDateMs + offsetDays * 86_400_000).toISOString().slice(0, 10);
@@ -34,7 +40,8 @@ export function buildSiteAnalyticsDemoData(
   site?: TenantSiteItem
 ): SiteAnalyticsDashboardResponse {
   const totalSpanDays = 120;
-  const now = new Date();
+  const now = new Date(base.generatedAt);
+  const isBellmont = base.slug === "bellmont-valves";
   const todayUtcMs = Date.UTC(
     now.getUTCFullYear(),
     now.getUTCMonth(),
@@ -47,8 +54,11 @@ export function buildSiteAnalyticsDemoData(
   const defaultLocale = site?.locales?.[0] ?? "en";
   const secondLocale = site?.locales?.[1] ?? "zh";
   const siteTitle = site?.name ?? base.slug;
+  const guidePath = isBellmont ? `/${defaultLocale}/articles/ball-vs-butterfly-valves`
+    : `/${defaultLocale}/articles/industrial-selection-guide-2026`;
+  const productPath = isBellmont ? `/${defaultLocale}/products/ball-valves` : `/${defaultLocale}/products`;
 
-  // 1. 构造覆盖全生命周期 5 大分类的 20 条代表性事件（含上线初期无流量日与同日多事件聚合日）
+  // 构造五类事件，兼顾同日多条、发布前后和巡检恢复场景。
   const rawEvents: Array<{ offset: number; hour: number; minute: number; ev: Omit<SiteHistoryEvent, "at" | "date"> }> = [
     {
       offset: startOffset,
@@ -100,14 +110,14 @@ export function buildSiteAnalyticsDemoData(
         category: "content",
         source: "article",
         version: `/${defaultLocale.toUpperCase()} 文章`,
-        title: "发布文章：《工业级选型与工况适配全指南（2026）》",
+        title: isBellmont ? "发布选型指南《球阀与蝶阀如何按压差选型》" : "发布文章：《工业级选型与工况适配全指南（2026）》",
         summary: "面向欧美工程采购商发布首篇深度选型文章，补充技术参数对照表与应用场景 FAQ。",
         actor: "AI 文章中心",
         diffs: [
           { label: `语种 ${defaultLocale.toUpperCase()}`, tone: "good" },
           { label: "选型指南", tone: "neutral" },
         ],
-        routes: [`/${defaultLocale}/articles/industrial-selection-guide-2026`],
+        routes: [guidePath],
         evidence: "演示样本：dossier/articles/articles.json（status=published）。",
       },
     },
@@ -227,7 +237,7 @@ export function buildSiteAnalyticsDemoData(
           { label: "首日 11 次", tone: "good" },
           { label: "策略：永久放行", tone: "good" },
         ],
-        routes: ["/llms.txt", `/${defaultLocale}/articles/industrial-selection-guide-2026`],
+        routes: ["/llms.txt", guidePath],
         evidence: "演示样本：analytics/daily-crawler.json 逐类爬虫首次访问留痕（bot=PerplexityBot，tier=search_citation）。",
       },
     },
@@ -325,7 +335,7 @@ export function buildSiteAnalyticsDemoData(
         category: "content",
         source: "article",
         version: `/${defaultLocale.toUpperCase()} 文章`,
-        title: "发布文章：《高压耐腐材质对比与 ISO 认证核验清单》",
+        title: isBellmont ? "发布《化工管线阀体材质与密封件耐腐蚀对照表》" : "发布文章：《高压耐腐材质对比与 ISO 认证核验清单》",
         summary: "沉淀实验室实测参数与认证编号，强化长尾技术词排名与 AI 问答引用可信度。",
         actor: "人工发文",
         diffs: [
@@ -548,7 +558,7 @@ export function buildSiteAnalyticsDemoData(
         category: "traffic",
         source: "crawler",
         version: "访问峰值",
-        title: "单日访问与爬虫抓取创历史新高（324 次）",
+        title: "规格页集中抓取，单日访问与抓取合计 324 次",
         summary: "Googlebot、OAI-SearchBot 与 PerplexityBot 密集抓取新上线规格页，同日带来 3 条高质量海外询盘。",
         actor: "站点访问遥测",
         diffs: [
@@ -560,6 +570,28 @@ export function buildSiteAnalyticsDemoData(
       },
     },
   ];
+
+  if (isBellmont) {
+    rawEvents.push({
+      offset: -6, hour: 10, minute: 15,
+      ev: {
+        id: "demo-bellmont-guide", category: "content", source: "article",
+        title: "上线浮动球阀与固定球阀选型对照表",
+        summary: "把口径、工作压力和阀座密封材料整理成对照表，方便工程采购人员提交询价。",
+        actor: "内容主笔专员", routes: [`/${defaultLocale}/products/ball-valves`],
+        diffs: [{ label: "新增 1 张规格表", tone: "good" }], evidence: "贝蒙阀门模拟选型数据",
+      },
+    }, {
+      offset: -3, hour: 8, minute: 45,
+      ev: {
+        id: "demo-bellmont-index", category: "seo", source: "article",
+        title: "补齐低温阀门产品页的常见问题和结构化参数",
+        summary: "增加低温密封、加长阀盖和介质温度说明，方便检索与对照选型。",
+        actor: "SEO/GEO 专员", diffs: [{ label: "完善 3 个产品页", tone: "good" }],
+        evidence: "贝蒙阀门模拟页面样本",
+      },
+    });
+  }
 
   const historyEvents: SiteHistoryEvent[] = rawEvents
     .map(({ offset, hour, minute, ev }) => {
@@ -591,11 +623,19 @@ export function buildSiteAnalyticsDemoData(
   let totalInquiries = 0;
   let last30dInquiries = 0;
   let aiInquiriesTotal = 0;
+  let aiInquiries30d = 0;
   let liveWindowTotal = 0;
   let liveWindowPassed = 0;
 
+  // 贝蒙示例中的一周明细同时供日表、趋势和月汇总读取，峰值日与上方历史事件一致。
+  const bellmontWeek = [
+    { visits: 81, leads: 1, ai: 0 }, { visits: 89, leads: 2, ai: 1 },
+    { visits: 87, leads: 1, ai: 0 }, { visits: 98, leads: 2, ai: 1 },
+    { visits: 112, leads: 3, ai: 2 }, { visits: 100, leads: 1, ai: 0 }, { visits: 104, leads: 2, ai: 1 },
+  ];
   for (let i = 0; i < totalSpanDays; i += 1) {
     const offset = startOffset + i;
+    const exampleDay = isBellmont ? bellmontWeek[offset + 6] : undefined;
     const date = shiftUtcDate(todayUtcMs, offset);
     const collected = i >= 7;
     const progress = i / (totalSpanDays - 1);
@@ -636,7 +676,7 @@ export function buildSiteAnalyticsDemoData(
         (10 + progress * 76 + wave(i, 0.52, 11, 0.7) + wave(i, 0.18, 8, 2.1)) *
           postV2Boost
       );
-      humanHits = isPeakDay ? 112 : Math.max(6, baseHuman);
+      humanHits = exampleDay?.visits ?? (isPeakDay ? 112 : Math.max(6, baseHuman));
 
       searchCitationHits = Math.round(botHits * (i >= 28 ? 0.68 : 0.78));
       openaiLiveAdsHits = i >= 28 ? Math.round(botHits * 0.17) : Math.round(botHits * 0.05);
@@ -680,7 +720,7 @@ export function buildSiteAnalyticsDemoData(
       status3xx = Math.max(1, Math.round(totalHits * 0.04));
       status2xx = Math.max(0, totalHits - status3xx - status4xx - status5xx);
 
-      avgTtfbMs = isIncidentDay
+      avgTtfbMs = isPeakDay ? 84 : isIncidentDay
         ? 640
         : i === 51
           ? 295
@@ -709,7 +749,7 @@ export function buildSiteAnalyticsDemoData(
     const liveCheckTotal = liveCheckDays.has(i) ? 1 : 0;
     const liveCheckFailed = liveCheckTotal > 0 && i === 78 ? 1 : 0;
     const liveCheckPassed = liveCheckTotal - liveCheckFailed;
-    if (offset >= -29 && liveCheckTotal > 0) {
+    if (offset > -base.days && liveCheckTotal > 0) {
       liveWindowTotal += liveCheckTotal;
       liveWindowPassed += liveCheckPassed;
     }
@@ -717,7 +757,13 @@ export function buildSiteAnalyticsDemoData(
     // 真实节奏的 B2B 询盘（第 54 天破零后稳步增长）
     let inquiriesCount = 0;
     let aiInquiriesCount = 0;
-    if (i === 54) {
+    if (exampleDay) {
+      inquiriesCount = exampleDay.leads;
+      aiInquiriesCount = exampleDay.ai;
+    } else if (isBellmont && offset >= -29) {
+      inquiriesCount = [-27, -22, -18, -13, -9].includes(offset) ? 1 : 0;
+      aiInquiriesCount = offset === -13 ? 1 : 0;
+    } else if (i === 54) {
       inquiriesCount = 1;
       aiInquiriesCount = 1;
     } else if (offset === -2) {
@@ -729,7 +775,10 @@ export function buildSiteAnalyticsDemoData(
     }
     totalInquiries += inquiriesCount;
     aiInquiriesTotal += aiInquiriesCount;
-    if (offset >= -29) last30dInquiries += inquiriesCount;
+    if (offset >= -29) {
+      last30dInquiries += inquiriesCount;
+      aiInquiries30d += aiInquiriesCount;
+    }
 
     const hasSeoSnap = seoSnapshotDays.has(i);
     if (hasSeoSnap) {
@@ -834,9 +883,9 @@ export function buildSiteAnalyticsDemoData(
   }> = [
     { minsAgo: 4, bot: "Googlebot", tier: "search_citation", path: `/${defaultLocale}`, status: 200, ttfbMs: 74, source: "live_traffic" },
     { minsAgo: 11, bot: "OAI-SearchBot", tier: "search_citation", path: "/specs-catalog.json", status: 200, ttfbMs: 62, source: "live_traffic" },
-    { minsAgo: 18, bot: "Browser / Direct", tier: "human", path: `/${defaultLocale}/products`, status: 200, ttfbMs: 88, source: "live_traffic" },
+    { minsAgo: 18, bot: "Browser / Direct", tier: "human", path: productPath, status: 200, ttfbMs: 88, source: "live_traffic" },
     { minsAgo: 27, bot: "PerplexityBot", tier: "search_citation", path: "/llms.txt", status: 200, ttfbMs: 55, source: "live_traffic" },
-    { minsAgo: 35, bot: "ChatGPT-User", tier: "openai_live_ads", path: `/${defaultLocale}/articles/industrial-selection-guide-2026`, status: 200, ttfbMs: 96, source: "live_traffic" },
+    { minsAgo: 35, bot: "ChatGPT-User", tier: "openai_live_ads", path: guidePath, status: 200, ttfbMs: 96, source: "live_traffic" },
     { minsAgo: 48, bot: "Browser / Direct", tier: "human", path: `/${defaultLocale}/contact`, status: 200, ttfbMs: 82, source: "live_traffic" },
     { minsAgo: 62, bot: "Bingbot", tier: "search_citation", path: "/sitemap.xml", status: 200, ttfbMs: 58, source: "live_traffic" },
     { minsAgo: 79, bot: "GPTBot", tier: "ai_training", path: "/robots.txt", status: 200, ttfbMs: 41, source: "live_traffic" },
@@ -860,21 +909,21 @@ export function buildSiteAnalyticsDemoData(
   }));
 
   // 5. 构造询盘归因分布（总计与每日计数严格一致）
-  const chatgptCount = Math.max(1, Math.round(aiInquiriesTotal * 0.56));
-  const perplexityCount = Math.max(1, Math.round(aiInquiriesTotal * 0.28));
-  const claudeCount = Math.max(0, aiInquiriesTotal - chatgptCount - perplexityCount);
-  const nonAi = Math.max(1, totalInquiries - aiInquiriesTotal);
-  const googleInq = Math.round(nonAi * 0.52);
-  const directInq = Math.round(nonAi * 0.3);
-  const bingInq = Math.max(0, nonAi - googleInq - directInq);
+  const allSources = sampleSources(totalInquiries, aiInquiriesTotal);
+  const recentSources = sampleSources(last30dInquiries, aiInquiries30d);
+  if (isBellmont) {
+    Object.assign(allSources, { chatgpt: aiInquiriesTotal, perplexity: 0, claude: 0 });
+    Object.assign(recentSources, { google: last30dInquiries - aiInquiries30d - 3, chatgpt: aiInquiries30d,
+      direct: 3, bing: 0, perplexity: 0, claude: 0 });
+  }
   const rawSources = [
-    { source: "google", label: "Google Search", count: googleInq },
-    { source: "chatgpt", label: "ChatGPT", count: chatgptCount },
-    { source: "direct", label: "直接访问 (Direct)", count: directInq },
-    { source: "perplexity", label: "Perplexity", count: perplexityCount },
-    { source: "bing", label: "Bing / Copilot", count: bingInq },
-    { source: "claude", label: "Claude", count: claudeCount },
-  ]
+    { source: "google", label: "Google Search" },
+    { source: "chatgpt", label: "ChatGPT" },
+    { source: "direct", label: "直接访问 (Direct)" },
+    { source: "perplexity", label: "Perplexity" },
+    { source: "bing", label: "Bing / Copilot" },
+    { source: "claude", label: "Claude" },
+  ].map(s => ({ ...s, count: allSources[s.source], count30d: recentSources[s.source] }))
     .filter((s) => s.count > 0)
     .sort((a, b) => b.count - a.count)
     .map((s) => ({
@@ -929,15 +978,20 @@ export function buildSiteAnalyticsDemoData(
     dailySeo: allSeoSnapshots,
     topCrawledPaths: [
       { path: `/${defaultLocale}`, hits: 2840, lastCrawledAt: recentBotEvents[0].at, bots: ["Googlebot", "OAI-SearchBot", "Bingbot"] },
-      { path: `/${defaultLocale}/products`, hits: 1920, lastCrawledAt: recentBotEvents[2].at, bots: ["Googlebot", "PerplexityBot", "ChatGPT-User"] },
+      { path: productPath, hits: 1920, lastCrawledAt: recentBotEvents[2].at, bots: ["Googlebot", "PerplexityBot", "ChatGPT-User"] },
       { path: "/specs-catalog.json", hits: 1460, lastCrawledAt: recentBotEvents[1].at, bots: ["OAI-SearchBot", "PerplexityBot", "Claude-SearchBot"] },
       { path: "/llms.txt", hits: 1290, lastCrawledAt: recentBotEvents[3].at, bots: ["OAI-SearchBot", "PerplexityBot"] },
-      { path: `/${defaultLocale}/articles/industrial-selection-guide-2026`, hits: 980, lastCrawledAt: recentBotEvents[4].at, bots: ["Googlebot", "ChatGPT-User"] },
+      { path: guidePath, hits: 980, lastCrawledAt: recentBotEvents[4].at, bots: ["Googlebot", "ChatGPT-User"] },
       { path: `/${defaultLocale}/faq`, hits: 840, lastCrawledAt: recentBotEvents[8].at, bots: ["Claude-SearchBot", "Googlebot"] },
       { path: `/${defaultLocale}/cases`, hits: 710, lastCrawledAt: recentBotEvents[9].at, bots: ["Googlebot", "Bingbot"] },
       { path: `/${defaultLocale}/contact`, hits: 620, lastCrawledAt: recentBotEvents[5].at, bots: ["Googlebot"] },
     ],
-    zeroCrawlPages: [
+    zeroCrawlPages: isBellmont ? [
+      `/${secondLocale}/products/cryogenic-globe-valves`,
+      `/${defaultLocale}/products/trunnion-ball-valves`,
+      `/${defaultLocale}/downloads/actuator-dimensions`,
+      `/${secondLocale}/articles/valve-seat-materials`,
+    ] : [
       `/${secondLocale}/legal/privacy`,
       `/${secondLocale}/legal/terms`,
       `/${defaultLocale}/downloads/legacy-2024`,
@@ -989,16 +1043,16 @@ export function buildSiteAnalyticsDemoData(
       searchConsole: { connected: false },
       inquiries: {
         storeExists: true,
-        lastReceivedAt: shiftUtcIso(todayUtcMs, -2, 17, 12),
+        lastReceivedAt: isBellmont ? now.toISOString() : shiftUtcIso(todayUtcMs, -2, 17, 12),
       },
       liveCheck: {
         configured: true,
         scheduled: true,
         intervalHours: 24,
-        windowTotal: Math.max(liveWindowTotal, 6),
-        windowPassed: Math.max(liveWindowPassed, 6),
+        windowTotal: liveWindowTotal,
+        windowPassed: liveWindowPassed,
         last: {
-          checkedAt: shiftUtcIso(todayUtcMs, 0, 6, 0),
+          checkedAt: new Date(now.getTime() - 12 * 60_000).toISOString(),
           ok: true,
           failures: [],
         },
@@ -1011,4 +1065,13 @@ export function buildSiteAnalyticsDemoData(
       },
     },
   };
+}
+
+/** 按同一组演示渠道拆分各期模拟询盘，最后一项消化取整差。 */
+function sampleSources(total: number, ai: number): Record<string, number> {
+  const chatgpt = Math.round(ai * .56);
+  const perplexity = Math.round(ai * .28);
+  const google = Math.round((total - ai) * .52);
+  const direct = Math.round((total - ai) * .30);
+  return { chatgpt, perplexity, claude: ai - chatgpt - perplexity, google, direct, bing: total - ai - google - direct };
 }

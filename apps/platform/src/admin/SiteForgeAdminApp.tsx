@@ -854,6 +854,8 @@ export function SiteForgeAdminApp() {
   ]);
 
   const isSiteWorkspace = SITE_WORKSPACE_PILLARS.has(safeActiveKey);
+  const isMonitoringPage = safeActiveKey === "maintenance" &&
+    (!effectiveSubTab || effectiveSubTab === "mission-control" || effectiveSubTab === "analytics");
   const currentPublishMeta = currentSiteObj
     ? getSitePublishMeta(currentSiteObj)
     : null;
@@ -1412,8 +1414,8 @@ export function SiteForgeAdminApp() {
                   />
                 ) : null}
 
-                {currentSiteObj && !isSiteWorkspace ? (
-                  <SitePreview site={currentSiteObj} />
+                {currentSiteObj && (!isSiteWorkspace || isMonitoringPage) ? (
+                  <SitePreview site={currentSiteObj} small={isMonitoringPage} />
                 ) : null}
 
                 <span
@@ -1443,7 +1445,7 @@ export function SiteForgeAdminApp() {
               </div>
             </header>
 
-            {isSiteWorkspace && currentSiteObj ? (
+            {isSiteWorkspace && !isMonitoringPage && currentSiteObj ? (
               <div
                 className="site-context-bar"
                 role="region"

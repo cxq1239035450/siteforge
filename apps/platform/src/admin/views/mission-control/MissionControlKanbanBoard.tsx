@@ -30,6 +30,7 @@ import {
 } from "./MissionControlTypes";
 
 export interface MissionControlKanbanBoardProps {
+  initialIssueId?: string;
   issues: ReadonlyArray<TodayIssueItem>;
   viewMode: BoardViewMode;
   onViewModeChange: (mode: BoardViewMode) => void;
@@ -60,6 +61,7 @@ const MODULE_NAME_SHORT: Record<MaintenanceDrawerModule, string> = {
 
 /** 渲染双模式运营任务工作区：支持四列状态泳道看板（拖拽 + 详情抽屉）与高密度优先级清单一键切换。 */
 export function MissionControlKanbanBoard({
+  initialIssueId,
   issues,
   viewMode,
   onViewModeChange,
@@ -77,7 +79,7 @@ export function MissionControlKanbanBoard({
   onClearLocalDone,
   localDoneCount,
 }: MissionControlKanbanBoardProps) {
-  const [selectedIssueId, setSelectedIssueId] = useState<string | null>(null);
+  const [selectedIssueId, setSelectedIssueId] = useState<string | null>(initialIssueId ?? null);
   const [draggingIssueId, setDraggingIssueId] = useState<string | null>(null);
   const [dragOverColumn, setDragOverColumn] = useState<KanbanColumnKey | null>(
     null

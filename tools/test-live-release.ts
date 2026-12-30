@@ -18,6 +18,7 @@ import { guardLiveRelease, inspectLive, liveTarget } from "../apps/platform/src/
 import { runLighthouse } from "../apps/platform/src/lib/lighthouse-budget";
 import { defaultSchedule } from "../apps/platform/src/lib/site-ops";
 import { deployment, pinLiveVersion, promoteVersion } from "../apps/platform/src/lib/release-store";
+import { seedDashboardSample, verifyDashboardUi, verifyWallDispatch } from "./test-dashboard-ui";
 
 const platform = resolve("apps/platform");
 const dist = process.env.SITEFORGE_NEXT_DIST_DIR || ".next";
@@ -274,12 +275,20 @@ async function browserSmoke() {
   const sourceSite = seedForgePreview();
   seedForgePreview("other-preview");
   seedReviewFiles();
+  seedDashboardSample(root);
   try {
     for (const admin of [true, false]) {
       const context = await browser.newContext({ viewport: { width: 1440, height: 945 } });
       const page = await context.newPage();
       const errors: string[] = [];
-      page.on("pageerror", error => { errors.push(error.name); });
+      page.on("pageerror", error => {
+        const tab = new URL(page.url()).searchParams.get("sub") || "home";
+        const message = error.message.replace(/https?:\/\/\S+|[\w-]{28,}/g, "[已隐藏]").slice(0, 180);
+        const frames = error.stack?.match(/[\w.-]+\.js:\d+:\d+/g)?.slice(0, 10) ?? [];
+        const event = [tab, error.name, message, ...frames].join(" · ");
+        errors.push(event);
+        console.error("浏览器页面异常", event);
+      });
       page.setDefaultTimeout(12_000);
       await context.route("**/*", route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
       await page.goto(base);
@@ -290,6 +299,25 @@ async function browserSmoke() {
       await page.locator('#loginPage button[type="submit"]').click();
       assert.equal((await login).status(), 200);
       await page.locator("#loginPage").waitFor({ state: "hidden" });
+      await verifyDashboardUi(page, base, admin, slug);
+      if (!admin) {
+        const temporary = resolveTenantWorkspacePaths(root, slug);
+        mkdirSync(temporary.inquiriesDir, { recursive: true });
+        const dossier = JSON.parse(readFileSync(temporary.dossierFile, "utf8"));
+        writeJson(temporary.draftProposalsFile, {
+          generatedAt: new Date().toISOString(), policy: "draft-pr-review", proposals: [{
+            status: "draft_pending_review", productSlug: dossier.products[0].slug,
+            proposedFaq: { question: { zh: "如何核对产品型号？" }, answer: { zh: "请核对产品铭牌上的型号。" } },
+            groundedSourceRefs: ["fixture-product-spec"],
+          }],
+        });
+        writeFileSync(temporary.inquiriesFile, JSON.stringify({
+          id: randomUUID(), tenant_id: slug, locale: "en", status: "new", received_at: new Date().toISOString(),
+          full_name: "Private buyer", email: "buyer@example.test", phone: "", requirements: "Private inquiry",
+          product_context: { product_name: "临时询盘产品" },
+        }) + "\n", { flag: "wx" });
+      }
+      await verifyWallDispatch(page, base, admin, slug);
       await page.goto(base + "/?tab=builder&sub=sites&site=" + slug);
       await page.getByText("新建与站点管理", { exact: true }).first().waitFor();
       const create = page.getByRole("button", { name: /新建自动化站点/ });
@@ -316,6 +344,7 @@ async function browserSmoke() {
         assert.equal(await page.locator('input[type="radio"][value="agy-cli"]').isDisabled(), true);
         await page.keyboard.press("Escape");
         await page.getByText("AI 源码定制模式").waitFor({ state: "hidden" });
+        await page.goto(base + "/?tab=maintenance&sub=studio&site=" + slug);
         await block.click();
         await page.getByText(/生成需要视觉模型/).waitFor();
         console.log("管理员双轨向导、资料复用、双站只读对照、配置提示和区块抽屉通过");
@@ -323,16 +352,18 @@ async function browserSmoke() {
         assert.equal(await create.count(), 0);
         assert.equal(await reuse.count(), 0);
         assert.equal(await compare.count(), 0);
+        await page.goto(base + "/?tab=maintenance&sub=studio&site=" + slug);
+        await page.locator("#layoutPage").waitFor();
         assert.equal(await block.count(), 0);
       }
-      await page.goto(base + "/?tab=seo-loop&sub=maintain&site=" + slug);
+      await page.goto(base + "/?tab=maintenance&sub=flywheel&site=" + slug);
       await page.getByText("运维巡检与 FAQ 飞轮", { exact: true }).first().waitFor();
       const operations = page.getByRole("button", { name: "线上检查与定时任务" });
       if (admin) {
         await operations.click();
         await page.getByText("调度未启动", { exact: true }).waitFor();
         await page.getByText("定时任务与预算", { exact: true }).waitFor();
-        await page.goto(base + "/?tab=builder&sub=studio&site=" + sourceSite);
+        await page.goto(base + "/?tab=maintenance&sub=studio&site=" + sourceSite);
         const frame = page.frameLocator('iframe[title="源码预览 ' + sourceSite + '"]');
         await frame.locator("[data-sf-studio-overlay]").waitFor({ state: "attached" });
         await frame.getByText("Fixture heading").click();
