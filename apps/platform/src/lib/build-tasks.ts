@@ -11,7 +11,7 @@ import { AdminHttpError, requireTaskAdmin, resolveWorkspaceRoot } from "./admin-
 import { activeBuild, chargeTask, commitBuildTask, createTask, getTask, updateTask } from "./task-store";
 import { buildFiles, digest, fileSetHash, sourceRevision, writeJson } from "./build-files";
 import type { BuildControl } from "./build-journal";
-import { createAndProvisionSite, createSiteFromMaterials } from "./admin-service";
+import { createAndProvisionSite } from "./admin-service";
 import { rebuildSiteFromProfile } from "./site-profile";
 import { assertSiteSlug, readSiteJobLock } from "./site-job-lock";
 import { inspectMaterialUpload, inspectQueuedUpload } from "./material-uploads";
@@ -24,22 +24,23 @@ type Creation = CreateSiteFromDossierInput | CreateSiteFromMaterialsInput;
 /** 版本包含来源与规划引擎；中途换模型不得续用旧检查点。 */
 function revision(source: string, creation?: Creation, upload?: string) {
   const media = upload ? fileSetHash(["files", "media", "meta.json"].map(name => join(upload, name))) : null;
-  const forge = creation && "materials" in creation && creation.build_track === "forge";
+  const forge = Boolean(creation && "materials" in creation);
   return digest(["build-v3", source, creation, media, ...agentRevisionSettings(forge)]);
 }
 
 /** 同一站点只有一个未结束的建站任务。重复投递使用客户端请求号复用，不阻止人工新建版本。 */
 export async function enqueueBuild(slug: string, actor: string, input: BuildSubmit = {}, creation?: Creation, retry?: TaskItem) {
   requireTaskAdmin(actor);
-  const provider = creation && "materials" in creation ? creation.forge_provider : undefined;
-  if (provider && (!creation || !("materials" in creation) || creation.build_track !== "forge"))
-    throw new AdminHttpError(400, "只有源码定制任务可以指定本机 CLI");
-  return withConfiguredForge(provider ?? retry?.build?.provider, () => enqueueSelectedBuild(slug, actor, input, creation, retry));
+  const normalizedCreation = creation && "materials" in creation
+    ? { ...creation, build_track: "forge" as const }
+    : creation;
+  const provider = normalizedCreation && "materials" in normalizedCreation ? normalizedCreation.forge_provider : undefined;
+  return withConfiguredForge(provider ?? retry?.build?.provider, () => enqueueSelectedBuild(slug, actor, input, normalizedCreation, retry));
 }
 
 /** 将引擎、模型版本与资料副本绑定到同一条任务，执行器不再依赖提交后的全局配置。 */
 async function enqueueSelectedBuild(slug: string, actor: string, input: BuildSubmit, creation?: Creation, retry?: TaskItem) {
-  const isForge = creation && "materials" in creation && creation.build_track === "forge";
+  const isForge = Boolean(creation && "materials" in creation);
   if (isForge) requireForgeRuntime();
   if (!process.env.SITEFORGE_REDIS_URL) throw new AdminHttpError(503, "未配置建站队列");
   const root = resolveWorkspaceRoot();
@@ -188,8 +189,9 @@ async function executeSelectedBuild(task: TaskItem, signal: AbortSignal) {
     },
   };
   if (creation) {
-    if (build.mode === "forge") {
-      if (!("materials" in creation) || creation.build_track !== "forge") throw new AdminHttpError(409, "源码任务资料不匹配");
+    if (build.mode === "forge" || "materials" in creation) {
+      if (!("materials" in creation)) throw new AdminHttpError(409, "源码任务资料不匹配");
+      const forgeCreation: CreateSiteFromMaterialsInput = { ...creation, build_track: "forge" };
       const previous = build.parent ? await getTask(tenant, build.parent) : undefined;
       if (build.parent && (!previous || previous.build?.mode !== "forge" || previous.state !== "failed" ||
           previous.actor !== actor || previous.revision !== task.revision)) {
@@ -199,12 +201,11 @@ async function executeSelectedBuild(task: TaskItem, signal: AbortSignal) {
       const saved = attempts > 1 ? loadForgeSource(task) : undefined;
       const source = saved ?? (previous ? loadForgeSource(previous) : undefined);
       if (previous && !source) throw new AdminHttpError(409, "源码检查点不可用，请重新发起完整建站");
-      await createForgeCandidate(creation, task, control, source);
+      await createForgeCandidate(forgeCreation, task, control, source);
       return;
     }
     const access = { actor, signal, authorize };
-    if ("materials" in creation) await createSiteFromMaterials(creation, access, actor, control);
-    else await createAndProvisionSite(creation, access, control);
+    await createAndProvisionSite(creation, access, control);
   } else await rebuildSiteFromProfile(tenant, actor, control);
 }
 

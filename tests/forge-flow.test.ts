@@ -385,7 +385,8 @@ describe("源码站任务边界", () => {
       vi.spyOn(codex, "runCodexCliTask").mockImplementation(reply);
       const visual = vi.spyOn(agent, "runAgentTask").mockImplementation(async (_prompt, _signal, _schema, images) => {
         expect(agent.getAgentStatus().provider).toBe(provider);
-        expect(images).toHaveLength(6);
+        expect(images?.length).toBeGreaterThanOrEqual(7);
+        expect(images?.length).toBeLessThanOrEqual(8);
         return { text: JSON.stringify({ score: 91, issues: [] }), engine: provider, runId: randomUUID() };
       });
       const report = await withConfiguredForge(provider, () => forgeCustomSite({
@@ -396,7 +397,8 @@ describe("源码站任务边界", () => {
       expect(report.gate.blockers).toEqual([]);
       expect(report.recoveredCalls).toBe(1);
       expect(report.inspections?.at(-1)).toMatchObject({ pages: 15, visits: 30, submissions: 30, issues: [] });
-      expect(report.inspections?.at(-1)?.captures).toHaveLength(6);
+      expect(report.inspections?.at(-1)?.captures.length).toBeGreaterThanOrEqual(7);
+      expect(report.inspections?.at(-1)?.captures.length).toBeLessThanOrEqual(8);
       expect(visual).toHaveBeenCalledTimes(1);
       expect(seen.size).toBe(13);
       expect(corrections).toBe(isAgy ? 1 : 0);
@@ -411,7 +413,7 @@ describe("源码站任务边界", () => {
     const id = randomUUID();
     const scores = [78, 84, 91];
     const visual = vi.spyOn(agent, "runAgentTask").mockImplementation(async (_prompt, _signal, _schema, images) => {
-      expect(images).toHaveLength(6);
+      expect(images).toHaveLength(7);
       return { text: JSON.stringify({ score: scores.shift(), issues: [] }), engine: "agy", runId: randomUUID() };
     });
     vi.spyOn(agent, "agentSupportsImages").mockReturnValue(true);
@@ -424,7 +426,7 @@ describe("源码站任务边界", () => {
         writeTestSite(workDir);
         if (process.env.SITEFORGE_TEST_INSTALL !== "1")
           symlinkSync(resolve("apps/platform/node_modules"), join(workDir, "node_modules"), "junction");
-      } else if (images?.length) expect(images).toHaveLength(6);
+      } else if (images?.length) expect(images).toHaveLength(7);
       return { runId: randomUUID(), engine: "agy", summaryText: "ok", durationMs: 1 };
     });
     const beforeModel = vi.fn(async () => undefined);

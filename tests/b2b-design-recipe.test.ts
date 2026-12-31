@@ -424,9 +424,97 @@ describe("路线 B Code-Forge 档案摘要、Plan 契约兼容与 8 段式 Promp
     expect(PLAN_JSON_SCHEMA.properties.designSystem.properties).toHaveProperty("singleAccentHex");
   });
 
-  it("buildPlanPrompt / buildRound1Prompt / buildRound2Prompt 注入技能配方与 8 段式黄金蓝图约束", () => {
-    const dossier = makeDossier({ subVertical: "new-energy-bess" });
-    const plan = ForgeSitePlanSchema.parse({
+  it("buildPlanPrompt / buildRound1Prompt / buildRound2Prompt 按行业分流：valve-fluid 保留重工深海蓝，new-energy-bess 切换森林绿配方", () => {
+    const valveDossier = makeDossier({ subVertical: "valve-fluid" });
+    const valvePlan = ForgeSitePlanSchema.parse({
+      ...makeLegacyPlan(),
+      archetype: "oem-factory",
+      conversionTone: "direct-quote",
+      designSkills: ["corporate", "clean", "bento"],
+      heroOverlayStrategy: "dark-scrim",
+      featuredProductSlugs: ["hx-100", "hx-200", "hx-300"],
+      designSystem: {
+        ...makeLegacyPlan().designSystem,
+        primaryHex: "#102C3C",
+        accentHex: "#C13922",
+        singleAccentHex: "#C13922",
+      },
+    });
+
+    const valvePlanPrompt = buildPlanPrompt(valveDossier, { workspaceRoot: repoRoot });
+    expect(valvePlanPrompt).toContain("B2B外贸设计技能配方");
+    expect(valvePlanPrompt).toContain("industrial-heavy");
+    expect(valvePlanPrompt).toContain("horizon-catalog-2026.pdf");
+    expect(valvePlanPrompt).toContain("Bosch Rexroth");
+    expect(valvePlanPrompt).toContain("Become a Reseller");
+    expect(valvePlanPrompt).toContain("双层外贸工业权威页头");
+    expect(valvePlanPrompt).toContain("42%/58%");
+    expect(valvePlanPrompt).toContain("一屏一形态 Anti-Card-Wall");
+    expect(valvePlanPrompt).toContain("6,200–7,400px");
+    expect(valvePlanPrompt).toContain("Master-Detail Dossier");
+
+    const valveRound1 = buildRound1Prompt(valveDossier, valvePlan, { workspaceRoot: repoRoot });
+    expect(valveRound1).toContain("B2B外贸设计技能配方");
+    expect(valveRound1).toContain("DESIGN.md");
+    expect(valveRound1).toContain("3–6");
+    expect(valveRound1).toContain("requestType");
+    expect(valveRound1).toContain("reseller-distributor");
+    expect(valveRound1).toContain("Become a Reseller");
+    expect(valveRound1).toContain("Learn More");
+    expect(valveRound1).toContain("eu-grid-substation");
+    expect(valveRound1).toContain("112–128px");
+    expect(valveRound1).toContain("#0D2533");
+    expect(valveRound1).toContain("BRAND | SUB");
+    expect(valveRound1).toContain("未安装 Tailwind CSS");
+    expect(valveRound1).toContain("严禁在 `src/app/globals.css` 写入 `@tailwind` 指令");
+    expect(valveRound1).toContain("min-width: 44px; min-height: 44px;");
+    expect(valveRound1).toContain("white-space: nowrap; overflow: hidden;");
+    expect(valveRound1).toContain("grid-template-columns: 1fr 2fr;");
+    expect(valveRound1).toContain("个国家/地区");
+    expect(valveRound1).toContain("严禁生成悬浮底栏胶囊导航");
+    expect(valveRound1).toContain("rgba(8,27,39,0.92)");
+    expect(valveRound1).toContain("rgba(8,27,39,0.12)");
+    expect(valveRound1).toContain("无框 4 列细竖线分隔大数字条");
+    expect(valveRound1).toContain("border-radius: 0");
+    expect(valveRound1).toContain("#F7F9FA");
+    expect(valveRound1).toContain("左小图右规格紧凑横排");
+    expect(valveRound1).toContain("width: 100px; height: 100px; flex-shrink: 0; align-self: start; overflow: hidden;");
+    expect(valveRound1).toContain("align-items: stretch");
+    expect(valveRound1).toContain("CaseStudyDossier");
+    expect(valveRound1).toContain("background: #183C52;");
+    expect(valveRound1).toContain("src/components/ProductShowcaseTabs.tsx");
+    expect(valveRound1).toContain("1.1fr : 1fr");
+    expect(valveRound1).toContain("严禁包白框卡片");
+    expect(valveRound1).toContain("50/50 非对称分栏");
+    expect(valveRound1).toContain("border-radius: 8px");
+    expect(valveRound1).toContain("#102C3C");
+    expect(valveRound1).toContain("#0C2330");
+    expect(valveRound1).toContain("2fr : 1fr");
+    // 严防在无 Tailwind 底座中回流 Tailwind 任意值工具类诱导误写 @tailwind
+    expect(valveRound1).not.toMatch(/\b(?:min-w-\[|w-\[100px\]|bg-\[#|lg:grid-cols-\[|aspect-\[)/);
+
+    const valveRound2 = buildRound2Prompt(valveDossier, valvePlan, { workspaceRoot: repoRoot });
+    expect(valveRound2).toContain("B2B外贸设计技能配方");
+    expect(valveRound2).toContain("未安装 Tailwind CSS");
+    expect(valveRound2).toContain("严禁写 `@tailwind` 指令");
+    expect(valveRound2).toContain("dossier.resources");
+    expect(valveRound2).toContain("intent=reseller");
+    expect(valveRound2).toContain("工程工作台");
+    expect(valveRound2).toContain("仅 2 个最关键规格锚点");
+    expect(valveRound2).toContain("2fr : 1fr");
+    expect(valveRound2).toContain("position: sticky");
+    expect(valveRound2).toContain("#F3F7F9");
+    expect(valveRound2).toContain("严禁将 `verifiedSource` 原始内部文件名");
+    expect(valveRound2).toContain("max-height: 220px;");
+    expect(valveRound2).toContain("width: 100px; height: 100px; flex-shrink: 0; align-self: start; overflow: hidden;");
+    expect(valveRound2).toContain("grid-template-columns: 1.25fr 1fr;");
+    expect(valveRound2).toContain("min-height: 44px;");
+    expect(valveRound2).toContain("严禁混入额外亮蓝");
+    expect(valveRound2).not.toMatch(/\b(?:min-h-\[|w-\[100px\]|max-h-\[|lg:grid-cols-\[|aspect-\[)/);
+
+    // 新能源赛道（new-energy-bess）切换至 green-energy-tech 森林绿配方，严禁泄露重工阀门 #102C3C
+    const energyDossier = makeDossier({ subVertical: "new-energy-bess" });
+    const energyPlan = ForgeSitePlanSchema.parse({
       ...makeLegacyPlan(),
       archetype: "industrial-equipment",
       conversionTone: "consultative-authority",
@@ -435,80 +523,28 @@ describe("路线 B Code-Forge 档案摘要、Plan 契约兼容与 8 段式 Promp
       featuredProductSlugs: ["hx-100", "hx-200", "hx-300"],
       designSystem: {
         ...makeLegacyPlan().designSystem,
-        singleAccentHex: "#D97706",
+        primaryHex: "#063729",
+        accentHex: "#B45309",
+        singleAccentHex: "#B45309",
+        canvasHex: "#F2F8F5",
+        inkHex: "#0A241C",
       },
     });
+    const energyPlanPrompt = buildPlanPrompt(energyDossier, { workspaceRoot: repoRoot });
+    const energyRound1 = buildRound1Prompt(energyDossier, energyPlan, { workspaceRoot: repoRoot });
+    const energyRound2 = buildRound2Prompt(energyDossier, energyPlan, { workspaceRoot: repoRoot });
 
-    const planPrompt = buildPlanPrompt(dossier, { workspaceRoot: repoRoot });
-    expect(planPrompt).toContain("B2B外贸设计技能配方");
-    expect(planPrompt).toContain("premium + spacious + impeccable");
-    expect(planPrompt).toContain("horizon-catalog-2026.pdf");
-    expect(planPrompt).toContain("Bosch Rexroth");
-    expect(planPrompt).toContain("Become a Reseller");
-    expect(planPrompt).toContain("双层外贸工业权威页头");
-    expect(planPrompt).toContain("42%/58%");
-    expect(planPrompt).toContain("一屏一形态 Anti-Card-Wall");
-    expect(planPrompt).toContain("6,200–7,400px");
-    expect(planPrompt).toContain("Master-Detail Dossier");
-    expect(planPrompt).toContain("深蓝+亮蓝+浅蓝底+浅蓝标签");
-
-    const round1Prompt = buildRound1Prompt(dossier, plan, { workspaceRoot: repoRoot });
-    expect(round1Prompt).toContain("B2B外贸设计技能配方");
-    expect(round1Prompt).toContain("3–6");
-    expect(round1Prompt).toContain("requestType");
-    expect(round1Prompt).toContain("reseller-distributor");
-    expect(round1Prompt).toContain("Become a Reseller");
-    expect(round1Prompt).toContain("Learn More");
-    expect(round1Prompt).toContain("eu-grid-substation");
-    expect(round1Prompt).toContain("112–128px");
-    expect(round1Prompt).toContain("#0D2533");
-    expect(round1Prompt).toContain("BRAND | SUB");
-    expect(round1Prompt).toContain("未安装 Tailwind CSS");
-    expect(round1Prompt).toContain("严禁在 `src/app/globals.css` 写入 `@tailwind` 指令");
-    expect(round1Prompt).toContain("min-width: 44px; min-height: 44px;");
-    expect(round1Prompt).toContain("white-space: nowrap; overflow: hidden;");
-    expect(round1Prompt).toContain("grid-template-columns: 1fr 2fr;");
-    expect(round1Prompt).toContain("个国家/地区");
-    expect(round1Prompt).toContain("严禁生成悬浮底栏胶囊导航");
-    expect(round1Prompt).toContain("rgba(8,27,39,0.92)");
-    expect(round1Prompt).toContain("rgba(8,27,39,0.12)");
-    expect(round1Prompt).toContain("无框 4 列细竖线分隔大数字条");
-    expect(round1Prompt).toContain("border-radius: 0");
-    expect(round1Prompt).toContain("#F7F9FA");
-    expect(round1Prompt).toContain("左小图右规格紧凑横排");
-    expect(round1Prompt).toContain("width: 100px; height: 100px; flex-shrink: 0; align-self: start; overflow: hidden;");
-    expect(round1Prompt).toContain("align-items: stretch");
-    expect(round1Prompt).toContain("CaseStudyDossier");
-    expect(round1Prompt).toContain("background: #183C52;");
-    expect(round1Prompt).toContain("src/components/ProductShowcaseTabs.tsx");
-    expect(round1Prompt).toContain("1.1fr : 1fr");
-    expect(round1Prompt).toContain("严禁包白框卡片");
-    expect(round1Prompt).toContain("50/50 非对称分栏");
-    expect(round1Prompt).toContain("border-radius: 8px");
-    expect(round1Prompt).toContain("#102C3C");
-    expect(round1Prompt).toContain("#0C2330");
-    expect(round1Prompt).toContain("2fr : 1fr");
-    // 严防在无 Tailwind 底座中回流 Tailwind 任意值工具类诱导误写 @tailwind
-    expect(round1Prompt).not.toMatch(/\b(?:min-w-\[|w-\[100px\]|bg-\[#|lg:grid-cols-\[|aspect-\[)/);
-
-    const round2Prompt = buildRound2Prompt(dossier, plan, { workspaceRoot: repoRoot });
-    expect(round2Prompt).toContain("B2B外贸设计技能配方");
-    expect(round2Prompt).toContain("未安装 Tailwind CSS");
-    expect(round2Prompt).toContain("严禁写 `@tailwind` 指令");
-    expect(round2Prompt).toContain("dossier.resources");
-    expect(round2Prompt).toContain("intent=reseller");
-    expect(round2Prompt).toContain("工程工作台");
-    expect(round2Prompt).toContain("仅 2 个最关键规格锚点");
-    expect(round2Prompt).toContain("2fr : 1fr");
-    expect(round2Prompt).toContain("position: sticky");
-    expect(round2Prompt).toContain("#F3F7F9");
-    expect(round2Prompt).toContain("严禁将 `verifiedSource` 原始内部文件名");
-    expect(round2Prompt).toContain("max-height: 220px;");
-    expect(round2Prompt).toContain("width: 100px; height: 100px; flex-shrink: 0; align-self: start; overflow: hidden;");
-    expect(round2Prompt).toContain("grid-template-columns: 1.25fr 1fr;");
-    expect(round2Prompt).toContain("min-height: 44px;");
-    expect(round2Prompt).toContain("严禁混入额外亮蓝");
-    expect(round2Prompt).not.toMatch(/\b(?:min-h-\[|w-\[100px\]|max-h-\[|lg:grid-cols-\[|aspect-\[)/);
+    expect(energyPlanPrompt).toContain("green-energy-tech");
+    expect(energyPlanPrompt).toContain("premium + spacious + impeccable");
+    expect(energyPlanPrompt).toContain("#063729");
+    expect(energyPlanPrompt).toContain("#B45309");
+    expect(energyPlanPrompt).not.toContain("#102C3C");
+    expect(energyRound1).toContain("#063729");
+    expect(energyRound1).toContain("#F2F8F5");
+    expect(energyRound1).not.toContain("#102C3C");
+    expect(energyRound1).not.toContain("#0D2533");
+    expect(energyRound2).toContain("#063729");
+    expect(energyRound2).not.toContain("#102C3C");
   });
 });
 

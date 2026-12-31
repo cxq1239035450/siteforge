@@ -309,30 +309,31 @@ describe("1. 媒体路由 PDF 200 OK 安全直出、derived/*.webp 多层路径�
     writeFileSync(join(derivedDir, "hero-plant-desktop.webp"), webpBytes);
     writeFileSync(join(secretDir, "secret.pdf"), pdfBytes);
 
-    // 1. 公开 PDF 直出 200 OK + 安全响应头
-    const pdfRes = serveStorefrontMedia(siteDir, ["valvcore-2026-product-catalog.pdf"], false);
+    // 1. 公开 PDF 直出 200 OK + 安全响应头与分级协商缓存头
+    const pdfRes = await serveStorefrontMedia(siteDir, ["valvcore-2026-product-catalog.pdf"], false);
     expect(pdfRes.status).toBe(200);
     expect(pdfRes.headers.get("Content-Type")).toBe("application/pdf");
     expect(pdfRes.headers.get("Content-Disposition")).toBe('inline; filename="valvcore-2026-product-catalog.pdf"');
     expect(pdfRes.headers.get("X-Content-Type-Options")).toBe("nosniff");
     expect(pdfRes.headers.get("Content-Security-Policy")).toBe("default-src 'none'");
-    expect(pdfRes.headers.get("Cache-Control")).toBe("public, no-cache");
+    expect(pdfRes.headers.get("Cache-Control")).toBe("public, max-age=300, stale-while-revalidate=86400");
+    expect(pdfRes.headers.get("ETag")).toBeTruthy();
     expect(Buffer.from(await pdfRes.arrayBuffer()).toString("ascii")).toContain("%PDF-1.4");
 
     // 2. 多层 derived/*.webp 在预览态返回 200 OK + private, no-store
-    const webpRes = serveStorefrontMedia(siteDir, ["derived", "hero-plant-desktop.webp"], true);
+    const webpRes = await serveStorefrontMedia(siteDir, ["derived", "hero-plant-desktop.webp"], true);
     expect(webpRes.status).toBe(200);
     expect(webpRes.headers.get("Content-Type")).toBe("image/webp");
     expect(webpRes.headers.get("Cache-Control")).toBe("private, no-store");
     expect(webpRes.headers.get("X-Content-Type-Options")).toBe("nosniff");
 
     // 3. 路径穿越、非法后缀与越界访问全部返回 404
-    expect(serveStorefrontMedia(siteDir, ["..", "..", "outside-secret", "secret.pdf"]).status).toBe(404);
-    expect(serveStorefrontMedia(siteDir, ["derived", "..", "..", "secret.pdf"]).status).toBe(404);
-    expect(serveStorefrontMedia(siteDir, ["."]).status).toBe(404);
-    expect(serveStorefrontMedia(siteDir, ["derived/hero-plant-desktop.webp"]).status).toBe(404);
-    expect(serveStorefrontMedia(siteDir, ["evil.html"]).status).toBe(404);
-    expect(serveStorefrontMedia(siteDir, []).status).toBe(404);
+    expect((await serveStorefrontMedia(siteDir, ["..", "..", "outside-secret", "secret.pdf"])).status).toBe(404);
+    expect((await serveStorefrontMedia(siteDir, ["derived", "..", "..", "secret.pdf"])).status).toBe(404);
+    expect((await serveStorefrontMedia(siteDir, ["."])).status).toBe(404);
+    expect((await serveStorefrontMedia(siteDir, ["derived/hero-plant-desktop.webp"])).status).toBe(404);
+    expect((await serveStorefrontMedia(siteDir, ["evil.html"])).status).toBe(404);
+    expect((await serveStorefrontMedia(siteDir, [])).status).toBe(404);
 
     // 4. 符号链接/目录联接越界拦截（Windows 使用 junction 无需提权即可验证越界拦截）
     const linkDir = join(mediaDir, "escaped-link");
@@ -344,7 +345,7 @@ describe("1. 媒体路由 PDF 200 OK 安全直出、derived/*.webp 多层路径�
       linkCreated = false;
     }
     if (linkCreated) {
-      expect(serveStorefrontMedia(siteDir, ["escaped-link", "secret.pdf"]).status).toBe(404);
+      expect((await serveStorefrontMedia(siteDir, ["escaped-link", "secret.pdf"])).status).toBe(404);
     }
   });
 

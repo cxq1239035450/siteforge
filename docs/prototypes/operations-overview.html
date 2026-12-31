@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>运营总览 · 原型 · 寰宇感知传感</title>
+<style>
+  :root {
+    --bg: #f4f6f9;
+    --card: #ffffff;
+    --line: #e7eaf0;
+    --text: #1f2329;
+    --sub: #646a73;
+    --muted: #8f959e;
+    --blue: #1677ff;
+    --blue-bg: #eef4ff;
+    --green: #16a34a;
+    --green-bg: #ecfdf3;
+    --orange: #d97706;
+    --orange-bg: #fff7e6;
+    --red: #dc2626;
+    --red-bg: #fef2f2;
+    --radius: 12px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.6 -apple-system, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+  }
+  button { font: inherit; cursor: pointer; }
+  .proto-bar {
+    background: #111827; color: #d1d5db; font-size: 12px;
+    padding: 6px 20px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap;
+  }
+  .proto-bar b { color: #fff; }
+  .proto-bar label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+
+  /* 顶部：站点 + 状态 + 操作 */
+  .top {
+    background: var(--card); border-bottom: 1px solid var(--line);
+    padding: 14px 24px 0;
+  }
+  .top-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .site-name { font-size: 20px; font-weight: 700; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 2px 10px; border-radius: 999px; font-size: 13px;
+  }
+  .pill.ok { background: var(--green-bg); color: var(--green); }
+  .pill.ok::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
+  .updated { color: var(--muted); font-size: 13px; }
+  .spacer { flex: 1; }
+  .seg { display: inline-flex; background: #f0f2f5; border-radius: 8px; padding: 3px; }
+  .seg button { border: 0; background: transparent; padding: 4px 12px; border-radius: 6px; color: var(--sub); }
+  .seg button.on { background: #fff; color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+  .btn {
+    border: 1px solid var(--line); background: #fff; color: var(--text);
+    padding: 5px 12px; border-radius: 8px;
+  }
+  .btn:hover { border-color: var(--blue); color: var(--blue); }
+  .btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+  .btn.primary:hover { background: #4096ff; color: #fff; }
+  .btn.small { padding: 3px 10px; font-size: 13px; }
+
+  .tabs { display: flex; gap: 4px; margin-top: 10px; overflow-x: auto; scrollbar-width: none; }
+  .tab {
+    border: 0; background: none; padding: 10px 14px; color: var(--sub);
+    border-bottom: 2px solid transparent; white-space: nowrap; display: inline-flex; gap: 6px; align-items: center;
+  }
+  .tab.on { color: var(--blue); border-bottom-color: var(--blue); font-weight: 600; }
+  .badge { font-size: 12px; padding: 0 7px; border-radius: 999px; line-height: 18px; }
+  .badge.red { background: var(--red-bg); color: var(--red); }
+  .badge.orange { background: var(--orange-bg); color: var(--orange); }
+  .badge.blue { background: var(--blue-bg); color: var(--blue); }
+  .badge.gray { background: #f0f2f5; color: var(--sub); }
+
+  main { max-width: 1320px; margin: 0 auto; padding: 20px 24px 40px; display: grid; gap: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 20px; }
+  .card h2 { margin: 0; font-size: 16px; }
+  .card-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+  .card-head .hint { color: var(--muted); font-size: 13px; }
+
+  /* 一句话结论 */
+  .verdict { display: flex; gap: 16px; align-items: flex-start; border-left: 4px solid var(--orange); }
+  .verdict-icon {
+    flex: none; width: 40px; height: 40px; border-radius: 10px;
+    background: var(--orange-bg); color: var(--orange);
+    display: grid; place-items: center; font-weight: 700; font-size: 20px;
+  }
+  .verdict-title { font-size: 18px; font-weight: 700; margin: 0 0 4px; }
+  .verdict p { margin: 0; color: var(--sub); }
+  .verdict p b { color: var(--text); }
+
+  /* 核心数字 */
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+  .kpi { position: relative; }
+  .kpi-label { color: var(--sub); font-size: 13px; display: flex; justify-content: space-between; }
+  .kpi-value { font-size: 34px; font-weight: 700; line-height: 1.2; margin: 6px 0 2px; font-variant-numeric: tabular-nums; }
+  .kpi-value small { font-size: 14px; font-weight: 400; color: var(--muted); margin-left: 4px; }
+  .kpi-note { font-size: 13px; color: var(--sub); }
+  .kpi-cmp { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .kpi.alert .kpi-value { color: var(--red); }
+  .kpi.good .kpi-value { color: var(--green); }
+  .kpi a { color: var(--blue); text-decoration: none; font-size: 13px; }
+
+  /* 主体两栏 */
+  .grid-main { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 16px; align-items: start; }
+  .stack { display: grid; gap: 16px; }
+
+  /* 待办 */
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+  .chip {
+    border: 1px solid var(--line); background: #fff; color: var(--sub);
+    padding: 2px 10px; border-radius: 999px; font-size: 13px;
+  }
+  .chip.on { border-color: var(--blue); color: var(--blue); background: var(--blue-bg); }
+  .todo { list-style: none; margin: 0; padding: 0; }
+  .todo li {
+    display: grid; grid-template-columns: 22px 1fr auto; gap: 12px; align-items: center;
+    padding: 12px 4px; border-top: 1px solid var(--line);
+  }
+  .todo li:first-child { border-top: 0; }
+  .todo .num {
+    width: 22px; height: 22px; border-radius: 50%; background: #f0f2f5; color: var(--sub);
+    font-size: 12px; display: grid; place-items: center; font-weight: 600;
+  }
+  .todo li.lv-must .num { background: var(--red); color: #fff; }
+  .todo-title { font-weight: 600; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .todo-why { color: var(--sub); font-size: 13px; margin-top: 2px; }
+  .todo-meta { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .todo-actions { display: flex; gap: 6px; }
+  .todo li.done { opacity: .5; }
+  .todo li.done .todo-title span.t { text-decoration: line-through; }
+  .empty { color: var(--muted); padding: 24px 0; text-align: center; }
+
+  /* 走势 */
+  .chart-wrap { position: relative; }
+  .chart-legend { display: flex; gap: 14px; font-size: 12px; color: var(--sub); }
+  .chart-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+  .chart-sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+  .chart-sum div { background: #f7f8fa; border-radius: 8px; padding: 8px 10px; }
+  .chart-sum b { display: block; font-size: 18px; }
+  .chart-sum span { color: var(--muted); font-size: 12px; }
+  .tip {
+    position: absolute; pointer-events: none; background: #1f2329; color: #fff; font-size: 12px;
+    padding: 4px 8px; border-radius: 6px; white-space: nowrap; transform: translate(-50%, -110%); display: none;
+  }
+
+  /* 条形列表 */
+  .bars { display: grid; gap: 10px; }
+  .bar-row { display: grid; grid-template-columns: 110px 1fr 48px; gap: 10px; align-items: center; font-size: 13px; }
+  .bar-row .track { height: 8px; background: #f0f2f5; border-radius: 4px; overflow: hidden; }
+  .bar-row .fill { height: 100%; background: var(--blue); border-radius: 4px; }
+  .bar-row .val { text-align: right; color: var(--sub); font-variant-numeric: tabular-nums; }
+  .bar-row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* 站点家底 */
+  .assets { display: grid; grid-template-columns: repeat(7, 1fr); gap: 0; }
+  .asset { padding: 4px 16px; border-left: 1px solid var(--line); }
+  .asset:first-child { border-left: 0; padding-left: 0; }
+  .asset b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
+  .asset span { color: var(--sub); font-size: 13px; }
+  .asset.warn b { color: var(--orange); }
+  .asset.bad b { color: var(--red); }
+
+  /* 数据来源标注（原型说明用） */
+  .src {
+    display: none; font: 11px/1.4 Consolas, monospace; color: #7c3aed; background: #f5f3ff;
+    border: 1px dashed #c4b5fd; border-radius: 4px; padding: 1px 5px; margin-top: 4px; width: fit-content;
+  }
+  body.show-src .src { display: block; }
+  .sample { font-size: 11px; color: var(--orange); background: var(--orange-bg); border-radius: 4px; padding: 0 6px; }
+
+  @media (max-width: 1100px) {
+    .kpis { grid-template-columns: repeat(2, 1fr); }
+    .grid-main { grid-template-columns: 1fr; }
+    .assets { grid-template-columns: repeat(4, 1fr); row-gap: 12px; }
+    .asset:nth-child(5) { border-left: 0; padding-left: 0; }
+  }
+  @media (max-width: 640px) {
+    main { padding: 12px; }
+    .top { padding: 12px 12px 0; }
+    .kpis { grid-template-columns: 1fr 1fr; gap: 10px; }
+    .kpi-value { font-size: 26px; }
+    .todo li { grid-template-columns: 22px 1fr; }
+    .todo-actions { grid-column: 2; }
+    .assets { grid-template-columns: repeat(2, 1fr); }
+    .asset { border-left: 0; padding-left: 0; }
+  }
+</style>
+</head>
+<body>
+
+<div class="proto-bar">
+  <b>原型</b>
+  <span>运营总览重设计 · 数据取自 huanyu-sensing 2026-12-31 实际页面；标 <span class="sample">示例</span> 的为占位数据</span>
+  <span class="spacer"></span>
+  <label><input type="checkbox" id="toggleSrc" /> 显示数据来源字段</label>
+</div>
+
+<header class="top">
+  <div class="top-row">
+    <span class="site-name">寰宇感知传感</span>
+    <span class="pill ok">已上线 · 68 页</span>
+    <span class="updated">数据更新于 10:52</span>
+    <span class="spacer"></span>
+    <div class="seg" id="periodSeg">
+      <button data-days="7">近 7 天</button>
+      <button data-days="30" class="on">近 30 天</button>
+    </div>
+    <button class="btn">刷新</button>
+    <button class="btn">派单记录</button>
+  </div>
+  <nav class="tabs">
+    <button class="tab on">运营总览</button>
+    <button class="tab">数据看板</button>
+    <button class="tab">选区改版 <span class="badge orange">待发布</span></button>
+    <button class="tab">SEO/GEO <span class="badge red">1 必改</span></button>
+    <button class="tab">网站结构</button>
+    <button class="tab">文章发布 <span class="badge gray">0 篇</span></button>
+    <button class="tab">巡检与 FAQ</button>
+  </nav>
+</header>
+
+<main>
+  <!-- 1. 一句话结论：先告诉运营现在怎么样、最该做什么 -->
+  <section class="card verdict">
+    <div class="verdict-icon">!</div>
+    <div>
+      <h1 class="verdict-title">网站运行正常，但<span id="vPeriod">近 30 天</span>还没有收到询盘</h1>
+      <p>有 <b id="vVisits">53</b> 人次访问，谷歌和 AI 来抓取 <b id="vCrawls">12</b> 次；询盘表单、邮箱、电话都正常。
+        问题出在<b>来的人太少</b>：今天先核对产品参数，再确认新改版上线，然后发第 1 篇文章。</p>
+      <div class="src">verdict ← facts.latest.inquiries / visits / crawls + describeLeadFormStatus + 待办前 3 项</div>
+    </div>
+  </section>
+
+  <!-- 2. 四个核心数字 -->
+  <section class="kpis">
+    <div class="card kpi alert">
+      <div class="kpi-label"><span>客户询盘</span><a href="#">看询盘 →</a></div>
+      <div class="kpi-value"><span data-k="inq">0</span><small>条</small></div>
+      <div class="kpi-note">其中 AI 推荐来的 0 条</div>
+      <div class="kpi-cmp" data-cmp="inq">上一周期：暂无数据</div>
+      <div class="src">facts.latest.inquiries · aiInquiries · previous.inquiries</div>
+    </div>
+    <div class="card kpi">
+      <div class="kpi-label"><span>真人访问</span><a href="#">看来源 →</a></div>
+      <div class="kpi-value"><span data-k="visits">53</span><small>人次</small></div>
+      <div class="kpi-note">日均 <span data-k="avg">1.8</span> 人次</div>
+      <div class="kpi-cmp" data-cmp="visits">上一周期：暂无数据</div>
+      <div class="src">facts.latest.visits · previous.visits · collectedDays</div>
+    </div>
+    <div class="card kpi">
+      <div class="kpi-label"><span>谷歌 / AI 抓取</span><a href="#">看收录 →</a></div>
+      <div class="kpi-value"><span data-k="crawls">12</span><small>次</small></div>
+      <div class="kpi-note">谷歌后台：未连接</div>
+      <div class="kpi-cmp" data-cmp="crawls">上一周期：暂无数据</div>
+      <div class="src">facts.latest.crawls · searchConnected</div>
+    </div>
+    <div class="card kpi good">
+      <div class="kpi-label"><span>网站健康分</span><a href="#">看体检 →</a></div>
+      <div class="kpi-value">95<small>分 · 优秀</small></div>
+      <div class="kpi-note">还有 <b style="color:var(--red)">1</b> 个必改问题</div>
+      <div class="kpi-cmp">打开速度 0.4 秒 <span class="sample">示例</span></div>
+      <div class="src">facts.score · blockers · responseMs · operatorHealthGrade</div>
+    </div>
+  </section>
+
+  <!-- 3. 待办 + 走势 -->
+  <section class="grid-main">
+    <div class="card">
+      <div class="card-head">
+        <h2>今天要做的事</h2>
+        <span class="hint" id="todoHint">7 件，已按先后排好</span>
+      </div>
+      <div class="chips" id="todoChips">
+        <button class="chip on" data-f="open">待处理 7</button>
+        <button class="chip" data-f="must">必改 1</button>
+        <button class="chip" data-f="confirm">等你确认 2</button>
+        <button class="chip" data-f="suggest">建议 4</button>
+        <button class="chip" data-f="done">已完成 0</button>
+      </div>
+      <ul class="todo" id="todoList"></ul>
+      <div class="src">groupWallIssues(state) → toOperatorIssueCopy；按钮复用 planIssue / issueReview / 进入模块</div>
+    </div>
+
+    <div class="stack">
+      <div class="card">
+        <div class="card-head">
+          <h2>每天的访问和询盘</h2>
+          <span class="spacer"></span>
+          <div class="chart-legend"><span><i style="background:#91caff"></i>访问</span><span><i style="background:#dc2626"></i>询盘</span></div>
+        </div>
+        <div class="chart-wrap" id="chartWrap">
+          <svg id="chart" width="100%" height="180" role="img" aria-label="每日访问与询盘"></svg>
+          <div class="tip" id="tip"></div>
+        </div>
+        <div class="chart-sum">
+          <div><b data-k="visits">53</b><span>访问</span></div>
+          <div><b data-k="crawls">12</b><span>谷歌/AI 抓取</span></div>
+          <div><b data-k="inq">0</b><span>询盘</span></div>
+        </div>
+        <div class="src">analytics 日序列（wallPeriod）；按天分布为示例，合计为真实值</div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>访客从哪来</h2><span class="sample">示例</span></div>
+        <div class="bars" id="sources"></div>
+        <div class="src">wallSources(analytics)</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. 站点家底：只放数字，有问题的标色 -->
+  <section class="card">
+    <div class="card-head"><h2>站点家底</h2><span class="hint">点数字进入对应模块</span></div>
+    <div class="assets">
+      <div class="asset"><b>68</b><span>上线页面</span></div>
+      <div class="asset"><b>23</b><span>产品</span></div>
+      <div class="asset bad"><b>0</b><span>已发文章</span></div>
+      <div class="asset"><b>2</b><span>语言</span></div>
+      <div class="asset warn"><b>62</b><span>页面没人看过</span></div>
+      <div class="asset warn"><b>0/46</b><span>产品页问答达标</span></div>
+      <div class="asset"><b>66/68</b><span>有搜索摘要</span></div>
+    </div>
+    <div class="src">facts.pages · products · articles · languages · noTrafficPages · FAQ 覆盖 · 摘要覆盖</div>
+  </section>
+</main>
+
+<script>
+  const TODOS = [
+    { lv: 'must', tag: '必改', cls: 'red', title: '产品页参数和规格书对不上', why: '参数不一致，客户和 AI 都会降低信任。', module: 'SEO/GEO', actions: [['让 AI 修正', 'primary'], ['看原因', '']] },
+    { lv: 'confirm', tag: '等你确认', cls: 'orange', title: '新改版草稿待上线', why: '买家现在看到的还是旧页面；草稿还有 8 个阻断项。', module: '选区改版', actions: [['去预览', 'primary']] },
+    { lv: 'confirm', tag: '等你确认', cls: 'orange', title: '62 个页面没人点进去，建议加入口链接', why: '页面藏得太深，客户和搜索引擎都找不到。', module: '网站结构', actions: [['看方案', 'primary']] },
+    { lv: 'suggest', tag: '建议', cls: 'blue', title: '发第 1 篇选型指南', why: '只有产品页，谷歌和 AI 很少主动推荐。', module: '文章发布', actions: [['AI 写初稿', '']] },
+    { lv: 'suggest', tag: '建议', cls: 'blue', title: '补产品页买家问答（0/46 达标）', why: '问答能直接回答买家的搜索问题。', module: 'SEO/GEO', actions: [['去处理', '']] },
+    { lv: 'suggest', tag: '建议', cls: 'blue', title: '2 个页面缺搜索摘要', why: '搜索结果里显示的描述会不完整。', module: 'SEO/GEO', actions: [['去处理', '']] },
+    { lv: 'suggest', tag: '建议', cls: 'blue', title: '补 LinkedIn / YouTube 官方链接', why: '帮助谷歌和 AI 确认这是同一家公司。', module: 'SEO/GEO', actions: [['去处理', '']] },
+  ];
+  const done = new Set();
+  let filter = 'open';
+  let days = 30;
+
+  /** 按筛选条件渲染待办列表 */
+  function renderTodos() {
+    const list = document.getElementById('todoList');
+    const items = TODOS.map((t, i) => ({ ...t, i })).filter((t) => {
+      if (filter === 'done') return done.has(t.i);
+      if (done.has(t.i)) return false;
+      return filter === 'open' || t.lv === filter;
+    });
+    list.innerHTML = items.length ? items.map((t, n) => `
+      <li class="lv-${t.lv} ${done.has(t.i) ? 'done' : ''}">
+        <span class="num">${n + 1}</span>
+        <div>
+          <div class="todo-title"><span class="badge ${t.cls}">${t.tag}</span><span class="t">${t.title}</span></div>
+          <div class="todo-why">${t.why}</div>
+          <div class="todo-meta">${t.module}</div>
+        </div>
+        <div class="todo-actions">
+          ${done.has(t.i) ? '' : t.actions.map(([label, kind]) => `<button class="btn small ${kind}">${label}</button>`).join('')}
+          <button class="btn small" data-done="${t.i}">${done.has(t.i) ? '撤销' : '已处理'}</button>
+        </div>
+      </li>`).join('') : '<div class="empty">这一类没有待办</div>';
+    const open = TODOS.length - done.size;
+    const count = (lv) => TODOS.filter((t, i) => t.lv === lv && !done.has(i)).length;
+    const labels = { open: `待处理 ${open}`, must: `必改 ${count('must')}`, confirm: `等你确认 ${count('confirm')}`, suggest: `建议 ${count('suggest')}`, done: `已完成 ${done.size}` };
+    document.querySelectorAll('#todoChips .chip').forEach((c) => { c.textContent = labels[c.dataset.f]; c.classList.toggle('on', c.dataset.f === filter); });
+    document.getElementById('todoHint').textContent = open ? `${open} 件，已按先后排好` : '今天的事都做完了';
+  }
+
+  document.getElementById('todoChips').addEventListener('click', (e) => {
+    const f = e.target.closest('.chip')?.dataset.f;
+    if (f) { filter = f; renderTodos(); }
+  });
+  document.getElementById('todoList').addEventListener('click', (e) => {
+    const id = e.target.closest('[data-done]')?.dataset.done;
+    if (id === undefined) return;
+    const i = Number(id);
+    done.has(i) ? done.delete(i) : done.add(i);
+    renderTodos();
+  });
+
+  // 每日访问为示意分布，合计与真实 30 天数据一致（访问 53、抓取 12、询盘 0）
+  const VISITS_30 = [0,1,0,2,1,0,3,1,2,1,0,2,4,1,2,3,1,0,2,3,2,1,3,2,4,1,3,2,3,3];
+  const CRAWLS_30 = [1,0,1,0,0,1,0,0,1,0,0,0,1,0,0,1,0,0,1,0,1,0,0,1,0,1,0,1,0,1];
+  const INQ_30 = new Array(30).fill(0);
+
+  /** 绘制每日访问柱状图与询盘折线 */
+  function renderChart() {
+    const svg = document.getElementById('chart');
+    const W = svg.clientWidth || 480, H = 180, pad = { l: 26, r: 8, t: 10, b: 22 };
+    const v = VISITS_30.slice(-days), q = INQ_30.slice(-days);
+    const max = Math.max(4, ...v);
+    const bw = (W - pad.l - pad.r) / v.length;
+    const y = (n) => pad.t + (H - pad.t - pad.b) * (1 - n / max);
+    const end = new Date('2026-12-31');
+    const label = (i) => { const d = new Date(end); d.setDate(end.getDate() - (v.length - 1 - i)); return `${d.getMonth() + 1}/${d.getDate()}`; };
+    let s = '';
+    [0, Math.round(max / 2), max].forEach((g) => {
+      s += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y(g)}" y2="${y(g)}" stroke="#f0f2f5"/>`;
+      s += `<text x="${pad.l - 6}" y="${y(g) + 4}" font-size="10" fill="#8f959e" text-anchor="end">${g}</text>`;
+    });
+    v.forEach((n, i) => {
+      const x = pad.l + i * bw;
+      s += `<rect x="${x + bw * 0.15}" y="${y(n)}" width="${bw * 0.7}" height="${Math.max(0, y(0) - y(n))}" rx="2" fill="#91caff" data-i="${i}"/>`;
+      s += `<rect x="${x}" y="${pad.t}" width="${bw}" height="${H - pad.t - pad.b}" fill="transparent" data-i="${i}"/>`;
+    });
+    const step = days === 7 ? 1 : 7;
+    v.forEach((_, i) => { if ((v.length - 1 - i) % step === 0) s += `<text x="${pad.l + i * bw + bw / 2}" y="${H - 6}" font-size="10" fill="#8f959e" text-anchor="middle">${label(i)}</text>`; });
+    s += `<polyline fill="none" stroke="#dc2626" stroke-width="2" points="${q.map((n, i) => `${pad.l + i * bw + bw / 2},${y(n)}`).join(' ')}"/>`;
+    svg.innerHTML = s;
+    const tip = document.getElementById('tip');
+    svg.onmousemove = (e) => {
+      const i = e.target.dataset?.i;
+      if (i === undefined) { tip.style.display = 'none'; return; }
+      tip.style.display = 'block';
+      tip.textContent = `${label(+i)}  访问 ${v[i]} · 询盘 ${q[i]}`;
+      const r = svg.getBoundingClientRect();
+      tip.style.left = `${e.clientX - r.left}px`; tip.style.top = `${e.clientY - r.top}px`;
+    };
+    svg.onmouseleave = () => { tip.style.display = 'none'; };
+  }
+
+  /** 按所选周期刷新数字与结论 */
+  function renderPeriod() {
+    const sum = (a) => a.slice(-days).reduce((x, y) => x + y, 0);
+    const vals = { visits: sum(VISITS_30), crawls: sum(CRAWLS_30), inq: sum(INQ_30) };
+    vals.avg = (vals.visits / days).toFixed(1);
+    document.querySelectorAll('[data-k]').forEach((el) => { el.textContent = vals[el.dataset.k]; });
+    document.getElementById('vPeriod').textContent = `近 ${days} 天`;
+    document.getElementById('vVisits').textContent = vals.visits;
+    document.getElementById('vCrawls').textContent = vals.crawls;
+    document.querySelectorAll('#periodSeg button').forEach((b) => b.classList.toggle('on', +b.dataset.days === days));
+    renderChart();
+  }
+
+  document.getElementById('periodSeg').addEventListener('click', (e) => {
+    const d = e.target.closest('button')?.dataset.days;
+    if (d) { days = +d; renderPeriod(); }
+  });
+
+  const SOURCES = [['谷歌搜索', 21], ['直接访问', 14], ['AI 助手引用', 8], ['LinkedIn', 6], ['其他', 4]];
+  document.getElementById('sources').innerHTML = SOURCES.map(([n, c]) => `
+    <div class="bar-row"><span class="name">${n}</span><div class="track"><div class="fill" style="width:${(c / SOURCES[0][1]) * 100}%"></div></div><span class="val">${c}</span></div>`).join('');
+
+  document.getElementById('toggleSrc').addEventListener('change', (e) => document.body.classList.toggle('show-src', e.target.checked));
+  window.addEventListener('resize', renderChart);
+
+  renderTodos();
+  renderPeriod();
+</script>
+</body>
+</html>

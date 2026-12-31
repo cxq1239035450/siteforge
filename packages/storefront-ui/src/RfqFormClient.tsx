@@ -541,6 +541,7 @@ export function RfqFormClient({
   const [requestType, setRequestType] = useState<string>("selection-quotation");
   const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
+  const [prefillSpecs, setPrefillSpecs] = useState<string>("");
 
   useEffect(() => {
     setAiSource(detectInquiryAiSource());
@@ -560,6 +561,17 @@ export function RfqFormClient({
           link.href = url.href;
         }
       }
+    }
+    const rawSpecs = params.get("specs")?.trim() ?? "";
+    const rawCategory = params.get("category")?.trim() ?? "";
+    const rawSkus = params.get("skus")?.trim() ?? "";
+    if (rawSpecs || rawSkus) {
+      const summaryLines = [
+        rawCategory ? `Category: ${rawCategory}` : "",
+        rawSpecs ? `Selected Specs: ${rawSpecs}` : "",
+        rawSkus ? `Candidate Models: ${rawSkus}` : "",
+      ].filter(Boolean);
+      setPrefillSpecs(summaryLines.join("\n"));
     }
   }, []);
 
@@ -1111,11 +1123,17 @@ export function RfqFormClient({
               *
             </span>
           </label>
+          {prefillSpecs ? (
+            <div className="sf-prefill-specs-banner" role="note">
+              <pre className="sf-prefill-specs-pre">{prefillSpecs}</pre>
+            </div>
+          ) : null}
           <textarea
             id={reqId}
             name="requirements"
             rows={4}
             className="sf-textarea"
+            defaultValue={prefillSpecs || undefined}
             required
             minLength={10}
             maxLength={2000}
@@ -1708,7 +1726,14 @@ export function ProductShowcaseFilter({
         return cardFacetTokens.includes(`|${needle}|`) || text.includes(needle);
       });
       const queryOk = tokens.length === 0 || tokens.every((tk) => text.includes(tk));
-      const show = catOk && facetsOk && queryOk;
+      const showBySearch = catOk && facetsOk && queryOk;
+      if (showBySearch) {
+        delete card.dataset.sfSearchHidden;
+      } else {
+        card.dataset.sfSearchHidden = "true";
+      }
+      const hiddenByParametric = card.dataset.sfParametricHidden === "true";
+      const show = showBySearch && !hiddenByParametric;
       card.toggleAttribute("hidden", !show);
       if (show) visible += 1;
     }
@@ -2227,7 +2252,7 @@ export function NavDropdownClient({
   );
 }
 
-/** 首页自适应全宽主视觉轮播：采用 42%/58% 左文右景极简 4 要素构图，支持 WCAG 2.2.2 右下角轻量暂停键、胶囊化页码点、键盘与滑动翻页。 */
+/** 首页自适应全宽主视觉轮播：支持默认 42%/58%、全幅满屏 (`fullbleed`) 与底部缩略图导航 (`thumbs`) 三种形态，首张 SSR 直出保 LCP，支持 WCAG 2.2.2 暂停键、prefers-reduced-motion、键盘与滑动翻页。 */
 export function HeroCarouselClient({
   slides,
   zh,
@@ -2240,6 +2265,7 @@ export function HeroCarouselClient({
   blockId,
   canonicalKey,
   carouselIntervalMs,
+  mode = "default",
 }: {
   slides: HeroCarouselSlide[];
   zh: boolean;
@@ -2252,6 +2278,7 @@ export function HeroCarouselClient({
   blockId?: string;
   canonicalKey?: string;
   carouselIntervalMs?: number;
+  mode?: "default" | "fullbleed" | "thumbs";
 }) {
   const [active, setActive] = useState(0);
   const [hoverPaused, setHoverPaused] = useState(false);
@@ -2451,7 +2478,8 @@ export function HeroCarouselClient({
 
   return (
     <div
-      className="sf-hero-carousel"
+      className={`sf-hero-carousel${mode === "fullbleed" ? " sf-hero-carousel--fullbleed" : mode === "thumbs" ? " sf-hero-carousel--thumbs" : ""}`}
+      data-carousel-mode={mode}
       role="region"
       aria-roledescription="carousel"
       aria-label={copy.region}
@@ -2476,9 +2504,10 @@ export function HeroCarouselClient({
             slide.image?.mediaRole === "cutout" ||
             slide.image?.mediaRole === "diagram";
           const isWidePhoto = Boolean(
-            !isCutoutFrame &&
-              slide.image &&
-              slide.image.width / Math.max(1, slide.image.height) >= 1.38
+            slide.image &&
+              (mode === "fullbleed" ||
+                (!isCutoutFrame &&
+                  slide.image.width / Math.max(1, slide.image.height) >= 1.38))
           );
           const slideMode = slide.image
             ? isWidePhoto
@@ -2515,7 +2544,7 @@ export function HeroCarouselClient({
                     alt={slide.image.alt}
                     width={slide.image.width}
                     height={slide.image.height}
-                    fetchPriority={idx === 0 ? "high" : undefined}
+                    fetchPriority={idx === 0 ? "high" : "low"}
                     loading={idx === 0 ? "eager" : "lazy"}
                     {...imageMediaAttrs(slide.image)}
                   />
@@ -2581,7 +2610,7 @@ export function HeroCarouselClient({
                         alt={slide.image.alt}
                         width={slide.image.width}
                         height={slide.image.height}
-                        fetchPriority={idx === 0 ? "high" : undefined}
+                        fetchPriority={idx === 0 ? "high" : "low"}
                         loading={idx === 0 ? "eager" : "lazy"}
                         {...imageMediaAttrs(slide.image)}
                       />
@@ -2610,22 +2639,24 @@ export function HeroCarouselClient({
             </svg>
           </button>
 
-          <div className="sf-carousel-dock">
-            <div className="sf-carousel-dots" role="group" aria-label={copy.dotsLabel}>
-              {slides.map((slide, idx) => (
-                <button
-                  key={slide.id}
-                  type="button"
-                  className={`sf-carousel-dot${idx === currentActive ? " is-active" : ""}`}
-                  aria-current={idx === currentActive ? "true" : undefined}
-                  aria-label={copy.goTo(idx + 1, slide.headline)}
-                  onClick={() => goToSlide(idx, true)}
-                >
-                  <span className="sf-carousel-dot-pip" aria-hidden="true" />
-                </button>
-              ))}
+          {mode !== "thumbs" ? (
+            <div className="sf-carousel-dock">
+              <div className="sf-carousel-dots" role="group" aria-label={copy.dotsLabel}>
+                {slides.map((slide, idx) => (
+                  <button
+                    key={slide.id}
+                    type="button"
+                    className={`sf-carousel-dot${idx === currentActive ? " is-active" : ""}`}
+                    aria-current={idx === currentActive ? "true" : undefined}
+                    aria-label={copy.goTo(idx + 1, slide.headline)}
+                    onClick={() => goToSlide(idx, true)}
+                  >
+                    <span className="sf-carousel-dot-pip" aria-hidden="true" />
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          ) : null}
 
           <button
             type="button"
@@ -2655,6 +2686,54 @@ export function HeroCarouselClient({
               <path strokeLinecap="round" strokeLinejoin="round" d="M9 18l6-6-6-6" />
             </svg>
           </button>
+        </div>
+      ) : null}
+
+      {mode === "thumbs" && total > 0 ? (
+        <div
+          className="sf-carousel-thumb-rail-wrap"
+          {...sfInteractiveControl(Boolean(inspectable))}
+        >
+          <div className="sf-container">
+            <div className="sf-carousel-thumb-rail" role="group" aria-label={copy.dotsLabel}>
+              {slides.map((slide, idx) => {
+                const isCurrent = idx === currentActive;
+                return (
+                  <button
+                    key={`thumb-${slide.id}`}
+                    type="button"
+                    className={`sf-carousel-thumb-btn${isCurrent ? " is-active" : ""}`}
+                    aria-current={isCurrent ? "true" : undefined}
+                    aria-label={copy.goTo(idx + 1, slide.headline)}
+                    onClick={() => goToSlide(idx, true)}
+                  >
+                    {slide.image ? (
+                      <span className="sf-carousel-thumb-media" aria-hidden="true">
+                        <img
+                          src={slide.image.src}
+                          alt=""
+                          width={slide.image.width}
+                          height={slide.image.height}
+                          fetchPriority="low"
+                          loading="lazy"
+                        />
+                      </span>
+                    ) : (
+                      <span className="sf-carousel-thumb-num" aria-hidden="true">
+                        {String(idx + 1).padStart(2, "0")}
+                      </span>
+                    )}
+                    <span className="sf-carousel-thumb-copy">
+                      <span className="sf-carousel-thumb-index">
+                        {String(idx + 1).padStart(2, "0")}
+                      </span>
+                      <span className="sf-carousel-thumb-title">{slide.headline}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </div>
       ) : null}
     </div>
@@ -2900,6 +2979,597 @@ export function CaseStudyDossierClient({
           </div>
         </aside>
       ) : null}
+    </div>
+  );
+}
+
+export interface HeroSearchableProductItem {
+  slug: string;
+  sku?: string;
+  name: string;
+  categoryName?: string;
+  summary?: string;
+  specLine?: string;
+  href: string;
+}
+
+export interface HeroCatalogSearchClientProps {
+  items: HeroSearchableProductItem[];
+  hotLinks?: Array<{ label: string; href: string; count?: number }>;
+  catalogHref: string;
+  locale?: string;
+}
+
+/** 首屏型号与参数直搜交互组件：支持按 SKU、名称与核心规格即时匹配并直达产品详情或跳转目录。 */
+export function HeroCatalogSearchClient({
+  items,
+  hotLinks = [],
+  catalogHref,
+  locale,
+}: HeroCatalogSearchClientProps) {
+  const [query, setQuery] = useState("");
+  const [ready, setReady] = useState(false);
+  const inputId = useId();
+  const lang = resolveUiLocale(locale);
+  const copy = {
+    en: {
+      searchLabel: "Search by SKU, model, material, or specification",
+      placeholder: "Enter SKU, model, pressure, material, or spec...",
+      submit: "Find Model",
+      hotHeading: "Popular series",
+      resultsLabel: "Matching verified models",
+      noMatch: "No direct SKU match — browse full catalog or submit custom specs.",
+      browseAll: "Browse full catalog",
+    },
+    zh: {
+      searchLabel: "按型号、SKU、材质或技术参数直搜产品",
+      placeholder: "输入型号、SKU、口径、压力、材质或参数直搜...",
+      submit: "精准搜型号",
+      hotHeading: "热门直达系列",
+      resultsLabel: "已匹配在册型号",
+      noMatch: "未找到完全匹配型号，可查看全部目录或直接定制询盘。",
+      browseAll: "查看完整目录",
+    },
+    vi: {
+      searchLabel: "Tìm kiếm theo mã SKU, mẫu mã hoặc thông số kỹ thuật",
+      placeholder: "Nhập mã SKU, model, vật liệu hoặc thông số...",
+      submit: "Tìm mẫu",
+      hotHeading: "Danh mục nổi bật",
+      resultsLabel: "Mẫu sản phẩm khớp",
+      noMatch: "Không có mã trùng khớp — xem toàn bộ danh mục hoặc gửi yêu cầu OEM.",
+      browseAll: "Xem toàn bộ danh mục",
+    },
+  }[lang];
+
+  useEffect(() => {
+    setReady(true);
+  }, []);
+
+  const tokens = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  const matches =
+    tokens.length > 0
+      ? items
+          .filter((item) => {
+            const hay = [
+              item.name,
+              item.sku ?? "",
+              item.categoryName ?? "",
+              item.specLine ?? "",
+              item.summary ?? "",
+            ]
+              .join(" ")
+              .toLowerCase();
+            return tokens.every((tk) => hay.includes(tk));
+          })
+          .slice(0, 5)
+      : [];
+
+  /** 提交首屏搜索表单：命中唯一或首选型号时直接跳转，否则平滑定位至页面产品目录区。 */
+  function handleSearchSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (matches.length === 1 && typeof window !== "undefined") {
+      window.location.assign(matches[0].href);
+      return;
+    }
+    const catalogSearch = document.querySelector<HTMLInputElement>(".sf-range-search");
+    if (catalogSearch && query.trim()) {
+      const nativeSetter = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )?.set;
+      nativeSetter?.call(catalogSearch, query.trim());
+      catalogSearch.dispatchEvent(new Event("input", { bubbles: true }));
+      catalogSearch.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
+    const target = document.getElementById("catalog");
+    if (target) {
+      target.scrollIntoView({ behavior: "smooth", block: "start" });
+    } else if (typeof window !== "undefined" && catalogHref) {
+      window.location.assign(catalogHref);
+    }
+  }
+
+  return (
+    <div className="sf-hero-catalog-search">
+      <form
+        className="sf-hero-search-form"
+        role="search"
+        action={catalogHref}
+        onSubmit={handleSearchSubmit}
+      >
+        <label className="visually-hidden" htmlFor={inputId}>
+          {copy.searchLabel}
+        </label>
+        <input
+          id={inputId}
+          name="q"
+          type="search"
+          className="sf-input sf-hero-search-input"
+          value={query}
+          placeholder={copy.placeholder}
+          autoComplete="off"
+          onChange={(e) => setQuery(e.currentTarget.value)}
+        />
+        <button type="submit" className="sf-btn sf-hero-search-btn">
+          <span>{copy.submit}</span>
+          <span aria-hidden="true">→</span>
+        </button>
+      </form>
+
+      {tokens.length > 0 ? (
+        <div
+          className="sf-hero-search-results"
+          role="region"
+          aria-label={copy.resultsLabel}
+          aria-live="polite"
+        >
+          {matches.length > 0 ? (
+            <ul className="sf-hero-search-result-list">
+              {matches.map((item) => (
+                <li key={item.slug}>
+                  <a className="sf-hero-search-result-link" href={item.href}>
+                    <span className="sf-hero-search-result-main">
+                      <strong>{item.name}</strong>
+                      {item.specLine ? <small>{item.specLine}</small> : null}
+                    </span>
+                    <span className="sf-hero-search-result-meta">
+                      {item.sku ? <span className="sf-sku-chip">{item.sku}</span> : null}
+                      <span aria-hidden="true">→</span>
+                    </span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="sf-hero-search-empty">
+              <span>{copy.noMatch}</span>
+              <a href={catalogHref}>{copy.browseAll} →</a>
+            </div>
+          )}
+        </div>
+      ) : null}
+
+      {hotLinks.length > 0 ? (
+        <nav className="sf-hero-hot-pills" aria-label={copy.hotHeading}>
+          <span className="sf-hero-hot-label">{copy.hotHeading}:</span>
+          {hotLinks.map((link) => (
+            <a key={link.href} href={link.href} className="sf-hero-hot-pill">
+              <span>{link.label}</span>
+              {typeof link.count === "number" && link.count > 0 ? (
+                <small>({link.count})</small>
+              ) : null}
+            </a>
+          ))}
+        </nav>
+      ) : null}
+    </div>
+  );
+}
+
+export interface HeroInlineRfqClientProps {
+  tenantId: string;
+  locale: string;
+  submitEndpoint: string;
+  contactEmail?: string;
+  title?: string;
+  subtitle?: string;
+}
+
+/** 首屏嵌入式紧凑快速询价卡片：内置蜜罐防垃圾校验、交互后校验与无障碍播报，直连站点询盘接收接口。 */
+export function HeroInlineRfqClient({
+  tenantId,
+  locale,
+  submitEndpoint,
+  contactEmail,
+  title,
+  subtitle,
+}: HeroInlineRfqClientProps) {
+  const uid = useId();
+  const [ready, setReady] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [aiSource, setAiSource] = useState("direct");
+  const [feedback, setFeedback] = useState<{ kind: "success" | "error"; text: string } | null>(
+    null
+  );
+  const [mailtoHref, setMailtoHref] = useState<string | null>(null);
+  const lang = resolveUiLocale(locale);
+  const dict = LABELS[lang];
+  const copy = {
+    en: {
+      heading: "Fast Engineering Quote",
+      subheading: "Share your target model or specs for factory-direct pricing.",
+      reqPlaceholder: "Target model, material, specs, or OEM notes (min 10 chars)...",
+    },
+    zh: {
+      heading: "首屏快速工程报价",
+      subheading: "填写意向型号或工况参数，源头工厂工程团队快速响应。",
+      reqPlaceholder: "请简述意向型号、材质规格、数量或定制要求（至少 10 字）...",
+    },
+    vi: {
+      heading: "Nhận báo giá kỹ thuật nhanh",
+      subheading: "Gửi mã sản phẩm hoặc yêu cầu thông số để nhận báo giá trực tiếp.",
+      reqPlaceholder: "Nhập mã mẫu, vật liệu, thông số hoặc yêu cầu OEM (tối thiểu 10 ký tự)...",
+    },
+  }[lang];
+
+  const customEndpoint =
+    typeof process !== "undefined" ? process.env?.NEXT_PUBLIC_INQUIRY_ENDPOINT?.trim() : "";
+  const isStaticWithoutEndpoint =
+    typeof process !== "undefined" &&
+    process.env?.NEXT_PUBLIC_STATIC_EXPORT === "true" &&
+    !customEndpoint;
+  const resolvedEndpoint = customEndpoint || submitEndpoint;
+
+  useEffect(() => {
+    setReady(true);
+    setAiSource(detectInquiryAiSource());
+  }, []);
+
+  /** 校验并提交首屏快速询价表单，兼容静态导出时的邮件回退。 */
+  async function handleInlineSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    setFeedback(null);
+    setMailtoHref(null);
+    if (!form.reportValidity()) return;
+
+    setSubmitting(true);
+    const fd = new FormData(form);
+    const payload: Record<string, string> = {};
+    for (const [key, val] of fd.entries()) {
+      if (typeof val === "string") payload[key] = val;
+    }
+    try {
+      const res = await fetch(resolvedEndpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) throw new Error(String(res.status));
+      setFeedback({ kind: "success", text: dict.success });
+      form.reset();
+    } catch {
+      if (contactEmail) {
+        const subject = encodeURIComponent(`Quick RFQ Inquiry - ${tenantId}`);
+        const body = encodeURIComponent(
+          `Name: ${payload.fullName ?? ""}\nEmail: ${payload.email ?? ""}\nQty: ${payload.quantity ?? ""}\n\n${payload.requirements ?? ""}`
+        );
+        setMailtoHref(`mailto:${contactEmail}?subject=${subject}&body=${body}`);
+      }
+      setFeedback({
+        kind: "error",
+        text: isStaticWithoutEndpoint && contactEmail ? dict.staticNotice : dict.failure,
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const headingId = `${uid}-inline-rfq-heading`;
+  return (
+    <div className="sf-hero-inline-rfq-card" data-inline-rfq="true">
+      <div className="sf-inline-rfq-head">
+        <h2 id={headingId} className="sf-inline-rfq-title">
+          {title || copy.heading}
+        </h2>
+        <p className="sf-inline-rfq-sub">{subtitle || copy.subheading}</p>
+      </div>
+
+      <form
+        className="sf-inline-rfq-form"
+        method="POST"
+        action={resolvedEndpoint}
+        aria-labelledby={headingId}
+        onSubmit={handleInlineSubmit}
+      >
+        <input type="hidden" name="tenantId" value={tenantId} />
+        <input type="hidden" name="locale" value={locale} />
+        <input type="hidden" name="requestType" value="selection-quotation" />
+        <input type="hidden" name="aiSource" value={aiSource} />
+        <div
+          aria-hidden="true"
+          style={{ position: "absolute", insetInlineStart: "-9999px" }}
+        >
+          <input
+            type="text"
+            name="company_website_fax"
+            tabIndex={-1}
+            autoComplete="off"
+          />
+        </div>
+
+        <div className="sf-inline-rfq-row">
+          <div className="sf-form-group">
+            <label htmlFor={`${uid}-name`}>{dict.fullName}</label>
+            <input
+              id={`${uid}-name`}
+              name="fullName"
+              type="text"
+              className="sf-input"
+              required
+              maxLength={120}
+              autoComplete="name"
+            />
+          </div>
+          <div className="sf-form-group">
+            <label htmlFor={`${uid}-email`}>{dict.email}</label>
+            <input
+              id={`${uid}-email`}
+              name="email"
+              type="email"
+              className="sf-input"
+              required
+              autoComplete="email"
+              autoCapitalize="none"
+              spellCheck={false}
+            />
+          </div>
+        </div>
+
+        <div className="sf-form-group">
+          <label htmlFor={`${uid}-qty`}>{dict.quantity}</label>
+          <input
+            id={`${uid}-qty`}
+            name="quantity"
+            type="text"
+            className="sf-input"
+            maxLength={60}
+            placeholder={dict.quantityPlaceholder}
+          />
+        </div>
+
+        <div className="sf-form-group">
+          <label htmlFor={`${uid}-req`}>{dict.requirements}</label>
+          <textarea
+            id={`${uid}-req`}
+            name="requirements"
+            rows={3}
+            className="sf-textarea"
+            required
+            minLength={10}
+            maxLength={2000}
+            placeholder={copy.reqPlaceholder}
+          />
+        </div>
+
+        <button
+          type="submit"
+          className="sf-btn sf-btn-block"
+          disabled={!ready || submitting}
+        >
+          {submitting ? dict.submitting : dict.submit}
+        </button>
+
+        {feedback ? (
+          <div
+            role={feedback.kind === "error" ? "alert" : "status"}
+            className={
+              feedback.kind === "error"
+                ? "sf-form-feedback sf-form-feedback-error"
+                : "sf-form-feedback sf-form-feedback-success"
+            }
+          >
+            <p style={{ margin: 0 }}>{feedback.text}</p>
+            {feedback.kind === "error" && mailtoHref ? (
+              <p style={{ margin: "0.4rem 0 0" }}>
+                <a className="sf-btn sf-btn-secondary" href={mailtoHref}>
+                  {dict.mailtoAction}
+                </a>
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+      </form>
+    </div>
+  );
+}
+
+export interface HeroTabbedCategoryItem {
+  id: string;
+  label: string;
+  description?: string;
+  count?: number;
+  href: string;
+  coverImage?: GalleryImageItem;
+  products: Array<{
+    slug: string;
+    sku?: string;
+    name: string;
+    specLine?: string;
+    href: string;
+    image?: GalleryImageItem;
+  }>;
+}
+
+export interface HeroTabbedCategoryClientProps {
+  tabs: HeroTabbedCategoryItem[];
+  locale?: string;
+}
+
+/** 首屏按行业工况/产品系列切换预览的交互选项卡组件：严格遵循 WAI-ARIA tablist 规范与首屏 LCP 图像优先级控制。 */
+export function HeroTabbedCategoryClient({
+  tabs,
+  locale,
+}: HeroTabbedCategoryClientProps) {
+  const [activeIndex, setActiveIndex] = useState(0);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const uid = useId();
+  const lang = resolveUiLocale(locale);
+  const copy = {
+    en: {
+      tablistLabel: "Product series selector",
+      exploreSeries: "Explore full series",
+      modelsUnit: "models",
+      viewSpec: "Specifications",
+    },
+    zh: {
+      tablistLabel: "产品系列与工况切换",
+      exploreSeries: "进入该系列目录",
+      modelsUnit: "款型号",
+      viewSpec: "查看规格",
+    },
+    vi: {
+      tablistLabel: "Chọn dòng sản phẩm theo ứng dụng",
+      exploreSeries: "Xem toàn bộ dòng sản phẩm",
+      modelsUnit: "mẫu",
+      viewSpec: "Thông số",
+    },
+  }[lang];
+
+  if (tabs.length === 0) return null;
+  const safeIdx = Math.min(activeIndex, tabs.length - 1);
+
+  /** 切换当前激活系列选项卡并在键盘导航时移动焦点。 */
+  function selectTab(nextIdx: number, moveFocus: boolean) {
+    const wrapped = ((nextIdx % tabs.length) + tabs.length) % tabs.length;
+    setActiveIndex(wrapped);
+    if (moveFocus) {
+      tabRefs.current[wrapped]?.focus();
+    }
+  }
+
+  /** 支持左右方向键与 Home/End 在系列标签栏内无缝循环切换。 */
+  function handleTabKeyDown(e: React.KeyboardEvent<HTMLButtonElement>, idx: number) {
+    if (tabs.length <= 1) return;
+    if (e.key === "ArrowRight") {
+      e.preventDefault();
+      selectTab(idx + 1, true);
+    } else if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      selectTab(idx - 1, true);
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      selectTab(0, true);
+    } else if (e.key === "End") {
+      e.preventDefault();
+      selectTab(tabs.length - 1, true);
+    }
+  }
+
+  return (
+    <div className="sf-hero-tabs" data-hero-tabs="true">
+      <div
+        className="sf-hero-tablist"
+        role="tablist"
+        aria-label={copy.tablistLabel}
+      >
+        {tabs.map((tab, idx) => {
+          const isSelected = idx === safeIdx;
+          const tabId = `${uid}-hero-tab-${tab.id}`;
+          return (
+            <button
+              key={tab.id}
+              ref={(el) => {
+                tabRefs.current[idx] = el;
+              }}
+              id={tabId}
+              type="button"
+              role="tab"
+              aria-selected={isSelected}
+              tabIndex={isSelected ? 0 : -1}
+              className={`sf-hero-tab-btn${isSelected ? " is-active" : ""}`}
+              onClick={() => selectTab(idx, false)}
+              onKeyDown={(e) => handleTabKeyDown(e, idx)}
+            >
+              <span>{tab.label}</span>
+              {typeof tab.count === "number" && tab.count > 0 ? (
+                <small className="sf-hero-tab-count">{tab.count}</small>
+              ) : null}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="sf-hero-tabpanels">
+        {tabs.map((tab, idx) => {
+          const isSelected = idx === safeIdx;
+          const tabId = `${uid}-hero-tab-${tab.id}`;
+          const panelId = `${uid}-hero-panel-${tab.id}`;
+          const stageImage = tab.coverImage ?? tab.products.find((prod) => prod.image)?.image;
+
+          return (
+            <div
+              key={tab.id}
+              id={panelId}
+              role="tabpanel"
+              aria-labelledby={tabId}
+              hidden={!isSelected}
+              className="sf-hero-tabpanel"
+            >
+              <div className={`sf-hero-tabpanel-inner${stageImage ? " has-visual" : ""}`}>
+                {stageImage ? (
+                  <div className="sf-hero-tabpanel-media">
+                    <img
+                      src={stageImage.src}
+                      alt={stageImage.alt}
+                      width={stageImage.width}
+                      height={stageImage.height}
+                      fetchPriority={idx === 0 ? "high" : "low"}
+                      loading={idx === 0 ? "eager" : "lazy"}
+                      {...imageMediaAttrs(stageImage)}
+                    />
+                  </div>
+                ) : null}
+
+                <div className="sf-hero-tabpanel-body">
+                  <div className="sf-hero-tabpanel-head">
+                    <div>
+                      <h2 className="sf-hero-tabpanel-title">{tab.label}</h2>
+                      {tab.description ? (
+                        <p className="sf-hero-tabpanel-desc">{tab.description}</p>
+                      ) : null}
+                    </div>
+                    <a className="sf-btn sf-btn-secondary sf-hero-tabpanel-cta" href={tab.href}>
+                      <span>{copy.exploreSeries}</span>
+                      <span aria-hidden="true">→</span>
+                    </a>
+                  </div>
+
+                  {tab.products.length > 0 ? (
+                    <ul className="sf-hero-tab-products">
+                      {tab.products.slice(0, 3).map((prod) => (
+                        <li key={prod.slug} className="sf-hero-tab-product-card">
+                          <a href={prod.href} className="sf-hero-tab-product-link">
+                            <span className="sf-hero-tab-product-meta">
+                              {prod.sku ? <span className="sf-sku-chip">{prod.sku}</span> : null}
+                              <strong>{prod.name}</strong>
+                              {prod.specLine ? <small>{prod.specLine}</small> : null}
+                            </span>
+                            <span className="sf-hero-tab-product-go" aria-hidden="true">
+                              {copy.viewSpec} →
+                            </span>
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

@@ -3,10 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import { Alert, Button, Popconfirm, Progress, Space, Tag, message } from "antd";
 import { ExportOutlined } from "@ant-design/icons";
-import { BuildRoleIdEnum, type TaskItem, type TenantSiteItem } from "@siteforge/contracts";
+import { ActiveBuildRoleIdEnum, type TaskItem, type TenantSiteItem } from "@siteforge/contracts";
 import { applyTaskAction, authorizePreview, fetchBuildTask } from "../api";
 
-const BUILD_ROLE_COUNT = BuildRoleIdEnum.options.length;
+export const BUILD_ROLE_COUNT = ActiveBuildRoleIdEnum.options.length;
 
 /** 点击时为候选签发短时授权，地址栏只展示站点和版本。 */
 export function PreviewButton({ slug, id, href, small }: {
@@ -98,7 +98,7 @@ export function BuildProgress({ job, onFinish, onDismiss, onRetry }: {
   return <Alert style={{ marginBlock: 10 }} type={error || stopped ? "warning" : "info"} showIcon
     message={<span role="status" aria-live="polite">{job.tenant} · {task?.stage || "读取建站进度"} · {count}/{BUILD_ROLE_COUNT}</span>}
     description={<Space direction="vertical" style={{ width: "100%" }}>
-      <Progress size="small" percent={Math.round(100 * count / BUILD_ROLE_COUNT)} showInfo={false} aria-label="已完成角色" />
+      <Progress size="small" percent={Math.min(100, Math.round(100 * count / BUILD_ROLE_COUNT))} showInfo={false} aria-label="已完成角色" />
       {error || task?.error ? <span role="alert">{error || task?.error}</span> : null}
       <Space wrap>
         {task?.build?.provider && <Tag color="blue">{task.build.provider === "codex-cli" ? "Codex CLI" : "AGY CLI"}</Tag>}

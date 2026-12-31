@@ -1,5 +1,5 @@
 /** 运行记录、浏览器复验与正式版本切换。候选内容始终从服务端工作区读取。 */
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
@@ -35,6 +35,120 @@ import { activeBuild, listTasks } from "./task-store";
 type Files = ReturnType<typeof buildFiles>;
 const Validation = z.object({ checked_at: z.string().datetime(), browser: z.boolean(), run: SiteBuildRunSchema,
   verification: BuildVerificationSchema.optional() });
+const ForgeResultRecordSchema = z.object({
+  run_id: z.string().uuid().optional(),
+  passed: z.boolean().optional(),
+  provider: z.string().optional(),
+  resumed_from: z.string().uuid().optional(),
+  duration_ms: z.number().nonnegative().optional(),
+  changed_files: z.array(z.string()).optional(),
+  blockers: z.array(z.string()).optional(),
+  inspections: z
+    .array(
+      z.object({
+        verdict: z.object({ score: z.number() }).optional(),
+      })
+    )
+    .optional(),
+});
+
+/** 读取文件修改时间作为缺失开始时间戳的历史记录回退值。 */
+function readFileMtimeIso(file: string): string {
+  try {
+    return statSync(file).mtime.toISOString();
+  } catch {
+    return "";
+  }
+}
+
+/** 读取站点最新建站记录；当顶层 `artifacts/build-run.json` 尚不存在（如源码建站失败）时回退读取最新 `builds/<id>/build-run.json`。 */
+export function readLatestSiteBuildRun(workspaceRoot: string, slug: string): SiteBuildRun | undefined {
+  const committed = readSiteBuildRun(workspaceRoot, slug);
+  if (committed) return committed;
+  const buildsDir = join(resolveTenantWorkspacePaths(workspaceRoot, slug).artifactsDir, "builds");
+  if (!existsSync(buildsDir)) return undefined;
+  let latest: SiteBuildRun | undefined;
+  let latestStamp = "";
+  for (const id of readdirSync(buildsDir)) {
+    if (!z.string().uuid().safeParse(id).success) continue;
+    const file = join(buildsDir, id, BUILD_RUN_ARTIFACT_FILE);
+    if (!existsSync(file)) continue;
+    try {
+      const parsed = SiteBuildRunSchema.safeParse(JSON.parse(readFileSync(file, "utf8")));
+      if (!parsed.success || parsed.data.slug !== slug || parsed.data.run_id !== id) continue;
+      const stamp = parsed.data.finished_at || parsed.data.started_at;
+      if (!latest || stamp.localeCompare(latestStamp) > 0) {
+        latest = parsed.data;
+        latestStamp = stamp;
+      }
+    } catch {
+      continue;
+    }
+  }
+  return latest;
+}
+
+/** 解析源码锻造独立运行目录中的 `build-run.json` 或回退 `forge-result.json`，统一产出时间线可检视快照。 */
+function inspectForgeBuild(
+  slug: string,
+  id: string,
+  admin: boolean,
+  files: Files,
+  task?: TaskItem
+): BuildInspection | null {
+  const forgeBuildRunFile = join(files.dir, BUILD_RUN_ARTIFACT_FILE);
+  if (existsSync(forgeBuildRunFile)) {
+    const run = SiteBuildRunSchema.parse(read(forgeBuildRunFile));
+    if (run.slug !== slug || run.run_id !== id) {
+      throw new AdminHttpError(409, "源码构建记录与站点不匹配");
+    }
+    const completed = run.steps.filter((s) => s.round === 0 && s.status === "passed").length;
+    const hasScore = run.quality.total_score > 0 || run.outcome === "deliverable";
+    const status: BuildHistoryItem = {
+      run_id: id,
+      state: run.outcome,
+      completed,
+      started_at: run.started_at,
+      ...(hasScore ? { score: run.quality.total_score } : {}),
+      ...(run.parent_run_id ? { parent: run.parent_run_id } : {}),
+      stale: false,
+      verified: false,
+      blockers: run.open_findings.length,
+      ...(run.outcome === "blocked" && run.open_findings[0]?.message
+        ? { error: run.open_findings[0].message.slice(0, 300) }
+        : {}),
+      mode: run.mode,
+    };
+    return { run: visibleBuild(run, admin), steps: run.steps, status };
+  }
+
+  const forgeResultFile = join(files.dir, "forge-result.json");
+  if (existsSync(forgeResultFile)) {
+    const record = ForgeResultRecordSchema.parse(read(forgeResultFile));
+    if (record.run_id && record.run_id !== id) {
+      throw new AdminHttpError(409, "源码构建回执与编号不匹配");
+    }
+    const passed = Boolean(record.passed);
+    const visualScore = record.inspections?.at(-1)?.verdict?.score;
+    const blockersCount = record.blockers?.length ?? 0;
+    const status: BuildHistoryItem = {
+      run_id: id,
+      state: passed ? "deliverable" : "blocked",
+      completed: passed ? BUILD_ROLES.length : 0,
+      started_at: task?.created_at || readFileMtimeIso(forgeResultFile),
+      ...(visualScore !== undefined ? { score: Math.round(visualScore) } : {}),
+      ...(record.resumed_from ? { parent: record.resumed_from } : {}),
+      stale: false,
+      verified: false,
+      blockers: blockersCount,
+      ...(!passed && record.blockers?.[0] ? { error: record.blockers[0].slice(0, 300) } : {}),
+      mode: record.changed_files ? "optimize" : "create",
+    };
+    return { run: null, steps: [], status };
+  }
+
+  return null;
+}
 
 /** 页面错误中只取站内相对路径，调试详情保存在候选私有目录。 */
 function verificationSummary(report: unknown, id: string) {
@@ -97,17 +211,22 @@ export function inspectBuild(slug: string, id: string, admin: boolean, revision?
     };
     return { run: visibleBuild(run, admin), steps: run.steps, status, verification: validation?.verification };
   }
-  const journal = z.object({
-    run_id: z.literal(id), slug: z.literal(slug), input_hash: z.string(), started_at: z.string(), parent: z.string().optional(),
-    state: z.enum(["running", "cancelled", "failed", "stale", "paused"]), step: z.string().optional(), completed: z.number(),
-    error: z.string().optional(), steps: z.array(BuildRoleStepSchema),
-  }).parse(read(files.journal));
-  const state = task?.state;
-  return { run: null, steps: journal.steps, status: {
-    run_id: id, state: state && state !== "complete" && state !== "queued" ? state : journal.state,
-    started_at: journal.started_at, completed: journal.completed, step: journal.step, parent: journal.parent,
-    error: journal.error, stale: input !== journal.input_hash,
-  } };
+  if (existsSync(files.journal)) {
+    const journal = z.object({
+      run_id: z.literal(id), slug: z.literal(slug), input_hash: z.string(), started_at: z.string(), parent: z.string().optional(),
+      state: z.enum(["running", "cancelled", "failed", "stale", "paused"]), step: z.string().optional(), completed: z.number(),
+      error: z.string().optional(), steps: z.array(BuildRoleStepSchema),
+    }).parse(read(files.journal));
+    const state = task?.state;
+    return { run: null, steps: journal.steps, status: {
+      run_id: id, state: state && state !== "complete" && state !== "queued" ? state : journal.state,
+      started_at: journal.started_at, completed: journal.completed, step: journal.step, parent: journal.parent,
+      error: journal.error, stale: input !== journal.input_hash,
+    } };
+  }
+  const forgeInspection = inspectForgeBuild(slug, id, admin, files, task);
+  if (forgeInspection) return forgeInspection;
+  throw new AdminHttpError(404, "建站记录不存在");
 }
 
 /** 只展示本站的运行摘要。任务状态优先于被中断进程最后一次写入的阶段状态。 */
@@ -123,7 +242,13 @@ export async function buildVersions(slug: string, admin: boolean): Promise<Build
   if (existsSync(dir)) {
     const revision = sourceRevision(paths);
     for (const id of readdirSync(dir)) {
-      if (!z.string().uuid().safeParse(id).success || !existsSync(join(dir, id, "journal.json"))) continue;
+      if (!z.string().uuid().safeParse(id).success) continue;
+      const runDir = join(dir, id);
+      const hasKnownRecord =
+        existsSync(join(runDir, "journal.json")) ||
+        existsSync(join(runDir, BUILD_RUN_ARTIFACT_FILE)) ||
+        existsSync(join(runDir, "forge-result.json"));
+      if (!hasKnownRecord) continue;
       try { history.push(inspectBuild(slug, id, admin, revision, tasks.find(t => t.id === id)).status); }
       catch { history.push({ run_id: id, state: "failed", error: "运行记录异常，禁止发布", completed: 0, started_at: "" }); }
     }

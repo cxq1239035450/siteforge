@@ -16,7 +16,13 @@ export type HeroVariant =
   | "banner"
   | "editorial-fullbleed"
   | "bento-showcase"
-  | "industrial-spec";
+  | "industrial-spec"
+  | "catalog-search"
+  | "inline-rfq"
+  | "tabbed-category"
+  | "carousel-fullbleed"
+  | "carousel-thumbs"
+  | "oem-dual-track";
 export type CardVariant = "bordered" | "elevated" | "flat";
 export type SkeletonVariant =
   | "editorial"
@@ -60,13 +66,20 @@ const FOOTER_LAYOUT_VARIANTS: readonly FooterLayoutVariant[] = [
   "minimal-editorial",
   "compact-3col",
 ];
-const HERO_VARIANTS: readonly HeroVariant[] = [
+/** 前台已真实落地的 12 种 Hero 首屏变体白名单，与 BLOCK_VARIANT_CATALOG.HeroMetricsBlock 严格一致。 */
+export const HERO_VARIANTS: readonly HeroVariant[] = [
   "split",
   "centered",
   "banner",
   "editorial-fullbleed",
   "bento-showcase",
   "industrial-spec",
+  "catalog-search",
+  "inline-rfq",
+  "tabbed-category",
+  "carousel-fullbleed",
+  "carousel-thumbs",
+  "oem-dual-track",
 ];
 const SKELETON_VARIANTS: readonly SkeletonVariant[] = [
   "editorial",
@@ -211,11 +224,13 @@ export const TYPOGRAPHY_PRESETS: readonly TypographyPreset[] = [
   { id: "monograph-merriweather", headingFont: "Merriweather", bodyFont: "IBM Plex Sans", monoFont: "IBM Plex Mono", typographyMood: "editorial-serif" },
 ];
 
-/** 根据站点设计令牌与当前语种拼装 Google Fonts CSS2 样式表地址，真实加载定制英文字体、等宽体与中文衬线/无衬线字体。 */
+/** 根据站点设计令牌与当前语种拼装 Google Fonts CSS2 样式表地址；当 offlineSafe 为 true 时返回 null 以避免独立站强制外链请求。 */
 export function buildGoogleFontsHref(
   tokens: Record<string, unknown> | undefined,
-  locale?: string
+  locale?: string,
+  options?: { offlineSafe?: boolean }
 ): string | null {
+  if (options?.offlineSafe) return null;
   const t = tokens ?? {};
   const families = new Set<string>();
   const addByName = (raw: unknown) => {

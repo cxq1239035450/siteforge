@@ -153,7 +153,11 @@ describe.runIf(enabled)("Playwright 锻造实测", () => {
     const result = await inspectForgeExport({ dir: root, dossier, base });
     expect(result.issues).toEqual([]);
     expect(result).toMatchObject({ pages: 5, visits: 10, submissions: 2 });
-    expect(result.images).toHaveLength(6);
+    expect(result.images).toHaveLength(7);
+    expect(result.captures.map(item => [item.route, item.width])).toContainEqual([
+      "/en/categories/" + dossier.categories[0].slug + "/",
+      1440,
+    ]);
     writeFileSync(join(root, "sitemap.xml"), buildForgeSeoFiles(dossier).sitemapXml.replace("/en/about</loc>", "/en/contact</loc>"));
     const receipt = form.replace("})}</script>", '}).then(()=>{document.querySelector("form").textContent="We respond within one working day."})}</script>');
     writeFileSync(join(root, "en/contact/index.html"), html.replace("<main></main>", receipt));

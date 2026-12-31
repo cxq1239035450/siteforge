@@ -348,7 +348,8 @@ export type ForgeProvider = z.infer<typeof ForgeProviderSchema>;
 
 /** 基于已核对的公司资料草稿与模板站点建站；只缺品牌名称与公司全称时拒绝，其余缺失项生成待补充资料。 */
 export const CreateSiteFromMaterialsInputSchema = z.object({
-  build_track: z.enum(["standard", "forge"]).optional(),
+  /** 仅支持 AI Agent 源码定制建站（已移除极速标准模板模式）。 */
+  build_track: z.literal("forge").optional(),
   forge_provider: ForgeProviderSchema.optional(),
   slug: CreateSiteFromDossierInputSchema.shape.slug,
   domain: z.string().url(),
@@ -447,6 +448,24 @@ export interface MaterialSkippedFile {
   reason: string;
 }
 
+/** Agentic 摄入 Layer 3 确定性核验门禁摘要（严格可选，向后兼容旧版解析响应）。 */
+export interface MaterialIntakeVerificationSummary {
+  passed: boolean;
+  mode: "agentic" | "deterministic-fallback";
+  verified_products: number;
+  verified_bindings: number;
+  rejected_bindings: number;
+  rejected_facts: number;
+  dropped_skus: number;
+  recovered_skus: number;
+  unrecovered_skus: number;
+  conflicts: number;
+  hygiene_findings: number;
+  warnings_count: number;
+  disk_hash_verified: boolean;
+  report_path?: string;
+}
+
 /** 资料上传解析结果：草稿仅暂存，建站时才写入企业工作区。 */
 export interface MaterialsParseResult {
   upload_id: string;
@@ -455,6 +474,7 @@ export interface MaterialsParseResult {
   files: MaterialFileReport[];
   skipped: MaterialSkippedFile[];
   ai: { configured: boolean; engine: string };
+  verification?: MaterialIntakeVerificationSummary;
 }
 
 export interface AdminDashboardSummary {
@@ -596,6 +616,18 @@ export interface InquiryCrmCounts {
   spam: number;
 }
 
+/** 公开询盘图纸/文档附件核验元数据（仅暴露非公开存储标识与安全属性，绝不包含绝对磁盘路径）。 */
+export const InquiryAttachmentMetaSchema = z.object({
+  id: z.string().uuid(),
+  file_name: z.string().min(1).max(160),
+  extension: z.string().regex(/^\.[a-z0-9]{1,10}$/),
+  mime_type: z.string().min(1).max(120),
+  size_bytes: z.number().int().min(1),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  uploaded_at: z.string().datetime().optional(),
+});
+export type InquiryAttachmentMeta = z.infer<typeof InquiryAttachmentMetaSchema>;
+
 export interface SiteInquiryItem {
   id: string;
   tenant_id: string;
@@ -613,6 +645,7 @@ export interface SiteInquiryItem {
   linked_faq_draft_id?: string;
   product_context?: InquiryProductContext;
   line_items?: InquiryLineItem[];
+  attachments?: InquiryAttachmentMeta[];
   request_type?: string;
   quantity?: string;
   ai_source?: string;
@@ -621,7 +654,7 @@ export interface SiteInquiryItem {
 /** 询盘记录条目兼容别名。 */
 export type InquiryRecordItem = SiteInquiryItem;
 
-/** 公开询盘提交共享校验契约（支持 AI 流量来源归因字段 aiSource / ai_source）。 */
+/** 公开询盘提交共享校验契约（支持 AI 流量来源归因字段 aiSource / ai_source 及可选图纸附件元数据）。 */
 export const InquirySubmissionSchema = z.object({
   tenantId: z.string().regex(/^[a-z0-9-]{1,100}$/),
   locale: z.string().min(2).max(16).optional(),
@@ -639,6 +672,7 @@ export const InquirySubmissionSchema = z.object({
   specifications: z.string().max(400).optional(),
   sourcePage: z.string().max(240).optional(),
   lineItems: z.unknown().optional(),
+  attachments: z.array(InquiryAttachmentMetaSchema).max(5).optional(),
 });
 export type InquirySubmission = z.infer<typeof InquirySubmissionSchema>;
 

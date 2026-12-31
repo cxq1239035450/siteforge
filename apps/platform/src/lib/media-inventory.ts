@@ -48,6 +48,7 @@ import {
   inspectJpegDimensions,
   inspectPngDimensions,
   inspectWebpDimensions,
+  loadSharpInProcess,
 } from "./material-media";
 
 export const MEDIA_INVENTORY_ARTIFACT_FILE = "media-inventory.json";
@@ -137,7 +138,244 @@ interface LocalRasterInspection {
   hasAlpha: boolean;
   sha256: string;
   sharpnessScore: number;
+  dHash: string | null;
+  laplacianVariance?: number;
+  isBlurry: boolean;
   ext: ".jpg" | ".png" | ".webp" | ".svg";
+}
+
+/** 64-bit dHash 感知重复默认汉明距离阈值（同图缩放/重压缩通常 <= 8）。 */
+export const DEFAULT_DHASH_HAMMING_THRESHOLD = 10;
+/** 拉普拉斯清晰度归一化评分模糊告警门槛（低于该值在首屏/主图位触发清晰度告警）。 */
+export const BLURRY_SHARPNESS_SCORE_THRESHOLD = 0.42;
+/** 原始 3×3 拉普拉斯响应方差模糊门槛。 */
+export const BLURRY_LAPLACIAN_VARIANCE_THRESHOLD = 45;
+const LAPLACIAN_MAX_ANALYSIS_EDGE = 256;
+const HEX_64BIT_RE = /^[0-9a-f]{16}$/i;
+
+/** 感知重复折叠单条素材输入。 */
+export interface PerceptualDuplicateCandidate {
+  id: string;
+  sha256: string;
+  dHash?: string | null;
+  width: number;
+  height: number;
+}
+
+/** 拉普拉斯边缘方差清晰度质检结果。 */
+export interface LaplacianSharpnessResult {
+  variance: number;
+  score: number;
+  isBlurry: boolean;
+  width: number;
+  height: number;
+}
+
+/** 基于 sharp 的 64-bit 差异感知哈希（dHash）：按 EXIF 旋转校正并缩放到 9×8 灰度图后逐行比较相邻像素亮度。 */
+export async function computePerceptualDHash(
+  input: Buffer | string
+): Promise<string | null> {
+  const sharpFactory = loadSharpInProcess();
+  if (!sharpFactory) return null;
+  try {
+    const { data, info } = await sharpFactory(input, { failOn: "none" })
+      .rotate()
+      .resize(9, 8, { fit: "fill", kernel: "lanczos3" })
+      .grayscale()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+
+    if (info.width !== 9 || info.height !== 8 || info.channels < 1) {
+      return null;
+    }
+    const stride = info.channels;
+    if (data.length < 9 * 8 * stride) {
+      return null;
+    }
+
+    let bits = 0n;
+    for (let y = 0; y < 8; y += 1) {
+      for (let x = 0; x < 8; x += 1) {
+        const left = data[(y * 9 + x) * stride] ?? 0;
+        const right = data[(y * 9 + x + 1) * stride] ?? 0;
+        bits = (bits << 1n) | (left > right ? 1n : 0n);
+      }
+    }
+    return bits.toString(16).padStart(16, "0");
+  } catch {
+    return null;
+  }
+}
+
+/** 计算两个 64-bit 十六进制感知哈希之间的汉明距离（0..64）。 */
+export function hammingDistance64(hashA: string, hashB: string): number {
+  const a = hashA.trim();
+  const b = hashB.trim();
+  if (!HEX_64BIT_RE.test(a) || !HEX_64BIT_RE.test(b)) return 64;
+  let diff = BigInt(`0x${a}`) ^ BigInt(`0x${b}`);
+  let count = 0;
+  while (diff > 0n) {
+    diff &= diff - 1n;
+    count += 1;
+  }
+  return count;
+}
+
+/** 判断感知哈希是否退化为纯色零梯度（全 0 或全 1），避免把不同纯色占位图误折叠为同一素材。 */
+function isDegenerateDHash(hash: string): boolean {
+  const lower = hash.trim().toLowerCase();
+  return lower === "0000000000000000" || lower === "ffffffffffffffff";
+}
+
+/**
+ * 感知重复折叠：先按精确 SHA-256 合并，再按 64-bit dHash 汉明距离折叠同图不同尺寸/压缩副本，
+ * 优先保留最高像素分辨率原件作为分组代表，返回 `candidate.id -> duplicateGroupId` 映射。
+ */
+export function foldPerceptualDuplicates(
+  candidates: readonly PerceptualDuplicateCandidate[],
+  maxHammingDistance = DEFAULT_DHASH_HAMMING_THRESHOLD
+): Map<string, string> {
+  const ordered = [...candidates].sort((a, b) => {
+    const areaDiff = b.width * b.height - a.width * a.height;
+    if (areaDiff !== 0) return areaDiff;
+    return a.id.localeCompare(b.id);
+  });
+
+  const clusters: Array<{
+    groupId: string;
+    sha256s: Set<string>;
+    hashes: string[];
+  }> = [];
+  const assignments = new Map<string, string>();
+
+  for (const candidate of ordered) {
+    const validHash =
+      candidate.dHash &&
+      HEX_64BIT_RE.test(candidate.dHash) &&
+      !isDegenerateDHash(candidate.dHash)
+        ? candidate.dHash.toLowerCase()
+        : null;
+
+    let matchedCluster = clusters.find((cluster) => cluster.sha256s.has(candidate.sha256));
+    if (!matchedCluster && validHash) {
+      matchedCluster = clusters.find((cluster) =>
+        cluster.hashes.some(
+          (repHash) => hammingDistance64(repHash, validHash) <= maxHammingDistance
+        )
+      );
+    }
+
+    if (matchedCluster) {
+      matchedCluster.sha256s.add(candidate.sha256);
+      if (validHash && !matchedCluster.hashes.includes(validHash)) {
+        matchedCluster.hashes.push(validHash);
+      }
+      assignments.set(candidate.id, matchedCluster.groupId);
+    } else {
+      const groupId = `dup-${candidate.sha256.slice(0, 12)}`;
+      clusters.push({
+        groupId,
+        sha256s: new Set([candidate.sha256]),
+        hashes: validHash ? [validHash] : [],
+      });
+      assignments.set(candidate.id, groupId);
+    }
+  }
+
+  return assignments;
+}
+
+/** 判断清晰度评分是否低于模糊缩略图门槛。 */
+export function isBlurrySharpness(score: number): boolean {
+  return !Number.isFinite(score) || score < BLURRY_SHARPNESS_SCORE_THRESHOLD;
+}
+
+/**
+ * 基于 sharp 的 3×3 离散拉普拉斯边缘方差清晰度质检：
+ * 在灰度缓冲上计算 `[0,1,0; 1,-4,1; 0,1,0]` 响应方差并结合分辨率下限归一化至 `[0, 1]`，
+ * 用于在首屏与产品主图排布前识别严重失焦或模糊缩略图。
+ */
+export async function computeLaplacianSharpness(
+  input: Buffer | string
+): Promise<LaplacianSharpnessResult | null> {
+  const sharpFactory = loadSharpInProcess();
+  if (!sharpFactory) return null;
+  try {
+    const meta = await sharpFactory(input, { failOn: "none" }).metadata();
+    const swapped = (meta.orientation ?? 1) >= 5;
+    const origWidth = swapped ? (meta.height ?? 0) : (meta.width ?? 0);
+    const origHeight = swapped ? (meta.width ?? 0) : (meta.height ?? 0);
+    if (origWidth < 3 || origHeight < 3) return null;
+
+    const { data, info } = await sharpFactory(input, { failOn: "none", sequentialRead: true })
+      .rotate()
+      .resize({
+        width: LAPLACIAN_MAX_ANALYSIS_EDGE,
+        height: LAPLACIAN_MAX_ANALYSIS_EDGE,
+        fit: "inside",
+        withoutEnlargement: true,
+      })
+      .grayscale()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+
+    const w = info.width;
+    const h = info.height;
+    const stride = info.channels;
+    if (w < 3 || h < 3 || stride < 1 || data.length < w * h * stride) {
+      return null;
+    }
+
+    let sum = 0;
+    let sumSq = 0;
+    let count = 0;
+    for (let y = 1; y < h - 1; y += 1) {
+      const row = y * w;
+      const up = (y - 1) * w;
+      const down = (y + 1) * w;
+      for (let x = 1; x < w - 1; x += 1) {
+        const center = data[(row + x) * stride] ?? 0;
+        const left = data[(row + x - 1) * stride] ?? 0;
+        const right = data[(row + x + 1) * stride] ?? 0;
+        const top = data[(up + x) * stride] ?? 0;
+        const bottom = data[(down + x) * stride] ?? 0;
+        const lap = left + right + top + bottom - 4 * center;
+        sum += lap;
+        sumSq += lap * lap;
+        count += 1;
+      }
+    }
+
+    if (count === 0) return null;
+    const mean = sum / count;
+    const variance = Math.max(0, sumSq / count - mean * mean);
+
+    const lapNorm = Math.min(1, Math.log1p(variance) / Math.log1p(1500));
+    const maxEdge = Math.max(origWidth, origHeight);
+    const minEdge = Math.min(origWidth, origHeight);
+    let resFactor: number;
+    if (maxEdge >= 1000 && minEdge >= 600) resFactor = 1.0;
+    else if (maxEdge >= 640 && minEdge >= 360) resFactor = 0.88;
+    else if (maxEdge >= 360 && minEdge >= 220) resFactor = 0.72;
+    else resFactor = 0.45;
+
+    const combined = lapNorm * 0.75 + resFactor * 0.25;
+    const score = Math.round(Math.min(1, Math.max(0.02, combined)) * 1000) / 1000;
+    const isBlurry =
+      variance < BLURRY_LAPLACIAN_VARIANCE_THRESHOLD ||
+      score < BLURRY_SHARPNESS_SCORE_THRESHOLD ||
+      maxEdge < 320;
+
+    return {
+      variance: Math.round(variance * 100) / 100,
+      score,
+      isBlurry,
+      width: origWidth,
+      height: origHeight,
+    };
+  } catch {
+    return null;
+  }
 }
 
 const VisionCacheFileSchema = z.object({
@@ -260,8 +498,10 @@ function computeSharpnessScore(
   return Math.round(Math.min(1, Math.max(0.05, combined)) * 1000) / 1000;
 }
 
-/** 只读检查本地媒体文件的真实尺寸、透明通道、SHA-256 与清晰度评分。 */
-function inspectLocalMediaAsset(filePath: string): LocalRasterInspection | null {
+/** 只读检查本地媒体文件的真实尺寸、透明通道、SHA-256、64-bit dHash 感知指纹与拉普拉斯清晰度评分。 */
+async function inspectLocalMediaAsset(
+  filePath: string
+): Promise<LocalRasterInspection | null> {
   if (!existsSync(filePath)) return null;
   try {
     const stat = lstatSync(filePath);
@@ -286,6 +526,8 @@ function inspectLocalMediaAsset(filePath: string): LocalRasterInspection | null 
       hasAlpha: true,
       sha256,
       sharpnessScore: computeSharpnessScore(dim.width, dim.height, buf.length, ".svg"),
+      dHash: null,
+      isBlurry: false,
       ext: ".svg",
     };
   }
@@ -304,12 +546,26 @@ function inspectLocalMediaAsset(filePath: string): LocalRasterInspection | null 
       : normalizedExt === ".webp"
         ? detectWebpAlpha(buf)
         : false;
+  const [dHash, laplacian] = await Promise.all([
+    computePerceptualDHash(buf),
+    computeLaplacianSharpness(buf),
+  ]);
+  const fallbackSharpness = computeSharpnessScore(
+    dim.width,
+    dim.height,
+    buf.length,
+    normalizedExt
+  );
+  const sharpnessScore = laplacian ? laplacian.score : fallbackSharpness;
   return {
     width: dim.width,
     height: dim.height,
     hasAlpha,
     sha256,
-    sharpnessScore: computeSharpnessScore(dim.width, dim.height, buf.length, normalizedExt),
+    sharpnessScore,
+    dHash,
+    ...(laplacian ? { laplacianVariance: laplacian.variance } : {}),
+    isBlurry: laplacian ? laplacian.isBlurry : isBlurrySharpness(sharpnessScore),
     ext: normalizedExt,
   };
 }
@@ -690,12 +946,13 @@ export async function buildMediaInventory(
 
   const candidates = collectInventoryCandidates(dossier, rawMediaDir, publicMediaDir);
   const items: MediaInventoryItem[] = [];
+  const duplicateInputs: PerceptualDuplicateCandidate[] = [];
 
   for (let i = 0; i < candidates.length; i += 1) {
     options.signal?.throwIfAborted();
     const candidate = candidates[i];
     const localInfo = candidate.filePath
-      ? inspectLocalMediaAsset(candidate.filePath)
+      ? await inspectLocalMediaAsset(candidate.filePath)
       : null;
 
     const syntheticAsset: MediaAsset = candidate.asset ?? {
@@ -806,6 +1063,14 @@ export async function buildMediaInventory(
       }
     );
 
+    duplicateInputs.push({
+      id: assetId,
+      sha256,
+      dHash: localInfo?.dHash ?? null,
+      width,
+      height,
+    });
+
     items.push({
       assetId,
       path: candidate.path,
@@ -826,6 +1091,15 @@ export async function buildMediaInventory(
       visualAnalysis,
       localizedAlt,
     });
+  }
+
+  // 使用 64-bit dHash 汉明距离折叠同图不同尺寸/压缩副本，统一归并到高分辨率代表组。
+  const foldedGroups = foldPerceptualDuplicates(duplicateInputs);
+  for (const item of items) {
+    const folded = foldedGroups.get(item.assetId);
+    if (folded) {
+      item.duplicateGroupId = folded;
+    }
   }
 
   if (visionCacheDirty && cacheFile) {
@@ -1513,6 +1787,21 @@ export function buildReadOnlyMediaPlan(
     productSkuBySlug.set(product.slug, product.sku?.trim() || product.slug);
   }
 
+  /** 在多个已核验候选素材中优先选择未模糊且清晰度更高的原图，防止模糊缩略图抢占首屏/主图位。 */
+  const pickSharpestCandidate = (
+    list: readonly MediaInventoryItem[] | undefined
+  ): MediaInventoryItem | undefined => {
+    if (!list || list.length === 0) return undefined;
+    return [...list].sort((a, b) => {
+      const aSharp = isBlurrySharpness(a.sharpnessScore) ? 0 : 1;
+      const bSharp = isBlurrySharpness(b.sharpnessScore) ? 0 : 1;
+      if (bSharp !== aSharp) return bSharp - aSharp;
+      const scoreDiff = b.sharpnessScore - a.sharpnessScore;
+      if (Math.abs(scoreDiff) > 0.001) return scoreDiff;
+      return b.width * b.height - a.width * a.height;
+    })[0];
+  };
+
   const findAssetForSlot = (slotRef: CompiledImageSlotRef): MediaInventoryItem | undefined => {
     if (slotRef.currentSrc) {
       const direct = byPath.get(slotRef.currentSrc.trim());
@@ -1524,21 +1813,19 @@ export function buildReadOnlyMediaPlan(
         (slotRef.productSlug ? productSkuBySlug.get(slotRef.productSlug) : undefined)
       )?.trim().toLowerCase();
       if (skuLookup) {
-        return verifiedBySku.get(skuLookup)?.[0];
+        return pickSharpestCandidate(verifiedBySku.get(skuLookup));
       }
       return undefined;
     }
     if (slotRef.evidence === "verified-company") {
       if (slotRef.blockType === "HeroMetricsBlock") {
-        return (
-          verifiedCompany.find((item) => item.orientation === "landscape") ??
-          verifiedCompany[0]
-        );
+        const landscapes = verifiedCompany.filter((item) => item.orientation === "landscape");
+        return pickSharpestCandidate(landscapes) ?? pickSharpestCandidate(verifiedCompany);
       }
-      return verifiedCompany[0];
+      return pickSharpestCandidate(verifiedCompany);
     }
     if (slotRef.evidence === "verified-case") {
-      return verifiedCase[0];
+      return pickSharpestCandidate(verifiedCase);
     }
     return undefined;
   };
@@ -1652,6 +1939,15 @@ export function buildReadOnlyMediaPlan(
         fallback = "fit-contain";
         reviewChecks = [...baseChecks, "subject-visible"];
         reason = `已核验原图 ${matched.assetId} 分辨率与目标画幅（${desktop.ratio}）一致，直接保真复用`;
+      }
+      if (
+        (slotRef.blockType === "HeroMetricsBlock" ||
+          slotRef.slot === "primary" ||
+          slotRef.slot === "slide") &&
+        isBlurrySharpness(matched.sharpnessScore)
+      ) {
+        reviewChecks = [...reviewChecks, "blurry-thumbnail-warning"];
+        reason = `${reason}（清晰度告警：拉普拉斯评分 ${matched.sharpnessScore.toFixed(2)} 偏低，建议替换高清实拍图）`;
       }
     }
 

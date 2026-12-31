@@ -1,0 +1,2555 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SiteForge · 可视化选模块拼接原型 Demo</title>
+  <style>
+    :root {
+      --ui-bg: #f1f5f9;
+      --ui-panel: #ffffff;
+      --ui-panel-muted: #f8fafc;
+      --ui-border: #e2e8f0;
+      --ui-border-strong: #cbd5e1;
+      --ui-text: #0f172a;
+      --ui-text-muted: #475569;
+      --ui-text-subtle: #64748b;
+      --ui-brand: #1d4ed8;
+      --ui-brand-soft: #eff6ff;
+      --ui-danger: #dc2626;
+      --ui-danger-soft: #fef2f2;
+      --ui-success: #059669;
+      --ui-radius: 10px;
+      --ui-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
+      --ui-shadow-md: 0 10px 28px rgba(15, 23, 42, 0.12);
+      --ui-font: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      --ui-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+      /* Preview theme tokens (mutated dynamically by theme selector) */
+      --sf-primary: #102c3c;
+      --sf-accent: #c13922;
+      --sf-canvas: #ffffff;
+      --sf-surface: #f1f5f7;
+      --sf-ink: #0f2533;
+      --sf-ink-muted: #475569;
+      --sf-line: #dce4e8;
+      --sf-radius: 6px;
+      --sf-heading-font: system-ui, -apple-system, "Segoe UI", "PingFang SC", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      height: 100%;
+      font-family: var(--ui-font);
+      color: var(--ui-text);
+      background: var(--ui-bg);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    button, input, select, textarea {
+      font: inherit;
+      color: inherit;
+    }
+
+    button {
+      cursor: pointer;
+    }
+
+    /* ── Top Studio Header ───────────────────────────────────────── */
+    .studio-shell {
+      display: grid;
+      grid-template-rows: 56px 1fr;
+      height: 100dvh;
+      overflow: hidden;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 0 16px;
+      background: var(--ui-panel);
+      border-bottom: 1px solid var(--ui-border);
+      z-index: 20;
+    }
+
+    .topbar-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .brand-mark {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 14px;
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+      padding-right: 10px;
+      border-right: 1px solid var(--ui-border);
+    }
+
+    .brand-dot {
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
+      background: linear-gradient(135deg, #0f172a, #1d4ed8);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-size: 12px;
+      font-weight: 800;
+    }
+
+    .badge-proto {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--ui-brand-soft);
+      color: var(--ui-brand);
+    }
+
+    .ui-select {
+      height: 32px;
+      padding: 0 10px;
+      border: 1px solid var(--ui-border-strong);
+      border-radius: 7px;
+      background: #fff;
+      font-size: 12.5px;
+      font-weight: 500;
+    }
+
+    .segmented {
+      display: inline-flex;
+      padding: 2px;
+      background: var(--ui-bg);
+      border: 1px solid var(--ui-border);
+      border-radius: 8px;
+      gap: 2px;
+    }
+
+    .segmented button {
+      border: 0;
+      background: transparent;
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ui-text-muted);
+      transition: background 0.15s, color 0.15s;
+    }
+
+    .segmented button[aria-pressed="true"] {
+      background: #fff;
+      color: var(--ui-text);
+      box-shadow: var(--ui-shadow-sm);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 32px;
+      padding: 0 12px;
+      border-radius: 7px;
+      border: 1px solid var(--ui-border-strong);
+      background: #fff;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--ui-text);
+      white-space: nowrap;
+      transition: background 0.15s, border-color 0.15s, color 0.15s;
+    }
+
+    .btn:hover:not(:disabled) {
+      background: var(--ui-panel-muted);
+      border-color: #94a3b8;
+    }
+
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: var(--ui-brand);
+      border-color: var(--ui-brand);
+      color: #fff;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: #1e40af;
+      border-color: #1e40af;
+    }
+
+    .btn-ai {
+      background: #0f172a;
+      border-color: #0f172a;
+      color: #fff;
+    }
+
+    .btn-ai:hover:not(:disabled) {
+      background: #1e293b;
+      border-color: #1e293b;
+    }
+
+    .btn-sm {
+      height: 26px;
+      padding: 0 8px;
+      font-size: 11.5px;
+      border-radius: 6px;
+    }
+
+    /* ── 3-Column Workspace ──────────────────────────────────────── */
+    .workspace {
+      display: grid;
+      grid-template-columns: 288px minmax(0, 1fr) 316px;
+      height: 100%;
+      overflow: hidden;
+    }
+
+    .sidebar {
+      display: flex;
+      flex-direction: column;
+      background: var(--ui-panel);
+      border-right: 1px solid var(--ui-border);
+      overflow: hidden;
+    }
+
+    .inspector {
+      display: flex;
+      flex-direction: column;
+      background: var(--ui-panel);
+      border-left: 1px solid var(--ui-border);
+      overflow: hidden;
+    }
+
+    .panel-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      padding: 10px 12px 0;
+      border-bottom: 1px solid var(--ui-border);
+      gap: 6px;
+    }
+
+    .panel-tabs button {
+      border: 0;
+      background: transparent;
+      padding: 8px 4px 10px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--ui-text-subtle);
+      border-bottom: 2px solid transparent;
+    }
+
+    .panel-tabs button[aria-selected="true"] {
+      color: var(--ui-brand);
+      border-bottom-color: var(--ui-brand);
+    }
+
+    .panel-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px;
+    }
+
+    .panel-section-title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--ui-text-subtle);
+      margin: 14px 0 8px;
+    }
+
+    .panel-section-title:first-child {
+      margin-top: 2px;
+    }
+
+    /* ── Outline Tree ────────────────────────────────────────────── */
+    .outline-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      list-style: none;
+      padding: 0;
+      margin: 0;
+    }
+
+    .outline-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--ui-border);
+      background: #fff;
+      cursor: grab;
+      transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
+    }
+
+    .outline-item:hover {
+      border-color: #94a3b8;
+    }
+
+    .outline-item.is-selected {
+      border-color: var(--ui-brand);
+      background: var(--ui-brand-soft);
+      box-shadow: 0 0 0 1px var(--ui-brand);
+    }
+
+    .outline-item.is-hidden {
+      opacity: 0.52;
+      background: var(--ui-panel-muted);
+    }
+
+    .outline-item.is-drag-over {
+      border-top: 3px solid var(--ui-brand);
+    }
+
+    .drag-handle {
+      color: #94a3b8;
+      font-size: 13px;
+      user-select: none;
+      line-height: 1;
+    }
+
+    .outline-meta {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .outline-name {
+      font-size: 12.5px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .outline-sub {
+      font-size: 11px;
+      color: var(--ui-text-subtle);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .outline-actions {
+      display: flex;
+      gap: 2px;
+    }
+
+    .icon-btn {
+      width: 24px;
+      height: 24px;
+      border: 0;
+      border-radius: 5px;
+      background: transparent;
+      color: var(--ui-text-subtle);
+      display: grid;
+      place-items: center;
+      font-size: 12px;
+    }
+
+    .icon-btn:hover {
+      background: rgba(15, 23, 42, 0.08);
+      color: var(--ui-text);
+    }
+
+    .icon-btn.danger:hover {
+      background: var(--ui-danger-soft);
+      color: var(--ui-danger);
+    }
+
+    /* ── Block Library Cards ─────────────────────────────────────── */
+    .library-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 8px;
+    }
+
+    .lib-card {
+      text-align: left;
+      width: 100%;
+      padding: 10px;
+      border-radius: 9px;
+      border: 1px solid var(--ui-border);
+      background: #fff;
+      display: grid;
+      grid-template-columns: 62px 1fr;
+      gap: 10px;
+      align-items: center;
+      transition: border-color 0.15s, transform 0.12s, box-shadow 0.15s;
+    }
+
+    .lib-card:hover {
+      border-color: var(--ui-brand);
+      box-shadow: 0 4px 12px rgba(29, 78, 216, 0.1);
+      transform: translateY(-1px);
+    }
+
+    .wire-thumb {
+      width: 62px;
+      height: 44px;
+      border-radius: 6px;
+      background: #f8fafc;
+      border: 1px solid #dbe4ee;
+      padding: 5px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 3px;
+    }
+
+    .wire-bar {
+      height: 4px;
+      border-radius: 2px;
+      background: #94a3b8;
+    }
+
+    .wire-bar.accent { background: #1d4ed8; }
+    .wire-row { display: grid; gap: 3px; }
+    .wire-box { height: 14px; border-radius: 3px; background: #cbd5e1; }
+
+    .lib-title {
+      font-size: 12.5px;
+      font-weight: 700;
+      margin-bottom: 2px;
+    }
+
+    .lib-desc {
+      font-size: 11px;
+      color: var(--ui-text-subtle);
+      line-height: 1.35;
+    }
+
+    /* ── Center Canvas ───────────────────────────────────────────── */
+    .canvas-stage {
+      overflow: auto;
+      padding: 20px 24px 64px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      background:
+        radial-gradient(circle at 1px 1px, #cbd5e1 1px, transparent 0) 0 0 / 20px 20px,
+        #e8eef5;
+    }
+
+    .canvas-frame {
+      width: 100%;
+      max-width: 1120px;
+      background: var(--sf-canvas);
+      border-radius: 12px;
+      box-shadow: 0 18px 48px rgba(15, 23, 42, 0.14), 0 0 0 1px rgba(15, 23, 42, 0.08);
+      overflow: hidden;
+      transition: max-width 0.25s ease;
+      container-type: inline-size;
+      container-name: sf-canvas;
+    }
+
+    .canvas-frame[data-viewport="tablet"] { max-width: 768px; }
+    .canvas-frame[data-viewport="mobile"] { max-width: 390px; }
+
+    .browser-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 9px 14px;
+      background: #f8fafc;
+      border-bottom: 1px solid var(--ui-border);
+      font-size: 11.5px;
+      color: var(--ui-text-subtle);
+    }
+
+    .browser-dots {
+      display: flex;
+      gap: 6px;
+    }
+
+    .browser-dots span {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #cbd5e1;
+    }
+
+    .browser-url {
+      flex: 1;
+      max-width: 420px;
+      text-align: center;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: #fff;
+      border: 1px solid var(--ui-border);
+      font-family: var(--ui-mono);
+      font-size: 11px;
+      color: var(--ui-text-muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* ── Canvas Block Wrapper & Hover Controls ───────────────────── */
+    .sf-slot-insert {
+      position: relative;
+      height: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 4;
+      margin: -9px 0;
+    }
+
+    .sf-slot-insert::before {
+      content: "";
+      position: absolute;
+      left: 16px;
+      right: 16px;
+      height: 2px;
+      background: transparent;
+      transition: background 0.15s;
+    }
+
+    .sf-slot-insert button {
+      position: relative;
+      z-index: 2;
+      opacity: 0;
+      transform: scale(0.94);
+      padding: 2px 10px;
+      height: 22px;
+      border-radius: 999px;
+      border: 1px solid var(--ui-brand);
+      background: #fff;
+      color: var(--ui-brand);
+      font-size: 11px;
+      font-weight: 700;
+      box-shadow: var(--ui-shadow-sm);
+      transition: opacity 0.15s, transform 0.15s, background 0.15s, color 0.15s;
+    }
+
+    .sf-slot-insert:hover::before,
+    .sf-slot-insert:focus-within::before {
+      background: var(--ui-brand);
+    }
+
+    .sf-slot-insert:hover button,
+    .sf-slot-insert:focus-within button,
+    .sf-slot-insert.always-visible button {
+      opacity: 1;
+      transform: scale(1);
+    }
+
+    .sf-slot-insert button:hover {
+      background: var(--ui-brand);
+      color: #fff;
+    }
+
+    .sf-block-wrap {
+      position: relative;
+      outline: 2px solid transparent;
+      outline-offset: -2px;
+      transition: outline-color 0.15s;
+    }
+
+    .sf-block-wrap:hover {
+      outline-color: rgba(29, 78, 216, 0.45);
+    }
+
+    .sf-block-wrap.is-selected {
+      outline-color: var(--ui-brand);
+      z-index: 5;
+    }
+
+    .sf-block-wrap.is-drag-over {
+      box-shadow: inset 0 4px 0 0 var(--ui-brand);
+    }
+
+    .sf-block-toolbar {
+      position: absolute;
+      top: 8px;
+      right: 12px;
+      display: none;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 6px;
+      border-radius: 8px;
+      background: #0f172a;
+      color: #fff;
+      box-shadow: var(--ui-shadow-md);
+      z-index: 8;
+      font-size: 11px;
+    }
+
+    .sf-block-wrap:hover .sf-block-toolbar,
+    .sf-block-wrap.is-selected .sf-block-toolbar {
+      display: inline-flex;
+    }
+
+    .sf-block-tag {
+      padding: 0 6px;
+      font-weight: 700;
+      color: #93c5fd;
+      border-right: 1px solid rgba(255, 255, 255, 0.18);
+      margin-right: 2px;
+    }
+
+    .sf-block-toolbar button {
+      border: 0;
+      background: transparent;
+      color: #e2e8f0;
+      padding: 3px 6px;
+      border-radius: 5px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .sf-block-toolbar button:hover {
+      background: rgba(255, 255, 255, 0.14);
+      color: #fff;
+    }
+
+    .sf-block-toolbar button.del:hover {
+      background: #dc2626;
+    }
+
+    /* ── Storefront Sections (Rendered Inside Canvas) ────────────── */
+    .sf-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 14px 28px;
+      border-bottom: 1px solid var(--sf-line);
+      background: var(--sf-canvas);
+      color: var(--sf-ink);
+    }
+
+    .sf-logo {
+      font-weight: 800;
+      font-size: 15px;
+      color: var(--sf-primary);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .sf-logo-badge {
+      width: 24px;
+      height: 24px;
+      border-radius: var(--sf-radius);
+      background: var(--sf-primary);
+      color: #fff;
+      font-size: 12px;
+      display: grid;
+      place-items: center;
+    }
+
+    .sf-nav {
+      display: flex;
+      gap: 18px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--sf-ink-muted);
+    }
+
+    .sf-cta-mini {
+      padding: 7px 14px;
+      border-radius: var(--sf-radius);
+      background: var(--sf-accent);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 700;
+      border: 0;
+    }
+
+    @container sf-canvas (max-width: 680px) {
+      .sf-nav { display: none; }
+      .sf-header { padding: 12px 16px; }
+    }
+
+    .sf-section {
+      padding: 46px 32px;
+      background: var(--sf-canvas);
+      color: var(--sf-ink);
+      border-bottom: 1px solid var(--sf-line);
+    }
+
+    .sf-section[data-density="compact"] { padding: 28px 32px; }
+    .sf-section[data-density="airy"] { padding: 66px 32px; }
+
+    .sf-section[data-tone="tinted"] {
+      background: var(--sf-surface);
+    }
+
+    .sf-section[data-tone="brand"] {
+      background: var(--sf-primary);
+      color: #f8fafc;
+      border-bottom-color: rgba(255, 255, 255, 0.1);
+    }
+
+    .sf-section[data-tone="dark"] {
+      background: #0b1220;
+      color: #f1f5f9;
+      border-bottom-color: rgba(148, 163, 184, 0.16);
+    }
+
+    .sf-section[data-tone="brand"] .sf-muted,
+    .sf-section[data-tone="dark"] .sf-muted {
+      color: #cbd5e1;
+    }
+
+    .sf-section[data-tone="brand"] .sf-card,
+    .sf-section[data-tone="dark"] .sf-card {
+      background: rgba(255, 255, 255, 0.06);
+      border-color: rgba(255, 255, 255, 0.14);
+      color: #f8fafc;
+    }
+
+    .sf-section[data-tone="brand"] .sf-eyebrow,
+    .sf-section[data-tone="dark"] .sf-eyebrow {
+      color: #93c5fd;
+    }
+
+    @container sf-canvas (max-width: 620px) {
+      .sf-section { padding: 28px 18px; }
+      .sf-section[data-density="airy"] { padding: 40px 18px; }
+    }
+
+    .sf-inner {
+      max-width: 1020px;
+      margin: 0 auto;
+    }
+
+    .sf-eyebrow {
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+      color: var(--sf-accent);
+      margin-bottom: 8px;
+    }
+
+    .sf-h1 {
+      font-family: var(--sf-heading-font);
+      font-size: clamp(24px, 4cqi, 38px);
+      line-height: 1.18;
+      margin: 0 0 14px;
+      letter-spacing: -0.02em;
+    }
+
+    .sf-h2 {
+      font-family: var(--sf-heading-font);
+      font-size: clamp(20px, 3cqi, 28px);
+      line-height: 1.25;
+      margin: 0 0 8px;
+      letter-spacing: -0.015em;
+    }
+
+    .sf-muted {
+      color: var(--sf-ink-muted);
+      font-size: 14px;
+      line-height: 1.65;
+      margin: 0;
+    }
+
+    .sf-btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 20px;
+    }
+
+    .sf-btn-main {
+      padding: 10px 18px;
+      border-radius: var(--sf-radius);
+      background: var(--sf-accent);
+      color: #fff;
+      font-size: 13px;
+      font-weight: 700;
+      border: 0;
+    }
+
+    .sf-btn-ghost {
+      padding: 10px 18px;
+      border-radius: var(--sf-radius);
+      background: transparent;
+      color: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      border: 1px solid currentColor;
+      opacity: 0.82;
+    }
+
+    .sf-hero-split {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 28px;
+      align-items: center;
+    }
+
+    .sf-hero-bento {
+      display: grid;
+      grid-template-columns: 1.2fr 0.8fr;
+      gap: 16px;
+    }
+
+    .sf-hero-centered {
+      text-align: center;
+      max-width: 720px;
+      margin: 0 auto;
+    }
+
+    .sf-hero-centered .sf-btn-row {
+      justify-content: center;
+    }
+
+    @container sf-canvas (max-width: 700px) {
+      .sf-hero-split, .sf-hero-bento { grid-template-columns: 1fr; }
+    }
+
+    .sf-visual-box {
+      border-radius: calc(var(--sf-radius) + 4px);
+      background: linear-gradient(135deg, rgba(16, 44, 60, 0.92), rgba(29, 78, 216, 0.78));
+      color: #fff;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      min-height: 210px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .sf-visual-box::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at 80% 20%, rgba(255,255,255,0.16), transparent 55%);
+      pointer-events: none;
+    }
+
+    .sf-grid {
+      display: grid;
+      gap: 16px;
+      margin-top: 22px;
+    }
+
+    .sf-grid[data-cols="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .sf-grid[data-cols="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .sf-grid[data-cols="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+    @container sf-canvas (max-width: 760px) {
+      .sf-grid[data-cols="4"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .sf-grid[data-cols="3"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
+    @container sf-canvas (max-width: 480px) {
+      .sf-grid[data-cols="2"],
+      .sf-grid[data-cols="3"],
+      .sf-grid[data-cols="4"] { grid-template-columns: 1fr; }
+    }
+
+    .sf-card {
+      background: #fff;
+      border: 1px solid var(--sf-line);
+      border-radius: calc(var(--sf-radius) + 2px);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .sf-card-body {
+      padding: 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      flex: 1;
+    }
+
+    .sf-media-slot {
+      background: linear-gradient(135deg, #e2e8f0, #cbd5e1);
+      display: grid;
+      place-items: center;
+      color: #334155;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+    }
+
+    .sf-media-slot[data-ratio="16:9"] { aspect-ratio: 16 / 9; }
+    .sf-media-slot[data-ratio="4:3"] { aspect-ratio: 4 / 3; }
+    .sf-media-slot[data-ratio="3:4"] { aspect-ratio: 3 / 4; }
+    .sf-media-slot[data-ratio="1:1"] { aspect-ratio: 1 / 1; }
+
+    .sf-sku-chip {
+      display: inline-block;
+      align-self: flex-start;
+      padding: 2px 7px;
+      border-radius: 4px;
+      background: rgba(29, 78, 216, 0.1);
+      color: var(--sf-accent);
+      font-family: var(--ui-mono);
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .sf-spec-pill-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 6px;
+    }
+
+    .sf-spec-pill {
+      font-size: 11px;
+      padding: 3px 7px;
+      border-radius: 4px;
+      background: var(--sf-surface);
+      color: var(--sf-ink);
+      border: 1px solid var(--sf-line);
+    }
+
+    .sf-section[data-tone="brand"] .sf-spec-pill,
+    .sf-section[data-tone="dark"] .sf-spec-pill {
+      background: rgba(255, 255, 255, 0.1);
+      border-color: rgba(255, 255, 255, 0.18);
+      color: #f8fafc;
+    }
+
+    .sf-table-wrap {
+      margin-top: 18px;
+      overflow-x: auto;
+      border: 1px solid var(--sf-line);
+      border-radius: var(--sf-radius);
+    }
+
+    .sf-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+      text-align: left;
+    }
+
+    .sf-table th, .sf-table td {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--sf-line);
+    }
+
+    .sf-table th {
+      background: var(--sf-surface);
+      font-weight: 700;
+      color: var(--sf-ink);
+    }
+
+    .sf-section[data-tone="brand"] .sf-table th,
+    .sf-section[data-tone="dark"] .sf-table th {
+      background: rgba(255, 255, 255, 0.08);
+      color: #fff;
+    }
+
+    .sf-faq-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 18px;
+    }
+
+    .sf-faq-list details {
+      border: 1px solid var(--sf-line);
+      border-radius: var(--sf-radius);
+      padding: 12px 14px;
+      background: rgba(255, 255, 255, 0.6);
+    }
+
+    .sf-section[data-tone="brand"] .sf-faq-list details,
+    .sf-section[data-tone="dark"] .sf-faq-list details {
+      background: rgba(255, 255, 255, 0.06);
+      border-color: rgba(255, 255, 255, 0.16);
+    }
+
+    .sf-faq-list summary {
+      font-weight: 700;
+      font-size: 13.5px;
+      cursor: pointer;
+    }
+
+    .sf-rfq-grid {
+      display: grid;
+      grid-template-columns: 1fr 1.1fr;
+      gap: 24px;
+      align-items: start;
+      margin-top: 16px;
+    }
+
+    @container sf-canvas (max-width: 660px) {
+      .sf-rfq-grid { grid-template-columns: 1fr; }
+    }
+
+    .sf-form-mock {
+      display: grid;
+      gap: 10px;
+      padding: 18px;
+      border-radius: calc(var(--sf-radius) + 2px);
+      background: #fff;
+      color: #0f172a;
+      border: 1px solid var(--sf-line);
+    }
+
+    .sf-form-mock input,
+    .sf-form-mock textarea {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      font-size: 12.5px;
+      background: #f8fafc;
+    }
+
+    .sf-footer {
+      padding: 20px 32px;
+      background: #0f172a;
+      color: #94a3b8;
+      font-size: 12px;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    /* ── Right Inspector Controls ────────────────────────────────── */
+    .inspector-header {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--ui-border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .field-group {
+      margin-bottom: 14px;
+    }
+
+    .field-label {
+      display: block;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--ui-text-muted);
+      margin-bottom: 6px;
+    }
+
+    .variant-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+
+    .variant-pill {
+      padding: 8px 9px;
+      border-radius: 8px;
+      border: 1px solid var(--ui-border);
+      background: #fff;
+      font-size: 12px;
+      font-weight: 600;
+      text-align: left;
+      transition: border-color 0.15s, background 0.15s;
+    }
+
+    .variant-pill[aria-pressed="true"] {
+      border-color: var(--ui-brand);
+      background: var(--ui-brand-soft);
+      color: var(--ui-brand);
+    }
+
+    .tone-swatches {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+    }
+
+    .tone-btn {
+      padding: 6px 4px;
+      border-radius: 7px;
+      border: 1px solid var(--ui-border);
+      font-size: 11.5px;
+      font-weight: 600;
+      background: #fff;
+    }
+
+    .tone-btn[aria-pressed="true"] {
+      border-color: var(--ui-brand);
+      box-shadow: 0 0 0 1px var(--ui-brand);
+      color: var(--ui-brand);
+    }
+
+    .ui-input, .ui-textarea {
+      width: 100%;
+      padding: 7px 10px;
+      border: 1px solid var(--ui-border-strong);
+      border-radius: 7px;
+      font-size: 12.5px;
+      background: #fff;
+    }
+
+    .ui-textarea {
+      min-height: 68px;
+      resize: vertical;
+    }
+
+    .ai-box {
+      padding: 12px;
+      border-radius: 10px;
+      background: linear-gradient(180deg, #f8fafc, #eff6ff);
+      border: 1px solid #bfdbfe;
+    }
+
+    .chip-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin: 8px 0;
+    }
+
+    .prompt-chip {
+      border: 1px solid #bfdbfe;
+      background: #fff;
+      color: #1e40af;
+      border-radius: 999px;
+      padding: 3px 9px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .prompt-chip:hover {
+      background: #dbeafe;
+    }
+
+    .fact-guard-note {
+      font-size: 11px;
+      line-height: 1.5;
+      padding: 8px 10px;
+      border-radius: 7px;
+      background: #ecfdf5;
+      color: #065f46;
+      border: 1px solid #a7f3d0;
+    }
+
+    /* ── Native Modal <dialog> (Modern Web Guidance) ─────────────── */
+    dialog:modal {
+      overscroll-behavior: contain;
+      border: 0;
+      border-radius: 14px;
+      padding: 0;
+      width: min(760px, calc(100vw - 32px));
+      max-height: min(84dvh, 720px);
+      box-shadow: 0 24px 64px rgba(15, 23, 42, 0.28);
+      color: var(--ui-text);
+      overflow: hidden;
+    }
+
+    dialog[open] {
+      display: flex;
+      flex-direction: column;
+    }
+
+    dialog::backdrop {
+      background: rgba(15, 23, 42, 0.5);
+      backdrop-filter: blur(2px);
+      overflow: hidden;
+      overscroll-behavior: contain;
+    }
+
+    .dialog-head {
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--ui-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .dialog-head h1 {
+      margin: 0;
+      font-size: 16px;
+    }
+
+    .dialog-body {
+      padding: 18px 20px;
+      overflow-y: auto;
+      flex: 1;
+    }
+
+    .dialog-foot {
+      padding: 12px 20px;
+      border-top: 1px solid var(--ui-border);
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      background: var(--ui-panel-muted);
+    }
+
+    .picker-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    @media (max-width: 640px) {
+      .picker-grid { grid-template-columns: 1fr; }
+    }
+
+    .json-pre {
+      margin: 0;
+      padding: 14px;
+      border-radius: 9px;
+      background: #0f172a;
+      color: #e2e8f0;
+      font-family: var(--ui-mono);
+      font-size: 12px;
+      line-height: 1.55;
+      overflow: auto;
+      max-height: 46dvh;
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%) translateY(16px);
+      background: #0f172a;
+      color: #fff;
+      padding: 9px 16px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 600;
+      box-shadow: var(--ui-shadow-md);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.18s, transform 0.18s;
+      z-index: 99;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+  </style>
+</head>
+<body>
+  <div class="studio-shell">
+    <!-- Top Studio Header -->
+    <header class="topbar">
+      <div class="topbar-group">
+        <div class="brand-mark">
+          <span class="brand-dot">S</span>
+          <span>SiteForge 模块拼接工坊</span>
+          <span class="badge-proto">原型 Demo</span>
+        </div>
+
+        <select id="pageSelect" class="ui-select" aria-label="切换页面">
+          <option value="home">页面：首页 (/)</option>
+          <option value="products">页面：产品中心 (/products)</option>
+          <option value="about">页面：关于基地 (/about)</option>
+        </select>
+
+        <select id="dossierSelect" class="ui-select" aria-label="切换企业事实源">
+          <option value="huanyu">档案：寰宇感知传感（工业）</option>
+          <option value="velaire">档案：Velaire Studio（服装）</option>
+        </select>
+
+        <select id="themeSelect" class="ui-select" aria-label="切换视觉主题">
+          <option value="industrial">主题：瑞士工业钢蓝</option>
+          <option value="darktech">主题：暗夜硬件科技</option>
+          <option value="editorial">主题：静奢暖调画册</option>
+          <option value="clinical">主题：洁净医疗青蓝</option>
+        </select>
+      </div>
+
+      <div class="topbar-group">
+        <div class="segmented" role="group" aria-label="画布视口">
+          <button type="button" data-vp="desktop" aria-pressed="true">桌面</button>
+          <button type="button" data-vp="tablet" aria-pressed="false">平板</button>
+          <button type="button" data-vp="mobile" aria-pressed="false">手机</button>
+        </div>
+
+        <button type="button" id="undoBtn" class="btn" title="撤销">↶ 撤销</button>
+        <button type="button" id="redoBtn" class="btn" title="重做">↷</button>
+        <button type="button" id="aiAssembleBtn" class="btn btn-ai">✦ AI 智能拼接</button>
+        <button type="button" id="exportBtn" class="btn btn-primary">导出蓝图 JSON</button>
+      </div>
+    </header>
+
+    <!-- 3-Column Workspace -->
+    <div class="workspace">
+      <!-- Left: Outline + Block Library -->
+      <aside class="sidebar" aria-label="页面大纲与模块积木库">
+        <div class="panel-tabs" role="tablist">
+          <button type="button" role="tab" id="tabOutline" aria-selected="true">页面大纲</button>
+          <button type="button" role="tab" id="tabLibrary" aria-selected="false">+ 模块积木库</button>
+        </div>
+        <div class="panel-scroll" id="leftPanelBody"></div>
+      </aside>
+
+      <!-- Center: Live Visual Canvas -->
+      <main class="canvas-stage" aria-label="可视化拼接预览画布">
+        <div class="canvas-frame" id="canvasFrame" data-viewport="desktop">
+          <div class="browser-bar">
+            <div class="browser-dots"><span></span><span></span><span></span></div>
+            <div class="browser-url" id="browserUrl">https://huanyu-sensing.example.com/zh</div>
+            <span id="blockCountLabel">6 个激活模块</span>
+          </div>
+          <div id="canvasRoot"></div>
+        </div>
+      </main>
+
+      <!-- Right: Inspector & Scoped AI -->
+      <aside class="inspector" aria-label="选中模块属性面板">
+        <div class="inspector-header">
+          <strong id="inspectorTitle" style="font-size:13px;">模块属性</strong>
+          <span id="inspectorTypeChip" class="badge-proto">Hero</span>
+        </div>
+        <div class="panel-scroll" id="inspectorBody"></div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- Native Modal: Insert Block Gallery -->
+  <dialog id="pickerDialog" closedby="any" aria-labelledby="pickerTitle">
+    <div class="dialog-head">
+      <h1 id="pickerTitle">选择要拼接的页面模块</h1>
+      <form method="dialog">
+        <button class="btn btn-sm" value="cancel">关闭</button>
+      </form>
+    </div>
+    <div class="dialog-body">
+      <p style="margin:0 0 12px;font-size:12.5px;color:var(--ui-text-muted);">
+        点击任意模块即可插入当前位置，所有产品参数、认证与联系信息自动绑定已核验的企业事实源（dossier.json）。
+      </p>
+      <div class="picker-grid" id="pickerGrid"></div>
+    </div>
+  </dialog>
+
+  <!-- Native Modal: Export Blueprint JSON -->
+  <dialog id="exportDialog" closedby="any" aria-labelledby="exportTitle">
+    <div class="dialog-head">
+      <h1 id="exportTitle">导出的蓝图协议（structure.json + design.json）</h1>
+      <form method="dialog">
+        <button class="btn btn-sm" value="cancel">关闭</button>
+      </form>
+    </div>
+    <div class="dialog-body">
+      <p style="margin:0 0 10px;font-size:12.5px;color:var(--ui-text-muted);">
+        与 SiteForge 平台协议一致：页面只保存「模块顺序、显隐、变体、配色和文案覆写」，企业业务事实保存在独立的 <code>dossier.json</code>。
+      </p>
+      <pre class="json-pre" id="exportPre"></pre>
+    </div>
+    <div class="dialog-foot">
+      <button type="button" id="copyJsonBtn" class="btn btn-primary" autofocus>复制 JSON</button>
+      <form method="dialog">
+        <button class="btn" value="close">完成</button>
+      </form>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    // ── 1. Two Sample Verified Enterprise Dossiers (Fact/Presentation Decoupling) ──
+    const DOSSIERS = {
+      huanyu: {
+        slug: "huanyu-sensing",
+        brand: "寰宇感知传感",
+        brandShort: "HY",
+        domain: "https://huanyu-sensing.example.com",
+        industry: "industrial",
+        tagline: "高精度压力与液位工业传感制造商",
+        subline: "覆盖 0.1% FS 级扩散硅压力变送器、防爆液位传感与 OEM 定制标定，遵循 ISO 9001 与 ATEX 认证体系。",
+        email: "sales@huanyu-sensing.example.com",
+        phone: "+86 592-5588-019",
+        address: "福建省厦门市火炬高新区传感产业园 B 栋",
+        certs: ["ISO 9001:2015", "ATEX Ex ia IIC T6", "CE EMC", "RoHS 2.0"],
+        metrics: [
+          { value: "0.075% FS", label: "最高温补精度" },
+          { value: "120,000+", label: "年标定出货量（台）" },
+          { value: "72 小时", label: "标准样机打样周期" },
+          { value: "38 国", label: "流程工业客户覆盖" },
+        ],
+        products: [
+          { sku: "HY-P300", name: "单晶硅差压变送器", summary: "HART 协议双膜片隔离，适用于化工管线与蒸汽流量计量。", specs: ["0–40 MPa", "±0.075% FS", "316L / 哈氏合金"] },
+          { sku: "HY-L810", name: "投入式防腐液位计", summary: "全氟电缆与陶瓷电容敏感芯体，适配酸碱储罐与市政水务。", specs: ["0–200 mH₂O", "IP68", "4–20 mA / RS485"] },
+          { sku: "HY-T220", name: "隔爆一体温度变送器", summary: "Pt1000 铂电阻精密采集，支持现场 LCD 组态与防爆认证。", specs: ["-50~450 ℃", "Ex d IIC T6", "响应 < 3s"] },
+          { sku: "HY-OEM9", name: "陶瓷压阻 OEM 芯体", summary: "Ø19mm 标准齐平封装，面向液压装备与空压机批量配套。", specs: ["Ø19 mm", "5 VDC / mV", "100 万次疲劳"] },
+        ],
+        process: [
+          { step: "01", title: "工况与量程选型", desc: "按介质腐蚀性、压力峰谷与防爆等级输出核验选型单。" },
+          { step: "02", title: "MEMS 封装与充油", desc: "万级洁净间完成隔离膜片激光焊接与高真空硅油灌注。" },
+          { step: "03", title: "全温区自动标定", desc: "-40℃~85℃ 高低温箱逐台补偿并生成可追溯标定编号。" },
+          { step: "04", title: "耐压老化与发运", desc: "72 小时满量程循环老化与氦质谱检漏合格后出厂。" },
+        ],
+        cases: [
+          { title: "华东精细化工反应釜群差压监测改造", outcome: "替换进口型号 420 台，零点年漂移 < 0.08%，采购交期缩短 60%。" },
+          { title: "东南亚海水淡化高压反渗透膜组传感配套", outcome: "双相钢 2205 材质耐氯离子腐蚀，连续稳定运行 30 个月零故障。" },
+        ],
+        faqs: [
+          { q: "是否支持非标螺纹接口与定制量程？", a: "支持 G1/4、NPT1/2、卫生卡盘与定制法兰接口，OEM 批量订单 10 台起可按需标定量程。" },
+          { q: "每台传感器是否附带出厂检定报告？", a: "每台设备激光打标唯一序列号，随箱附带三点/五点实测误差标定证书。" },
+        ],
+      },
+      velaire: {
+        slug: "velaire-studio",
+        brand: "Velaire Studio",
+        brandShort: "VS",
+        domain: "https://velaire.example.com",
+        industry: "apparel",
+        tagline: "高密针织与无缝运动成衣 OEM/ODM 工坊",
+        subline: "专注再生尼龙无缝瑜伽服、精纺美利奴针织与小单快反打样，通过 OEKO-TEX Standard 100 与 GRS 认证。",
+        email: "atelier@velaire.example.com",
+        phone: "+86 574-8821-406",
+        address: "浙江省宁波市海曙区现代纺织创艺园 5 号楼",
+        certs: ["OEKO-TEX 100", "GRS 4.0", "BSCI Grade B", "WRAP Gold"],
+        metrics: [
+          { value: "150 件", label: "单款单色最低起订量" },
+          { value: "7 天", label: "头版打样寄出周期" },
+          { value: "68 台", label: "圣东尼无缝圆机与横机" },
+          { value: "98.6%", label: "AQL 2.5 尾查一次通过率" },
+        ],
+        products: [
+          { sku: "VS-701", name: "高腰四面弹无缝瑜伽裤", summary: "240 GSM 裸感再生锦氨纱线，立体提臀织法零前档缝线。", specs: ["240 GSM", "78% Rec-Nylon", "MOQ 150 pcs"] },
+          { sku: "VS-412", name: "美利奴 14 针精纺开衫", summary: "澳洲 19.5 微米超细美利奴羊毛，可机洗防起球工艺处理。", specs: ["14GG", "100% Merino", "抗起球 4 级"] },
+          { sku: "VS-508", name: "中强度一体成型运动内衣", summary: "双层罗纹下摆防上滑，背心式网眼透气分区提花。", specs: ["260 GSM", "抗菌整理", "XS–XXL"] },
+          { sku: "VS-903", name: "重磅有机棉廓形卫衣", summary: "420 GSM 环锭精梳毛圈布，成衣酵素水洗预缩定型。", specs: ["420 GSM", "GOTS 有机棉", "缩水率 < 3%"] },
+        ],
+        process: [
+          { step: "01", title: "纱线色卡与克重确认", desc: "从 300+ 现货环保纱线库匹配手感、弹性与 Pantone 色号。" },
+          { step: "02", title: "3D 虚拟试衣与头版", desc: "CLO 3D 确认版型比例，7 天内寄出实穿头版样衣。" },
+          { step: "03", title: "全自动针织与精整", desc: "圣东尼圆机与电脑横机织造，蒸汽定型与无痕拼缝。" },
+          { step: "04", title: "AQL 2.5 质检出运", desc: "逐件验针、色牢度测试与定制环保包装直发海外仓。" },
+        ],
+        cases: [
+          { title: "北欧独立运动品牌季度胶囊系列联合开发", outcome: "4 周完成 6 款 18 色开发与首单 4,500 件交付，复购率达 85%。" },
+          { title: "北美瑜伽生活方式品牌 GRS 环保线升级", outcome: "全线切换可追溯再生纱线并提供吊牌认证文件，客单价提升 22%。" },
+        ],
+        faqs: [
+          { q: "新品牌首次试单可以混尺码吗？", a: "单款单色 150 件起订，支持 XS–XL 自由配比，打样费在大货下单后全额抵扣。" },
+          { q: "能否定制专属织标、洗水唛与包装袋？", a: "支持热转印无感尺码标、环保再生聚酯拉链袋及品牌专属吊牌一站式配套。" },
+        ],
+      },
+    };
+
+    // ── 2. Theme Presets ──
+    const THEMES = {
+      industrial: {
+        name: "瑞士工业钢蓝",
+        primary: "#102c3c", accent: "#c13922", canvas: "#ffffff", surface: "#f1f5f7",
+        ink: "#0f2533", muted: "#475569", line: "#dce4e8", radius: "5px",
+        headingFont: 'system-ui, -apple-system, "Segoe UI", "PingFang SC", sans-serif',
+      },
+      darktech: {
+        name: "暗夜硬件科技",
+        primary: "#0b132b", accent: "#2563eb", canvas: "#090f1d", surface: "#111a2e",
+        ink: "#f1f5f9", muted: "#94a3b8", line: "#1e293b", radius: "8px",
+        headingFont: '"Segoe UI", system-ui, "PingFang SC", sans-serif',
+      },
+      editorial: {
+        name: "静奢暖调画册",
+        primary: "#1c2a24", accent: "#854d0e", canvas: "#fbf9f5", surface: "#f3eee5",
+        ink: "#1f2421", muted: "#57534e", line: "#e5dfd3", radius: "2px",
+        headingFont: 'Georgia, "Noto Serif SC", "Songti SC", serif',
+      },
+      clinical: {
+        name: "洁净医疗青蓝",
+        primary: "#0c4a52", accent: "#0e7490", canvas: "#ffffff", surface: "#f2f9fa",
+        ink: "#0f292e", muted: "#475569", line: "#d5e7ea", radius: "10px",
+        headingFont: 'system-ui, -apple-system, "Segoe UI", "PingFang SC", sans-serif',
+      },
+    };
+
+    // ── 3. Modular Block Catalog (Like Puck / Tailark / SiteForge Registry) ──
+    const BLOCK_CATALOG = [
+      {
+        type: "HeroMetricsBlock",
+        label: "首屏价值主张 (Hero)",
+        category: "首屏与引导",
+        desc: "品牌核心定位、行动按钮与首屏视觉/指标位",
+        variants: [
+          { id: "split", label: "左右工程分栏" },
+          { id: "centered", label: "居中大留白" },
+          { id: "bento", label: "非对称 Bento 拼盘" },
+        ],
+        defaultProps: { variant: "split", tone: "light", density: "balanced", columns: 2, mediaRatio: "4:3", eyebrow: "", heading: "", subtitle: "" },
+        wire: `<div class="wire-row" style="grid-template-columns:1.2fr 0.8fr;"><div style="display:grid;gap:3px;"><div class="wire-bar accent"></div><div class="wire-bar" style="width:75%"></div><div class="wire-bar" style="width:50%"></div></div><div class="wire-box" style="height:26px;"></div></div>`,
+      },
+      {
+        type: "TrustMetricsStripBlock",
+        label: "量化背书与认证条",
+        category: "信任与背书",
+        desc: "关键产能数据、打样交期与国际认证徽章",
+        variants: [
+          { id: "cards", label: "四栏数据卡片" },
+          { id: "certs", label: "认证徽章横带" },
+        ],
+        defaultProps: { variant: "cards", tone: "tinted", density: "compact", columns: 4, mediaRatio: "16:9", eyebrow: "VERIFIED CAPABILITY", heading: "可追溯的制造实力与认证体系", subtitle: "" },
+        wire: `<div class="wire-row" style="grid-template-columns:repeat(4,1fr);"><div class="wire-box"></div><div class="wire-box"></div><div class="wire-box"></div><div class="wire-box"></div></div>`,
+      },
+      {
+        type: "ProductShowcaseGridBlock",
+        label: "核心产品矩阵",
+        category: "产品与转化",
+        desc: "自动绑定已核验 SKU、摘要与关键技术参数",
+        variants: [
+          { id: "spec-cards", label: "规格卡片网格" },
+          { id: "lookbook", label: "画册大图陈列" },
+          { id: "compact-list", label: "高密度目录列表" },
+        ],
+        defaultProps: { variant: "spec-cards", tone: "light", density: "balanced", columns: 3, mediaRatio: "4:3", eyebrow: "CORE CATALOG", heading: "核验产品系列与代表型号", subtitle: "所有技术参数均绑定原件出处，支持按型号直接询价或索取型录。" },
+        wire: `<div class="wire-bar accent" style="width:45%"></div><div class="wire-row" style="grid-template-columns:repeat(3,1fr);"><div class="wire-box" style="height:20px;"></div><div class="wire-box" style="height:20px;"></div><div class="wire-box" style="height:20px;"></div></div>`,
+      },
+      {
+        type: "ComparisonMatrixBlock",
+        label: "型号参数对比表",
+        category: "产品与转化",
+        desc: "便于采购工程师与 AI 搜索直接提取对比的结构化表格",
+        variants: [
+          { id: "matrix", label: "标准工程参数表" },
+          { id: "striped", label: "高亮斑马纹表格" },
+        ],
+        defaultProps: { variant: "matrix", tone: "tinted", density: "balanced", columns: 3, mediaRatio: "16:9", eyebrow: "SPECIFICATION MATRIX", heading: "核心型号快速选型对照", subtitle: "横向比对核心量程、材质、起订量与认证标准。" },
+        wire: `<div class="wire-bar accent"></div><div class="wire-bar"></div><div class="wire-bar"></div><div class="wire-bar" style="width:80%"></div>`,
+      },
+      {
+        type: "ProcessTimelineBlock",
+        label: "定制与品控流程",
+        category: "信任与背书",
+        desc: "展示从选型/打样到量产质检的四步透明流程",
+        variants: [
+          { id: "steps", label: "四步横向流程卡" },
+          { id: "list", label: "双栏阶段说明" },
+        ],
+        defaultProps: { variant: "steps", tone: "light", density: "balanced", columns: 4, mediaRatio: "4:3", eyebrow: "QUALITY WORKFLOW", heading: "从技术对接到批量交付", subtitle: "" },
+        wire: `<div class="wire-row" style="grid-template-columns:repeat(4,1fr);"><div class="wire-bar accent"></div><div class="wire-bar accent"></div><div class="wire-bar accent"></div><div class="wire-bar accent"></div></div><div class="wire-row" style="grid-template-columns:repeat(4,1fr);"><div class="wire-box" style="height:12px;"></div><div class="wire-box" style="height:12px;"></div><div class="wire-box" style="height:12px;"></div><div class="wire-box" style="height:12px;"></div></div>`,
+      },
+      {
+        type: "CaseStudiesBlock",
+        label: "行业交付案例",
+        category: "信任与背书",
+        desc: "真实客户场景与可量化项目成果证明",
+        variants: [
+          { id: "cards", label: "双栏案例成果卡" },
+          { id: "banner", label: "通栏重点案例" },
+        ],
+        defaultProps: { variant: "cards", tone: "tinted", density: "balanced", columns: 2, mediaRatio: "16:9", eyebrow: "CASE STUDIES", heading: "典型行业交付案例", subtitle: "" },
+        wire: `<div class="wire-row" style="grid-template-columns:1fr 1fr;"><div class="wire-box" style="height:26px;"></div><div class="wire-box" style="height:26px;"></div></div>`,
+      },
+      {
+        type: "BuyerFaqAccordionBlock",
+        label: "买家高频问答 (FAQ)",
+        category: "内容与 GEO",
+        desc: "直接回答 MOQ、打样、认证与交期，兼顾 GEO/AEO 问答提取",
+        variants: [
+          { id: "accordion", label: "折叠问答列表" },
+          { id: "two-col", label: "双栏展开问答" },
+        ],
+        defaultProps: { variant: "accordion", tone: "light", density: "balanced", columns: 2, mediaRatio: "16:9", eyebrow: "BUYER FAQ", heading: "采购与技术常见问答", subtitle: "" },
+        wire: `<div class="wire-bar accent" style="width:40%"></div><div class="wire-box" style="height:8px;"></div><div class="wire-box" style="height:8px;"></div><div class="wire-box" style="height:8px;"></div>`,
+      },
+      {
+        type: "RfqInquiryFormBlock",
+        label: "工程询盘表单 (RFQ)",
+        category: "产品与转化",
+        desc: "绑定核验联络方式与防垃圾蜜罐校验的 B2B 询价入口",
+        variants: [
+          { id: "split-form", label: "左右分栏联系 + 表单" },
+          { id: "centered-form", label: "居中聚焦询盘卡片" },
+        ],
+        defaultProps: { variant: "split-form", tone: "brand", density: "balanced", columns: 2, mediaRatio: "16:9", eyebrow: "REQUEST FOR QUOTE", heading: "提交您的选型需求或打样参数", subtitle: "填写型号、数量与应用场景，工程团队按核验档案信息跟进。" },
+        wire: `<div class="wire-row" style="grid-template-columns:1fr 1fr;"><div style="display:grid;gap:3px;"><div class="wire-bar accent"></div><div class="wire-bar"></div></div><div class="wire-box" style="height:26px;"></div></div>`,
+      },
+    ];
+
+    function catalogOf(type) {
+      return BLOCK_CATALOG.find((b) => b.type === type) || BLOCK_CATALOG[0];
+    }
+
+    let uidCounter = 100;
+    function makeBlock(type, overrides = {}) {
+      const def = catalogOf(type);
+      return {
+        id: `blk-${++uidCounter}`,
+        type: def.type,
+        hidden: false,
+        ...def.defaultProps,
+        ...overrides,
+      };
+    }
+
+    // ── 4. Application State + Undo/Redo ──
+    const state = {
+      dossierKey: "huanyu",
+      themeKey: "industrial",
+      viewport: "desktop",
+      leftTab: "outline",
+      activePage: "home",
+      selectedId: null,
+      insertIndex: null,
+      pages: {
+        home: [
+          makeBlock("HeroMetricsBlock", { variant: "split", tone: "light" }),
+          makeBlock("TrustMetricsStripBlock", { variant: "cards", tone: "tinted" }),
+          makeBlock("ProductShowcaseGridBlock", { variant: "spec-cards", columns: 3, tone: "light" }),
+          makeBlock("ComparisonMatrixBlock", { variant: "matrix", tone: "tinted" }),
+          makeBlock("ProcessTimelineBlock", { variant: "steps", tone: "light" }),
+          makeBlock("BuyerFaqAccordionBlock", { variant: "accordion", tone: "tinted" }),
+          makeBlock("RfqInquiryFormBlock", { variant: "split-form", tone: "brand" }),
+        ],
+        products: [
+          makeBlock("HeroMetricsBlock", { variant: "centered", tone: "tinted", density: "compact", heading: "核验产品目录与技术选型" }),
+          makeBlock("ProductShowcaseGridBlock", { variant: "spec-cards", columns: 2, tone: "light" }),
+          makeBlock("ComparisonMatrixBlock", { variant: "striped", tone: "tinted" }),
+          makeBlock("RfqInquiryFormBlock", { variant: "centered-form", tone: "brand" }),
+        ],
+        about: [
+          makeBlock("HeroMetricsBlock", { variant: "bento", tone: "dark", heading: "制造基地、品控与国际资质" }),
+          makeBlock("TrustMetricsStripBlock", { variant: "certs", tone: "tinted" }),
+          makeBlock("ProcessTimelineBlock", { variant: "steps", tone: "light" }),
+          makeBlock("CaseStudiesBlock", { variant: "cards", tone: "tinted" }),
+          makeBlock("RfqInquiryFormBlock", { variant: "split-form", tone: "brand" }),
+        ],
+      },
+      history: [],
+      future: [],
+    };
+    state.selectedId = state.pages.home[0].id;
+
+    function currentBlocks() {
+      return state.pages[state.activePage];
+    }
+
+    function snapshot() {
+      return JSON.stringify({
+        pages: state.pages,
+        themeKey: state.themeKey,
+        activePage: state.activePage,
+        selectedId: state.selectedId,
+      });
+    }
+
+    function pushHistory() {
+      state.history.push(snapshot());
+      if (state.history.length > 40) state.history.shift();
+      state.future.length = 0;
+    }
+
+    function applySnapshot(raw) {
+      const parsed = JSON.parse(raw);
+      state.pages = parsed.pages;
+      state.themeKey = parsed.themeKey;
+      state.activePage = parsed.activePage;
+      state.selectedId = parsed.selectedId;
+      document.getElementById("themeSelect").value = state.themeKey;
+      document.getElementById("pageSelect").value = state.activePage;
+      applyTheme();
+      renderAll();
+    }
+
+    // ── 5. Toast & Helpers ──
+    let toastTimer;
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
+    }
+
+    function esc(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function applyTheme() {
+      const t = THEMES[state.themeKey];
+      const root = document.documentElement.style;
+      root.setProperty("--sf-primary", t.primary);
+      root.setProperty("--sf-accent", t.accent);
+      root.setProperty("--sf-canvas", t.canvas);
+      root.setProperty("--sf-surface", t.surface);
+      root.setProperty("--sf-ink", t.ink);
+      root.setProperty("--sf-ink-muted", t.muted);
+      root.setProperty("--sf-line", t.line);
+      root.setProperty("--sf-radius", t.radius);
+      root.setProperty("--sf-heading-font", t.headingFont);
+    }
+
+    // ── 6. Render Storefront Block HTML ──
+    function renderSectionContent(block, d) {
+      const eyebrow = block.eyebrow || catalogOf(block.type).defaultProps.eyebrow || d.brand;
+      const heading = block.heading || (block.type === "HeroMetricsBlock" ? d.tagline : catalogOf(block.type).defaultProps.heading);
+      const subtitle = block.subtitle || (block.type === "HeroMetricsBlock" ? d.subline : catalogOf(block.type).defaultProps.subtitle);
+
+      if (block.type === "HeroMetricsBlock") {
+        if (block.variant === "centered") {
+          return `
+            <div class="sf-inner sf-hero-centered">
+              <div class="sf-eyebrow">${esc(eyebrow || d.certs[0])}</div>
+              <h1 class="sf-h1">${esc(heading)}</h1>
+              <p class="sf-muted">${esc(subtitle)}</p>
+              <div class="sf-btn-row">
+                <button type="button" class="sf-btn-main">获取技术报价 / 打样</button>
+                <button type="button" class="sf-btn-ghost">浏览全部 ${d.products.length} 款核验产品</button>
+              </div>
+            </div>`;
+        }
+        if (block.variant === "bento") {
+          return `
+            <div class="sf-inner sf-hero-bento">
+              <div style="display:flex;flex-direction:column;justify-content:center;">
+                <div class="sf-eyebrow">${esc(eyebrow || "BENTO ARCHITECTURE")}</div>
+                <h1 class="sf-h1">${esc(heading)}</h1>
+                <p class="sf-muted">${esc(subtitle)}</p>
+                <div class="sf-btn-row">
+                  <button type="button" class="sf-btn-main">工程询价</button>
+                  <button type="button" class="sf-btn-ghost">查看认证资质</button>
+                </div>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                ${d.metrics.slice(0, 4).map((m) => `
+                  <div class="sf-card" style="padding:14px;justify-content:space-between;">
+                    <div style="font-size:20px;font-weight:800;color:var(--sf-accent);">${esc(m.value)}</div>
+                    <div class="sf-muted" style="font-size:12px;">${esc(m.label)}</div>
+                  </div>`).join("")}
+              </div>
+            </div>`;
+        }
+        return `
+          <div class="sf-inner sf-hero-split">
+            <div>
+              <div class="sf-eyebrow">${esc(eyebrow || d.certs.slice(0, 2).join(" · "))}</div>
+              <h1 class="sf-h1">${esc(heading)}</h1>
+              <p class="sf-muted">${esc(subtitle)}</p>
+              <div class="sf-btn-row">
+                <button type="button" class="sf-btn-main">立即提交工程询盘</button>
+                <button type="button" class="sf-btn-ghost">下载产品选型表</button>
+              </div>
+            </div>
+            <div class="sf-visual-box">
+              <div style="font-size:11px;opacity:0.8;letter-spacing:0.08em;">VERIFIED REAL PHOTO SLOT · ${esc(block.mediaRatio)}</div>
+              <div>
+                <div style="font-weight:800;font-size:18px;margin-bottom:4px;">${esc(d.products[0].sku)} · ${esc(d.products[0].name)}</div>
+                <div style="font-size:12px;opacity:0.86;">${esc(d.products[0].specs.join(" · "))}</div>
+              </div>
+            </div>
+          </div>`;
+      }
+
+      if (block.type === "TrustMetricsStripBlock") {
+        if (block.variant === "certs") {
+          return `
+            <div class="sf-inner" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;">
+              <div>
+                <div class="sf-eyebrow">${esc(eyebrow)}</div>
+                <strong style="font-size:15px;">${esc(heading)}</strong>
+              </div>
+              <div style="display:flex;flex-wrap:wrap;gap:8px;">
+                ${d.certs.map((c) => `<span class="sf-spec-pill" style="font-weight:700;padding:6px 12px;">✓ ${esc(c)}</span>`).join("")}
+              </div>
+            </div>`;
+        }
+        return `
+          <div class="sf-inner">
+            <div class="sf-eyebrow">${esc(eyebrow)}</div>
+            <h2 class="sf-h2">${esc(heading)}</h2>
+            <div class="sf-grid" data-cols="${block.columns || 4}">
+              ${d.metrics.map((m) => `
+                <div class="sf-card" style="padding:16px;">
+                  <div style="font-size:24px;font-weight:800;color:var(--sf-accent);">${esc(m.value)}</div>
+                  <div class="sf-muted" style="font-size:12.5px;margin-top:4px;">${esc(m.label)}</div>
+                </div>`).join("")}
+            </div>
+          </div>`;
+      }
+
+      if (block.type === "ProductShowcaseGridBlock") {
+        if (block.variant === "compact-list") {
+          return `
+            <div class="sf-inner">
+              <div class="sf-eyebrow">${esc(eyebrow)}</div>
+              <h2 class="sf-h2">${esc(heading)}</h2>
+              <p class="sf-muted">${esc(subtitle)}</p>
+              <div style="display:grid;gap:10px;margin-top:18px;">
+                ${d.products.map((p) => `
+                  <div class="sf-card" style="padding:14px 16px;flex-direction:row;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;">
+                    <div style="min-width:220px;flex:1;">
+                      <span class="sf-sku-chip">${esc(p.sku)}</span>
+                      <strong style="margin-left:8px;font-size:14.5px;">${esc(p.name)}</strong>
+                      <div class="sf-muted" style="font-size:12.5px;margin-top:4px;">${esc(p.summary)}</div>
+                    </div>
+                    <div class="sf-spec-pill-row">${p.specs.map((s) => `<span class="sf-spec-pill">${esc(s)}</span>`).join("")}</div>
+                  </div>`).join("")}
+              </div>
+            </div>`;
+        }
+        const ratio = block.variant === "lookbook" ? "3:4" : (block.mediaRatio || "4:3");
+        const cols = block.variant === "lookbook" ? Math.min(block.columns || 3, 2) : (block.columns || 3);
+        return `
+          <div class="sf-inner">
+            <div class="sf-eyebrow">${esc(eyebrow)}</div>
+            <h2 class="sf-h2">${esc(heading)}</h2>
+            <p class="sf-muted">${esc(subtitle)}</p>
+            <div class="sf-grid" data-cols="${cols}">
+              ${d.products.slice(0, cols === 2 ? 4 : cols).map((p) => `
+                <article class="sf-card">
+                  <div class="sf-media-slot" data-ratio="${ratio}">${esc(p.sku)} 实拍图 (${ratio})</div>
+                  <div class="sf-card-body">
+                    <span class="sf-sku-chip">${esc(p.sku)}</span>
+                    <strong style="font-size:15px;">${esc(p.name)}</strong>
+                    <p class="sf-muted" style="font-size:12.5px;">${esc(p.summary)}</p>
+                    <div class="sf-spec-pill-row">${p.specs.map((s) => `<span class="sf-spec-pill">${esc(s)}</span>`).join("")}</div>
+                  </div>
+                </article>`).join("")}
+            </div>
+          </div>`;
+      }
+
+      if (block.type === "ComparisonMatrixBlock") {
+        return `
+          <div class="sf-inner">
+            <div class="sf-eyebrow">${esc(eyebrow)}</div>
+            <h2 class="sf-h2">${esc(heading)}</h2>
+            <p class="sf-muted">${esc(subtitle)}</p>
+            <div class="sf-table-wrap">
+              <table class="sf-table">
+                <thead>
+                  <tr><th>型号 SKU</th><th>产品名称</th><th>关键指标 1</th><th>关键指标 2</th><th>关键指标 3</th></tr>
+                </thead>
+                <tbody>
+                  ${d.products.map((p, idx) => `
+                    <tr style="${block.variant === "striped" && idx % 2 === 1 ? "background:rgba(148,163,184,0.08);" : ""}">
+                      <td><strong>${esc(p.sku)}</strong></td>
+                      <td>${esc(p.name)}</td>
+                      <td>${esc(p.specs[0] || "-")}</td>
+                      <td>${esc(p.specs[1] || "-")}</td>
+                      <td>${esc(p.specs[2] || "-")}</td>
+                    </tr>`).join("")}
+                </tbody>
+              </table>
+            </div>
+          </div>`;
+      }
+
+      if (block.type === "ProcessTimelineBlock") {
+        const cols = block.variant === "list" ? 2 : (block.columns || 4);
+        return `
+          <div class="sf-inner">
+            <div class="sf-eyebrow">${esc(eyebrow)}</div>
+            <h2 class="sf-h2">${esc(heading)}</h2>
+            <div class="sf-grid" data-cols="${cols}">
+              ${d.process.map((step) => `
+                <div class="sf-card" style="padding:16px;">
+                  <div style="font-family:var(--ui-mono);font-size:12px;font-weight:800;color:var(--sf-accent);">STEP ${esc(step.step)}</div>
+                  <strong style="font-size:14.5px;margin:6px 0 4px;">${esc(step.title)}</strong>
+                  <p class="sf-muted" style="font-size:12.5px;">${esc(step.desc)}</p>
+                </div>`).join("")}
+            </div>
+          </div>`;
+      }
+
+      if (block.type === "CaseStudiesBlock") {
+        const cols = block.variant === "banner" ? 1 : (block.columns || 2);
+        return `
+          <div class="sf-inner">
+            <div class="sf-eyebrow">${esc(eyebrow)}</div>
+            <h2 class="sf-h2">${esc(heading)}</h2>
+            <div class="sf-grid" data-cols="${cols}">
+              ${d.cases.map((c) => `
+                <div class="sf-card" style="padding:18px;">
+                  <div class="sf-eyebrow" style="margin-bottom:4px;">VERIFIED OUTCOME</div>
+                  <strong style="font-size:15.5px;margin-bottom:6px;">${esc(c.title)}</strong>
+                  <p class="sf-muted" style="font-size:13px;">${esc(c.outcome)}</p>
+                </div>`).join("")}
+            </div>
+          </div>`;
+      }
+
+      if (block.type === "BuyerFaqAccordionBlock") {
+        if (block.variant === "two-col") {
+          return `
+            <div class="sf-inner">
+              <div class="sf-eyebrow">${esc(eyebrow)}</div>
+              <h2 class="sf-h2">${esc(heading)}</h2>
+              <div class="sf-grid" data-cols="2">
+                ${d.faqs.map((f) => `
+                  <div class="sf-card" style="padding:16px;">
+                    <strong style="font-size:14px;margin-bottom:6px;">${esc(f.q)}</strong>
+                    <p class="sf-muted" style="font-size:12.5px;">${esc(f.a)}</p>
+                  </div>`).join("")}
+              </div>
+            </div>`;
+        }
+        return `
+          <div class="sf-inner">
+            <div class="sf-eyebrow">${esc(eyebrow)}</div>
+            <h2 class="sf-h2">${esc(heading)}</h2>
+            <div class="sf-faq-list">
+              ${d.faqs.map((f, i) => `
+                <details ${i === 0 ? "open" : ""}>
+                  <summary>${esc(f.q)}</summary>
+                  <p class="sf-muted" style="margin-top:8px;font-size:13px;">${esc(f.a)}</p>
+                </details>`).join("")}
+            </div>
+          </div>`;
+      }
+
+      // RfqInquiryFormBlock
+      const formHtml = `
+        <div class="sf-form-mock">
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <input type="text" placeholder="您的姓名 / 称呼" disabled />
+            <input type="email" placeholder="企业邮箱" disabled />
+          </div>
+          <input type="text" placeholder="意向型号（如 ${esc(d.products[0].sku)}）与预计数量" disabled />
+          <textarea rows="2" placeholder="请补充工况参数、定制要求或目标交期..." disabled></textarea>
+          <button type="button" class="sf-btn-main" style="justify-self:start;">发送工程询盘</button>
+        </div>`;
+
+      if (block.variant === "centered-form") {
+        return `
+          <div class="sf-inner" style="max-width:620px;text-align:center;">
+            <div class="sf-eyebrow">${esc(eyebrow)}</div>
+            <h2 class="sf-h2">${esc(heading)}</h2>
+            <p class="sf-muted" style="margin-bottom:16px;">${esc(subtitle)}</p>
+            ${formHtml}
+          </div>`;
+      }
+
+      return `
+        <div class="sf-inner">
+          <div class="sf-rfq-grid">
+            <div>
+              <div class="sf-eyebrow">${esc(eyebrow)}</div>
+              <h2 class="sf-h2">${esc(heading)}</h2>
+              <p class="sf-muted">${esc(subtitle)}</p>
+              <div style="margin-top:16px;display:grid;gap:6px;font-size:13px;">
+                <div><strong>邮箱：</strong>${esc(d.email)}</div>
+                <div><strong>电话：</strong>${esc(d.phone)}</div>
+                <div><strong>地址：</strong>${esc(d.address)}</div>
+              </div>
+            </div>
+            ${formHtml}
+          </div>
+        </div>`;
+    }
+
+    // ── 7. Render Left Panel (Outline / Library) ──
+    function renderLeftPanel() {
+      const container = document.getElementById("leftPanelBody");
+      const blocks = currentBlocks();
+
+      document.getElementById("tabOutline").setAttribute("aria-selected", String(state.leftTab === "outline"));
+      document.getElementById("tabLibrary").setAttribute("aria-selected", String(state.leftTab === "library"));
+
+      if (state.leftTab === "outline") {
+        container.innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <span class="panel-section-title" style="margin:0;">当前页模块 (${blocks.length}) · 支持拖拽排序</span>
+            <button type="button" class="btn btn-sm btn-primary" id="quickAddBtn">+ 添模块</button>
+          </div>
+          <ul class="outline-list" id="outlineList">
+            ${blocks.map((b, idx) => {
+              const def = catalogOf(b.type);
+              const vLabel = def.variants.find((v) => v.id === b.variant)?.label || b.variant;
+              return `
+                <li class="outline-item ${b.id === state.selectedId ? "is-selected" : ""} ${b.hidden ? "is-hidden" : ""}"
+                    draggable="true" data-id="${b.id}" data-idx="${idx}">
+                  <span class="drag-handle" aria-hidden="true">⋮⋮</span>
+                  <div class="outline-meta">
+                    <div class="outline-name">${esc(def.label)}</div>
+                    <div class="outline-sub">${esc(vLabel)} · ${b.hidden ? "已隐藏" : b.tone}</div>
+                  </div>
+                  <div class="outline-actions">
+                    <button type="button" class="icon-btn" data-act="toggle" data-id="${b.id}" title="${b.hidden ? "显示" : "隐藏"}">${b.hidden ? "○" : "●"}</button>
+                    <button type="button" class="icon-btn danger" data-act="delete" data-id="${b.id}" title="删除">✕</button>
+                  </div>
+                </li>`;
+            }).join("")}
+          </ul>`;
+
+        document.getElementById("quickAddBtn").addEventListener("click", () => openPicker(blocks.length));
+        bindOutlineEvents();
+        return;
+      }
+
+      // Library Tab
+      const categories = [...new Set(BLOCK_CATALOG.map((b) => b.category))];
+      container.innerHTML = categories.map((cat) => `
+        <div class="panel-section-title">${esc(cat)}</div>
+        <div class="library-grid">
+          ${BLOCK_CATALOG.filter((b) => b.category === cat).map((b) => `
+            <button type="button" class="lib-card" data-add-type="${b.type}">
+              <div class="wire-thumb">${b.wire}</div>
+              <div>
+                <div class="lib-title">${esc(b.label)}</div>
+                <div class="lib-desc">${esc(b.desc)}</div>
+              </div>
+            </button>`).join("")}
+        </div>`).join("");
+
+      container.querySelectorAll("[data-add-type]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const type = btn.getAttribute("data-add-type");
+          const blocksList = currentBlocks();
+          const selIdx = blocksList.findIndex((b) => b.id === state.selectedId);
+          insertBlockAt(type, selIdx >= 0 ? selIdx + 1 : blocksList.length);
+        });
+      });
+    }
+
+    // ── 8. Render Center Live Canvas ──
+    function renderCanvas() {
+      const d = DOSSIERS[state.dossierKey];
+      const blocks = currentBlocks();
+      const visibleCount = blocks.filter((b) => !b.hidden).length;
+
+      document.getElementById("browserUrl").textContent = `${d.domain}/zh${state.activePage === "home" ? "" : "/" + state.activePage}`;
+      document.getElementById("blockCountLabel").textContent = `${visibleCount} 个可见模块`;
+
+      const root = document.getElementById("canvasRoot");
+      const headerHtml = `
+        <div class="sf-header">
+          <div class="sf-logo"><span class="sf-logo-badge">${esc(d.brandShort)}</span><span>${esc(d.brand)}</span></div>
+          <nav class="sf-nav">
+            <span>首页</span><span>产品中心</span><span>工艺与品控</span><span>关于我们</span>
+          </nav>
+          <button type="button" class="sf-cta-mini">立即询价</button>
+        </div>`;
+
+      const slotHtml = (index, alwaysVisible = false) => `
+        <div class="sf-slot-insert ${alwaysVisible ? "always-visible" : ""}">
+          <button type="button" data-insert-at="${index}">+ 在此插入模块</button>
+        </div>`;
+
+      const bodyHtml = blocks.length === 0
+        ? `<div style="padding:64px 24px;text-align:center;color:var(--ui-text-subtle);">当前页面还没有模块，点击下方按钮开始拼接</div>${slotHtml(0, true)}`
+        : slotHtml(0) + blocks.map((b, idx) => {
+            if (b.hidden) return "";
+            const def = catalogOf(b.type);
+            return `
+              <div class="sf-block-wrap ${b.id === state.selectedId ? "is-selected" : ""}"
+                   draggable="true" data-block-id="${b.id}" data-idx="${idx}">
+                <div class="sf-block-toolbar">
+                  <span class="sf-block-tag">${esc(def.label)}</span>
+                  <button type="button" data-bact="cycle-variant" data-id="${b.id}">换版式</button>
+                  <button type="button" data-bact="up" data-id="${b.id}">↑</button>
+                  <button type="button" data-bact="down" data-id="${b.id}">↓</button>
+                  <button type="button" data-bact="dup" data-id="${b.id}">复制</button>
+                  <button type="button" class="del" data-bact="delete" data-id="${b.id}">删除</button>
+                </div>
+                <section class="sf-section" data-tone="${esc(b.tone)}" data-density="${esc(b.density)}">
+                  ${renderSectionContent(b, d)}
+                </section>
+              </div>
+              ${slotHtml(idx + 1)}`;
+          }).join("");
+
+      const footerHtml = `
+        <footer class="sf-footer">
+          <span>© 2026 ${esc(d.brand)} · 事实源：workspaces/${esc(d.slug)}/dossier/dossier.json</span>
+          <span>零后台污染纯语义 SSR 预览</span>
+        </footer>`;
+
+      root.innerHTML = headerHtml + bodyHtml + footerHtml;
+
+      root.querySelectorAll("[data-insert-at]").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          openPicker(Number(btn.getAttribute("data-insert-at")));
+        });
+      });
+
+      root.querySelectorAll(".sf-block-wrap").forEach((wrap) => {
+        wrap.addEventListener("click", () => {
+          state.selectedId = wrap.getAttribute("data-block-id");
+          renderAll();
+        });
+        attachDragHandlers(wrap, () => Number(wrap.getAttribute("data-idx")));
+      });
+
+      root.querySelectorAll("[data-bact]").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          handleBlockAction(btn.getAttribute("data-bact"), btn.getAttribute("data-id"));
+        });
+      });
+    }
+
+    // ── 9. Render Right Inspector + Scoped AI Patch ──
+    function renderInspector() {
+      const body = document.getElementById("inspectorBody");
+      const block = currentBlocks().find((b) => b.id === state.selectedId);
+      if (!block) {
+        document.getElementById("inspectorTitle").textContent = "未选中模块";
+        document.getElementById("inspectorTypeChip").textContent = "点击画布选择";
+        body.innerHTML = `<p style="font-size:12.5px;color:var(--ui-text-subtle);">点击中间画布或左侧大纲中的任意模块，即可调整版式变体、色调、列数或发起选区级 AI 微调。</p>`;
+        return;
+      }
+
+      const def = catalogOf(block.type);
+      document.getElementById("inspectorTitle").textContent = def.label;
+      document.getElementById("inspectorTypeChip").textContent = block.type;
+
+      body.innerHTML = `
+        <div class="field-group">
+          <span class="field-label">版式变体（一键切换结构）</span>
+          <div class="variant-grid">
+            ${def.variants.map((v) => `
+              <button type="button" class="variant-pill" data-prop="variant" data-val="${v.id}" aria-pressed="${block.variant === v.id}">
+                ${esc(v.label)}
+              </button>`).join("")}
+          </div>
+        </div>
+
+        <div class="field-group">
+          <span class="field-label">区块明暗色调（Tone）</span>
+          <div class="tone-swatches">
+            ${[
+              ["light", "纯白"],
+              ["tinted", "浅灰"],
+              ["brand", "品牌色"],
+              ["dark", "暗夜"],
+            ].map(([id, label]) => `
+              <button type="button" class="tone-btn" data-prop="tone" data-val="${id}" aria-pressed="${block.tone === id}">${label}</button>`).join("")}
+          </div>
+        </div>
+
+        <div class="field-group" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <div>
+            <label class="field-label" for="colsInput">网格列数</label>
+            <select id="colsInput" class="ui-select" style="width:100%;">
+              ${[2, 3, 4].map((c) => `<option value="${c}" ${block.columns === c ? "selected" : ""}>${c} 列</option>`).join("")}
+            </select>
+          </div>
+          <div>
+            <label class="field-label" for="ratioInput">图片画幅</label>
+            <select id="ratioInput" class="ui-select" style="width:100%;">
+              ${["16:9", "4:3", "3:4", "1:1"].map((r) => `<option value="${r}" ${block.mediaRatio === r ? "selected" : ""}>${r}</option>`).join("")}
+            </select>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <span class="field-label">留白密度（Density）</span>
+          <div class="segmented" style="width:100%;display:grid;grid-template-columns:repeat(3,1fr);">
+            ${[["compact", "紧凑"], ["balanced", "均衡"], ["airy", "大留白"]].map(([id, label]) => `
+              <button type="button" data-prop="density" data-val="${id}" aria-pressed="${block.density === id}">${label}</button>`).join("")}
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" for="eyebrowInput">眉标（Eyebrow 覆写）</label>
+          <input id="eyebrowInput" class="ui-input" value="${esc(block.eyebrow)}" placeholder="留空则沿用档案默认" />
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" for="headingInput">区块主标题覆写</label>
+          <input id="headingInput" class="ui-input" value="${esc(block.heading)}" placeholder="留空则沿用档案默认" />
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" for="subtitleInput">副标题覆写</label>
+          <textarea id="subtitleInput" class="ui-textarea" placeholder="留空则沿用档案默认">${esc(block.subtitle)}</textarea>
+        </div>
+
+        <div class="field-group ai-box">
+          <div style="font-size:12px;font-weight:700;color:#1e3a8a;">✦ 选区级 AI 局部改版（模拟）</div>
+          <div class="chip-row">
+            <button type="button" class="prompt-chip" data-ai-cmd="改成暗色高对比">暗色高对比</button>
+            <button type="button" class="prompt-chip" data-ai-cmd="换一个版式变体">换版式</button>
+            <button type="button" class="prompt-chip" data-ai-cmd="改成 2 列大图留白">2 列大留白</button>
+            <button type="button" class="prompt-chip" data-ai-cmd="切换品牌主色强调">品牌色强调</button>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <input id="aiPromptInput" class="ui-input" placeholder="如：改成暗夜底、大留白、2列..." />
+            <button type="button" id="aiApplyBtn" class="btn btn-primary" style="flex-shrink:0;">执行</button>
+          </div>
+        </div>
+
+        <div class="fact-guard-note">
+          <strong>事实源护栏已开启：</strong>本面板仅修改 <code>structure.json</code> 与 <code>design.json</code>；产品规格、SKU 与认证由 <code>dossier.json</code> 只读注入，防止拼接改版产生虚假参数。
+        </div>
+      `;
+
+      body.querySelectorAll("[data-prop]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          pushHistory();
+          block[btn.getAttribute("data-prop")] = btn.getAttribute("data-val");
+          renderAll();
+        });
+      });
+
+      document.getElementById("colsInput").addEventListener("change", (e) => {
+        pushHistory();
+        block.columns = Number(e.target.value);
+        renderAll();
+      });
+
+      document.getElementById("ratioInput").addEventListener("change", (e) => {
+        pushHistory();
+        block.mediaRatio = e.target.value;
+        renderAll();
+      });
+
+      let textPushed = false;
+      const bindText = (id, key) => {
+        const el = document.getElementById(id);
+        el.addEventListener("focus", () => { textPushed = false; });
+        el.addEventListener("input", (e) => {
+          if (!textPushed) { pushHistory(); textPushed = true; }
+          block[key] = e.target.value;
+          renderCanvas();
+          updateUndoButtons();
+        });
+      };
+      bindText("eyebrowInput", "eyebrow");
+      bindText("headingInput", "heading");
+      bindText("subtitleInput", "subtitle");
+
+      const runScopedAi = (instruction) => {
+        const text = instruction.trim();
+        if (!text) return;
+        pushHistory();
+        const changes = [];
+        if (/暗夜|深色|暗色|dark/.test(text)) { block.tone = "dark"; changes.push("色调→暗夜"); }
+        else if (/品牌|高亮|强调|brand/.test(text)) { block.tone = "brand"; changes.push("色调→品牌色"); }
+        else if (/浅灰|柔和/.test(text)) { block.tone = "tinted"; changes.push("色调→浅灰"); }
+        else if (/白底|浅色|明亮/.test(text)) { block.tone = "light"; changes.push("色调→纯白"); }
+
+        if (/大留白|宽松|呼吸/.test(text)) { block.density = "airy"; changes.push("密度→大留白"); }
+        else if (/紧凑|高密度/.test(text)) { block.density = "compact"; changes.push("密度→紧凑"); }
+
+        if (/2\s*列|两列/.test(text)) { block.columns = 2; changes.push("列数→2列"); }
+        else if (/3\s*列|三列/.test(text)) { block.columns = 3; changes.push("列数→3列"); }
+        else if (/4\s*列|四列/.test(text)) { block.columns = 4; changes.push("列数→4列"); }
+
+        if (/竖图|3:4|画册/.test(text)) { block.mediaRatio = "3:4"; changes.push("画幅→3:4"); }
+        if (/换.*版式|变体|切.*结构/.test(text) || changes.length === 0) {
+          const variants = def.variants.map((v) => v.id);
+          const next = variants[(variants.indexOf(block.variant) + 1) % variants.length];
+          block.variant = next;
+          changes.push("版式→" + def.variants.find((v) => v.id === next).label);
+        }
+        renderAll();
+        showToast("已对当前模块应用补丁：" + changes.join("、"));
+      };
+
+      body.querySelectorAll("[data-ai-cmd]").forEach((chip) => {
+        chip.addEventListener("click", () => runScopedAi(chip.getAttribute("data-ai-cmd")));
+      });
+      document.getElementById("aiApplyBtn").addEventListener("click", () => {
+        runScopedAi(document.getElementById("aiPromptInput").value);
+      });
+    }
+
+    // ── 10. Block Mutations & Drag-and-Drop ──
+    function insertBlockAt(type, index) {
+      pushHistory();
+      const created = makeBlock(type);
+      const list = currentBlocks();
+      const clamped = Math.max(0, Math.min(index, list.length));
+      list.splice(clamped, 0, created);
+      state.selectedId = created.id;
+      renderAll();
+      showToast(`已插入「${catalogOf(type).label}」`);
+    }
+
+    function handleBlockAction(action, id) {
+      const list = currentBlocks();
+      const idx = list.findIndex((b) => b.id === id);
+      if (idx < 0) return;
+      const item = list[idx];
+
+      if (action === "toggle") {
+        pushHistory();
+        item.hidden = !item.hidden;
+      } else if (action === "delete") {
+        pushHistory();
+        list.splice(idx, 1);
+        if (state.selectedId === id) state.selectedId = list[Math.max(0, idx - 1)]?.id ?? null;
+        showToast("已移除该模块");
+      } else if (action === "up" && idx > 0) {
+        pushHistory();
+        [list[idx - 1], list[idx]] = [list[idx], list[idx - 1]];
+      } else if (action === "down" && idx < list.length - 1) {
+        pushHistory();
+        [list[idx + 1], list[idx]] = [list[idx], list[idx + 1]];
+      } else if (action === "dup") {
+        pushHistory();
+        const copy = { ...structuredClone(item), id: `blk-${++uidCounter}` };
+        list.splice(idx + 1, 0, copy);
+        state.selectedId = copy.id;
+        showToast("已复制模块");
+      } else if (action === "cycle-variant") {
+        pushHistory();
+        const variants = catalogOf(item.type).variants;
+        const next = variants[(variants.findIndex((v) => v.id === item.variant) + 1) % variants.length];
+        item.variant = next.id;
+        showToast(`已切换为「${next.label}」`);
+      }
+      renderAll();
+    }
+
+    let dragFromIdx = null;
+    function attachDragHandlers(el, getIdx) {
+      el.addEventListener("dragstart", (e) => {
+        dragFromIdx = getIdx();
+        e.dataTransfer.effectAllowed = "move";
+      });
+      el.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        el.classList.add("is-drag-over");
+      });
+      el.addEventListener("dragleave", () => el.classList.remove("is-drag-over"));
+      el.addEventListener("drop", (e) => {
+        e.preventDefault();
+        el.classList.remove("is-drag-over");
+        const toIdx = getIdx();
+        if (dragFromIdx === null || dragFromIdx === toIdx) return;
+        pushHistory();
+        const list = currentBlocks();
+        const [moved] = list.splice(dragFromIdx, 1);
+        list.splice(toIdx, 0, moved);
+        dragFromIdx = null;
+        renderAll();
+        showToast("已调整模块顺序");
+      });
+    }
+
+    function bindOutlineEvents() {
+      document.querySelectorAll(".outline-item").forEach((li) => {
+        li.addEventListener("click", () => {
+          state.selectedId = li.getAttribute("data-id");
+          renderAll();
+        });
+        attachDragHandlers(li, () => Number(li.getAttribute("data-idx")));
+      });
+      document.querySelectorAll("[data-act]").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          handleBlockAction(btn.getAttribute("data-act"), btn.getAttribute("data-id"));
+        });
+      });
+    }
+
+    // ── 11. Native <dialog> Pickers & Export ──
+    const pickerDialog = document.getElementById("pickerDialog");
+    const exportDialog = document.getElementById("exportDialog");
+
+    // Light-dismiss fallback for browsers without native closedby support
+    if (!("closedBy" in HTMLDialogElement.prototype)) {
+      const outside = (e, dlg) => {
+        const r = dlg.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      for (const dlg of document.querySelectorAll('dialog[closedby="any"]')) {
+        let downOutside = false;
+        dlg.addEventListener("pointerdown", (e) => { downOutside = outside(e, dlg); });
+        dlg.addEventListener("pointerup", (e) => { if (downOutside && outside(e, dlg)) dlg.close(); });
+      }
+    }
+
+    function openPicker(atIndex) {
+      state.insertIndex = atIndex;
+      const grid = document.getElementById("pickerGrid");
+      grid.innerHTML = BLOCK_CATALOG.map((b) => `
+        <button type="button" class="lib-card" data-pick-type="${b.type}">
+          <div class="wire-thumb">${b.wire}</div>
+          <div>
+            <div class="lib-title">${esc(b.label)}</div>
+            <div class="lib-desc">${esc(b.desc)}</div>
+          </div>
+        </button>`).join("");
+      grid.querySelectorAll("[data-pick-type]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          pickerDialog.close();
+          insertBlockAt(btn.getAttribute("data-pick-type"), state.insertIndex);
+        });
+      });
+      pickerDialog.showModal();
+    }
+
+    function buildExportPayload() {
+      const d = DOSSIERS[state.dossierKey];
+      const t = THEMES[state.themeKey];
+      return {
+        tenantId: d.slug,
+        design: {
+          themePreset: state.themeKey,
+          designTokens: {
+            primaryColor: t.primary,
+            accentColor: t.accent,
+            surfaceColor: t.surface,
+            textColor: t.ink,
+          },
+        },
+        structure: {
+          pages: Object.fromEntries(
+            Object.entries(state.pages).map(([pageKey, blocks]) => [
+              pageKey,
+              blocks.map((b) => ({
+                id: b.id,
+                blockType: b.type,
+                hidden: b.hidden,
+                presentation: {
+                  variant: b.variant,
+                  tone: b.tone,
+                  density: b.density,
+                  columns: b.columns,
+                  mediaRatio: b.mediaRatio,
+                },
+                ...(b.eyebrow || b.heading || b.subtitle
+                  ? { contentOverride: { eyebrow: b.eyebrow || undefined, heading: b.heading || undefined, subtitle: b.subtitle || undefined } }
+                  : {}),
+              })),
+            ])
+          ),
+        },
+      };
+    }
+
+    function updateUndoButtons() {
+      document.getElementById("undoBtn").disabled = state.history.length === 0;
+      document.getElementById("redoBtn").disabled = state.future.length === 0;
+    }
+
+    function renderAll() {
+      renderLeftPanel();
+      renderCanvas();
+      renderInspector();
+      updateUndoButtons();
+    }
+
+    // ── 12. Topbar Wire-Up ──
+    document.getElementById("tabOutline").addEventListener("click", () => { state.leftTab = "outline"; renderLeftPanel(); });
+    document.getElementById("tabLibrary").addEventListener("click", () => { state.leftTab = "library"; renderLeftPanel(); });
+
+    document.getElementById("pageSelect").addEventListener("change", (e) => {
+      state.activePage = e.target.value;
+      state.selectedId = currentBlocks()[0]?.id ?? null;
+      renderAll();
+    });
+
+    document.getElementById("dossierSelect").addEventListener("change", (e) => {
+      state.dossierKey = e.target.value;
+      if (state.dossierKey === "velaire" && state.themeKey === "industrial") {
+        state.themeKey = "editorial";
+        document.getElementById("themeSelect").value = "editorial";
+        applyTheme();
+      } else if (state.dossierKey === "huanyu" && state.themeKey === "editorial") {
+        state.themeKey = "industrial";
+        document.getElementById("themeSelect").value = "industrial";
+        applyTheme();
+      }
+      renderAll();
+      showToast(`已切换企业事实源：${DOSSIERS[state.dossierKey].brand}`);
+    });
+
+    document.getElementById("themeSelect").addEventListener("change", (e) => {
+      pushHistory();
+      state.themeKey = e.target.value;
+      applyTheme();
+      renderAll();
+    });
+
+    document.querySelectorAll("[data-vp]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.viewport = btn.getAttribute("data-vp");
+        document.getElementById("canvasFrame").setAttribute("data-viewport", state.viewport);
+        document.querySelectorAll("[data-vp]").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+      });
+    });
+
+    document.getElementById("undoBtn").addEventListener("click", () => {
+      if (!state.history.length) return;
+      state.future.push(snapshot());
+      applySnapshot(state.history.pop());
+      showToast("已撤销上一步");
+    });
+
+    document.getElementById("redoBtn").addEventListener("click", () => {
+      if (!state.future.length) return;
+      state.history.push(snapshot());
+      applySnapshot(state.future.pop());
+      showToast("已重做");
+    });
+
+    let aiPresetCycle = 0;
+    document.getElementById("aiAssembleBtn").addEventListener("click", () => {
+      pushHistory();
+      aiPresetCycle = (aiPresetCycle + 1) % 3;
+      const isApparel = state.dossierKey === "velaire";
+      if (aiPresetCycle === 1) {
+        state.themeKey = isApparel ? "editorial" : "darktech";
+        state.pages[state.activePage] = [
+          makeBlock("HeroMetricsBlock", { variant: "bento", tone: "dark", density: "airy" }),
+          makeBlock("ProductShowcaseGridBlock", { variant: isApparel ? "lookbook" : "spec-cards", columns: 2, mediaRatio: isApparel ? "3:4" : "4:3", tone: "light" }),
+          makeBlock("CaseStudiesBlock", { variant: "cards", tone: "tinted" }),
+          makeBlock("RfqInquiryFormBlock", { variant: "centered-form", tone: "brand" }),
+        ];
+        showToast("AI 已拼装：高转化视觉画册组合（4 屏短节奏）");
+      } else if (aiPresetCycle === 2) {
+        state.themeKey = "clinical";
+        state.pages[state.activePage] = [
+          makeBlock("HeroMetricsBlock", { variant: "centered", tone: "light", density: "airy" }),
+          makeBlock("TrustMetricsStripBlock", { variant: "certs", tone: "tinted" }),
+          makeBlock("ComparisonMatrixBlock", { variant: "striped", tone: "light" }),
+          makeBlock("ProcessTimelineBlock", { variant: "list", tone: "tinted" }),
+          makeBlock("BuyerFaqAccordionBlock", { variant: "two-col", tone: "light" }),
+          makeBlock("RfqInquiryFormBlock", { variant: "split-form", tone: "brand" }),
+        ];
+        showToast("AI 已拼装：采购工程师参数优先组合（6 屏）");
+      } else {
+        state.themeKey = isApparel ? "editorial" : "industrial";
+        state.pages[state.activePage] = [
+          makeBlock("HeroMetricsBlock", { variant: "split", tone: "light" }),
+          makeBlock("TrustMetricsStripBlock", { variant: "cards", tone: "tinted" }),
+          makeBlock("ProductShowcaseGridBlock", { variant: "spec-cards", columns: 3, tone: "light" }),
+          makeBlock("ComparisonMatrixBlock", { variant: "matrix", tone: "tinted" }),
+          makeBlock("ProcessTimelineBlock", { variant: "steps", tone: "light" }),
+          makeBlock("RfqInquiryFormBlock", { variant: "split-form", tone: "brand" }),
+        ];
+        showToast("AI 已拼装：B2B 旗舰标准转化组合（6 屏）");
+      }
+      document.getElementById("themeSelect").value = state.themeKey;
+      state.selectedId = state.pages[state.activePage][0].id;
+      applyTheme();
+      renderAll();
+    });
+
+    document.getElementById("exportBtn").addEventListener("click", () => {
+      document.getElementById("exportPre").textContent = JSON.stringify(buildExportPayload(), null, 2);
+      exportDialog.showModal();
+    });
+
+    document.getElementById("copyJsonBtn").addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(document.getElementById("exportPre").textContent);
+        showToast("蓝图 JSON 已复制到剪贴板");
+      } catch {
+        showToast("请手动全选复制上方 JSON");
+      }
+    });
+
+    applyTheme();
+    renderAll();
+  </script>
+</body>
+</html>

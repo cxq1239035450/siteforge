@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { z } from "zod";
 import {
   DesignStudioControlActionSchema,
   DesignStudioDeleteBlockRequestSchema,
@@ -15,10 +16,14 @@ import {
 import { LIVE_PREVIEW_RUN_ID, PREVIEW_COOKIE } from "../../../../../../lib/build-preview";
 import {
   applyDesignStudioAssemblyPreset,
+  captureDesignStudioBlockScreenshot,
   deleteDesignStudioBlock,
   exportDesignStudioReshootChecklist,
   isReadableStudioPreviewRef,
+  readDesignStudioRevisionHistory,
   readDesignStudioState,
+  redoDesignStudioChange,
+  restoreDesignStudioRevision,
   reworkDesignStudioSlotMedia,
   saveDesignStudioDraft,
   toggleDesignStudioSlotLock,
@@ -27,6 +32,30 @@ import {
 import { assertSiteSlug } from "../../../../../../lib/site-job-lock";
 
 type Context = { params: Promise<{ slug: string }> };
+
+const ExtraStudioActionSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("redo") }).strict(),
+  z
+    .object({
+      action: z.literal("restore-revision"),
+      revision_id: z.string().trim().min(1).max(120),
+    })
+    .strict(),
+  z.object({ action: z.literal("list-revisions") }).strict(),
+  z
+    .object({
+      action: z.literal("capture-block-screenshot"),
+      block_id: z.string().trim().min(1).max(160),
+      route: z.string().trim().max(240).optional(),
+      viewport: z.enum(["desktop", "tablet", "mobile"]).optional(),
+    })
+    .strict(),
+]);
+
+const StudioRouteActionSchema = z.union([
+  DesignStudioControlActionSchema,
+  ExtraStudioActionSchema,
+]);
 
 /** 按有效的预览引用标识（候选 UUID 或 "live"）签发受路径与站点范围约束的短期 HttpOnly 预览 Cookie。 */
 function attachPreviewCookie(
@@ -85,13 +114,13 @@ export async function PUT(req: NextRequest, context: Context) {
   }
 }
 
-/** 支持设计台撤销、预览凭证刷新与单槽位素材控制（锁定/解锁、单槽位局部重做、导出补拍清单），全量强制校验站点与角色边界。 */
+/** 支持设计台多步撤销/重做/历史恢复、真实 DOM 截图、预览凭证刷新与单槽位素材控制，全量强制校验站点与角色边界。 */
 export async function POST(req: NextRequest, context: Context) {
   try {
     const { slug } = await context.params;
     const session = requireSiteAccess(req, slug);
     assertSiteSlug(slug);
-    const parsed = DesignStudioControlActionSchema.safeParse(
+    const parsed = StudioRouteActionSchema.safeParse(
       await req.json().catch(() => null)
     );
     if (!parsed.success) {
@@ -123,6 +152,12 @@ export async function POST(req: NextRequest, context: Context) {
       attachPreviewCookie(req, response, slug, previewRef);
       return response;
     }
+    if (parsed.data.action === "list-revisions") {
+      const history = readDesignStudioRevisionHistory(slug, session);
+      const response = okJson(history);
+      response.headers.set("Cache-Control", "private, no-store");
+      return response;
+    }
     if (parsed.data.action === "export-reshoot-checklist") {
       const checklist = await exportDesignStudioReshootChecklist(
         slug,
@@ -133,7 +168,30 @@ export async function POST(req: NextRequest, context: Context) {
       response.headers.set("Cache-Control", "private, no-store");
       return response;
     }
+
     const admin = requireAdminSession(req);
+    if (parsed.data.action === "capture-block-screenshot") {
+      const state = await readDesignStudioState(slug, admin, {
+        route: parsed.data.route,
+      });
+      const previewCookie = state.preview_ref
+        ? signPreview(req, slug, state.preview_ref)
+        : undefined;
+      const capture = await captureDesignStudioBlockScreenshot(
+        slug,
+        {
+          block_id: parsed.data.block_id,
+          route: parsed.data.route,
+          viewport: parsed.data.viewport,
+          preview_origin: new URL(req.url).origin,
+          preview_cookie: previewCookie,
+        },
+        admin
+      );
+      const response = okJson(capture);
+      response.headers.set("Cache-Control", "private, no-store");
+      return response;
+    }
     if (parsed.data.action === "apply-assembly-preset") {
       const result = await applyDesignStudioAssemblyPreset(slug, parsed.data, admin);
       const response = okJson(result);
@@ -159,6 +217,21 @@ export async function POST(req: NextRequest, context: Context) {
       attachPreviewCookie(req, response, slug, result.state.preview_ref);
       return response;
     }
+    if (parsed.data.action === "redo") {
+      const result = await redoDesignStudioChange(slug, admin);
+      const response = okJson(result);
+      response.headers.set("Cache-Control", "private, no-store");
+      attachPreviewCookie(req, response, slug, result.state.preview_ref);
+      return response;
+    }
+    if (parsed.data.action === "restore-revision") {
+      const result = await restoreDesignStudioRevision(slug, parsed.data.revision_id, admin);
+      const response = okJson(result);
+      response.headers.set("Cache-Control", "private, no-store");
+      attachPreviewCookie(req, response, slug, result.state.preview_ref);
+      return response;
+    }
+
     const result = await undoDesignStudioChange(slug, admin);
     const response = okJson(result);
     response.headers.set("Cache-Control", "private, no-store");

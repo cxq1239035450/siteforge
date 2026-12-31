@@ -4,8 +4,19 @@
  * 并用 SHA-256 锁定禁止 Coding Agent 篡改；构建完成后自动执行防篡改、安全代码与反幻觉扫描。
  */
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import {
   isVerifiedRealPhoto,
   type EnterpriseDossier,
@@ -13,6 +24,82 @@ import {
 } from "@siteforge/contracts";
 
 export const FORGE_LOCKS_FILE = "forge-locks.json";
+export const FORGE_POSTCSS_CONFIG_FILE = "postcss.config.mjs";
+export const FORGE_BASE_DEPS_CACHE_REL = ".cache/forge-base-deps";
+
+/** 传统零 Tailwind 模式的最小底座依赖集。 */
+export const FORGE_MINIMAL_BASE_DEPS = {
+  dependencies: {
+    next: "16.3.0",
+    react: "19.2.6",
+    "react-dom": "19.2.6",
+  },
+  devDependencies: {
+    "@types/node": "22.19.9",
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    typescript: "5.7.3",
+  },
+} as const;
+
+/** 共享锁定基础依赖池（含 Tailwind v4 + PostCSS 插件 + lucide-react）。 */
+export const FORGE_PINNED_BASE_DEPS = {
+  dependencies: {
+    next: "16.3.0",
+    react: "19.2.6",
+    "react-dom": "19.2.6",
+    tailwindcss: "^4",
+    "@tailwindcss/postcss": "^4",
+    "lucide-react": "^1.96.0",
+  },
+  devDependencies: {
+    "@types/node": "22.19.9",
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    typescript: "5.7.3",
+  },
+} as const;
+
+/** Tailwind v4 `@theme` 语义视觉令牌契约（全部保持零外网 CDN 字体依赖）。 */
+export interface ForgeTailwindThemeTokens {
+  primaryHex: string;
+  topBarHex: string;
+  footerHex: string;
+  accentHex: string;
+  supportHex: string;
+  surfaceHex: string;
+  canvasHex: string;
+  altCanvasHex: string;
+  mediaStageHex: string;
+  borderHex: string;
+  inkHex: string;
+  mutedInkHex: string;
+  cardRadius: string;
+  resourceRadius: string;
+  buttonRadius: string;
+  headingFontStack: string;
+  bodyFontStack: string;
+  monoFontStack: string;
+}
+
+/** 共享依赖池目录准备状态。 */
+export interface ForgeBaseDepsPoolStatus {
+  poolDir: string;
+  nodeModulesDir: string;
+  fingerprint: string;
+  ready: boolean;
+  hasTailwindV4: boolean;
+}
+
+/** 将共享依赖池挂载到独立站 `node_modules` 的执行回执。 */
+export interface MountForgeDepsResult {
+  mounted: boolean;
+  method: "already-present" | "junction" | "symlink" | "fallback-unwarmed";
+  poolDir: string;
+  poolNodeModules: string;
+  targetNodeModules: string;
+  reason?: string;
+}
 
 export interface ForgeApprovedGeneratedMediaEntry {
   provenance: "generated" | "composite";
@@ -32,6 +119,8 @@ export interface ForgeScaffoldResult {
   siteDir: string;
   lockedFiles: string[];
   mediaFilesCount: number;
+  tailwindV4Enabled?: boolean;
+  dependencyPoolMount?: MountForgeDepsResult;
 }
 
 export interface ForgeLockCheckResult {
@@ -85,6 +174,12 @@ export type MediaUsage =
   | "illustration"
   | "decoration";
 
+export type MediaRole = "cutout" | "scene" | "diagram" | "hero";
+
+export type MediaDisplayFit = "contain" | "cover";
+
+export type MediaRenderSlot = "hero" | "factory" | "product" | "case" | "story";
+
 export interface DossierMedia {
   id?: string;
   path: string;
@@ -92,9 +187,44 @@ export interface DossierMedia {
   width: number;
   height: number;
   isHero?: boolean;
+  mediaRole?: MediaRole;
+  focalPoint?: string;
+  displayFit?: MediaDisplayFit;
+  derivedWebpPath?: string;
+  derivedAvifPath?: string;
   verifiedSource?: string;
   provenance?: MediaProvenance;
   usage?: MediaUsage;
+}
+
+export interface MediaRenderProps {
+  src: string;
+  webpSrc?: string;
+  avifSrc?: string;
+  objectFit: MediaDisplayFit;
+  objectPosition: string;
+  width: number;
+  height: number;
+  alt: string;
+}
+
+export interface DossierValueProposition {
+  headline: LocalizedMap;
+  subheadline: LocalizedMap;
+}
+
+export interface DossierSectionCopyEntry {
+  eyebrow?: LocalizedMap;
+  heading?: LocalizedMap;
+  subtitle?: LocalizedMap;
+}
+
+export type DossierSectionCopyMap = Record<string, DossierSectionCopyEntry>;
+
+export interface DossierRfqCopy {
+  heading?: LocalizedMap;
+  subtitle?: LocalizedMap;
+  submitLabel?: LocalizedMap;
 }
 
 const MEDIA_SVG_PATH_RE = /\\.svg(?:[?#]|$)/i;
@@ -235,6 +365,9 @@ export interface EnterpriseDossierData {
   defaultLocale: string;
   heroMedia?: DossierMedia;
   factoryMedia?: DossierMedia[];
+  valueProposition?: DossierValueProposition;
+  sectionCopy?: DossierSectionCopyMap;
+  rfqCopy?: DossierRfqCopy;
   companyProfile?: { summary?: LocalizedMap };
   contact: {
     email: string;
@@ -277,6 +410,74 @@ export function getDefaultLocale(): string {
 
 export function getBrand(locale: string): string {
   return t(dossier.brandName, locale, dossier.legalName);
+}
+
+/** 根据素材持久化装帧元数据与派生 WebP/AVIF 路径生成 <picture> 与 <img> 渲染参数。 */
+export function getMediaRenderProps(
+  asset?: DossierMedia | null,
+  fallbackSlot: MediaRenderSlot = "product",
+  locale?: string
+): MediaRenderProps {
+  const effectiveLocale = locale || dossier.defaultLocale;
+  const width = asset?.width && asset.width > 0 ? asset.width : 1200;
+  const height = asset?.height && asset.height > 0 ? asset.height : 800;
+  const fallbackFit: MediaDisplayFit =
+    fallbackSlot === "hero" || fallbackSlot === "factory"
+      ? "cover"
+      : fallbackSlot === "product" ||
+          asset?.mediaRole === "cutout" ||
+          asset?.mediaRole === "diagram"
+        ? "contain"
+        : "cover";
+  const objectFit: MediaDisplayFit = asset?.displayFit ?? fallbackFit;
+  const defaultFocal = fallbackSlot === "hero" ? "50% 45%" : "50% 50%";
+  const objectPosition = asset?.focalPoint?.trim() || defaultFocal;
+  const src = asset?.path?.trim() || "";
+  const webpSrc = asset?.derivedWebpPath?.trim() || undefined;
+  const avifSrc = asset?.derivedAvifPath?.trim() || undefined;
+  const alt = t(asset?.alt, effectiveLocale, getBrand(effectiveLocale));
+  return {
+    src,
+    ...(webpSrc ? { webpSrc } : {}),
+    ...(avifSrc ? { avifSrc } : {}),
+    objectFit,
+    objectPosition,
+    width,
+    height,
+    alt,
+  };
+}
+
+/** 读取指定语种的品牌核心价值主张（AGT-02 文案精修结果）。 */
+export function getValueProposition(locale: string): { headline: string; subheadline: string } {
+  return {
+    headline: t(dossier.valueProposition?.headline, locale, ""),
+    subheadline: t(dossier.valueProposition?.subheadline, locale, ""),
+  };
+}
+
+/** 读取指定区块键在对应语种下的定制眉标、标题与副标题覆写。 */
+export function getSectionCopy(
+  blockKey: string,
+  locale: string
+): { eyebrow: string; heading: string; subtitle: string } {
+  const entry = dossier.sectionCopy?.[blockKey];
+  return {
+    eyebrow: t(entry?.eyebrow, locale, ""),
+    heading: t(entry?.heading, locale, ""),
+    subtitle: t(entry?.subtitle, locale, ""),
+  };
+}
+
+/** 读取指定语种的询盘表单主副标题与提交按钮定制文案。 */
+export function getRfqCopy(
+  locale: string
+): { heading: string; subtitle: string; submitLabel: string } {
+  return {
+    heading: t(dossier.rfqCopy?.heading, locale, ""),
+    subtitle: t(dossier.rfqCopy?.subtitle, locale, ""),
+    submitLabel: t(dossier.rfqCopy?.submitLabel, locale, ""),
+  };
 }
 
 export function getCategories(locale: string) {
@@ -479,32 +680,339 @@ try {
 `;
 }
 
-/** 生成锁定底座的防垃圾蜜罐询盘接口。 */
+/** 生成锁定底座的防垃圾蜜罐与多图纸附件安全询盘接口（同时兼容 application/json 与 multipart/form-data）。 */
 function buildForgeInquiriesRouteTs(): string {
-  return `import { NextResponse, type NextRequest } from "next/server";
-import { appendFileSync, mkdirSync } from "node:fs";
-import { join, resolve } from "node:path";
+  return `import { createHash, randomUUID } from "node:crypto";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { join, resolve, sep } from "node:path";
+import { NextResponse, type NextRequest } from "next/server";
 import dossier from "../../../data/dossier.json";
 
+const MAX_FILE_BYTES = 10 * 1024 * 1024;
+const MAX_TOTAL_BYTES = 25 * 1024 * 1024;
+const MAX_FILES = 5;
+
+const ALLOWED_MIME_BY_EXT: Readonly<Record<string, string>> = {
+  ".pdf": "application/pdf",
+  ".step": "model/step",
+  ".stp": "model/step",
+  ".igs": "model/iges",
+  ".dxf": "image/vnd.dxf",
+  ".dwg": "image/vnd.dwg",
+  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ".csv": "text/csv",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".zip": "application/zip",
+};
+
+const ALLOWED_FILE_FIELDS = new Set([
+  "attachment",
+  "attachments",
+  "file",
+  "files",
+  "drawing",
+  "drawings",
+]);
+
+const FORBIDDEN_MIMES = new Set([
+  "text/html",
+  "application/xhtml+xml",
+  "image/svg+xml",
+  "application/javascript",
+  "text/javascript",
+  "application/ecmascript",
+  "application/x-msdownload",
+  "application/x-dosexec",
+  "application/x-executable",
+  "application/x-sh",
+  "application/x-httpd-php",
+  "text/xml",
+  "application/xml",
+]);
+
+const DANGEROUS_MARKUP_RE =
+  /(?:<!doctype\\s+html|<html\\b|<head\\b|<body\\b|<svg\\b|<script\\b|<iframe\\b|<object\\b|<embed\\b|javascript:|vbscript:|on(?:error|load|click|mouseover)\\s*=)/i;
+
+interface ValidatedAttachment {
+  safeName: string;
+  extension: string;
+  mimeType: string;
+  sizeBytes: number;
+  sha256: string;
+  bytes: Buffer;
+}
+
+interface SavedAttachmentMeta {
+  id: string;
+  file_name: string;
+  extension: string;
+  mime_type: string;
+  size_bytes: number;
+  sha256: string;
+  uploaded_at: string;
+}
+
+function isUploadedFile(value: FormDataEntryValue): value is File {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as File).arrayBuffer === "function" &&
+    typeof (value as File).name === "string"
+  );
+}
+
+function sanitizeFileName(rawName: string): { safeName: string; extension: string; mimeType: string } | null {
+  if (!rawName || rawName.includes("\\0")) return null;
+  const baseName = rawName.split(/[\\\\/]/).pop()?.trim() ?? "";
+  const dotIdx = baseName.lastIndexOf(".");
+  if (!baseName || dotIdx <= 0) return null;
+  const extension = baseName.slice(dotIdx).toLowerCase();
+  if (!Object.hasOwn(ALLOWED_MIME_BY_EXT, extension)) return null;
+  const stem = baseName
+    .slice(0, dotIdx)
+    .replace(/[^a-zA-Z0-9._-]+/g, "_")
+    .replace(/\\.{2,}/g, "_")
+    .replace(/^[_.-]+|[_.-]+$/g, "")
+    .slice(0, 80) || "drawing";
+  return { safeName: \`\${stem}\${extension}\`, extension, mimeType: ALLOWED_MIME_BY_EXT[extension] };
+}
+
+function hasExecutableMagic(bytes: Buffer): boolean {
+  if (bytes.length >= 2 && bytes[0] === 0x4d && bytes[1] === 0x5a) return true;
+  if (bytes.length >= 2 && bytes[0] === 0x23 && bytes[1] === 0x21) return true;
+  if (bytes.length >= 4 && bytes[0] === 0x7f && bytes[1] === 0x45 && bytes[2] === 0x4c && bytes[3] === 0x46) return true;
+  if (bytes.length >= 4) {
+    const b0 = bytes[0];
+    const b1 = bytes[1];
+    const b2 = bytes[2];
+    const b3 = bytes[3];
+    if (
+      (b0 === 0xfe && b1 === 0xed && b2 === 0xfa && (b3 === 0xce || b3 === 0xcf)) ||
+      ((b0 === 0xce || b0 === 0xcf) && b1 === 0xfa && b2 === 0xed && b3 === 0xfe) ||
+      (b0 === 0xca && b1 === 0xfe && b2 === 0xba && b3 === 0xbe)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isSafeAscii(bytes: Buffer): boolean {
+  const start = bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 3 : 0;
+  for (let i = start; i < bytes.length; i += 1) {
+    const b = bytes[i];
+    if (!(b === 0x09 || b === 0x0a || b === 0x0d || (b >= 0x20 && b <= 0x7e))) return false;
+  }
+  return true;
+}
+
+function validateAttachment(name: string, declaredMime: string, bytes: Buffer): { ok: true; item: ValidatedAttachment } | { ok: false; error: string } {
+  const clean = sanitizeFileName(name);
+  if (!clean) return { ok: false, error: "Unsupported attachment file type." };
+  const mime = declaredMime.split(";")[0].trim().toLowerCase();
+  if (mime && FORBIDDEN_MIMES.has(mime)) return { ok: false, error: "Forbidden attachment MIME type." };
+  if (bytes.length === 0) return { ok: false, error: "Attachment file is empty." };
+  if (bytes.length > MAX_FILE_BYTES) return { ok: false, error: "Attachment exceeds the 10 MB per-file limit." };
+  if (hasExecutableMagic(bytes)) return { ok: false, error: "Executable payloads are not allowed." };
+
+  const fullText = bytes.toString("utf8").replace(/^\\uFEFF/, "");
+  switch (clean.extension) {
+    case ".pdf":
+      if (!(bytes.length >= 5 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46 && bytes[4] === 0x2d)) {
+        return { ok: false, error: "Invalid PDF magic header." };
+      }
+      break;
+    case ".png": {
+      const sig = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+      if (bytes.length < sig.length || !sig.every((v, idx) => bytes[idx] === v)) {
+        return { ok: false, error: "Invalid PNG magic header." };
+      }
+      break;
+    }
+    case ".jpg":
+    case ".jpeg":
+      if (!(bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff)) {
+        return { ok: false, error: "Invalid JPEG magic header." };
+      }
+      break;
+    case ".webp":
+      if (!(bytes.length >= 12 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50)) {
+        return { ok: false, error: "Invalid WebP magic header." };
+      }
+      break;
+    case ".zip":
+      if (!(bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && ((bytes[2] === 0x03 && bytes[3] === 0x04) || (bytes[2] === 0x05 && bytes[3] === 0x06) || (bytes[2] === 0x07 && bytes[3] === 0x08)))) {
+        return { ok: false, error: "Invalid ZIP magic header." };
+      }
+      break;
+    case ".xlsx": {
+      const hasZip = bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
+      const isOffice = bytes.includes(Buffer.from("[Content_Types].xml", "ascii")) || bytes.includes(Buffer.from("xl/", "ascii"));
+      if (!hasZip || !isOffice) {
+        return { ok: false, error: "Invalid XLSX workbook signature." };
+      }
+      break;
+    }
+    case ".csv":
+      if (bytes.includes(0x00) || DANGEROUS_MARKUP_RE.test(fullText) || /^\\s*<\\?xml\\b/i.test(fullText)) {
+        return { ok: false, error: "Invalid CSV file content." };
+      }
+      break;
+    case ".dwg":
+      if (!(bytes.length >= 6 && bytes[0] === 0x41 && bytes[1] === 0x43 && bytes[2] === 0x31 && (bytes[3] === 0x30 || bytes[3] === 0x2e))) {
+        return { ok: false, error: "Invalid DWG magic header." };
+      }
+      break;
+    case ".step":
+    case ".stp":
+      if (!isSafeAscii(bytes) || DANGEROUS_MARKUP_RE.test(fullText) || /^\\s*</.test(fullText) || !/^\\s*ISO-10303-21;/i.test(fullText)) {
+        return { ok: false, error: "Invalid STEP file content." };
+      }
+      break;
+    case ".igs":
+      if (!isSafeAscii(bytes) || DANGEROUS_MARKUP_RE.test(fullText) || /^\\s*</.test(fullText) || !(/^.{72}[SGDPT]/m.test(fullText) || /\\bS\\s*1\\s*$/m.test(fullText) || /1H[,;]/.test(fullText))) {
+        return { ok: false, error: "Invalid IGES file content." };
+      }
+      break;
+    case ".dxf": {
+      const isBin = bytes.subarray(0, 22).equals(Buffer.from("AutoCAD Binary DXF\\r\\n\\x1a\\x00", "ascii"));
+      if (!isBin && (!isSafeAscii(bytes) || DANGEROUS_MARKUP_RE.test(fullText) || /^\\s*</.test(fullText) || !/^\\s*(?:0|999)\\r?\\n/.test(fullText))) {
+        return { ok: false, error: "Invalid DXF file content." };
+      }
+      break;
+    }
+    default:
+      return { ok: false, error: "Unsupported attachment file type." };
+  }
+
+  return {
+    ok: true,
+    item: {
+      safeName: clean.safeName,
+      extension: clean.extension,
+      mimeType: clean.mimeType,
+      sizeBytes: bytes.length,
+      sha256: createHash("sha256").update(bytes).digest("hex"),
+      bytes,
+    },
+  };
+}
+
 export async function POST(req: NextRequest) {
-  const input: unknown = await req.json().catch(() => null);
-  const invalid = () => NextResponse.json({ ok: false, error: "Invalid inquiry fields." }, { status: 400 });
-  if (!input || typeof input !== "object" || Array.isArray(input) ||
-      Object.values(input).some((v) => typeof v !== "string")) return invalid();
-  const body = input as Record<string, string>;
+  const invalid = (error = "Invalid inquiry fields.") =>
+    NextResponse.json({ ok: false, error }, { status: 400 });
+
+  const contentType = (req.headers.get("content-type") ?? "").toLowerCase();
+  const body: Record<string, string> = {};
+  const rawFiles: File[] = [];
+
+  if (contentType.includes("multipart/form-data")) {
+    const formData = await req.formData().catch(() => null);
+    if (!formData) return invalid("Invalid multipart inquiry payload.");
+    for (const [key, value] of formData.entries()) {
+      if (ALLOWED_FILE_FIELDS.has(key)) {
+        if (typeof value === "string") {
+          if (value.trim().length > 0) return invalid("Invalid attachment field.");
+          continue;
+        }
+        if (!isUploadedFile(value)) return invalid("Invalid attachment field.");
+        if (value.size === 0 && !value.name.trim()) continue;
+        rawFiles.push(value);
+        continue;
+      }
+      if (typeof value !== "string") return invalid("Unexpected file field.");
+      body[key] = value;
+    }
+  } else {
+    const input: unknown = await req.json().catch(() => null);
+    if (
+      !input ||
+      typeof input !== "object" ||
+      Array.isArray(input) ||
+      Object.values(input).some((v) => typeof v !== "string")
+    ) {
+      return invalid();
+    }
+    for (const [key, value] of Object.entries(input as Record<string, string>)) {
+      body[key] = value;
+    }
+  }
+
   if (body.company_website_fax?.trim()) return NextResponse.json({ ok: true, filtered: true });
   const fullName = body.fullName?.trim();
   const email = body.email?.trim();
   const requirements = body.requirements?.trim();
   const locale = body.locale || dossier.defaultLocale;
-  if (!fullName || fullName.length > 120 || !email || email.length > 254 ||
-      !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || !requirements ||
-      requirements.length < 10 || requirements.length > 2000 ||
-      !dossier.locales.includes(locale)) return invalid();
+  if (
+    !fullName ||
+    fullName.length > 120 ||
+    !email ||
+    email.length > 254 ||
+    !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) ||
+    !requirements ||
+    requirements.length < 10 ||
+    requirements.length > 2000 ||
+    !dossier.locales.includes(locale)
+  ) {
+    return invalid();
+  }
+
+  if (rawFiles.length > MAX_FILES) {
+    return invalid(\`At most \${MAX_FILES} attachments are allowed per inquiry.\`);
+  }
+  const validatedAttachments: ValidatedAttachment[] = [];
+  let totalBytes = 0;
+  for (const file of rawFiles) {
+    if (file.size > MAX_FILE_BYTES) return invalid("Attachment exceeds the 10 MB per-file limit.");
+    const bytes = Buffer.from(await file.arrayBuffer());
+    totalBytes += bytes.length;
+    if (totalBytes > MAX_TOTAL_BYTES) return invalid("Total attachment size exceeds the 25 MB limit.");
+    const checked = validateAttachment(file.name, file.type || "", bytes);
+    if (!checked.ok) return invalid(checked.error);
+    validatedAttachments.push(checked.item);
+  }
+
+  const inquiryId = randomUUID();
+  const savedAttachments: SavedAttachmentMeta[] = [];
+  if (validatedAttachments.length > 0) {
+    const tenantsRoot = resolve(process.cwd(), "tenants");
+    const attachmentsDir = resolve(tenantsRoot, dossier.tenantId, "inquiry-attachments");
+    if (!attachmentsDir.startsWith(tenantsRoot + sep)) return invalid("Invalid attachment directory.");
+    mkdirSync(attachmentsDir, { recursive: true });
+    const uploadedAt = new Date().toISOString();
+    for (const item of validatedAttachments) {
+      const attachmentId = randomUUID();
+      const targetPath = resolve(attachmentsDir, \`\${attachmentId}\${item.extension}\`);
+      const sidecarPath = resolve(attachmentsDir, \`\${attachmentId}.meta.json\`);
+      if (!targetPath.startsWith(attachmentsDir + sep) || !sidecarPath.startsWith(attachmentsDir + sep)) {
+        return invalid("Invalid attachment target path.");
+      }
+      const meta: SavedAttachmentMeta = {
+        id: attachmentId,
+        file_name: item.safeName,
+        extension: item.extension,
+        mime_type: item.mimeType,
+        size_bytes: item.sizeBytes,
+        sha256: item.sha256,
+        uploaded_at: uploadedAt,
+      };
+      writeFileSync(targetPath, item.bytes);
+      writeFileSync(
+        sidecarPath,
+        JSON.stringify({ ...meta, tenant_id: dossier.tenantId, inquiry_id: inquiryId }, null, 2) + "\\n",
+        "utf8"
+      );
+      savedAttachments.push(meta);
+    }
+  }
 
   const outDir = resolve(process.cwd(), "data", "inquiries");
   mkdirSync(outDir, { recursive: true });
   const record = {
+    id: inquiryId,
     receivedAt: new Date().toISOString(),
     tenantId: dossier.tenantId,
     locale,
@@ -517,18 +1025,48 @@ export async function POST(req: NextRequest) {
     sku: body.sku || "",
     sourcePage: body.sourcePage || "",
     requirements,
+    ...(savedAttachments.length > 0 ? { attachments: savedAttachments } : {}),
   };
   appendFileSync(join(outDir, \`\${dossier.tenantId}.jsonl\`), JSON.stringify(record) + "\\n", "utf8");
 
   const webhook = process.env.SITEFORGE_WEBHOOK_URL?.trim();
   if (webhook) {
-    void fetch(webhook, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(record),
-    }).catch(() => undefined);
+    const forwardFields: Record<string, string> = {
+      tenantId: dossier.tenantId,
+      locale,
+      fullName,
+      email,
+      requirements,
+      ...(body.company?.trim() ? { company: body.company.trim() } : {}),
+      ...(body.phone?.trim() ? { phone: body.phone.trim() } : {}),
+      ...(body.requestType?.trim() ? { requestType: body.requestType.trim() } : {}),
+      ...(body.productName?.trim() ? { productName: body.productName.trim() } : {}),
+      ...(body.sku?.trim() ? { sku: body.sku.trim() } : {}),
+      ...(body.sourcePage?.trim() ? { sourcePage: body.sourcePage.trim() } : {}),
+    };
+    if (validatedAttachments.length > 0) {
+      const forwardForm = new FormData();
+      for (const [k, v] of Object.entries(forwardFields)) forwardForm.append(k, v);
+      for (const item of validatedAttachments) {
+        forwardForm.append(
+          "attachments",
+          new File([new Uint8Array(item.bytes)], item.safeName, { type: item.mimeType })
+        );
+      }
+      void fetch(webhook, { method: "POST", body: forwardForm }).catch(() => undefined);
+    } else {
+      void fetch(webhook, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(forwardFields),
+      }).catch(() => undefined);
+    }
   }
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({
+    ok: true,
+    id: inquiryId,
+    ...(savedAttachments.length > 0 ? { attachments: savedAttachments } : {}),
+  });
 }
 `;
 }
@@ -773,6 +1311,365 @@ export function buildForgeSeoFiles(dossier: EnterpriseDossier, extraSlugs: strin
   return { robotsTxt, sitemapXml };
 }
 
+/** 判断当前路线 B 脚手架或提示词是否启用 Tailwind v4 模式。 */
+export function isForgeTailwindV4Enabled(explicit?: boolean, siteDir?: string): boolean {
+  if (typeof explicit === "boolean") return explicit;
+  if (process.env.SITEFORGE_FORGE_TAILWIND_V4?.trim() === "1") return true;
+  if (siteDir && existsSync(join(siteDir, FORGE_POSTCSS_CONFIG_FILE))) return true;
+  return false;
+}
+
+/** 定位平台共享基础依赖池根目录（`<workspaceRoot>/.cache/forge-base-deps`）。 */
+export function resolveForgeBaseDepsPoolDir(workspaceRoot: string): string {
+  return resolve(workspaceRoot, ".cache", "forge-base-deps");
+}
+
+/** 生成共享基础依赖池的锁定 `package.json`（固定 next / react / tailwindcss@4 / @tailwindcss/postcss@4 / lucide-react）。 */
+export function buildForgeBaseDepsPackageJson(): string {
+  return (
+    JSON.stringify(
+      {
+        name: "siteforge-forge-base-deps-pool",
+        version: "1.0.0",
+        private: true,
+        type: "module",
+        description: "Shared locked base dependency pool for SiteForge Route B workspaces",
+        dependencies: FORGE_PINNED_BASE_DEPS.dependencies,
+        devDependencies: FORGE_PINNED_BASE_DEPS.devDependencies,
+      },
+      null,
+      2
+    ) + "\n"
+  );
+}
+
+/** 计算共享基础依赖池清单的稳定 SHA-256 指纹，用于识别版本漂移。 */
+export function computeForgeBaseDepsFingerprint(): string {
+  return sha256Normalized(buildForgeBaseDepsPackageJson());
+}
+
+/** 检查依赖池目录是否已预热指定核心包。 */
+function inspectDepsPoolReadiness(nodeModulesDir: string): {
+  ready: boolean;
+  hasTailwindV4: boolean;
+} {
+  const ready =
+    existsSync(join(nodeModulesDir, "next")) &&
+    existsSync(join(nodeModulesDir, "react")) &&
+    existsSync(join(nodeModulesDir, "react-dom"));
+  const hasTailwindV4 =
+    ready &&
+    existsSync(join(nodeModulesDir, "tailwindcss")) &&
+    existsSync(join(nodeModulesDir, "@tailwindcss", "postcss")) &&
+    existsSync(join(nodeModulesDir, "lucide-react"));
+  return { ready, hasTailwindV4 };
+}
+
+/** 初始化或刷新 `.cache/forge-base-deps/` 清单文件，并报告池内依赖是否已完成预热。 */
+export function prepareForgeBaseDepsPool(workspaceRoot: string): ForgeBaseDepsPoolStatus {
+  const poolDir = resolveForgeBaseDepsPoolDir(workspaceRoot);
+  const nodeModulesDir = join(poolDir, "node_modules");
+  mkdirSync(poolDir, { recursive: true });
+
+  const pkgContent = buildForgeBaseDepsPackageJson();
+  const fingerprint = sha256Normalized(pkgContent);
+  const pkgPath = join(poolDir, "package.json");
+  if (!existsSync(pkgPath) || sha256Normalized(readFileSync(pkgPath, "utf8")) !== fingerprint) {
+    writeUtf8(pkgPath, pkgContent);
+  }
+  const npmrcPath = join(poolDir, ".npmrc");
+  if (!existsSync(npmrcPath)) {
+    writeUtf8(npmrcPath, "node-linker=hoisted\nignore-scripts=true\n");
+  }
+  const fpPath = join(poolDir, ".pool-fingerprint");
+  if (!existsSync(fpPath) || readFileSync(fpPath, "utf8").trim() !== fingerprint) {
+    writeUtf8(fpPath, `${fingerprint}\n`);
+  }
+
+  const status = inspectDepsPoolReadiness(nodeModulesDir);
+  return {
+    poolDir,
+    nodeModulesDir,
+    fingerprint,
+    ready: status.ready,
+    hasTailwindV4: status.hasTailwindV4,
+  };
+}
+
+/**
+ * 将 `.cache/forge-base-deps/node_modules` 零复制挂载到路线 B 独立站工作区：
+ * Windows 使用目录 Junction（无需管理员权限），Linux/macOS 使用目录软链接；
+ * 若共享池尚未预热则优雅降级，交由上层按需执行 `--ignore-scripts` 本地安装。
+ */
+export function mountForgeSharedNodeModules(params: {
+  workspaceRoot: string;
+  siteDir: string;
+  requireTailwindV4?: boolean;
+  platform?: NodeJS.Platform;
+}): MountForgeDepsResult {
+  const { workspaceRoot, siteDir, requireTailwindV4 = false, platform = process.platform } = params;
+  const pool = prepareForgeBaseDepsPool(workspaceRoot);
+  const targetNodeModules = join(resolve(siteDir), "node_modules");
+
+  const targetStatus = inspectDepsPoolReadiness(targetNodeModules);
+  if (targetStatus.ready && (!requireTailwindV4 || targetStatus.hasTailwindV4)) {
+    return {
+      mounted: true,
+      method: "already-present",
+      poolDir: pool.poolDir,
+      poolNodeModules: pool.nodeModulesDir,
+      targetNodeModules,
+    };
+  }
+
+  const poolEligible = requireTailwindV4 ? pool.hasTailwindV4 : pool.ready;
+  if (!poolEligible) {
+    return {
+      mounted: false,
+      method: "fallback-unwarmed",
+      poolDir: pool.poolDir,
+      poolNodeModules: pool.nodeModulesDir,
+      targetNodeModules,
+      reason: requireTailwindV4
+        ? "共享依赖池尚未预热 Tailwind v4 与 lucide-react，已降级为站点本地安装"
+        : "共享依赖池尚未预热基础依赖，已降级为站点本地安装",
+    };
+  }
+
+  mkdirSync(dirname(targetNodeModules), { recursive: true });
+  try {
+    const existingStat = lstatSync(targetNodeModules);
+    if (existingStat.isSymbolicLink()) {
+      rmSync(targetNodeModules, { force: true });
+    } else if (existingStat.isDirectory()) {
+      return {
+        mounted: false,
+        method: "fallback-unwarmed",
+        poolDir: pool.poolDir,
+        poolNodeModules: pool.nodeModulesDir,
+        targetNodeModules,
+        reason: "工作区已存在非链接 node_modules 目录，保留原目录并交由本地安装补齐",
+      };
+    }
+  } catch {
+    // 目标 node_modules 尚不存在，继续挂载。
+  }
+
+  try {
+    const linkType = platform === "win32" ? "junction" : "dir";
+    symlinkSync(pool.nodeModulesDir, targetNodeModules, linkType);
+    return {
+      mounted: true,
+      method: platform === "win32" ? "junction" : "symlink",
+      poolDir: pool.poolDir,
+      poolNodeModules: pool.nodeModulesDir,
+      targetNodeModules,
+    };
+  } catch (error) {
+    return {
+      mounted: false,
+      method: "fallback-unwarmed",
+      poolDir: pool.poolDir,
+      poolNodeModules: pool.nodeModulesDir,
+      targetNodeModules,
+      reason: `共享依赖池链接挂载失败，已优雅降级：${error instanceof Error ? error.message : String(error)}`,
+    };
+  }
+}
+
+/** 构造 Tailwind v4 专用的锁定 PostCSS 配置文件。 */
+export function buildForgePostcssConfigMjs(): string {
+  return [
+    "const config = {",
+    "  plugins: {",
+    '    "@tailwindcss/postcss": {},',
+    "  },",
+    "};",
+    "",
+    "export default config;",
+    "",
+  ].join("\n");
+}
+
+const DEFAULT_TAILWIND_THEME_TOKENS: ForgeTailwindThemeTokens = {
+  primaryHex: "#1E293B",
+  topBarHex: "#151E2C",
+  footerHex: "#111827",
+  accentHex: "#C2410C",
+  supportHex: "#334155",
+  surfaceHex: "#FFFFFF",
+  canvasHex: "#F4F5F7",
+  altCanvasHex: "#ECEFF3",
+  mediaStageHex: "#F8F9FA",
+  borderHex: "#D6DCE3",
+  inkHex: "#111827",
+  mutedInkHex: "#4B5563",
+  cardRadius: "4px",
+  resourceRadius: "8px",
+  buttonRadius: "4px",
+  headingFontStack: 'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+  bodyFontStack: 'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+  monoFontStack: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace',
+};
+
+/** 清洗 CSS 令牌值，防止注入分号或换行破坏 `@theme` 语法。 */
+function safeCssTokenValue(value: string | undefined, fallback: string): string {
+  const trimmed = (value ?? "").trim();
+  if (!trimmed || /[;{}\r\n<>]/.test(trimmed)) return fallback;
+  return trimmed;
+}
+
+/** 生成 Tailwind v4 `@import "tailwindcss";` + `@theme { ... }` 语义化样式起点（零外部字体 CDN）。 */
+export function buildForgeTailwindGlobalsCss(
+  tokens?: Partial<ForgeTailwindThemeTokens>
+): string {
+  const merged: ForgeTailwindThemeTokens = {
+    primaryHex: safeCssTokenValue(tokens?.primaryHex, DEFAULT_TAILWIND_THEME_TOKENS.primaryHex),
+    topBarHex: safeCssTokenValue(tokens?.topBarHex, DEFAULT_TAILWIND_THEME_TOKENS.topBarHex),
+    footerHex: safeCssTokenValue(tokens?.footerHex, DEFAULT_TAILWIND_THEME_TOKENS.footerHex),
+    accentHex: safeCssTokenValue(tokens?.accentHex, DEFAULT_TAILWIND_THEME_TOKENS.accentHex),
+    supportHex: safeCssTokenValue(tokens?.supportHex, DEFAULT_TAILWIND_THEME_TOKENS.supportHex),
+    surfaceHex: safeCssTokenValue(tokens?.surfaceHex, DEFAULT_TAILWIND_THEME_TOKENS.surfaceHex),
+    canvasHex: safeCssTokenValue(tokens?.canvasHex, DEFAULT_TAILWIND_THEME_TOKENS.canvasHex),
+    altCanvasHex: safeCssTokenValue(tokens?.altCanvasHex, DEFAULT_TAILWIND_THEME_TOKENS.altCanvasHex),
+    mediaStageHex: safeCssTokenValue(tokens?.mediaStageHex, DEFAULT_TAILWIND_THEME_TOKENS.mediaStageHex),
+    borderHex: safeCssTokenValue(tokens?.borderHex, DEFAULT_TAILWIND_THEME_TOKENS.borderHex),
+    inkHex: safeCssTokenValue(tokens?.inkHex, DEFAULT_TAILWIND_THEME_TOKENS.inkHex),
+    mutedInkHex: safeCssTokenValue(tokens?.mutedInkHex, DEFAULT_TAILWIND_THEME_TOKENS.mutedInkHex),
+    cardRadius: safeCssTokenValue(tokens?.cardRadius, DEFAULT_TAILWIND_THEME_TOKENS.cardRadius),
+    resourceRadius: safeCssTokenValue(tokens?.resourceRadius, DEFAULT_TAILWIND_THEME_TOKENS.resourceRadius),
+    buttonRadius: safeCssTokenValue(tokens?.buttonRadius, DEFAULT_TAILWIND_THEME_TOKENS.buttonRadius),
+    headingFontStack: safeCssTokenValue(tokens?.headingFontStack, DEFAULT_TAILWIND_THEME_TOKENS.headingFontStack),
+    bodyFontStack: safeCssTokenValue(tokens?.bodyFontStack, DEFAULT_TAILWIND_THEME_TOKENS.bodyFontStack),
+    monoFontStack: safeCssTokenValue(tokens?.monoFontStack, DEFAULT_TAILWIND_THEME_TOKENS.monoFontStack),
+  };
+
+  return [
+    '@import "tailwindcss";',
+    "",
+    "@theme {",
+    `  --color-brand-primary: ${merged.primaryHex};`,
+    `  --color-brand-topbar: ${merged.topBarHex};`,
+    `  --color-brand-footer: ${merged.footerHex};`,
+    `  --color-brand-accent: ${merged.accentHex};`,
+    `  --color-brand-support: ${merged.supportHex};`,
+    `  --color-brand-surface: ${merged.surfaceHex};`,
+    `  --color-brand-canvas: ${merged.canvasHex};`,
+    `  --color-brand-alt-canvas: ${merged.altCanvasHex};`,
+    `  --color-brand-media-stage: ${merged.mediaStageHex};`,
+    `  --color-brand-border: ${merged.borderHex};`,
+    `  --color-brand-ink: ${merged.inkHex};`,
+    `  --color-brand-muted: ${merged.mutedInkHex};`,
+    `  --radius-card: ${merged.cardRadius};`,
+    `  --radius-resource: ${merged.resourceRadius};`,
+    `  --radius-button: ${merged.buttonRadius};`,
+    `  --font-heading: ${merged.headingFontStack};`,
+    `  --font-body: ${merged.bodyFontStack};`,
+    `  --font-mono: ${merged.monoFontStack};`,
+    "}",
+    "",
+    "@layer base {",
+    "  html {",
+    "    scroll-behavior: smooth;",
+    "    background-color: var(--color-brand-canvas);",
+    "    color: var(--color-brand-ink);",
+    "    font-family: var(--font-body);",
+    "  }",
+    "",
+    "  h1, h2, h3, h4 {",
+    "    font-family: var(--font-heading);",
+    "  }",
+    "",
+    "  @media (prefers-reduced-motion: reduce) {",
+    "    html {",
+    "      scroll-behavior: auto;",
+    "    }",
+    "  }",
+    "}",
+    "",
+  ].join("\n");
+}
+
+const ALLOWED_DOWNLOAD_RESOURCE_EXTS = new Set([
+  ".pdf",
+  ".dwg",
+  ".step",
+  ".stp",
+  ".dxf",
+  ".xlsx",
+  ".zip",
+]);
+const DERIVED_MEDIA_FILE_EXTS = new Set([".webp", ".avif", ".jpg", ".jpeg", ".png"]);
+
+/** 从站内资源下载链接中提取安全文件名（拦截目录穿越、隐藏文件与非法扩展名）。 */
+function extractSafeLocalResourceFileName(href: string): string | null {
+  const cleanHref = href.trim().split(/[?#]/)[0] ?? "";
+  if (!cleanHref.startsWith("/media/")) return null;
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(cleanHref.slice("/media/".length));
+  } catch {
+    return null;
+  }
+  if (
+    !decoded ||
+    decoded.startsWith(".") ||
+    decoded.includes("..") ||
+    /[/\\:\0]/.test(decoded) ||
+    basename(decoded) !== decoded
+  ) {
+    return null;
+  }
+  if (!ALLOWED_DOWNLOAD_RESOURCE_EXTS.has(extname(decoded).toLowerCase())) {
+    return null;
+  }
+  return decoded;
+}
+
+/** 将 `dossier.resources` 引用的本地 `/media/*` 技术资料从媒体目录或同级 `raw/materials` 同步至 `public/media/`。 */
+function syncDossierResourcesToPublicMedia(params: {
+  dossier: EnterpriseDossier;
+  siteDir: string;
+  rawMediaDir?: string;
+  publicMediaDir: string;
+}): void {
+  const { dossier, siteDir, rawMediaDir, publicMediaDir } = params;
+  if (!dossier.resources?.length) return;
+
+  const absPublicMedia = resolve(publicMediaDir);
+  const absSiteDir = resolve(siteDir);
+  const candidateSourceDirs = Array.from(
+    new Set(
+      [
+        rawMediaDir ? resolve(rawMediaDir) : null,
+        rawMediaDir ? resolve(dirname(resolve(rawMediaDir)), "materials") : null,
+        resolve(dirname(absSiteDir), "dossier", "raw", "materials"),
+        resolve(dirname(absSiteDir), "raw", "materials"),
+      ].filter((dir): dir is string => Boolean(dir && existsSync(dir)))
+    )
+  );
+  if (candidateSourceDirs.length === 0) return;
+
+  for (const resource of dossier.resources) {
+    const fileName = extractSafeLocalResourceFileName(resource.href);
+    if (!fileName) continue;
+    const dest = resolve(absPublicMedia, fileName);
+    if (!dest.startsWith(absPublicMedia + sep) || existsSync(dest)) continue;
+
+    for (const srcDir of candidateSourceDirs) {
+      const candidateSrc = resolve(srcDir, fileName);
+      if (!candidateSrc.startsWith(srcDir + sep) || !existsSync(candidateSrc)) continue;
+      try {
+        if (!lstatSync(candidateSrc).isFile()) continue;
+        copyFileSync(candidateSrc, dest);
+        break;
+      } catch {
+        // 读取或复制失败时尝试下一个候选源目录
+      }
+    }
+  }
+}
+
 /** 初始化路线 B 独立站不可变底座，返回锁定文件清单并写出 forge-locks.json。 */
 export function materializeForgeScaffold(params: {
   siteDir: string;
@@ -780,10 +1677,26 @@ export function materializeForgeScaffold(params: {
   rawMediaDir?: string;
   localFontsDir?: string;
   extraPageSlugs?: string[];
+  tailwindV4?: boolean;
+  themeTokens?: Partial<ForgeTailwindThemeTokens>;
+  workspaceRoot?: string;
+  sharedDepsRoot?: string;
 }): ForgeScaffoldResult {
-  const { siteDir, dossier, rawMediaDir, localFontsDir, extraPageSlugs = [] } = params;
+  const {
+    siteDir,
+    dossier,
+    rawMediaDir,
+    localFontsDir,
+    extraPageSlugs = [],
+    tailwindV4,
+    themeTokens,
+    workspaceRoot,
+    sharedDepsRoot,
+  } = params;
   mkdirSync(siteDir, { recursive: true });
 
+  const useTailwindV4 = isForgeTailwindV4Enabled(tailwindV4);
+  const depSpec = useTailwindV4 ? FORGE_PINNED_BASE_DEPS : FORGE_MINIMAL_BASE_DEPS;
   const { robotsTxt, sitemapXml } = buildForgeSeoFiles(dossier, extraPageSlugs);
 
   const lockedEntries: Array<[string, string]> = [
@@ -804,17 +1717,8 @@ export function materializeForgeScaffold(params: {
             start: "node .next/standalone/server.js",
             typecheck: "tsc --noEmit",
           },
-          dependencies: {
-            next: "16.3.0",
-            react: "19.2.6",
-            "react-dom": "19.2.6",
-          },
-          devDependencies: {
-            "@types/node": "22.19.9",
-            "@types/react": "19.2.14",
-            "@types/react-dom": "19.2.3",
-            typescript: "5.7.3",
-          },
+          dependencies: depSpec.dependencies,
+          devDependencies: depSpec.devDependencies,
         },
         null,
         2
@@ -848,6 +1752,9 @@ export function materializeForgeScaffold(params: {
       ) + "\n",
     ],
     ["next.config.ts", buildForgeNextConfigTs()],
+    ...(useTailwindV4
+      ? ([[FORGE_POSTCSS_CONFIG_FILE, buildForgePostcssConfigMjs()]] as Array<[string, string]>)
+      : []),
     ["scripts/build-target.mjs", buildForgeBuildTargetMjs()],
     ["scripts/forge-source-loader.cjs", buildForgeSourceLoaderCjs()],
     [".npmrc", "node-linker=hoisted\n"],
@@ -874,6 +1781,14 @@ export function materializeForgeScaffold(params: {
   for (const [rel, content] of lockedEntries) {
     writeUtf8(join(siteDir, rel), content);
     lockedHashes[rel] = sha256Normalized(content);
+  }
+
+  // Tailwind v4 启用时，若尚未编写 globals.css，预置 @import "tailwindcss" + @theme 语义令牌起点（可编辑，不锁定）
+  if (useTailwindV4) {
+    const globalsCssPath = join(siteDir, "src/app/globals.css");
+    if (!existsSync(globalsCssPath)) {
+      writeUtf8(globalsCssPath, buildForgeTailwindGlobalsCss(themeTokens));
+    }
   }
 
   // 初始可编辑入口文件（根路径自动跳转默认语种）
@@ -912,8 +1827,14 @@ export function materializeForgeScaffold(params: {
   mkdirSync(publicMediaDir, { recursive: true });
   if (rawMediaDir && existsSync(rawMediaDir)) {
     cpSync(rawMediaDir, publicMediaDir, { recursive: true, force: true });
-    mediaFilesCount = readdirSync(publicMediaDir).length;
   }
+  syncDossierResourcesToPublicMedia({
+    dossier,
+    siteDir,
+    rawMediaDir,
+    publicMediaDir,
+  });
+  mediaFilesCount = readdirSync(publicMediaDir).length;
 
   // 若配置了本地离线字体目录，同步拷贝至 public/fonts/ 供零外网请求自托管加载
   if (localFontsDir && existsSync(localFontsDir)) {
@@ -923,9 +1844,26 @@ export function materializeForgeScaffold(params: {
   }
 
   const verifiedMediaSet = new Set<string>();
+  const excludedDerivedSet = new Set<string>();
   const registerVerified = (asset?: MediaAsset) => {
-    if (asset && isVerifiedRealPhoto(asset) && asset.path.startsWith("/media/")) {
+    if (!asset) return;
+    if (isVerifiedRealPhoto(asset) && asset.path.startsWith("/media/")) {
       verifiedMediaSet.add(asset.path);
+      if (asset.derivedWebpPath?.startsWith("/media/derived/")) {
+        const diskPath = join(publicMediaDir, asset.derivedWebpPath.slice("/media/".length));
+        if (existsSync(diskPath)) verifiedMediaSet.add(asset.derivedWebpPath);
+      }
+      if (asset.derivedAvifPath?.startsWith("/media/derived/")) {
+        const diskPath = join(publicMediaDir, asset.derivedAvifPath.slice("/media/".length));
+        if (existsSync(diskPath)) verifiedMediaSet.add(asset.derivedAvifPath);
+      }
+    } else {
+      if (asset.derivedWebpPath?.startsWith("/media/derived/")) {
+        excludedDerivedSet.add(asset.derivedWebpPath);
+      }
+      if (asset.derivedAvifPath?.startsWith("/media/derived/")) {
+        excludedDerivedSet.add(asset.derivedAvifPath);
+      }
     }
   };
   registerVerified(dossier.heroMedia);
@@ -936,6 +1874,19 @@ export function materializeForgeScaffold(params: {
   for (const cs of dossier.caseStudies ?? []) registerVerified(cs.image);
   for (const st of dossier.stories ?? []) registerVerified(st.image);
 
+  // 将已落盘的 /media/derived/* 现代格式派生图加入已核验白名单，供安全门禁放行 <picture><source srcSet="/media/derived/...">
+  const derivedDiskDir = join(publicMediaDir, "derived");
+  if (existsSync(derivedDiskDir)) {
+    for (const entry of readdirSync(derivedDiskDir, { withFileTypes: true })) {
+      if (!entry.isFile() || entry.name.startsWith(".")) continue;
+      if (!DERIVED_MEDIA_FILE_EXTS.has(extname(entry.name).toLowerCase())) continue;
+      const derivedWebPath = `/media/derived/${entry.name}`;
+      if (!excludedDerivedSet.has(derivedWebPath)) {
+        verifiedMediaSet.add(derivedWebPath);
+      }
+    }
+  }
+
   const manifest: ForgeLocksManifest = {
     schemaVersion: 1,
     tenantId: dossier.tenantId,
@@ -944,10 +1895,21 @@ export function materializeForgeScaffold(params: {
   };
   writeUtf8(join(siteDir, FORGE_LOCKS_FILE), JSON.stringify(manifest, null, 2) + "\n");
 
+  const depsPoolRoot = sharedDepsRoot?.trim() || workspaceRoot;
+  const dependencyPoolMount = depsPoolRoot
+    ? mountForgeSharedNodeModules({
+        workspaceRoot: depsPoolRoot,
+        siteDir,
+        requireTailwindV4: useTailwindV4,
+      })
+    : undefined;
+
   return {
     siteDir,
     lockedFiles: Object.keys(lockedHashes),
     mediaFilesCount,
+    tailwindV4Enabled: useTailwindV4,
+    ...(dependencyPoolMount ? { dependencyPoolMount } : {}),
   };
 }
 
@@ -972,6 +1934,7 @@ export function validateForgeDiffAgainstLocks(
       normalized === "package.json" ||
       normalized === "tsconfig.json" ||
       normalized === "next.config.ts" ||
+      normalized === FORGE_POSTCSS_CONFIG_FILE ||
       normalized === "src/data/dossier.json" ||
       normalized === "src/lib/dossier.ts" ||
       normalized.startsWith("src/app/api/") ||
@@ -1092,6 +2055,20 @@ function readApprovedGeneratedMedia(
   }
 }
 
+/** 读取锁定清单中的已核验媒体白名单路径列表。 */
+function readVerifiedMediaWhitelist(siteDir: string): string[] {
+  const lockPath = join(siteDir, FORGE_LOCKS_FILE);
+  if (!existsSync(lockPath)) return [];
+  try {
+    const parsed = JSON.parse(readFileSync(lockPath, "utf8")) as Partial<ForgeLocksManifest>;
+    return Array.isArray(parsed.verifiedMediaWhitelist)
+      ? parsed.verifiedMediaWhitelist.filter((item): item is string => typeof item === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
 /** 执行源码安全扫描与静态导出 HTML 的反幻觉/SEO/实拍白名单基础门禁。 */
 export function scanForgeSecurityAndFacts(
   siteDir: string,
@@ -1121,6 +2098,14 @@ export function scanForgeSecurityAndFacts(
     } else if (/^https?:\/\//i.test(asset.path) && isVerifiedRealPhoto(asset)) {
       verifiedExternalImageUrls.add(asset.path);
     }
+    for (const derivedPath of [asset.derivedWebpPath, asset.derivedAvifPath]) {
+      if (!derivedPath?.startsWith("/media/derived/")) continue;
+      mediaIndex.set(derivedPath, asset);
+      mediaIndex.set(`${baseDomain}${derivedPath}`, asset);
+      if (isVerifiedRealPhoto(asset)) {
+        verifiedExternalImageUrls.add(`${baseDomain}${derivedPath}`);
+      }
+    }
   };
   registerAsset(dossier.heroMedia);
   for (const m of dossier.factoryMedia ?? []) registerAsset(m);
@@ -1129,6 +2114,12 @@ export function scanForgeSecurityAndFacts(
   }
   for (const cs of dossier.caseStudies ?? []) registerAsset(cs.image);
   for (const st of dossier.stories ?? []) registerAsset(st.image);
+
+  for (const whitelistedPath of readVerifiedMediaWhitelist(siteDir)) {
+    if (whitelistedPath.startsWith("/media/")) {
+      verifiedExternalImageUrls.add(`${baseDomain}${whitelistedPath}`);
+    }
+  }
 
   const isAllowedExternalImageUrl = (rawUrl: string): boolean => {
     const trimmed = rawUrl.trim();

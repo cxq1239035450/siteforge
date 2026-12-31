@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-28T07:26:25.229Z",
+  "updatedAt": "2026-12-30T10:39:36.658Z",
   "tenants": {
     "huanyu-sensing": {
       "tenantId": "huanyu-sensing",
@@ -28,11 +28,28 @@
       ],
       "provisionedAt": "2026-12-28T07:39:32.407Z",
       "status": "active"
+    },
+    "huanyu-sensing-v3": {
+      "tenantId": "huanyu-sensing-v3",
+      "domain": "https://huanyu-sensing-v3.example.com",
+      "locales": [
+        "en",
+        "zh"
+      ],
+      "defaultLocale": "en",
+      "hostnames": [
+        "huanyu-sensing-v3.example.com",
+        "huanyu-sensing-v3.localhost:3111",
+        "huanyu-sensing-v3.siteforge.local"
+      ]
     }
   },
   "hostnameMap": {
     "huanyu-sensing.example.com": "huanyu-sensing",
     "huanyu-sensing.localhost:3111": "huanyu-sensing",
-    "huanyu-sensing.siteforge.local": "huanyu-sensing"
+    "huanyu-sensing.siteforge.local": "huanyu-sensing",
+    "huanyu-sensing-v3.example.com": "huanyu-sensing-v3",
+    "huanyu-sensing-v3.localhost:3111": "huanyu-sensing-v3",
+    "huanyu-sensing-v3.siteforge.local": "huanyu-sensing-v3"
   }
 }

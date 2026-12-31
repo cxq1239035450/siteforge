@@ -323,11 +323,26 @@ describe("可视化模块拼接后端契约、设计台持久化与权限边界"
     expect(undoRes.status).toBe(200);
     const undoneState = (await undoRes.json()).data.state as DesignStudioState;
     expect(undoneState.custom_blocks.length).toBe(2);
-    expect(undoneState.can_undo).toBe(false);
+    // 多步版本栈：前序还有 5 次保存，撤销 1 步后仍可继续回退，直至回退到基线后归零
+    expect(undoneState.can_undo).toBe(true);
+    let currentCanUndo = undoneState.can_undo;
+    let remainingSteps = 0;
+    while (currentCanUndo && remainingSteps < 10) {
+      const stepRes = await postStudioAction(
+        makeReq(`${slug}/design-studio`, adminToken, "POST", { action: "undo" }),
+        ctx(slug)
+      );
+      expect(stepRes.status).toBe(200);
+      const stepState = (await stepRes.json()).data.state as DesignStudioState;
+      currentCanUndo = stepState.can_undo;
+      remainingSteps += 1;
+    }
+    expect(remainingSteps).toBe(5);
+    expect(currentCanUndo).toBe(false);
 
     // 7. 确认全程绝不修改 dossier.json 核验事实源
     expect(readFileSync(paths.dossierFile, "utf8")).toBe(dossierBefore);
-  });
+  }, 30_000);
 
   it("支持三套 AI 智能拼接预设（高转化短节奏 / 采购参数优先 / B2B 旗舰标准）的结构化保存与撤销", async () => {
     const adminToken = authenticateAccount("admin", "test-modular-admin-pw").access_token;

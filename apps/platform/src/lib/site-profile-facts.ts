@@ -22,13 +22,19 @@ import {
   type ProfileTextFact,
 } from "@siteforge/contracts";
 import { AgentError, agentSupportsImages, runAgentTask, type AgentImageInput } from "@siteforge/adapters/src/agent";
-import { resolveTenantWorkspacePaths } from "@siteforge/generator";
+import {
+  detectDossierIndustry,
+  detectDossierSubVertical,
+  normalizeSubVertical,
+  resolveTenantWorkspacePaths,
+  type IndustrySubVertical,
+} from "@siteforge/generator";
 import type { MaterialsGap } from "@siteforge/ingestor";
 import { AdminHttpError, resolveWorkspaceRoot } from "./admin-auth";
 import { loadTenantDossier, readPendingGaps, writePendingGaps } from "./admin-service";
 import { extractDocumentText } from "./material-extract";
 import {
-  extractImagesFromPdfBuffer, inspectJpegDimensions, inspectPngDimensions, inspectWebpDimensions, type ExtractedMediaCandidate,
+  extractImagesFromPdfBufferAsync, inspectJpegDimensions, inspectPngDimensions, inspectWebpDimensions, type ExtractedMediaCandidate,
 } from "./material-media";
 import { labelPdfImages } from "./pdf-layout";
 import { withSiteJobLock } from "./site-job-lock";
@@ -42,13 +48,436 @@ const PRODUCT_IMAGES = 24;
 const IMAGES_PER_COMPANY_PAGE = 2;
 const MAX_TEXT_CHARS = 20_000;
 
-export const ATTRIBUTE_LABELS: Record<ProfileAttributeKey, { zh: string; en: string }> = {
-  garment: { zh: "品类", en: "Garment" },
-  color: { zh: "颜色", en: "Color" },
-  design: { zh: "款式特征", en: "Design" },
-  collar: { zh: "领型", en: "Collar" },
-  sleeve: { zh: "袖型", en: "Sleeve" },
+export type ProfileAttributeIndustryTemplateId =
+  | "industrial"
+  | "optics"
+  | "electronics"
+  | "medical"
+  | "apparel"
+  | "general";
+
+export interface ProfileIndustryAttributeSpec {
+  slotKey: ProfileAttributeKey;
+  semanticKey: string;
+  zh: string;
+  en: string;
+  visualHint: string;
+}
+
+export interface ProfileIndustryAttributeTemplate {
+  id: ProfileAttributeIndustryTemplateId;
+  displayName: { zh: string; en: string };
+  namingExample: { zh: string; en: string };
+  attributes: readonly [
+    ProfileIndustryAttributeSpec,
+    ProfileIndustryAttributeSpec,
+    ProfileIndustryAttributeSpec,
+    ProfileIndustryAttributeSpec,
+    ProfileIndustryAttributeSpec,
+  ];
+}
+
+/** 面向 6 大 B2B 垂直行业的客观外观属性模板，替换原有的硬编码 5 项服装属性，同时保持与 ProfileAttributeKeyEnum 契约向后兼容。 */
+export const INDUSTRY_ATTRIBUTE_TEMPLATES: Record<
+  ProfileAttributeIndustryTemplateId,
+  ProfileIndustryAttributeTemplate
+> = {
+  industrial: {
+    id: "industrial",
+    displayName: { zh: "工业机械与流体装备", en: "Industrial & Mechanical Equipment" },
+    namingExample: { zh: "法兰式铸钢闸阀", en: "Flanged cast-steel gate valve" },
+    attributes: [
+      {
+        slotKey: "garment",
+        semanticKey: "equipment_type",
+        zh: "设备/产品品类",
+        en: "Equipment Type",
+        visualHint: "如闸阀、球阀、离心泵、数控机床、自动化工作站",
+      },
+      {
+        slotKey: "color",
+        semanticKey: "color",
+        zh: "涂装颜色/外观",
+        en: "Finish & Color",
+        visualHint: "机身涂装主色或金属原色外观，如工业蓝、金属银灰",
+      },
+      {
+        slotKey: "design",
+        semanticKey: "structure_form",
+        zh: "结构形态",
+        en: "Structure Form",
+        visualHint: "如立式、卧式、直通式、双柱框架、紧凑箱体",
+      },
+      {
+        slotKey: "collar",
+        semanticKey: "connection_port",
+        zh: "接口/连接形式",
+        en: "Connection / Port",
+        visualHint: "如法兰连接、内螺纹、卡箍快装、多通道接口",
+      },
+      {
+        slotKey: "sleeve",
+        semanticKey: "actuation_mount",
+        zh: "驱动/安装形态",
+        en: "Actuation / Mounting",
+        visualHint: "如手轮、气动/电动执行器、底座地脚固定、支架安装",
+      },
+    ],
+  },
+  optics: {
+    id: "optics",
+    displayName: { zh: "光学激光与精密传感", en: "Optics, Laser & Sensors" },
+    namingExample: { zh: "紧凑型激光位移传感器", en: "Compact laser displacement sensor" },
+    attributes: [
+      {
+        slotKey: "garment",
+        semanticKey: "device_category",
+        zh: "光学/传感品类",
+        en: "Device Category",
+        visualHint: "如激光位移传感器、工业镜头、光纤探头、视觉光源",
+      },
+      {
+        slotKey: "color",
+        semanticKey: "color",
+        zh: "外壳颜色/表面",
+        en: "Housing Finish",
+        visualHint: "外壳涂装或阳极氧化主色，如哑光黑、银灰金属",
+      },
+      {
+        slotKey: "design",
+        semanticKey: "optical_structure",
+        zh: "壳体/光学形态",
+        en: "Optical Structure",
+        visualHint: "如圆柱螺纹壳体、方型紧凑探头、同轴镜筒、分体式放大器",
+      },
+      {
+        slotKey: "collar",
+        semanticKey: "lens_aperture",
+        zh: "镜头/窗口界面",
+        en: "Lens / Aperture",
+        visualHint: "如前向光学窗口、C-Mount 镜口、光纤端面、滤光片窗口",
+      },
+      {
+        slotKey: "sleeve",
+        semanticKey: "connector_mount",
+        zh: "接插件/安装方式",
+        en: "Connector / Mount",
+        visualHint: "如 M12 航空插头、尾缆引出、导轨卡扣、安装固定耳",
+      },
+    ],
+  },
+  electronics: {
+    id: "electronics",
+    displayName: { zh: "电子元器件与电力电气", en: "Electronics & Electrical Components" },
+    namingExample: { zh: "导轨式工业开关电源", en: "DIN-rail industrial power supply" },
+    attributes: [
+      {
+        slotKey: "garment",
+        semanticKey: "component_type",
+        zh: "器件/模块品类",
+        en: "Component Type",
+        visualHint: "如开关电源、控制板 PCBA、逆变器、工业连接器",
+      },
+      {
+        slotKey: "color",
+        semanticKey: "color",
+        zh: "外壳/板面颜色",
+        en: "Enclosure / PCB Color",
+        visualHint: "外壳或阻焊层可视主色，如银色铝壳、绿色/黑色 PCB",
+      },
+      {
+        slotKey: "design",
+        semanticKey: "package_layout",
+        zh: "封装/结构布局",
+        en: "Package & Layout",
+        visualHint: "如网孔金属散热壳、灌封模块、双面贴装板、机架式面板",
+      },
+      {
+        slotKey: "collar",
+        semanticKey: "terminal_interface",
+        zh: "端子/接口形态",
+        en: "Terminal / Interface",
+        visualHint: "如螺钉接线端子、插拔接插件、排针、RJ45/RS485 通信口",
+      },
+      {
+        slotKey: "sleeve",
+        semanticKey: "mounting_cooling",
+        zh: "安装/散热形态",
+        en: "Mounting / Cooling",
+        visualHint: "如 DIN 导轨卡槽、散热鳍片、风冷风扇位、面板开孔安装",
+      },
+    ],
+  },
+  medical: {
+    id: "medical",
+    displayName: { zh: "医疗器械与洁净室设备", en: "Medical & Cleanroom Equipment" },
+    namingExample: { zh: "洁净室层流高效送风单元", en: "Cleanroom laminar HEPA fan filter unit" },
+    attributes: [
+      {
+        slotKey: "garment",
+        semanticKey: "device_type",
+        zh: "器械/洁净品类",
+        en: "Device Category",
+        visualHint: "如高效过滤器、洁净工作台、医用分析仪、无菌耗材",
+      },
+      {
+        slotKey: "color",
+        semanticKey: "color",
+        zh: "表面颜色/涂装",
+        en: "Surface Color",
+        visualHint: "洁净白、医疗蓝白、拉丝不锈钢原色等可视外观色",
+      },
+      {
+        slotKey: "design",
+        semanticKey: "enclosure_design",
+        zh: "壳体/密封结构",
+        en: "Enclosure Design",
+        visualHint: "如一体密封框体、台式触控主机、模块化箱体、带观察视窗",
+      },
+      {
+        slotKey: "collar",
+        semanticKey: "port_coupling",
+        zh: "接口/密封口形态",
+        en: "Port / Coupling",
+        visualHint: "如液槽密封框、无菌快接接头、进风法兰、鲁尔接口",
+      },
+      {
+        slotKey: "sleeve",
+        semanticKey: "mounting_mobility",
+        zh: "支架/部署方式",
+        en: "Mounting / Deployment",
+        visualHint: "如吊装式、嵌入式吊顶、台面放置、带医用脚轮推车",
+      },
+    ],
+  },
+  apparel: {
+    id: "apparel",
+    displayName: { zh: "服装纺织与运动鞋服", en: "Apparel & Textiles" },
+    namingExample: { zh: "白色 V 领短袖足球衣", en: "White V-neck short-sleeve soccer jersey" },
+    attributes: [
+      {
+        slotKey: "garment",
+        semanticKey: "garment",
+        zh: "品类",
+        en: "Garment",
+        visualHint: "如球衣、夹克、紧身裤、卫衣、运动鞋",
+      },
+      {
+        slotKey: "color",
+        semanticKey: "color",
+        zh: "颜色",
+        en: "Color",
+        visualHint: "主色与拼色外观",
+      },
+      {
+        slotKey: "design",
+        semanticKey: "design",
+        zh: "款式特征",
+        en: "Design",
+        visualHint: "如修身版型、拉链开衫、撞色拼接、连帽",
+      },
+      {
+        slotKey: "collar",
+        semanticKey: "collar",
+        zh: "领型",
+        en: "Collar",
+        visualHint: "如圆领、V 领、立领、翻领",
+      },
+      {
+        slotKey: "sleeve",
+        semanticKey: "sleeve",
+        zh: "袖型",
+        en: "Sleeve",
+        visualHint: "如短袖、长袖、无袖、插肩袖",
+      },
+    ],
+  },
+  general: {
+    id: "general",
+    displayName: { zh: "通用 B2B 制造与定制品", en: "General B2B Manufacturing" },
+    namingExample: { zh: "阳极氧化铝制定制外壳", en: "Anodized aluminum custom enclosure" },
+    attributes: [
+      {
+        slotKey: "garment",
+        semanticKey: "product_category",
+        zh: "产品品类",
+        en: "Product Category",
+        visualHint: "图中直接可见的产品大类与形态",
+      },
+      {
+        slotKey: "color",
+        semanticKey: "color",
+        zh: "颜色/表面外观",
+        en: "Color & Finish",
+        visualHint: "表面颜色与可视质感，如哑光黑、原色、半透明",
+      },
+      {
+        slotKey: "design",
+        semanticKey: "form_factor",
+        zh: "外观结构特征",
+        en: "Form Factor",
+        visualHint: "整体几何形态与结构特征，如折叠式、一体成型、分格箱体",
+      },
+      {
+        slotKey: "collar",
+        semanticKey: "interface_detail",
+        zh: "开口/接口细节",
+        en: "Opening / Interface",
+        visualHint: "顶部开口、接口、卡扣或边缘工艺形态",
+      },
+      {
+        slotKey: "sleeve",
+        semanticKey: "assembly_mount",
+        zh: "配件/装配形态",
+        en: "Assembly / Mounting",
+        visualHint: "外部支架、手柄、安装孔位或组合套件形态",
+      },
+    ],
+  },
 };
+
+const OPTICS_SIGNAL_RE =
+  /光学|激光|光纤|传感|测距|镜头|镜片|光谱|视觉检测|光电|\b(?:optics?|optical|laser|photonics?|lidar|sensors?|lens(?:es)?|spectromet\w*|photodiode)\b/i;
+const MEDICAL_SIGNAL_RE =
+  /医疗|医用|洁净室|无菌|生物安全|层流|体外诊断|手术|制药|高效过滤|\b(?:medical|cleanroom|sterile|surgical|ivd|pharma\w*|clinical|hepa|ulpa|laminar|biosafety)\b/i;
+const ELECTRONICS_SIGNAL_RE =
+  /电子|电路板|开关电源|逆变器|储能|芯片|半导体|接插件|连接器|继电器|模组|电控|\b(?:electronics?|pcba?|pcb|semiconductor|power\s*supply|inverter|bess|connector|relay|microcontroller|switchgear)\b/i;
+const APPAREL_SIGNAL_RE =
+  /服装|服饰|纺织|球衣|运动服|夹克|卫衣|瑜伽|针织|梭织|鞋|\b(?:apparel|textiles?|garments?|jerseys?|sportswear|activewear|jackets?|footwear|clothing)\b/i;
+const INDUSTRIAL_SIGNAL_RE =
+  /机械|阀门|闸阀|球阀|泵|机床|数控|液压|气动|机器人|轴承|紧固件|重工|工业装备|\b(?:industrial|mechanical|machinery|valves?|pumps?|cnc|hydraulic|pneumatic|robotics?|bearings?|fasteners?)\b/i;
+
+/** 将主行业或细分垂直标识映射为对应的 6 行业属性模板编号。 */
+function mapSubVerticalToTemplateId(subVertical?: IndustrySubVertical): ProfileAttributeIndustryTemplateId | null {
+  if (!subVertical || subVertical === "default") return null;
+  if (subVertical === "laser-photonics") return "optics";
+  if (subVertical === "medical-clean") return "medical";
+  if (subVertical === "electronics-oem" || subVertical === "new-energy-bess") return "electronics";
+  if (subVertical === "activewear-odm") return "apparel";
+  if (
+    subVertical === "valve-fluid" ||
+    subVertical === "cnc-machining" ||
+    subVertical === "food-beverage-machinery"
+  ) {
+    return "industrial";
+  }
+  if (subVertical === "packaging-oem" || subVertical === "architectural-materials") {
+    return "general";
+  }
+  return null;
+}
+
+/** 汇总档案自身主营品类的核心语料（排除下游客户应用场景，避免应用领域词干扰产品自身行业归类）。 */
+function buildDossierIndustryCorpus(dossier: EnterpriseDossier): string {
+  return [
+    ...Object.values(dossier.brandName),
+    dossier.legalName,
+    dossier.subVertical ?? "",
+    ...dossier.categories.flatMap((c) => Object.values(c.names)),
+    ...dossier.products.slice(0, 16).flatMap((p) => [
+      ...Object.values(p.names),
+      ...Object.values(p.summaries),
+    ]),
+    ...Object.values(dossier.companyProfile?.summary ?? {}),
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+/** 按企业档案的 `dossier.industry`（结合 `subVertical` 与品类语料）或显式行业键解析行业感知属性模板。 */
+export function resolveProfileAttributeTemplate(
+  dossierOrIndustry?: EnterpriseDossier | string | null,
+): ProfileIndustryAttributeTemplate {
+  if (!dossierOrIndustry) return INDUSTRY_ATTRIBUTE_TEMPLATES.general;
+
+  if (typeof dossierOrIndustry === "string") {
+    const raw = dossierOrIndustry.trim().toLowerCase();
+    if (!raw) return INDUSTRY_ATTRIBUTE_TEMPLATES.general;
+    if (raw in INDUSTRY_ATTRIBUTE_TEMPLATES) {
+      return INDUSTRY_ATTRIBUTE_TEMPLATES[raw as ProfileAttributeIndustryTemplateId];
+    }
+    const mappedSub = mapSubVerticalToTemplateId(normalizeSubVertical(raw));
+    if (mappedSub) return INDUSTRY_ATTRIBUTE_TEMPLATES[mappedSub];
+    if (OPTICS_SIGNAL_RE.test(raw)) return INDUSTRY_ATTRIBUTE_TEMPLATES.optics;
+    if (MEDICAL_SIGNAL_RE.test(raw)) return INDUSTRY_ATTRIBUTE_TEMPLATES.medical;
+    if (ELECTRONICS_SIGNAL_RE.test(raw) || raw === "components") return INDUSTRY_ATTRIBUTE_TEMPLATES.electronics;
+    if (APPAREL_SIGNAL_RE.test(raw)) return INDUSTRY_ATTRIBUTE_TEMPLATES.apparel;
+    if (INDUSTRIAL_SIGNAL_RE.test(raw)) return INDUSTRY_ATTRIBUTE_TEMPLATES.industrial;
+    return INDUSTRY_ATTRIBUTE_TEMPLATES.general;
+  }
+
+  const dossier = dossierOrIndustry;
+  const explicitSub = mapSubVerticalToTemplateId(normalizeSubVertical(dossier.subVertical));
+  if (explicitSub) return INDUSTRY_ATTRIBUTE_TEMPLATES[explicitSub];
+
+  const explicitIndustry = dossier.industry;
+  if (explicitIndustry === "apparel") return INDUSTRY_ATTRIBUTE_TEMPLATES.apparel;
+
+  const detectedSub = mapSubVerticalToTemplateId(detectDossierSubVertical(dossier));
+  const corpus = buildDossierIndustryCorpus(dossier);
+
+  if (explicitIndustry === "general") {
+    if (detectedSub === "optics" || detectedSub === "medical" || detectedSub === "electronics") {
+      return INDUSTRY_ATTRIBUTE_TEMPLATES[detectedSub];
+    }
+    return INDUSTRY_ATTRIBUTE_TEMPLATES.general;
+  }
+
+  if (explicitIndustry === "components") {
+    if (detectedSub === "optics" || OPTICS_SIGNAL_RE.test(corpus)) return INDUSTRY_ATTRIBUTE_TEMPLATES.optics;
+    if (detectedSub === "medical" || MEDICAL_SIGNAL_RE.test(corpus)) return INDUSTRY_ATTRIBUTE_TEMPLATES.medical;
+    if (detectedSub === "industrial") return INDUSTRY_ATTRIBUTE_TEMPLATES.industrial;
+    return INDUSTRY_ATTRIBUTE_TEMPLATES.electronics;
+  }
+
+  if (explicitIndustry === "industrial") {
+    if (detectedSub === "industrial") return INDUSTRY_ATTRIBUTE_TEMPLATES.industrial;
+    if (detectedSub === "optics" || OPTICS_SIGNAL_RE.test(corpus)) return INDUSTRY_ATTRIBUTE_TEMPLATES.optics;
+    if (detectedSub === "medical" || MEDICAL_SIGNAL_RE.test(corpus)) return INDUSTRY_ATTRIBUTE_TEMPLATES.medical;
+    if (detectedSub === "electronics" || ELECTRONICS_SIGNAL_RE.test(corpus)) {
+      return INDUSTRY_ATTRIBUTE_TEMPLATES.electronics;
+    }
+    return INDUSTRY_ATTRIBUTE_TEMPLATES.industrial;
+  }
+
+  if (detectedSub) return INDUSTRY_ATTRIBUTE_TEMPLATES[detectedSub];
+  if (OPTICS_SIGNAL_RE.test(corpus)) return INDUSTRY_ATTRIBUTE_TEMPLATES.optics;
+  if (MEDICAL_SIGNAL_RE.test(corpus)) return INDUSTRY_ATTRIBUTE_TEMPLATES.medical;
+  if (ELECTRONICS_SIGNAL_RE.test(corpus)) return INDUSTRY_ATTRIBUTE_TEMPLATES.electronics;
+  const inferred = detectDossierIndustry(dossier);
+  if (inferred === "apparel") return INDUSTRY_ATTRIBUTE_TEMPLATES.apparel;
+  if (inferred === "components") return INDUSTRY_ATTRIBUTE_TEMPLATES.electronics;
+  if (inferred === "general") return INDUSTRY_ATTRIBUTE_TEMPLATES.general;
+  return INDUSTRY_ATTRIBUTE_TEMPLATES.industrial;
+}
+
+/** 返回指定行业或档案对应的契约槽位中英文标签映射（兼容 `Record<ProfileAttributeKey, { zh; en }>`）。 */
+export function getAttributeLabelsForIndustry(
+  dossierOrIndustry?: EnterpriseDossier | string | null,
+): Record<ProfileAttributeKey, { zh: string; en: string }> {
+  const template = resolveProfileAttributeTemplate(dossierOrIndustry);
+  return Object.fromEntries(
+    template.attributes.map((attr) => [attr.slotKey, { zh: attr.zh, en: attr.en }]),
+  ) as Record<ProfileAttributeKey, { zh: string; en: string }>;
+}
+
+/** 按语义键或历史契约槽位键查找行业模板中的属性定义，未命中返回 null。 */
+function findTemplateAttributeSpec(
+  template: ProfileIndustryAttributeTemplate,
+  rawKey: string,
+): ProfileIndustryAttributeSpec | null {
+  const normalized = rawKey.trim().toLowerCase();
+  if (!normalized) return null;
+  return (
+    template.attributes.find((attr) => attr.semanticKey.toLowerCase() === normalized) ??
+    template.attributes.find((attr) => attr.slotKey === normalized) ??
+    null
+  );
+}
+
+/** 默认通用 B2B 属性标签映射（保留向后兼容导出，不再硬编码服装专属字段）。 */
+export const ATTRIBUTE_LABELS: Record<ProfileAttributeKey, { zh: string; en: string }> =
+  getAttributeLabelsForIndustry("general");
 
 const real = (path?: string) => Boolean(path && !path.endsWith(".svg"));
 
@@ -143,7 +572,7 @@ export async function collectMaterialPages(materialsDir: string, skus: string[] 
     } catch {
       // 排版无法解析时退回为只认图中印出的款号
     }
-    for (const image of extractImagesFromPdfBuffer(name, buffer)) {
+    for (const image of await extractImagesFromPdfBufferAsync(name, buffer)) {
       if (!image.page) continue;
       const layoutSku = placed.find((p) => p.objectId === image.objectId && p.page === image.page)?.label;
       images.push({ ...image, page: image.page, label: `${name}#p${image.page}`, ...(layoutSku ? { layoutSku } : {}) });
@@ -273,37 +702,69 @@ const companyContract = {
     },
   }])),
 };
-const productContract = {
-  type: "object",
-  additionalProperties: false,
-  required: ["products"],
-  properties: {
-    products: {
-      type: "array",
-      items: {
-        type: "object",
-        additionalProperties: false,
-        required: ["sku", "image", "solo", "name_zh", "name_en", "attributes"],
-        properties: {
-          sku: { type: "string" },
-          image: { type: "integer", description: "清楚印有该款号的图序号（从 1 开始）" },
-          solo: { type: "boolean", description: "该图只展示这一款（可含同款正反面）时为 true" },
-          name_zh: { type: "string", description: "无法确定时填空字符串" },
-          name_en: { type: "string", description: "无法确定时填空字符串" },
-          attributes: {
-            type: "array",
-            items: {
-              type: "object",
-              additionalProperties: false,
-              required: ["key", "zh", "en"],
-              properties: { key: { type: "string", enum: ProfileAttributeKeyEnum.options }, zh: { type: "string" }, en: { type: "string" } },
+/** 按行业属性模板构建产品视觉提取的结构化输出 JSON Schema，仅暴露当前行业对应的语义属性键。 */
+export function buildProductContractForTemplate(template: ProfileIndustryAttributeTemplate): Record<string, unknown> {
+  return {
+    type: "object",
+    additionalProperties: false,
+    required: ["products"],
+    properties: {
+      products: {
+        type: "array",
+        items: {
+          type: "object",
+          additionalProperties: false,
+          required: ["sku", "image", "solo", "name_zh", "name_en", "attributes"],
+          properties: {
+            sku: { type: "string" },
+            image: { type: "integer", description: "清楚印有该款号的图序号（从 1 开始）" },
+            solo: { type: "boolean", description: "该图只展示这一款（可含同款多角度）时为 true" },
+            name_zh: { type: "string", description: "无法确定时填空字符串" },
+            name_en: { type: "string", description: "无法确定时填空字符串" },
+            attributes: {
+              type: "array",
+              items: {
+                type: "object",
+                additionalProperties: false,
+                required: ["key", "zh", "en"],
+                properties: {
+                  key: { type: "string", enum: template.attributes.map((attr) => attr.semanticKey) },
+                  zh: { type: "string" },
+                  en: { type: "string" },
+                },
+              },
             },
           },
         },
       },
     },
-  },
-};
+  };
+}
+
+/** 按企业档案行业模板构建产品读图提示词，杜绝工业/光学/医疗/电子等行业混入服装领型袖型示例。 */
+export function buildProductExtractionPrompt(
+  dossier: EnterpriseDossier,
+  skus: string[],
+  productImages: ReadonlyArray<{ label: string; layoutSku?: string }>,
+  textLayer: string,
+): string {
+  const template = resolveProfileAttributeTemplate(dossier);
+  const attributeGuide = template.attributes
+    .map((attr) => `${attr.semanticKey}（${attr.zh}/${attr.en}：${attr.visualHint}）`)
+    .join("；");
+  return [
+    RULES,
+    `所属行业模板：${template.displayName.zh}（${template.displayName.en}）。`,
+    "任务：为下列款号/型号的产品给出：",
+    `1) 简短的中英文产品名（仅按图中直接看得到的品类与外观命名，例如「${template.namingExample.zh} / ${template.namingExample.en}」，不写未印出的品牌、材质牌号、参数或性能宣称）；`,
+    `2) 最多 4 条可视外观属性，key 只能从本行业允许键中选择：${attributeGuide}；`,
+    "3) image 为对应的图序号；solo 表示该图只展示这一款（同款多角度算一款）。",
+    "款号/型号与图的对应只有两种依据：图后括号写明的「版面标注款号」（由 PDF 排版坐标确定，sku 必须照填），或图中清楚印出的款号/型号。两者都没有的不要输出。",
+    `款号清单：${skus.join("、")}`,
+    `所附图片依次为：${productImages.map((img, i) => `图${i + 1} = ${img.label}${img.layoutSku ? `（版面标注款号：${img.layoutSku}）` : ""}`).join("；")}。`,
+    textLayer,
+  ].join("\n");
+}
 
 const CompanyField = z.object({ value: z.string(), image: z.number().int() }).nullable().optional();
 const CompanyAnswer = z.object({ legal_name: CompanyField, email: CompanyField, phone: CompanyField });
@@ -314,7 +775,7 @@ const ProductAnswer = z.object({
     solo: z.boolean(),
     name_zh: z.string().nullable().optional(),
     name_en: z.string().nullable().optional(),
-    attributes: z.array(z.object({ key: ProfileAttributeKeyEnum, zh: z.string(), en: z.string() })).max(8),
+    attributes: z.array(z.object({ key: z.string().trim().min(1), zh: z.string(), en: z.string() })).max(8),
   })),
 });
 
@@ -377,6 +838,7 @@ function groundProducts(
   for (const item of valid) imageUse.set(item.image, (imageUse.get(item.image) ?? 0) + 1);
   const seen = new Set<string>();
   const out: ProfileFactSuggestions["products"] = [];
+  const template = resolveProfileAttributeTemplate(dossier);
   for (const item of valid) {
     const product = bySku.get(item.sku.trim().toUpperCase())!;
     if (seen.has(product.slug)) continue;
@@ -385,9 +847,18 @@ function groundProducts(
     const source = image.label;
     const zh = item.name_zh?.trim();
     const en = item.name_en?.trim();
-    const attributes = item.attributes
-      .map((a) => ({ key: a.key, zh: a.zh.trim().slice(0, 120), en: a.en.trim().slice(0, 160), source }))
-      .filter((a, index, list) => a.zh && a.en && list.findIndex((b) => b.key === a.key) === index);
+    const seenAttrKeys = new Set<ProfileAttributeKey>();
+    const attributes: ProfileFactSuggestions["products"][number]["attributes"] = [];
+    for (const rawAttr of item.attributes) {
+      const spec = findTemplateAttributeSpec(template, rawAttr.key);
+      const fallbackSlot = ProfileAttributeKeyEnum.safeParse(rawAttr.key.trim().toLowerCase());
+      const slotKey = spec?.slotKey ?? (fallbackSlot.success ? fallbackSlot.data : null);
+      const attrZh = rawAttr.zh.trim().slice(0, 120);
+      const attrEn = rawAttr.en.trim().slice(0, 160);
+      if (!slotKey || !attrZh || !attrEn || seenAttrKeys.has(slotKey)) continue;
+      seenAttrKeys.add(slotKey);
+      attributes.push({ key: slotKey, zh: attrZh, en: attrEn, source });
+    }
     const solo = (item.solo || Boolean(image.layoutSku)) && imageUse.get(item.image) === 1;
     out.push({
       slug: product.slug,
@@ -448,17 +919,14 @@ export async function extractProfileSuggestions(
     const productImages = scope === "company" ? [] : pickProductImages(material, skus);
     let products: ProfileFactSuggestions["products"] = scope === "company" ? previous?.products ?? [] : [];
     if (productImages.length && skus.length) {
-      const prompt = [
-        RULES,
-        "任务：为下列款号的产品给出：",
-        "1) 简短的中英文产品名（按看得到的品类与外观命名，例如「白色 V 领短袖足球衣 / White V-neck short-sleeve soccer jersey」，不写品牌、面料或功能宣称）；",
-        `2) 最多 4 条外观属性，key 只能是 ${ProfileAttributeKeyEnum.options.join("、")}（品类、颜色、款式特征、领型、袖型）；`,
-        "3) image 为对应的图序号；solo 表示该图只展示这一款（同款正反面算一款）。",
-        "款号与图的对应只有两种依据：图后括号写明的「版面标注款号」（由 PDF 排版坐标确定，sku 必须照填），或图中清楚印出的款号。两者都没有的不要输出。",
-        `款号清单：${skus.join("、")}`,
-        `所附图片依次为：${productImages.map((img, i) => `图${i + 1} = ${img.label}${img.layoutSku ? `（版面标注款号：${img.layoutSku}）` : ""}`).join("；")}。`,
+      const industryTemplate = resolveProfileAttributeTemplate(dossier);
+      const productContract = buildProductContractForTemplate(industryTemplate);
+      const prompt = buildProductExtractionPrompt(
+        dossier,
+        skus,
+        productImages,
         pagesText(material, new Set(productImages.map((i) => i.label))),
-      ].join("\n");
+      );
       try {
         calls++;
         const res = await runAgentTask(prompt, signal, productContract, attach(productImages));
@@ -562,15 +1030,28 @@ export async function saveProfileFacts(slug: string, body: ProfileFactSaveReques
         fields.push({ target: `products.${product.slug}.names`, origin: same(suggested?.name, fact.name) ? "ai" : "manual", source: fact.name.source });
       }
       if (fact.attributes?.length) {
-        const keys = new Set(fact.attributes.map((a) => a.key));
-        product.attributes = [
-          ...(product.attributes ?? []).filter((a) => !keys.has(a.key as ProfileAttributeKey)),
-          ...fact.attributes.map((a) => ({
-            key: a.key,
-            label: localized(dossier.locales, ATTRIBUTE_LABELS[a.key].zh, ATTRIBUTE_LABELS[a.key].en),
+        const industryTemplate = resolveProfileAttributeTemplate(dossier);
+        const replacedKeys = new Set<string>();
+        const mappedAttributes = fact.attributes.map((a) => {
+          const spec = findTemplateAttributeSpec(industryTemplate, a.key);
+          const fallbackLabel = ATTRIBUTE_LABELS[a.key];
+          const storedKey = spec?.semanticKey ?? a.key;
+          replacedKeys.add(a.key);
+          replacedKeys.add(storedKey);
+          return {
+            key: storedKey,
+            label: localized(
+              dossier.locales,
+              spec?.zh ?? fallbackLabel.zh,
+              spec?.en ?? fallbackLabel.en,
+            ),
             value: localized(dossier.locales, a.zh, a.en),
             verifiedSource: a.source,
-          })),
+          };
+        });
+        product.attributes = [
+          ...(product.attributes ?? []).filter((a) => !replacedKeys.has(a.key)),
+          ...mappedAttributes,
         ];
         for (const a of fact.attributes) {
           const ai = suggested?.attributes.some((s) => same(s, a));

@@ -1,0 +1,802 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SiteForge · AI 运营看板｜指标变化分析 16–20</title>
+<!-- ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+---
+
+The following Lucide icons are derived from the Feather project:
+
+airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out
+
+The MIT License (MIT) (for the icons listed above)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+ -->
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--mint:#58ebc9;--line:#294356;--soft:#b1c5d7;--base:#081521}
+body{margin:0;color:#f3f8ff;background:#050e18;font:15px/1.55 "Segoe UI","Microsoft YaHei","PingFang SC",sans-serif}
+button{font:inherit;cursor:pointer;transition:background .15s ease;color:inherit;border:0;background:none;border-radius:7px}
+button:hover{background:#1c3549}
+button:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+nav{z-index:2;position:sticky;top:0;display:flex;align-items:center;justify-content:center;gap:6px;background:#0d2031;border-bottom:1px solid var(--line);height:59px;overflow:auto;white-space:nowrap;padding:0 15px}
+nav button{padding:7px 15px;color:#c1d2e0;font-size:14px;font-weight:550}
+nav button b{margin-right:8px;font:600 12px Consolas,monospace;color:#85a4b9}
+nav button[aria-pressed=true]{color:var(--mint);background:#13373e;box-shadow:inset 0 0 0 1px #30766e}
+nav button[aria-pressed=true] b{color:inherit}
+nav button:last-child{margin-left:10px;background:#193346}
+main{display:flex;justify-content:center;align-items:center;min-height:calc(100dvh - 59px);background:var(--base)}
+main>svg{display:block;width:min(100%,calc((100dvh - 59px)*1.60643));height:auto}
+main.zoom>svg{width:min(100%,calc((100dvh - 59px)*1.14285))}
+body:fullscreen nav,body.cinema nav{display:none}
+body:fullscreen main,body.cinema main{min-height:100dvh}
+body:fullscreen main>svg,body.cinema main>svg{width:min(100%,160.64dvh)}
+body:fullscreen main.zoom>svg,body.cinema main.zoom>svg{width:min(100%,114.28dvh)}
+body:fullscreen #return,body.cinema #return{display:block}
+#return{display:none;position:fixed;right:12px;bottom:10px;color:var(--mint);background:#142d40;padding:5px 10px;border:1px solid var(--line);font-size:13px}
+main.gallery{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;padding:18px;max-width:1960px;margin:auto;align-items:start}
+.gallery button{background:#091b2b;text-align:left;border:1px solid var(--line);padding:14px;border-radius:12px;overflow:hidden}
+.gallery button:hover{border-color:var(--mint)}
+.gallery strong{display:block;font-size:18px;margin:0 0 10px 8px}
+.gallery strong span{color:var(--mint);font-size:14px;margin-right:10px}
+.gallery svg{width:100%;display:block;pointer-events:none}
+dialog{color:inherit;background:#0e2233;border:1px solid #385569;border-radius:16px;width:min(510px,94vw);padding:25px 26px;box-shadow:0 20px 120px #020b16;max-height:94dvh}
+dialog::backdrop{background:#040e1bb8;backdrop-filter:blur(4px)}
+dialog p{color:var(--soft);line-height:1.8}
+dialog .eyebrow{color:var(--mint);font-size:14px;letter-spacing:.04em}
+dialog h2{margin:16px 0 10px;font-size:22px}
+.close{float:right;width:32px;height:32px;font-size:23px;line-height:28px;color:var(--soft)}
+dl{background:#091b2b;border-radius:9px;margin:19px 0;padding:6px 15px}
+dl div,.item{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);gap:12px;padding:12px 0}
+dl div:last-child,.item:last-child{border:0}
+dt{color:#96b3c9;white-space:nowrap}
+dd{margin:0;text-align:right;overflow-wrap:anywhere}
+.item{width:100%;text-align:left;padding:13px 10px;border-radius:0}
+.item small{display:block;font-size:13px;color:var(--soft);margin-top:4px}
+.item b{font-size:13px;white-space:nowrap}
+dialog footer{display:flex;justify-content:flex-end;gap:10px;margin-top:25px}
+dialog footer button{background:#1c3549;padding:9px 16px}
+dialog footer button:last-child{color:#06252a;background:var(--mint);font-weight:600}
+@media(max-width:950px){nav{justify-content:flex-start}nav button{padding:7px 10px}main.gallery{grid-template-columns:1fr}main:not(.gallery){display:block;overflow:auto}main:not(.gallery)>svg{min-width:1090px}main.zoom:not(.gallery)>svg{min-width:740px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.steps{padding:0;list-style:none}
+.steps label{display:flex;align-items:flex-start;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);cursor:pointer}
+.steps input{accent-color:var(--mint);width:18px;height:18px;flex:none}
+.steps label:has(input:checked){color:var(--mint)}
+dialog{width:min(544px,94vw)}
+dialog small{font-size:14px;color:#94aec2;display:block}
+.note{padding:12px 15px;background:#092030;border-left:3px solid var(--mint);border-radius:6px}
+.gallery button{padding:5px}
+.gallery button strong{margin:12px;font-size:15px;color:var(--mint)}
+.gallery svg{pointer-events:none}
+</style>
+</head>
+<body>
+<nav aria-label="五个数据分析方案"></nav>
+<main aria-label="运营看板预览"></main>
+<button id="return">退出全屏</button>
+<dialog aria-labelledby="sheet"></dialog>
+<script>
+const icons={"activity":"<path d=\"M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2\"/>","chart-column":"<path d=\"M3 3v16a2 2 0 0 0 2 2h16\"/><path d=\"M18 17V9\"/><path d=\"M13 17V5\"/><path d=\"M8 17v-3\"/>","palette":"<path d=\"M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z\"/><circle cx=\"13.5\" cy=\"6.5\" r=\".5\" fill=\"currentColor\"/><circle cx=\"17.5\" cy=\"10.5\" r=\".5\" fill=\"currentColor\"/><circle cx=\"6.5\" cy=\"12.5\" r=\".5\" fill=\"currentColor\"/><circle cx=\"8.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\"/>","scan-search":"<path d=\"M3 7V5a2 2 0 0 1 2-2h2\"/><path d=\"M17 3h2a2 2 0 0 1 2 2v2\"/><path d=\"M21 17v2a2 2 0 0 1-2 2h-2\"/><path d=\"M7 21H5a2 2 0 0 1-2-2v-2\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/><path d=\"m16 16-1.9-1.9\"/>","git-fork":"<circle cx=\"12\" cy=\"18\" r=\"3\"/><circle cx=\"6\" cy=\"6\" r=\"3\"/><circle cx=\"18\" cy=\"6\" r=\"3\"/><path d=\"M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9\"/><path d=\"M12 12v3\"/>","file-text":"<path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\"/><path d=\"M14 2v5a1 1 0 0 0 1 1h5\"/><path d=\"M10 9H8\"/><path d=\"M16 13H8\"/><path d=\"M16 17H8\"/>","refresh-cw":"<path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\"/><path d=\"M21 3v5h-5\"/><path d=\"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\"/><path d=\"M8 16H3v5\"/>","panels-top-left":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M3 9h18\"/><path d=\"M9 21V9\"/>","factory":"<path d=\"M12 16h.01\"/><path d=\"M16 16h.01\"/><path d=\"M3 19a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.5a.5.5 0 0 0-.769-.422l-4.462 2.844A.5.5 0 0 1 15 10.5v-2a.5.5 0 0 0-.769-.422L9.77 10.922A.5.5 0 0 1 9 10.5V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2z\"/><path d=\"M8 16h.01\"/>","globe":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20\"/><path d=\"M2 12h20\"/>","route":"<path d=\"M9 5h8.5a1 1 0 0 1 0 7h-11a1 1 0 0 0 0 7H15\"/><circle cx=\"18\" cy=\"19\" r=\"3\"/><circle cx=\"6\" cy=\"5\" r=\"3\"/>","radar":"<path d=\"M19.07 4.93A10 10 0 0 0 6.99 3.34\"/><path d=\"M4 6h.01\"/><path d=\"M2.29 9.62a10 10 0 1 0 19.02-1.27\"/><path d=\"M16.24 7.76a6 6 0 1 0-8.01 8.91\"/><path d=\"M12 18h.01\"/><path d=\"M17.99 11.66a6 6 0 0 1-2.22 5.01\"/><circle cx=\"12\" cy=\"12\" r=\"2\"/><path d=\"m13.41 10.59 5.66-5.66\"/>","mouse-pointer-2":"<path d=\"M13.97 15.76a3 3 0 0 1 1.8-1.8l5.71-2.08a1 1 0 0 0-.1-1.8l-17-7a1 1 0 0 0-1.3 1.3l7 17a1 1 0 0 0 1.86-.04z\"/>","box":"<path d=\"M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z\"/><path d=\"m3.3 7 8.7 5 8.7-5\"/><path d=\"M12 22V12\"/>","network":"<rect x=\"16\" y=\"16\" width=\"6\" height=\"6\" rx=\"1\"/><rect x=\"2\" y=\"16\" width=\"6\" height=\"6\" rx=\"1\"/><rect x=\"9\" y=\"2\" width=\"6\" height=\"6\" rx=\"1\"/><path d=\"M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3\"/><path d=\"M12 12V8\"/>","badge-check":"<path d=\"M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76\"/><path d=\"m16 9-5.5 5.5L8 12\"/>","search":"<path d=\"m21 21-4.34-4.34\"/><circle cx=\"11\" cy=\"11\" r=\"8\"/>","sparkles":"<path d=\"M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z\"/><path d=\"M20 2v4\"/><path d=\"M22 4h-4\"/><circle cx=\"4\" cy=\"20\" r=\"2\"/>","arrow-up-right":"<path d=\"M7 7h10v10\"/><path d=\"M7 17 17 7\"/>","timer":"<line x1=\"10\" x2=\"14\" y1=\"2\" y2=\"2\"/><line x1=\"12\" x2=\"15\" y1=\"14\" y2=\"11\"/><circle cx=\"12\" cy=\"14\" r=\"8\"/>","circle-check":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m16 9-5.5 5.5L8 12\"/>","pause":"<rect x=\"14\" y=\"3\" width=\"5\" height=\"18\" rx=\"1\"/><rect x=\"5\" y=\"3\" width=\"5\" height=\"18\" rx=\"1\"/>","play":"<path d=\"M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z\"/>","maximize-2":"<path d=\"M15 3h6v6\"/><path d=\"m21 3-7 7\"/><path d=\"m3 21 7-7\"/><path d=\"M9 21H3v-6\"/>","chevron-right":"<path d=\"m9 18 6-6-6-6\"/>","send":"<path d=\"M10.03 15.76a3 3 0 0 0-1.8-1.8l-5.71-2.08a1 1 0 0 1 .1-1.8l17-7a1 1 0 0 1 1.3 1.3l-7 17a1 1 0 0 1-1.86-.04z\"/><path d=\"M20.7 3.3 9.34 14.66\"/>"};
+const archive={};
+archive["../focus/shared.cjs"]=((module,require)=>{
+const mint = '#58ebc9', blue = '#83bcff', amber = '#ffcc78', red = '#ff9d8f', purple = '#b3a4ff', cyan = '#70d5fa';
+const ink = '#f3f8ff', soft = '#b1c5d7', dim = '#92abbe', line = '#294356';
+const tones = [blue,purple,red,cyan,amber,mint];
+const roles = [
+  {
+    name:'站点数据看板', agent:'数据与转化监测员', icon:'chart-column', kpi:'4', unit:'条待跟进',
+    facts:[['近 7 天新增','8 条'],['已联系 / 已报价','9 / 8 条']],
+    work:'跟进超时的询盘', title:'1 条询盘已等待 26 小时', tag:'待跟进',
+    why:'买家询问压力传感器的量程和交期。', action:'核对规格，起草回复并交给销售确认。',
+    evidence:[['询盘编号','HY-1026'],['入口页面','/en/products/pressure'],['来源渠道','AI 推荐'],['等待时长','26 小时']],
+    draft:'汇总量程、接口和交付要求，生成回复草稿。不会向买家发送消息。'
+  },
+  {
+    name:'长期对话与选区改版', agent:'网页视觉设计师', icon:'palette', kpi:'1', unit:'份候选稿',
+    facts:[['候选稿评分','96 分'],['移动端首屏加载','2.1 秒']],
+    work:'对比首页候选稿', title:'复核移动端首屏的询价入口', tag:'待验收',
+    why:'375 px 预览中，原版按钮落在首屏下方。', action:'核对新版按钮位置和表单跳转目标。',
+    evidence:[['页面','/en/'],['对比版本','v2.6 → v2.7'],['按钮纵坐标','724 px → 556 px'],['预览视口','375 × 667 px']],
+    draft:'生成手机端与桌面端的改版对照清单，复核询价入口和表单跳转。不会发布新版本。'
+  },
+  {
+    name:'SEO/GEO 优化', agent:'SEO/GEO 巡检员', icon:'scan-search', kpi:'3', unit:'条失效链接',
+    facts:[['技术评分','88 → 92 分'],['通过检查','7 / 8 层']],
+    work:'定位产品页失效链接', title:'3 条产品资料链接返回 404', tag:'必改',
+    why:'压力、温度和液位产品页的资料无法下载。', action:'核对替代文件，生成修复清单并安排复测。',
+    evidence:[['压力传感器','/docs/pt-100-v1.pdf'],['温度变送器','/docs/tt-20-v1.pdf'],['液位变送器','/docs/lt-80-v1.pdf'],['检测结果','3 × HTTP 404']],
+    draft:'匹配资料库中的同型号文件，建议替换为 /docs/pt-100-v2.pdf、/docs/tt-20-v2.pdf 和 /docs/lt-80-v2.pdf。逐条验证返回状态和型号，提交人工确认。'
+  },
+  {
+    name:'网站结构优化', agent:'站内结构架构师', icon:'git-fork', kpi:'4', unit:'个孤立页',
+    facts:[['站点页面','186 页'],['可达页面','182 页']],
+    work:'补充分类页入口', title:'4 个页面缺少站内入口', tag:'待优化',
+    why:'2 个产品页和 2 篇指南没有站内链接指向。', action:'从产品分类页和选型专题添加相关链接。',
+    evidence:[['压力产品','/en/products/pt-200'],['液位产品','/en/products/lt-90'],['防护等级','/en/guides/ip68'],['接口选择','/en/guides/thread']],
+    draft:'为 4 个页面选择同语言的上级目录并建议锚文本。添加后从首页重新爬取，检查可达性。'
+  },
+  {
+    name:'文章发布', agent:'内容与 FAQ 主笔', icon:'file-text', kpi:'2', unit:'篇待审',
+    facts:[['已发布文章','36 篇'],['本月新增','5 篇']],
+    work:'审核传感器选型指南', title:'2 篇英文指南等待审核', tag:'待审核',
+    why:'选型指南引用了产品量程和防护等级。', action:'将引用的参数逐项对照规格表。',
+    evidence:[['选型指南','Pressure sensor selection'],['应用指南','Level sensing in tanks'],['待核对','量程、介质、防护等级'],['发布语言','English']],
+    draft:'标记草稿中涉及规格的句子，并附上相应产品档案的出处。没有出处的数字保留待核对标记。'
+  },
+  {
+    name:'巡检与 FAQ 飞轮', agent:'流量与爬虫守门员', icon:'refresh-cw', kpi:'1', unit:'条 FAQ 待审',
+    facts:[['近 30 天抓取','418 次'],['服务端错误','0 次']],
+    work:'核对买家问答草稿', title:'买家询问如何选择量程', tag:'待审核',
+    why:'问答草稿来自 3 条相似的询盘。', action:'确认适用型号，并为答案附上规格表。',
+    evidence:[['候选问题','压力传感器如何选量程？'],['关联合并','3 条相似询盘'],['产品系列','PT 系列'],['当前状态','尚未发布']],
+    draft:'对照 PT 系列档案检查答案中的量程限制，去除买家身份信息，生成供审核的问答草稿。'
+  }
+];
+/** 按绘图顺序生成同类元素。 */
+function repeat(n,render){return Array.from({length:n},(_,i)=>render(i)).join('')}
+/** 放置相对坐标下的图层。 */
+function at(x,y,s){return `<g transform="translate(${x} ${y})">${s}</g>`}
+/** 生成可缩放面板。 */
+function rect(x,y,w,h,fill,border='none',radius=8,extra=''){return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${radius}" fill="${fill}" stroke="${border}" ${extra}/>`}
+/** 绘制带文字层级的仪表标注。 */
+function text(x,y,value,size=15,color=ink,weight=400,anchor='start',extra=''){return `<text x="${x}" y="${y}" fill="${color}" text-anchor="${anchor}" font-size="${size}" font-weight="${weight}" ${extra}>${value}</text>`}
+/** 绘制连线和造型。 */
+function path(d,stroke=line,width=1,fill='none',extra=''){return `<path d="${d}" fill="${fill}" stroke="${stroke}" stroke-width="${width}" ${extra}/>`}
+/** 绘制状态点和环形标记。 */
+function dot(x,y,r,fill,extra=''){return `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" ${extra}/>`}
+/** 复用后台图标库的线性图标。 */
+function icon(name,x,y,color=soft,size=20){
+  return `<g transform="translate(${x} ${y}) scale(${size/24})" fill="none" stroke="${color}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">${icons[name]}</g>`
+}
+/** 定义可由鼠标和键盘访问的热点。 */
+function hit(key,val,label,content){return `<g data-${key}="${val}" role="button" tabindex="0" aria-label="${label}">${content}</g>`}
+module.exports={mint,blue,amber,red,purple,cyan,ink,soft,dim,line,tones,roles,repeat,at,rect,text,path,dot,icon,hit};
+
+return module.exports})({},name=>archive[name]);
+archive["./shared.cjs"]=((module,require)=>{
+module.exports=require('../focus/shared.cjs');
+
+return module.exports})({},name=>archive[name]);
+archive["../focus/shell.cjs"]=((module,require)=>{
+const {mint,blue,amber,red,purple,cyan,ink,soft,dim,line,tones,roles,repeat,at,rect,text,path,dot,icon,hit}=require('./shared.cjs');
+const css=`@keyframes drift { to{stroke-dashoffset:-90} }
+@keyframes breathe {50% {opacity:.36}}
+.travel{animation:drift 4.5s linear infinite}
+.sweep{animation:drift 8s linear infinite}
+.signal,[data-node] > circle[fill-opacity=".23"]{animation:breathe 2.1s ease-in-out infinite}
+[role=button]{cursor:pointer;outline:none}
+[role=button]:hover,[role=button]:focus-visible{filter:brightness(1.24)}
+[role=button]:focus-visible{outline:2px solid #58ebc9;outline-offset:2px}
+.paused *{animation-play-state:paused!important}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}`;
+/** 柔和渐变区分仪表层次和六个岗位。 */
+function defs(){
+  return '<defs><style>'+css+'</style><radialGradient id="bgGlow"><stop stop-color="#13334a"/><stop offset="1" stop-color="#091b2b"/></radialGradient>'+
+    '<pattern id="wallGrid" width="23" height="23" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".8" fill="#42738f" opacity=".32"/></pattern>'+
+    tones.map((c,i)=>`<linearGradient id="tint${i}" x2="90%" y2="90%"><stop stop-color="${c}" stop-opacity=".075"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></linearGradient>`).join('')+'</defs>'
+}
+/** 绘制窗口期内的趋势，不将折线当作单次事件。 */
+function spark(x,y,w,h,c,values){
+  const pts=values.map((v,i)=>[x+w*i/(values.length-1),y+h-h*v/10]);
+  const d='M'+pts.join('L');
+  return path(d+'V'+(y+h)+'H'+x+'Z','none',0,c,'opacity=".09"')+path(d,c,1.8,'none','stroke-linejoin="round"')+dot(...pts.at(-1),2.8,c)
+}
+/** 沿用原看板五项指标顺序，分别绘制占比、走势和八层检查。 */
+function header(paused,series){
+  const amounts=['24','6','1,284','418','92'];
+  const accents=[mint,blue,cyan,purple,mint];
+  const trends=series?[series[0],[],series[1],series[2],[]].map(row=>row.map(v=>v*9/Math.max(...row))):[
+    [1,3,2,2,4,2,6,5,2,3,5,3,6,4,5,8,6,6,8,7,9],[],
+    [3,2,5,4,6,2,3,4,7,9,6,7,4,5,4,3,4,6,5,8,6,7,9,7],
+    [1,3,2,4,5,3,2,5,8,4,5,2,3,7,8,6,4,3,5,6,9,7],[]];
+  return at(25,16,path('M1 13l16 9-16 9ZM33 13l-16 9 16 9ZM17 21V4M9 4h16M11 1V9M23 1V9',mint,2.1)+dot(17,22,4,'#081521','stroke="'+mint+'" stroke-width="2"'))+
+    text(75,46,'环宇传感',26,ink,650)+path('M202 23v26')+text(223,43,'站点运营中心',18,soft,500)+
+    rect(1114,18,93,34,amber,'none',6)+text(1160,41,'模拟演示',15,'#302615',650,'middle')+text(1234,42,'14:32:08',17,soft,500)+
+    hit('action','pause','切换动画',rect(1332,18,112,34,'#122b3e',line,6)+icon(paused?'play':'pause',1345,27,soft,16)+text(1371,41,paused?'继续动效':'暂停动效',15,soft))+
+    hit('action','full','全屏展示',rect(1457,18,119,34,'#143346','none',6)+icon('maximize-2',1472,26,mint,18)+text(1500,41,'全屏展示',15,mint))+
+    path('M24 69H1576M24 181H1576')+
+    repeat(5,i=>{
+      const c=accents[i];
+      const u=[60,40,111,75,58][i];
+      return at(44+i*312,80,(i?path('M-31 6V87'):'')+
+        text(0,21,['近 30 天询盘','其中 AI 来源','近 30 天访问','近 30 天抓取','技术体检'][i],16,soft,500)+
+        text(-1,66,amounts[i],38,i===0?mint:ink,650)+text(u-7,64,['条','条','次','次','分'][i],16,soft)+
+        text(131,24,['较上期 +20%','占询盘 25%','较上期 +12%','较上期 +8%','7 / 8 层通过'][i],14,i===4?soft:c,500)+
+        (i===1?rect(131,48,126,8,line)+rect(131,48,31.5,8,blue):
+        i===4?repeat(8,j=>rect(131+j*16,47,12,10,j===3?red:mint,'none',2)):spark(131,38,126,33,c,trends[i])))
+    })
+}
+/** 以各岗位熟悉的图形表达它的工作对象。 */
+function mini(i){
+  const c=tones[i];
+  if(i===0)return repeat(14,j=>{const h=[8,16,13,25,16,15,23,31,19,29,40,27,34,45][j];return rect(j*7,45-h,4,h,c,'none',1,'opacity="'+(.27+j*.055)+'"')});
+  if(i===1)return rect(12,0,78,46,'#102439',c,4)+path('M12 10H90',c)+dot(18,5,1,c)+dot(22,5,1,c)+rect(18,16,65,16,'#373b61',c,1,'stroke-dasharray="3 2"')+repeat(3,j=>rect(18+j*22,36,19,6,'#415076','none',1))+path('M66 23l6 23 4-7 7 7 5-5-8-7 8-3Z','#17243e',1.3,c);
+  if(i===2)return at(52,23,repeat(3,k=>path('M'+repeat(8,j=>(j?'L':'')+Math.cos(j*.7854)*(k+1)*11+' '+Math.sin(j*.7854)*(k+1)*8.6)+'Z','#3d5268'))+
+    path('M-33 0H33M0 -26V26M-23 -18L23 18M23 -18L-23 18','#3d5268')+path('M-32 0L-18 -14L0 -22L23 -18L28 0L10 8L0 22L-22 17Z',c,1.6,c,'fill-opacity=".26"')+dot(10,8,3,c));
+  if(i===3)return path('M52 4V16M20 25V16H84V25M52 16V25M20 24V40M52 24V40',c,1.3)+path('M84 27V43',amber,1.3,'none','stroke-dasharray="2 3"')+rect(43,0,18,8,c,'none',2)+repeat(3,j=>rect(13+j*32,22,14,7,'#1e475d',c,2)+dot(20+j*32,43,3.7,j===2?amber:c));
+  if(i===4)return repeat(3,j=>at(26+j*12,10-j*5,rect(0,0,33,37,'#193145',c,3)+repeat(4,k=>rect(6,8+k*6,k===3?12:21,2,k===0?c:'#667381','none',1))))+dot(81,36,10,'#614f35')+icon('timer',73,28,c,16);
+  return path('M0 24H96','#325a62')+path('M0 24H9L14 14L20 33L25 22H32L37 25L43 2L50 44L57 18L61 24H72L77 14L82 26L87 22H96',c,2)+dot(96,22,6,c,'opacity=".2"')+dot(96,22,3,c)
+}
+/** 保留六个板块各自的主指标、次指标和待办入口。 */
+function card(i,active){
+  const m=roles[i],c=tones[i],selected=active===i;
+  return at(i<3?24:1260,198+i%3*263,hit('node',i,m.name,
+    rect(0,0,316,249,'#0e2233',selected?c:'#253f53',11,selected?'stroke-width="1.6"':'')+
+    rect(0,0,316,249,'url(#tint'+i+')','none',11)+
+    rect(18,18,39,39,c,'none',9,'opacity=".12"')+icon(m.icon,26,26,c,23)+
+    text(69,33,m.name,18,ink,650)+text(69,55,m.agent,14,dim)+icon('arrow-up-right',279,22,selected?c:dim,18)+
+    text(18,113,m.kpi,39,c,650)+text(51,110,m.unit,17,soft,500)+at(193,75,mini(i))+
+    repeat(2,j=>text(19,150+j*29,m.facts[j][0],15,soft)+text(296,150+j*29,m.facts[j][1],15,ink,550,'end'))+
+    path('M18 197H298')+dot(24,222,4,c)+text(39,228,m.work,15,c,550)+icon('chevron-right',282,214,c,17)))
+}
+module.exports={defs,card,header};
+
+return module.exports})({},name=>archive[name]);
+archive["./shell.cjs"]=archive["../focus/shell.cjs"];
+archive["./data.cjs"]=((module,require)=>{
+const {mint,cyan,purple,red,amber,dim}=require('./shared.cjs');
+const colors=[mint,cyan,purple],names=['询盘','访问','爬虫'],units=['条','次','次'];
+const previous=[20,1146,387], current=[24,1284,418];
+const starts=[[0,0],[1,0],[0,0],[0,0],[2,2]];
+const titles=['增减拆解','事件复盘','页面定位','量效分析','异常排查'];
+const headings=['哪些分项改变了总量？','变更前后发生了什么？','变化集中在哪些页面？','规模和效率各占多少？','请求在哪一步受阻？'];
+const labels=['分项贡献','同期观察','页面贡献','算术拆解','异常分布'];
+const guides=[
+  '按询盘来源、请求页面和爬虫用途分组。各行独立加总。来源和路径为模拟明细，真实站点需保留两期来源和页面记录才能比较。净增占比按分项变化除以总变化计算，存在抵消时可能超过 100%。',
+  '按 UTC 每 5 天汇总。下方比较事件前后各 5 天，灰色虚线为上个月相同日期。发布和流量可能同时受季节、活动或其他变更影响。',
+  '询盘按提交页、请求按命中路径各记一次；其他页面合并显示。真实接入需保留两期按页面拆分的明细，不能用请求总量代替爬虫量。',
+  '先按旧效率替换规模，再用新规模替换效率。两项相加等于总增量，交互项归入效率。这是会计式分解，不能证明具体运营措施的效果。',
+  '表单尝试按服务端提交记录计，访问与爬虫按请求状态计。分组互斥。真实部署需补齐表单失败日志、请求身份和响应状态的联合统计。'
+];
+const sources=[
+  [['搜索来源',7,10,'核查搜索着陆页和询盘来源标签。'],['AI 推荐',4,6,'回看带 AI 来源标记的询盘，核对引荐信息。'],['直接或未知',6,5,'排查来源参数是否在跨页跳转时丢失。'],['其他引荐',3,3,'检查外链是否仍能定位到产品详情。']],
+  [['产品详情',487,570,'拆开查看压力与温度产品页，核对搜索曝光和站内入口。'],['选型指南',124,192,'对照指南发布时间，检查站内链接和外部推广。'],['首页',320,299,'核查入口是否转移到产品页或选型指南。'],['其他页面',215,223,'按语言和目录检查增长是否集中于少数页面。']],
+  [['搜索与引用',222,266,'比较新增文章与产品页的抓取路径。'],['实时与广告',100,116,'区分实时检索和广告相关请求，剔除拨测。'],['AI 训练',65,36,'核对爬虫限制规则及被拒绝的请求。']]
+];
+const periods=[[2,3,5,6,5,3],[170,189,232,254,238,201],[54,67,95,83,68,51]];
+const events=[
+  ['发布选型指南',2,'同时检查搜索曝光与指南入口，排除同期推广活动。','新指南可能让更多买家找到产品页。'],
+  ['调整询价按钮',3,'对比未改版页面，检查按钮点击与提交失败记录。','按钮位置可能改变表单的可见性。'],
+  ['限制训练爬虫',5,'按机器人身份核对放行和拒绝记录，排除拨测。','限制策略只针对训练爬虫，需单独检查搜索与引用。']
+];
+const pages=[
+  ['压力产品页',[6,302,96],[10,410,132],'/en/products/pressure','检查新增入口和搜索词，再核对买家实际提交页。'],
+  ['选型指南',[2,124,36],[4,192,61],'/en/guides/selection','核查指南内的产品链接和表单来源。'],
+  ['首页',[5,320,44],[4,299,42],'/en/','检查移动端首屏位置及流量是否转向内页。'],
+  ['温度产品页',[4,185,62],[3,160,48],'/en/products/temperature','检查入口、资料下载错误和收录变化。'],
+  ['其他页面',[3,215,149],[3,223,135],'其他 URL 汇总','按语言和目录继续拆分，检查流量是否集中。']
+];
+const scale=[
+  ['访问量','每百次访问询盘','次','条',1146,1284,100,'检查哪类入口带来更多访问。','复核询价按钮、表单失败与来源结构。'],
+  ['有访问的页面','每页平均访问','页','次',96,107,1,'核对新增可达页面和首次产生日志的页面。','比较相同页面的访问，排除新页面组合变化。'],
+  ['被抓取页面','每页平均抓取','页','次',129,152,1,'核对站点地图中首次被抓取的 URL。','分爬虫种类比较重复抓取频次与策略调整。']
+];
+const errors=[
+  [['成功入库',20,24,'抽查重复提交与有效线索，核对真实入库量。'],['字段校验',3,3,'复核手机号码和国际区号的校验提示。'],['提交超时',3,1,'核对表单接口延迟与重试日志。'],['反垃圾拦截',1,2,'抽检被拦请求，区分误拦和真实垃圾流量。']],
+  [['正常响应 2xx',1021,1160,'确认新增请求落在可用的内容页。'],['重定向 3xx',75,90,'检查语言跳转及多次重定向。'],['请求错误 4xx',47,34,'按来源页排查 404 和过期的资料链接。'],['服务错误 5xx',3,0,'对照服务日志，确认错误没有因漏采而消失。']],
+  [['正常响应 2xx',335,364,'按抓取用途与 URL 复核返回内容。'],['重定向 3xx',22,16,'核对站点地图是否仍含旧地址。'],['策略拒绝 403',20,26,'核对被拦身份，确认搜索引用爬虫没有误拦。'],['其他 4xx',10,12,'抽查失效产品资料和历史 URL 的状态码。']]
+];
+/** 为正负变化提供一致的阅读格式。 */
+function signed(v,d=0){return (v>0?'+':v<0?'−':'')+Math.abs(v).toFixed(d)}
+/** 区别增加、减少和持平，颜色不代表经营好坏。 */
+function tone(v){return v>0?mint:v<0?red:dim}
+/** 将净变化分解为基于前期效率的规模项和剩余效率项。 */
+function parts(m){
+  const [a,b,u,v,x,y,k]=scale[m],p=previous[m],q=current[m],lift=(y-x)*p/x;
+  return [[a,x,y,u,lift],[b,k*p/x,k*q/y,v,q-p-lift]]
+}
+/** 生成不同分析视角共用的证据、排查项和口径。 */
+function insight(n,m,p){
+  const label=names[m],unit=units[m],diff=current[m]-previous[m];
+  let title,why,how,values,owner,detail;
+  if(n===0){
+    const [name,a,b,suggest]=sources[m][p];
+    const v=b-a;
+    title=name+'的'+label+(v===0?'持平':v>0?'增加 '+v+' '+unit:'减少 '+(-v)+' '+unit);
+    why=['搜索来源多 3 条，AI 推荐多 2 条，直接或未知少 1 条，合计多 4 条。','产品详情和指南共增加 151 次，其他页面多 8 次，首页减少 21 次。','搜索与引用多 44 次，实时与广告多 16 次，训练爬虫少 29 次。'][m];
+    how=suggest;owner=m===1?[3,4,1,3][p]:m===0?0:5;values=[['11 月',a+unit],['12 月',b+unit],['分项变化',signed(v)+unit],['净增占比',signed(v/diff*100,1)+'%']];
+    detail=sources[m].map(([s,x,y])=>[s,x+' → '+y+'　'+signed(y-x)]);
+  }
+  if(n===1){
+    const [name,k,check,hypothesis]=events[p],arr=periods[m];
+    const v=arr[k]-arr[k-1];
+    title=name+'后 5 天，'+label+signed(v)+' '+unit+'（较前 5 天）';
+    why=hypothesis+' 同期变化仍需验证。';
+    owner=[4,1,5][p];how=check;
+    values=[['事件日','12/'+(k*5+1)],...periods.map((d,i)=>[names[i],d[k-1]+' → '+d[k]])];
+    detail=[['对照窗口','12/'+(k*5-4)+'–'+k*5+'  对比  12/'+(k*5+1)+'–'+(k*5+5)],...periods.map((d,i)=>[names[i],signed(d[k]-d[k-1])+units[i]+'　'+signed((d[k]/d[k-1]-1)*100,1)+'%'])];
+  }
+  if(n===2){
+    const [name,a,b,url,check]=pages[p];
+    title=name+' · '+label+signed(b[m]-a[m])+' '+unit;
+    why=['压力产品页和指南共多 6 条，首页和温度产品页各少 1 条。','压力产品页与指南多 176 次，首页与温度产品页合计少 46 次。','压力产品页与指南多 61 次，其余页面合计少 30 次。'][m];
+    how=check;owner=[0,4,1,2,3][p];values=[['净增占比',signed((b[m]-a[m])/diff*100,1)+'%'],...names.map((s,i)=>[s,a[i]+' → '+b[i]])];
+    detail=[['统计范围',url],...names.map((s,i)=>[s,signed(b[i]-a[i])+units[i]+'　'+signed((b[i]/a[i]-1)*100,1)+'%'])];
+  }
+  if(n===3){
+    const pieces=parts(m),[s,x,y,u,z]=pieces[p];
+    title=s+'变化，折合'+label+signed(z,2)+' '+unit;
+    why=['访问增加解释约 2.41 条，其余 1.59 条来自每百次访问询盘数的变化。','有访问的页面多 11 页，每页平均访问也略有增加。','抓取覆盖多 23 页，但每页平均抓取从 3 次降到 2.75 次。'][m];
+    how=scale[m][7+p];owner=[[0,1],[3,4],[3,5]][m][p];
+    values=[['上期',x.toFixed(p?2:0)+u],['本期',y.toFixed(p?2:0)+u],['折合变化',signed(z,2)+unit],['占净变化',signed(z/diff*100,1)+'%']];
+    detail=[...pieces.map(([key,a,b,w,d])=>[key,a.toFixed(2)+' → '+b.toFixed(2)+w+'　'+signed(d,2)]),['净变化',signed(diff)+unit],['分母',m===0?'疑似真人请求，非独立访客':m===1?'有真人请求的页面数':'有爬虫请求的页面数']];
+  }
+  if(n===4){
+    const [name,a,b,check]=errors[m][p];
+    title=name+' · '+a+' → '+b+' 次';
+    why=['本期 30 次表单尝试，24 条入库。6 次未入库可能含重复尝试和垃圾请求。','访问计数包含重定向和错误请求。正常响应多 139 次，总请求多 138 次。','403 多 6 次，需区分主动限制和误拦。抓取请求数不代表成功收录。'][m];
+    owner=[1,2,5][m];how=check;
+    const sum=errors[m].reduce((r,f)=>r+f[2],0);
+    values=[['上期',a+'次'],['本期',b+'次'],['变化',signed(b-a)+'次'],['本期占比',(100*b/sum).toFixed(1)+'%']];
+    detail=errors[m].map(([key,x,y])=>[key,x+' → '+y+'　'+signed(y-x)]);
+  }
+  return {title,why,how,values,owner,detail}
+}
+module.exports={colors,names,units,previous,current,titles,headings,starts,labels,guides,sources,periods,events,pages,errors,signed,tone,parts,insight};
+
+return module.exports})({},name=>archive[name]);
+archive["./timeline.cjs"]=((module,require)=>{
+const {mint,blue,amber,purple,ink,soft,dim,line,repeat,at,rect,text,path,dot,hit}=require('./shared.cjs');
+
+const metrics=[
+  {name:'询盘',unit:'条',color:mint,range:[0,6],now:[2,3,5,6,5,3],prev:[3,3,4,4,3,3]},
+  {name:'疑似真人访问',unit:'次',color:blue,range:[150,270],now:[170,189,232,254,238,201],prev:[178,186,192,208,198,184]},
+  {name:'爬虫请求',unit:'次',color:purple,range:[40,100],now:[54,67,95,83,68,51],prev:[60,65,66,69,66,61]}
+];
+const events=[
+  {name:'发布选型指南',period:2},
+  {name:'调整询价按钮',period:3},
+  {name:'限制训练爬虫',period:5}
+];
+const x0=182,step=114;
+/** 将五天的汇总值标在对应时段中央，事件线对齐时段起点。 */
+function cx(j){return x0+step*(j+.5)}
+/** 按同月日期区间配对本期与上期。 */
+function legend(){
+  return repeat(2,i=>at(20,27+i*28,
+    path('M0 0H30',i?dim:mint,2,'none',i?'stroke-dasharray="5 4"':'')+
+    dot(15,0,3.5,i?'#0c2033':mint,'stroke="'+(i?dim:mint)+'"')+
+    text(41,5,(i?'11':'12')+' 月 1–30 日',14,i?soft:ink,500)));
+}
+/** 用引线把事件按钮关联至变更当天，以竖线区分前后两个五日窗口。 */
+function eventButton(i,pick){
+  const {name,period}=events[i],selected=pick===i,stroke=selected?amber:'#527086';
+  const x=x0+i*230,y=13,boundary=x0+step*period;
+  const date='12/'+(period*5+1);
+  const tail=Math.min(x+194,Math.max(x+26,boundary));
+  return path('M'+tail+' 61L'+boundary+' 80V393',stroke,selected?1.7:1.1,'none',selected?'':'stroke-dasharray="4 5"')+
+    dot(boundary,80,4,stroke,'stroke="#0a1b2b" stroke-width="1.5"')+
+    hit('pick',i,name,at(x,y,
+      rect(0,0,224,48,selected?'#37312a':'#112b40',selected?amber:'#365064',8)+
+      text(16,30,date,15,selected?amber:soft,600)+path('M69 14V34',selected?'#80613b':'#405a6e')+
+      text(82,30,name,16,selected?amber:ink,600)+
+      path(selected?'M200 21l5 5 5-5':'M203 19l5 5-5 5',selected?amber:dim,1.8)));
+}
+/** 每条轨道独立标尺，直接标注两期的实际数量。 */
+function series(i,metric){
+  const {name,unit,color,range,now,prev}=metrics[i],active=i===metric;
+  const sum=values=>values.reduce((n,v)=>n+v,0);
+  const y=v=>73-48*(v-range[0])/(range[1]-range[0]);
+  const trace=values=>'M'+values.map((v,j)=>cx(j)+' '+y(v)).join('L');
+  const total=sum(now),delta=total-sum(prev);
+  const grid=repeat(3,k=>{
+    const value=range[1]-k*(range[1]-range[0])/2;
+    return text(171,y(value)+4,value,12,dim,500,'end')+path('M182 '+y(value)+'H866',line,1,'none','opacity=".7"');
+  });
+  const marks=repeat(6,j=>{
+    const x=cx(j),v=y(now[j]),w=y(prev[j]),above=v<=w;
+    return dot(x,w,3.4,'#0d2536','stroke="#9cb2c4" stroke-width="1.5"')+
+      dot(x,v,active?8:6,color,'opacity=".14"')+dot(x,v,active?4.2:3.6,color,'stroke="#0c2030" stroke-width="1"')+
+      text(x,v+(above?-9:19),now[j],active?16:15,color,650,'middle')+
+      text(x,w+(above?17:-9),prev[j],13,soft,500,'middle');
+  });
+  return at(0,84+104*i,
+    (active?rect(7,0,874,99,color,'none',8,'opacity=".06"')+rect(7,8,3,82,color,'none',1.5):'')+
+    text(22,25,name,15,active?ink:soft,550)+
+    text(22,58,total.toLocaleString('en-US'),27,color,650)+text([59,100,73][i],57,unit,14,soft)+
+    text(22,83,'环比 '+(delta>=0?'+':'')+delta,14,color,550)+
+    grid+path(trace(now)+'V73H'+cx(0)+'Z','none',0,'url(#periodFill'+i+')')+
+    path(trace(prev),'#99afc0',1.5,'none','stroke-dasharray="5 5"')+
+    path(trace(now),color,active?2.8:2,'none','stroke-linejoin="round"')+marks);
+}
+/** 在同一时间轴上复盘三项数据，选择事件只改变对照窗口。 */
+module.exports=function timeline(metric=0,pick=0){
+  const period=events[pick].period;
+  return '<defs>'+metrics.map(({color},i)=>'<linearGradient id="periodFill'+i+'" x2="0" y2="1"><stop stop-color="'+color+'" stop-opacity=".25"/><stop offset="1" stop-color="'+color+'" stop-opacity=".01"/></linearGradient>').join('')+'</defs>'+
+    legend()+repeat(7,j=>path('M'+(x0+j*step)+' 82V394',line,1,'none','opacity=".55"'))+
+    rect(x0+step*period,82,step,312,amber,'none',0,'opacity=".055"')+
+    repeat(3,i=>eventButton(i,pick))+repeat(3,i=>series(i,metric))+
+    text(22,422,'每 5 天合计',14,dim,500)+
+    repeat(6,j=>text(cx(j),422,(j*5+1)+'–'+(j*5+5)+' 日',14,j===period?amber:soft,j===period?600:500,'middle'));
+};
+
+return module.exports})({},name=>archive[name]);
+archive["./pages.cjs"]=((module,require)=>{
+const {mint,blue,red,purple,cyan,ink,soft,dim,line,repeat,at,rect,text,path,dot,hit}=require('./shared.cjs')
+
+const pages=[
+  ['压力产品页','压力变送器','PT SERIES',4,108,36],
+  ['选型指南','如何选择量程','GUIDE',2,68,25],
+  ['首页','环宇传感','HUANYU',-1,-21,-2],
+  ['温度产品页','温度变送器','TT SERIES',-1,-25,-14],
+  ['其他页面','技术支持','SUPPORT',0,8,-14]
+]
+const units=['询盘 · 条','访问 · 次','爬虫 · 次']
+const maxDelta=[4,108,36]
+const metricX=[550,672,794]
+
+/** 使表格中的变化量始终带有明确的方向。 */
+function signed(value){
+  return value>0?'+'+value:value<0?'−'+(-value):'0'
+}
+
+/** 以同一套金属材质区分压力接口和温度探杆。 */
+function instrument(temperature){
+  const metal='url(#pgSteel)'
+  return '<g transform="translate(183 42) rotate(38)">'+
+    rect(-6,-42,12,11,metal,'none',1)+repeat(4,i=>path('M-6 '+(-40+i*2)+'l12-1','#30475b',.8))+
+    path('M-6 -33H6L10 -28V-19H-10V-28Z','#506781',.8,'#0b1a2c')+
+    rect(-12,-24,24,4,metal,'none',1)+rect(-12,-20,24,4,temperature?'#e4814d':'#169ab3','none',1)+
+    rect(-13,-16,26,32,metal,'#557289',2)+rect(-10,-11,18,21,'#f2f9ff','none',1)+
+    rect(-8,-9,14,4,'#236b95','none',.5)+path('M-8 -2H4M-8 0H5M-8 2H1','#45668a',.7)+
+    repeat(8,j=>path('M'+(-8+j*1.6)+' 4v4','#1d4b69',j%3?.6:1.1))+
+    rect(-9,16,18,3,metal,'none',1)+path('M-14 20l6-2h16l6 2v6l-6 2H-8l-6-2Z','#66879b',.7,metal)+
+    rect(-6,19,12,8,'#dce6ef','none',0)+
+    (temperature?rect(-2.5,28,5,22,metal,'none',1):rect(-8,28,16,13,metal,'none',1)+repeat(5,i=>path('M-8 '+(31+i*2)+'l16-1','#26455d',1)))+
+    '</g>'
+}
+
+/** 按页面类型绘制模型中的图文内容。 */
+function thumbnail(i){
+  if(i===0||i===3)return dot(182,43,32,'none','stroke="#6bb4ce" stroke-dasharray="2 4" opacity=".7"')+instrument(i===3)
+  if(i===1)return rect(165,17,38,47,'#709ab3','none',3)+
+    rect(158,11,38,47,'#fafcff','none',2)+rect(162,16,29,11,'#2a81ae','none',1)+
+    repeat(5,k=>rect(162,32+k*4,k===4?16:27,1.7,'#8eadc4','none',0))
+  if(i===2)return path('M142 62L142 42L157 34V43L172 34V43L186 34V62Z','#76b3c6',.8,'#44a2ba')+
+    rect(185,24,17,38,'#e1edf2','none',1)+rect(188,15,5,11,'#c9e6ef','none',.5)+
+    repeat(3,k=>rect(190,29+8*k,7,5,'#4c8195','none',0))+
+    repeat(8,k=>rect(146+5*k,49,3,8,'#1d4864','none',0))
+  return path('M161 31h45v24h-10v8l-10-8h-25Z','none',0,'#5292b6')+
+    path('M150 17h44v28h-27l-10 7v-7h-7Z','none',0,'#dcefff')+
+    repeat(3,k=>dot(162+9*k,31,2.6,'#275578'))
+}
+
+/** 用分层透视网页组成站点模型，并把热点与对应数据行相连。 */
+function layer(i,picked,c){
+  const y=90+64*i, tone=picked?c:'#4584a7'
+  const transform='matrix(1 -.115 -.43 .76 68 '+(y-13)+')'
+  const panel=rect(0,0,250,76,'url(#pgFace)',tone,5)+
+    rect(4,4,242,68,'url(#pgLines)','none',3)+rect(10,10,22,3,tone,'none',1)+
+    repeat(3,k=>rect(37+k*14,10,10,3,'#6999b1','none',1))+
+    text(14,34,pages[i][1],17,ink,650)+text(15,49,pages[i][2],10,cyan,600,'start','letter-spacing="1.3"')+
+    rect(15,56,54,9,picked?c:'#5a9ab6','none',2)+
+    path('M26 60.5H43M50 60.5H59l-3 -2m3 2l-3 2','#114265',1.2)+thumbnail(i)
+  const d='M304 '+y+'H368'
+  return '<g transform="'+transform+'">'+
+    path('M2 74L6 83H251L254 80V6L249 1V75Z',tone,.7,'#0a273c')+
+    panel+path('M18 79h83M124 79h32',tone,1.3)+'</g>'+
+    path(d,tone,picked?2:1.2)+
+    (picked?path(d,ink,2.2,'none','class="travel" stroke-dasharray="5 25"'):'')+
+    dot(301,y,picked?12:8,c,'fill-opacity=".19" stroke="'+tone+'"')+
+    dot(301,y,picked?5.8:4,c,'stroke="#071b2a" stroke-width="1.4"')+dot(366,y,3.4,tone)
+}
+
+/** 以列为单位统一刻度，正负变化分别从中轴向右、向左延伸。 */
+function changeCell(i,j,focused){
+  const value=pages[i][j+3], color=value>0?mint:value<0?red:dim
+  const w=Math.abs(value)*44/maxDelta[j]
+  return at(metricX[j],0,
+    text(0,2,signed(value),focused?22:19,color,focused?700:550,'middle')+
+    rect(-44,12,88,5,'#294458','none',2)+
+    (w?rect(value>0?0:-w,12,w,5,color,'none',1.8):'')+
+    path('M0 9V20','#89a7bb',1))
+}
+
+/** 将可点击的五个页面分组和三项同期变化量对齐。 */
+module.exports=function pagesView(metric=0,pick=0){
+  const highlight=[mint,cyan,purple][metric]
+  const defs='<defs><linearGradient id="pgSteel"><stop stop-color="#2b445d"/><stop offset=".25" stop-color="#c6d7e5"/><stop offset=".47" stop-color="#fff"/><stop offset=".65" stop-color="#9bb5c9"/><stop offset=".85" stop-color="#4b657c"/><stop offset="1" stop-color="#d9ecfa"/></linearGradient>'+
+    '<linearGradient id="pgFace" x2=".96" y2=".22"><stop stop-color="#103350"/><stop offset=".72" stop-color="#185179"/><stop offset="1" stop-color="#0d334e"/></linearGradient>'+
+    '<pattern id="pgLines" width="12" height="12" patternUnits="userSpaceOnUse"><path d="M0 12V0H12" fill="none" stroke="#9edbff" stroke-opacity=".11"/></pattern></defs>'
+  return defs+text(28,27,'环宇传感',16,ink,650)+text(107,27,'/  页面分组',14,dim)+
+    text(383,34,'页面范围',15,soft,550)+
+    rect(metricX[metric]-55,4,110,428,highlight,highlight,9,'fill-opacity=".054" stroke-opacity=".26"')+
+    repeat(3,j=>text(metricX[j],34,units[j],16,j===metric?highlight:soft,600,'middle'))+
+    path('M368 52H860')+
+    [4,3,2,1,0].map(i=>{
+      const picked=i===pick,c=pages[i][metric+3]>0?mint:pages[i][metric+3]<0?red:soft
+      return hit('pick',i,pages[i][0],
+        layer(i,picked,c)+
+        at(369,90+i*64,rect(0,-29,491,58,picked?c:'transparent',picked?c:'none',7,'fill-opacity=".073" stroke-opacity=".88"')+
+          text(14,6,pages[i][0],16,picked?ink:soft,picked?650:500))+
+        at(0,90+i*64,repeat(3,j=>changeCell(i,j,j===metric))))
+    }).join('')+
+    path('M369 381H860')+text(383,416,'全站净变化',16,ink,650)+
+    repeat(3,j=>text(metricX[j],417,signed(pages.reduce((s,p)=>s+p[j+3],0)),21,mint,700,'middle'))+
+    text(36,428,'较上期增加',13,soft)+dot(23,423,4,mint)+text(155,428,'较上期减少',13,soft)+dot(142,423,4,red)
+}
+
+return module.exports})({},name=>archive[name]);
+archive["./drivers.cjs"]=((module,require)=>{
+const {mint,cyan,blue,amber,red,purple,ink,soft,dim,line,repeat,at,rect,text,path,dot,hit,icon}=require('./shared.cjs');
+const {colors,names,units,previous,current,sources,parts,errors,signed,tone}=require('./data.cjs');
+/** 将分项贡献按顺序相加，折线高度表示相对于上期的累计增量。 */
+function waterfall(metric,pick){
+  return text(25,25,'上期总量',14,dim)+text(444,25,'柱高表示分项增减  ·  每行独立刻度',14,dim,500,'middle')+
+    text(853,25,'本期总量',14,dim,500,'end')+
+    repeat(3,m=>{
+      const c=colors[m],data=sources[m],w=554/data.length;
+      const values=[0];
+      for(const [,a,b] of data)values.push(values.at(-1)+b-a);
+      const y=v=>83-46*(v-Math.min(...values))/(Math.max(...values)-Math.min(...values));
+      return at(12,37+m*134,
+        rect(0,0,864,124,m===metric?'#102e41':'#0c2133',m===metric?c:line,10)+
+        hit('metric',m,names[m],rect(0,0,134,124,'transparent')+text(17,31,['询盘来源','访问页面','爬虫用途'][m],16,soft,600)+
+          text(17,73,previous[m].toLocaleString('en-US'),29,ink,650)+text(17,103,'净增 '+signed(values.at(-1))+units[m],14,c,600))+
+        path('M132 16v92M732 16v92')+
+        path('M148 '+y(0)+'H719','#365569',1,'none','stroke-dasharray="2 4"')+
+        data.map(([name,a,b],i)=>{
+          const v=b-a,s=tone(v),x=155+w*i,from=y(values[i]),to=y(values[i+1]),sel=metric===m&&pick===i;
+          return hit('factor',m+'-'+i,name,rect(x,6,w-8,112,sel?s:'transparent',sel?s:'none',6,'fill-opacity=".085" stroke-opacity=".65"')+
+            path('M'+(x-9)+' '+from+'H'+(x+w*.27),'#92adbf',1.25,'none','stroke-dasharray="4 3" class="sweep"')+
+            rect(x+w*.27,Math.min(from,to),w*.46,Math.max(2,Math.abs(to-from)),s,'none',3,'opacity="'+(sel?1:.8)+'"')+
+            path('M'+(x+w*.73)+' '+to+'H'+(x+w-8),'#92adbf',1.25,'none','stroke-dasharray="4 3"')+
+            text(x+w/2,Math.min(from,to)-8,signed(v),18,s,700,'middle')+text(x+w/2,108,name,15,sel?ink:soft,550,'middle'))
+        }).join('')+
+        text(797,60,current[m].toLocaleString('en-US'),29,c,650,'middle')+
+        text(797,88,signed(100*values.at(-1)/previous[m],1)+'%',16,c,500,'middle'))
+    })
+}
+/** 环内绝对贡献为两项绝对值之和，保留负贡献的方向。 */
+function decomposition(metric,pick){
+  const pair=parts(metric),d=current[metric]-previous[metric];
+  const u=units[metric],alpha=pair[0][4]/(Math.abs(pair[0][4])+Math.abs(pair[1][4]));
+  const c1=cyan,c2=pair[1][4]<0?red:mint;
+  const ring=2*Math.PI*103;
+  return text(444,28,['询盘量  =  访问次数  ×  每百次访问询盘数  ÷  100','访问次数  =  有访问的页面数  ×  每页平均访问','爬虫请求  =  被抓取页面数  ×  每页平均抓取'][metric],17,soft,550,'middle')+
+    repeat(2,i=>{
+      const c=i?c2:c1,selected=pick===i,[s,x,y,unit,z]=pair[i];
+      const ratio=z/d;
+      const value=v=>Number(v.toFixed(i?2:0)).toLocaleString('en-US');
+      return hit('pick',i,s,at(i?617:12,64,
+        rect(0,0,259,286,selected?'#143345':'#0f2537',selected?c:line,11)+
+        icon(i?'activity':'chart-column',21,22,c,21)+text(51,39,i?'效率变化':'规模变化',17,c,650)+
+        text(20,83,s+'（'+unit+'）',15,soft)+text(20,123,value(x)+'  →  '+value(y),24,ink,650)+
+        path('M20 151H239')+text(20,183,'折合'+names[metric]+'变化',15,soft)+
+        text(20,227,signed(z,2)+' '+u,29,c,650)+text(20,262,'占净增 '+signed(100*ratio,1)+'%',15,c,550)))+
+        dot(444,207,103,'none','stroke="'+c+'" stroke-width="'+(selected?22:14)+'" stroke-dasharray="'+(Math.max(2,(i?1-alpha:alpha)*ring-5))+' '+ring+'" transform="rotate('+(-90+(i?alpha*360:0))+' 444 207)"')+
+        path('M'+(i?562:271)+' 207h55',c,1.7,'none','stroke-dasharray="4 5" class="travel"')
+    })+
+    repeat(72,i=>path('M444 78v'+(i%6?4:8),i%6?'#436077':soft,1.5,'none','transform="rotate('+i*5+' 444 207)"'))+
+    text(444,176,names[metric]+'净变化',16,soft,500,'middle')+text(444,229,signed(d),42,ink,700,'middle')+
+    text(444,258,previous[metric]+' → '+current[metric]+' '+u,16,soft,500,'middle')+
+    rect(12,371,864,57,'#112b3d',line,9)+text(32,406,'分解结果',15,soft,600)+
+    text(440,407,signed(pair[0][4],2)+(pair[1][4]<0?'  −  ':'  +  ')+Math.abs(pair[1][4]).toFixed(2)+'  =  '+signed(d)+' '+u,21,ink,650,'middle')+
+    text(851,406,'按绝对变化量绘环',13,dim,400,'end')
+}
+/** 以互斥响应组呈现全部请求，展示每组前后值与计数口径。 */
+function breakdown(metric,pick){
+  const data=errors[metric],total=j=>data.reduce((s,row)=>s+row[j],0),now=total(2),prev=total(1);
+  const heading=['表单提交尝试','疑似真人请求','爬虫请求'][metric];
+  const c=colors[metric],cols=[mint,blue,amber,red];
+  let slot=63;
+  const flow=data.map(([,a,b],i)=>{
+    const h=b/now*286,y=slot,target=76+i*94;
+    slot+=h;
+    const d='M253 '+y+'C379 '+y+' 397 '+(target-h/10)+' 495 '+(target-h/10)+'v'+h/5+'C397 '+(target+h/10)+' 379 '+(y+h)+' 253 '+(y+h)+'Z';
+    return hit('pick',i,'查看'+data[i][0],path(d,cols[i],1,cols[i],'fill-opacity="'+(i===pick?.39:.13)+'" stroke-opacity=".68"')+
+      path('M253 '+(y+h/2)+'C379 '+(y+h/2)+' 397 '+target+' 495 '+target,cols[i],2,'none','class="travel" stroke-dasharray="4 26"')+
+      rect(247,y,7,Math.max(1,h),cols[i],'none',1))
+  }).join('');
+  return text(19,24,'本期总量',14,soft,550)+text(514,24,'处理结果',14,soft)+text(674,24,'上期 → 本期',14,soft,500,'middle')+text(846,24,'变化',14,soft,500,'end')+
+    rect(13,64,212,285,'#0e263b',line,11)+icon(['file-text','mouse-pointer-2','radar'][metric],99,96,c,40)+
+    text(119,170,heading,17,soft,500,'middle')+text(119,224,now.toLocaleString('en-US'),39,c,650,'middle')+
+    text(119,261,'上期 '+prev.toLocaleString('en-US')+' 次',15,soft,500,'middle')+text(119,304,signed(now-prev)+' 次',20,c,600,'middle')+
+    flow+repeat(4,i=>{
+      const [name,a,b]=data[i],col=cols[i];
+      return hit('pick',i,name,at(492,37+i*94,
+        rect(0,0,383,78,i===pick?'#183348':'#0f2536',i===pick?col:line,8)+dot(18,27,4,col)+
+        text(32,33,name,16,ink,550)+text(198,34,a+' → '+b,18,soft,600,'middle')+text(358,34,signed(b-a),20,col,650,'end')+
+        rect(18,52,267,6,line)+rect(18,52,267*b/now,6,col)+text(360,61,(100*b/now).toFixed(1)+'%',14,col,500,'end')))
+    })+text(20,398,['提交尝试不等于有效询盘','访问中包含非 2xx 响应','请求可能包含探针拨测'][metric],14,dim)+
+    text(20,421,'分流按本期数量绘制，点击右侧查看排查建议。',14,dim)
+}
+module.exports={waterfall,decomposition,breakdown};
+
+return module.exports})({},name=>archive[name]);
+archive["./impact.cjs"]=((module,require)=>{
+const {mint,blue,amber,red,purple,cyan,ink,soft,dim,line,tones,roles,repeat,at,rect,text,path,dot,icon,hit}=require('./shared.cjs');
+const {defs,card,header}=require('./shell.cjs');
+const {colors,names,units,previous,current,titles,headings,starts,labels,guides,periods,signed,insight}=require('./data.cjs');
+const {waterfall,decomposition,breakdown}=require('./drivers.cjs');
+const charts=[waterfall,require('./timeline.cjs'),require('./pages.cjs'),decomposition,breakdown];
+const jumps=[[3,0,0],[1,0,1],[4,2,3],[3,1,0],[1,1,0],[1,2,2]];
+const defaults=[[0,0,0],[1,0,2],[0,0,0],[0,0,0],[2,2,2]];
+/** 选择指标后自动定位到当前视图内最值得查看的分项。 */
+function choose(n,m){return defaults[n][m]}
+/** 作为对比和整屏共用的内容视图，保持三种指标均可直接访问。 */
+function center(n,m,p,zoom=false){
+  const info=insight(n,m,p),c=colors[m],tag=[blue,amber,cyan,mint,purple][n];
+  return rect(0,0,888,520,'url(#bgGlow)',line,11)+
+    icon(['chart-column','activity','panels-top-left','radar','route'][n],18,21,c,24)+
+    text(54,41,headings[n],20,ink,650)+
+    repeat(3,i=>hit('metric',i,'分析'+names[i],at(346+i*138,14,
+      rect(0,0,128,39,i===m?colors[i]:'#142d41',i===m?colors[i]:line,6)+
+      text(64,26,names[i]+'  '+signed(current[i]-previous[i]),16,i===m?'#081521':soft,600,'middle'))))+
+    hit('action','zoom','放大或还原分析区',rect(767,14,105,39,'#142d41',line,6)+
+      icon('maximize-2',781,25,mint,17)+text(808,40,zoom?'还原':'放大',15,mint,500))+
+    path('M18 66H870')+at(0,71,charts[n](m,p))+
+    at(0,534,rect(0,0,888,241,'#0f2436',line,11)+
+      rect(21,18,94,31,tag,'none',6,'fill-opacity=".13"')+text(68,39,labels[n],15,tag,600,'middle')+
+      text(131,42,info.title,20,ink,650)+
+      hit('action','detail','查看明细',rect(730,15,138,37,'#18384c',line,6)+text(750,40,'查看明细',16,mint,550)+icon('chevron-right',841,26,mint,16))+
+      text(22,80,info.why,16,soft,450)+
+      rect(20,96,848,78,'#0b1d2c','none',7)+
+      info.values.map(([label,num],i)=>at(39+i*212,96,
+        (i?path('M-19 15V63'):'')+text(0,26,label,14,dim,500)+text(0,59,num,21,i===([1,2].includes(n)?m+1:3)?c:ink,600))).join('')+
+      icon('search',22,198,amber,18)+text(50,213,'建议核查',15,amber,600)+text(132,213,info.how,15,ink)+
+      hit('action','verify','打开验证清单',rect(702,187,166,40,mint,'none',7)+text(785,213,'查看验证清单  →',15,'#09222d',650,'middle')))
+}
+/** 用相同统计窗口保持六项业务卡和中部分析一致。 */
+function board(n,m=starts[n][0],p=starts[n][1],opts={}){
+  const {paused=false,zoom=false}=opts,active=insight(n,m,p).owner;
+  const crop=zoom?'348 190 904 791':'0 0 1600 996';
+  return `<svg xmlns="http://www.w3.org/2000/svg" class="${paused?'paused':''}" viewBox="${crop}" font-family="Segoe UI, Microsoft YaHei, PingFang SC, sans-serif" aria-label="${headings[n]}">`+
+    defs()+'<style>.chosen{animation:breathe 2.5s ease-in-out infinite}</style>'+
+    rect(0,0,1600,996,'#081521','none',0)+(zoom?'':header(paused,periods)+
+    text(492,43,'12 月 1–30 日    对比    11 月 1–30 日     /     UTC',16,soft,500)+
+    hit('action','about','统计口径',rect(966,18,125,34,'#132a3d',line,7)+text(1029,41,'统计口径',15,soft,500,'middle'))+
+    repeat(6,i=>card(i,active)))+at(356,198,center(n,m,p,zoom))+'</svg>'
+}
+module.exports={board,center,choose,jumps};
+
+return module.exports})({},name=>archive[name]);
+const {board,center,choose,jumps}=archive["./impact.cjs"];const {roles,tones}=archive["./shared.cjs"];const {starts,titles,headings,names,units,labels,guides,insight}=archive["./data.cjs"];
+const nav=document.querySelector('nav'),stage=document.querySelector('main'),modal=document.querySelector('dialog');
+
+const opts={zoom:false,paused:false};
+const choices=starts.map(pair=>pair.slice());
+const checked=new Set();
+const start=Number(location.hash.slice(1))-16;
+let n=Number.isInteger(start)&&start>=0&&start<5?start:0;
+nav.innerHTML=[...titles,'五版对比'].map((s,i)=>'<button data-view="'+i+'">'+(i<5?'<b>'+(16+i)+'</b>':'')+s+'</button>').join('');
+/** 独立保存每个方案对应的指标和分项。 */
+function render(){
+  [...nav.children].forEach((el,j)=>el.setAttribute('aria-pressed',j===n));
+  stage.className=n===5?'gallery':opts.zoom?'zoom':'';
+  if(n<5){
+    stage.innerHTML=board(n,...choices[n],opts);
+    return;
+  }
+  stage.innerHTML=titles.map((s,i)=>{
+    const art=board(i,...choices[i],{zoom:true,paused:true}).replace(/tabindex="0"/g,'tabindex="-1"').replace(/role="button"/g,'');
+    return '<button data-view="'+i+'"><strong>'+(16+i)+'　'+s+'</strong>'+art+'</button>';
+  }).join('')
+}
+/** 切换全景模式，保留对比窗口。 */
+async function fullscreen(){
+  if(document.fullscreenElement){await document.exitFullscreen();return}
+  if(document.body.classList.contains('cinema')){document.body.classList.remove('cinema');return}
+  try{await document.body.requestFullscreen()}catch{document.body.classList.add('cinema')}
+}
+/** 进入指定方案，复位放大状态。 */
+function show(i){
+  n=i;opts.zoom=false;render();window.scrollTo(0,0);stage.scrollLeft=0
+}
+/** 展开对照数据、验证方法或岗位入口。 */
+function openPanel(kind,id){
+  const [m,p]=choices[n],info=insight(n,m,p);
+  const table=items=>'<dl>'+items.map(([a,b])=>'<div><dt>'+a+'</dt><dd>'+b+'</dd></div>').join('')+'</dl>';
+  let title,content,footer='';
+  if(kind==='about'){
+    title='数据口径与边界';
+    content='<p>12 月 1–30 日对比 11 月 1–30 日，每期 30 个 UTC 自然日，均为模拟数据。</p>'+
+      table([['询盘','20 → 24 条，含 AI 标记 4 → 6 条'],['访问','1,146 → 1,284 次疑似真人请求'],['爬虫','387 → 418 次，可能包含拨测']])+
+      '<p>访问按请求计，不能当作独立访客数。爬虫请求不表示实际收录、引用或询盘。正负数表示增减，不代表好坏。</p><small>各版使用相同总量，按不同口径拆分，不能跨视图相加。来源历史、分页面日志和表单失败明细为演示补充，未连接本站数据。</small>';
+  }else if(kind==='node'){
+    const r=roles[id];
+    title=r.name;content='<p>'+r.agent+'　·　'+r.title+'</p>'+table(r.evidence)+'<div class="note">'+r.draft+'</div>';
+    footer='<button data-jump="'+id+'">查看关联分析 →</button>'
+  }else if(kind==='detail'){
+    title=info.title;content='<p>'+info.why+'</p>'+table(info.detail)+'<small>'+guides[n]+'</small>';
+    footer='<button data-verify>查看验证清单</button>';
+  }else{
+    title='验证清单 · '+names[m];
+    const list=[
+      ['检查询盘 ID、来源标记和重复提交。','确认两期日志采集完整，排除静态资源和异常流量。','区分爬虫用途，剔除人工探针和拨测记录。'][m],
+      info.how,
+      ['逐项复算净增，检查未知来源和分类变更。','对照未改版页面，按相同星期重新比较，排查同期活动。','核对提交页与首个落地页，避免重复归属。','保持一项不变重新计算，检查规模与效率的交互影响。','抽查失败样本与重试结果，区分真实损失和正常拦截。'][n]
+    ];
+    content='<p>'+roles[info.owner].agent+'　·　'+info.title+'</p><div class="steps">'+list.map((s,k)=>{
+      const key=[n,m,p,k].join('-');return '<label><input type="checkbox" data-check="'+key+'" '+(checked.has(key)?'checked':'')+'>'+s+'</label>'
+    }).join('')+'</div><small>勾选仅保留在当前预览，未派单或修改站点。</small>';
+    footer='<button data-close>完成</button>'
+  }
+  modal.innerHTML='<button class="close" data-close aria-label="关闭窗口">×</button><span class="eyebrow">模拟演示　/　'+titles[n]+'</span><h2 id="sheet">'+title+'</h2>'+content+
+    '<footer><button data-close>返回看板</button>'+footer+'</footer>';
+  if(!modal.open)modal.showModal();
+  modal.querySelector('.close').focus()
+}
+modal.onchange=e=>{const k=e.target.dataset.check;if(k)e.target.checked?checked.add(k):checked.delete(k)};
+modal.onclick=e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.hasAttribute('data-verify')){openPanel('verify');return}
+  modal.close();
+  if(b.dataset.jump!=null){
+    const [v,m,p]=jumps[+b.dataset.jump];choices[v]=[m,p];show(v)
+  }
+};
+document.querySelector('#return').onclick=fullscreen;
+nav.onclick=e=>{const b=e.target.closest('button');if(b)show(Number(b.dataset.view))};
+const selector='[data-node],[data-action],[data-metric],[data-pick],[data-factor],[data-view]';
+/** 选中一条证据后重新计算说明和对照值。 */
+function select(target,key=false){
+  const b=target.closest(selector);
+  if(!b)return;
+  if(n===5){show(Number(b.closest('[data-view]').dataset.view));return}
+  const index=[...stage.querySelectorAll(selector)].indexOf(b),d=b.dataset;
+  if(d.node!=null){openPanel('node',+d.node);return}
+  if(d.metric!=null)choices[n]=[+d.metric,choose(n,+d.metric)];
+  if(d.pick!=null)choices[n][1]=+d.pick;
+  if(d.factor!=null)choices[n]=d.factor.split('-').map(Number);
+  if(d.action==='zoom')opts.zoom=!opts.zoom;
+  if(d.action==='pause')opts.paused=!opts.paused;
+  if(d.action==='full'){fullscreen();return}
+  if(['detail','about','verify'].includes(d.action)){openPanel(d.action);return}
+  render();if(key)stage.querySelectorAll(selector)[index]?.focus({preventScroll:true})
+}
+stage.onclick=e=>select(e.target);
+document.addEventListener('keydown',e=>{
+  if(modal.open)return;
+  if(e.key==='Escape'){
+    if(opts.zoom){opts.zoom=false;render()}
+    document.body.classList.remove('cinema')
+  }
+  if(n<5&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){
+    e.preventDefault();show((n+(e.key==='ArrowLeft'?4:1))%5);return
+  }
+  if((e.key==='Enter'||e.key===' ')&&e.target.closest('svg [role=button]')){
+    e.preventDefault();select(e.target,true)
+  }
+});
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,970 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>方向 2 · Ahrefs + Semrush 专业 SEO/GEO 诊断驾驶舱 — SiteForge</title>
+  <style>
+    :root {
+      --bg: #f3f5f9;
+      --surface: #ffffff;
+      --surface-2: #f8fafc;
+      --border: #dde3ee;
+      --ink: #0f172a;
+      --ink-2: #334155;
+      --ink-3: #64748b;
+      --navy: #10203a;
+      --blue: #1d4ed8;
+      --blue-soft: #eff6ff;
+      --err: #dc2626;
+      --err-soft: #fef2f2;
+      --warn: #d97706;
+      --warn-soft: #fffbeb;
+      --ok: #059669;
+      --ok-soft: #ecfdf5;
+      --notice: #0284c7;
+      --notice-soft: #f0f9ff;
+      --radius: 12px;
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+      --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+      line-height: 1.48;
+    }
+    button, input, select { font-family: inherit; color: inherit; }
+    button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+
+    /* Prototype Switcher */
+    .proto-banner {
+      background: #0b1426;
+      color: #dbeafe;
+      font-size: 12px;
+      padding: 7px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .proto-tag {
+      background: rgba(29, 78, 216, 0.35);
+      border: 1px solid rgba(147, 197, 253, 0.35);
+      color: #bfdbfe;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 11px;
+      margin-right: 8px;
+    }
+    .proto-links { display: flex; gap: 6px; }
+    .proto-links a {
+      text-decoration: none;
+      color: #cbd5e1;
+      padding: 3px 10px;
+      border-radius: 6px;
+      font-weight: 500;
+    }
+    .proto-links a:hover { background: rgba(255,255,255,0.1); color: #fff; }
+    .proto-links a.active { background: #1d4ed8; color: #fff; }
+
+    /* Sticky Analytical Topbar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 0 24px;
+      height: 58px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .site-id {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    .site-badge {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      background: var(--navy);
+      color: #fff;
+      font-weight: 800;
+      font-size: 12px;
+      display: grid;
+      place-items: center;
+    }
+    .site-title { font-size: 14px; font-weight: 700; }
+    .site-sub { font-size: 11.5px; color: var(--ink-3); font-family: var(--font-mono); }
+
+    .tablist {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      height: 100%;
+    }
+    .tablist::-webkit-scrollbar { display: none; }
+    .tab-btn {
+      position: relative;
+      height: 58px;
+      padding: 0 12px;
+      border: none;
+      background: transparent;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink-3);
+      flex: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .tab-btn:hover { color: var(--ink); }
+    .tab-btn[aria-selected="true"] { color: var(--blue); }
+    .tab-btn[aria-selected="true"]::after {
+      content: "";
+      position: absolute;
+      inset: auto 8px 0 8px;
+      border-bottom: 3px solid var(--blue);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      font-size: 12.5px;
+      font-weight: 600;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      cursor: pointer;
+      transition: all 0.14s;
+      white-space: nowrap;
+    }
+    .btn:hover { background: var(--surface-2); border-color: #b6c2d6; }
+    .btn-primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+    .btn-primary:hover { background: #1e40af; }
+    .btn-sm { padding: 4px 9px; font-size: 12px; }
+
+    .page-wrap {
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 20px 24px 124px;
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+    }
+    .panel-header {
+      padding: 13px 18px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .panel-header h2 { margin: 0; font-size: 14px; font-weight: 700; }
+
+    /* Top-Down Macro Cockpit (3 Columns) */
+    .macro-grid {
+      display: grid;
+      grid-template-columns: 320px minmax(0, 1.3fr) minmax(0, 1fr);
+      gap: 16px;
+      margin-bottom: 16px;
+    }
+    @media (max-width: 1120px) { .macro-grid { grid-template-columns: 1fr; } }
+
+    /* Gauge Card */
+    .gauge-card {
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .gauge-top {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+    }
+    .gauge-svg-box {
+      position: relative;
+      width: 116px;
+      height: 116px;
+      flex-shrink: 0;
+    }
+    .gauge-center {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+    .gauge-val { font-family: var(--font-mono); font-size: 28px; font-weight: 800; line-height: 1; }
+    .gauge-lbl { font-size: 11px; color: var(--ink-3); margin-top: 3px; }
+    .delta-up {
+      display: inline-block;
+      margin-top: 6px;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--ok);
+      background: var(--ok-soft);
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+    .dual-sub {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+    .sub-score {
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+    }
+    .sub-score span { display: block; font-size: 11px; color: var(--ink-3); }
+    .sub-score strong { font-family: var(--font-mono); font-size: 16px; font-weight: 800; }
+
+    /* Severity Breakdown Card */
+    .sev-card {
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    .stacked-bar {
+      height: 18px;
+      border-radius: 6px;
+      overflow: hidden;
+      display: flex;
+      background: #e2e8f0;
+    }
+    .sev-buckets {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+    .sev-box {
+      padding: 11px 12px;
+      border-radius: 9px;
+      border: 1.5px solid var(--border);
+      background: var(--surface);
+      text-align: left;
+      cursor: pointer;
+      transition: all 0.14s;
+    }
+    .sev-box:hover { border-color: var(--blue); }
+    .sev-box.active { border-color: var(--blue); background: var(--blue-soft); }
+    .sev-box-label { font-size: 12px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+    .sev-box-num { font-family: var(--font-mono); font-size: 24px; font-weight: 800; margin-top: 4px; }
+    .sev-box-delta { font-size: 11px; color: var(--ink-3); margin-top: 2px; }
+
+    /* Historical Crawl Snapshot Trend */
+    .hist-card { padding: 18px; display: flex; flex-direction: column; justify-content: space-between; }
+    .hist-kpis { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-3); margin-bottom: 8px; }
+
+    /* Main Analytical Split: 7 : 5 */
+    .main-split {
+      display: grid;
+      grid-template-columns: minmax(0, 7.2fr) minmax(0, 4.8fr);
+      gap: 16px;
+      margin-bottom: 16px;
+    }
+    @media (max-width: 1080px) { .main-split { grid-template-columns: 1fr; } }
+
+    .filter-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+    .f-pill {
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      color: var(--ink-2);
+    }
+    .f-pill.active { background: var(--navy); color: #fff; border-color: var(--navy); }
+
+    .issue-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    .issue-table th {
+      text-align: left;
+      padding: 9px 14px;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--ink-3);
+      background: var(--surface-2);
+      border-bottom: 1px solid var(--border);
+    }
+    .issue-table td {
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    .issue-table tr:last-child td { border-bottom: none; }
+    .sev-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: 5px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .sev-tag.err { background: var(--err-soft); color: var(--err); }
+    .sev-tag.warn { background: var(--warn-soft); color: var(--warn); }
+    .sev-tag.notice { background: var(--notice-soft); color: var(--notice); }
+    .sev-tag.ok { background: var(--ok-soft); color: var(--ok); }
+    .why-box {
+      margin-top: 8px;
+      padding: 10px 12px;
+      background: #f8fafc;
+      border-left: 3px solid var(--blue);
+      border-radius: 0 6px 6px 0;
+      font-size: 12px;
+      color: var(--ink-2);
+      display: none;
+    }
+    .why-box.open { display: block; }
+
+    /* L1-L8 Horizontal Bar Matrix */
+    .layer-list {
+      padding: 14px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+    .layer-row {
+      display: grid;
+      grid-template-columns: 118px minmax(0, 1fr) 42px;
+      align-items: center;
+      gap: 10px;
+      cursor: pointer;
+      padding: 4px 6px;
+      border-radius: 7px;
+      transition: background 0.12s;
+    }
+    .layer-row:hover { background: var(--surface-2); }
+    .layer-name { font-size: 12.5px; font-weight: 600; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .bar-bg { height: 10px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 999px; }
+    .layer-score { font-family: var(--font-mono); font-size: 12.5px; font-weight: 800; text-align: right; }
+
+    /* Bottom 6 Thematic Pillars */
+    .pillar-grid {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 12px;
+    }
+    @media (max-width: 1180px) { .pillar-grid { grid-template-columns: repeat(3, 1fr); } }
+    @media (max-width: 680px) { .pillar-grid { grid-template-columns: repeat(2, 1fr); } }
+    .pillar-card {
+      padding: 14px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      text-align: left;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      transition: all 0.15s;
+    }
+    .pillar-card:hover { border-color: var(--blue); box-shadow: 0 6px 18px -6px rgba(29,78,216,0.2); transform: translateY(-1px); }
+    .pillar-k { font-size: 12px; font-weight: 700; color: var(--ink-2); }
+    .pillar-v { font-family: var(--font-mono); font-size: 20px; font-weight: 800; }
+    .pillar-s { font-size: 11.5px; color: var(--ink-3); }
+
+    /* Floating Bottom Analytical AI Dock */
+    .ai-dock {
+      position: fixed;
+      left: 50%;
+      bottom: 18px;
+      transform: translateX(-50%);
+      width: min(800px, calc(100vw - 28px));
+      z-index: 60;
+    }
+    .ai-drawer {
+      display: none;
+      margin-bottom: 10px;
+      background: var(--surface);
+      border: 1px solid #93c5fd;
+      border-radius: 14px;
+      box-shadow: 0 20px 44px -10px rgba(16, 32, 58, 0.25);
+      overflow: hidden;
+    }
+    .ai-drawer.open { display: block; }
+    .ai-drawer-head {
+      background: var(--navy);
+      color: #fff;
+      padding: 10px 16px;
+      font-size: 12.5px;
+      font-weight: 600;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .ai-drawer-body { padding: 14px 16px; max-height: 280px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+    .ai-patch-card {
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--blue);
+      border-radius: 8px;
+      padding: 11px 13px;
+      background: var(--surface-2);
+    }
+    .ai-strip {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px 8px 14px;
+      background: var(--navy);
+      color: #fff;
+      border-radius: 12px;
+      box-shadow: 0 14px 32px rgba(16, 32, 58, 0.28);
+    }
+    .ai-strip input {
+      flex: 1;
+      border: none;
+      background: transparent;
+      color: #fff;
+      font-size: 13px;
+      outline: none;
+      min-width: 0;
+    }
+    .ai-strip input::placeholder { color: #94a3b8; }
+    .quick-chip {
+      background: rgba(255,255,255,0.1);
+      border: 1px solid rgba(255,255,255,0.16);
+      color: #e2e8f0;
+      font-size: 11.5px;
+      padding: 4px 9px;
+      border-radius: 6px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .quick-chip:hover { background: var(--blue); border-color: var(--blue); }
+
+    .toast {
+      position: fixed;
+      top: 108px;
+      right: 24px;
+      background: var(--navy);
+      color: #fff;
+      padding: 10px 16px;
+      border-radius: 8px;
+      font-size: 13px;
+      opacity: 0;
+      transform: translateY(-8px);
+      pointer-events: none;
+      transition: all 0.18s;
+      z-index: 80;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition: none !important; animation: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="proto-banner">
+    <div>
+      <span class="proto-tag">高保真交互原型 2 / 3</span>
+      <strong>Ahrefs + Semrush 专业 SEO/GEO 诊断驾驶舱风</strong> · 环形健康度北极星 + 三色严重度堆叠条 + Top Issues 可展开修法表
+    </div>
+    <nav class="proto-links" aria-label="切换原型方向">
+      <a href="mission-control-dir1-vercel-cloudflare.html">方向 1 · Vercel+Cloudflare</a>
+      <a class="active" href="mission-control-dir2-ahrefs-semrush.html">方向 2 · Ahrefs+Semrush</a>
+      <a href="mission-control-dir3-linear-raycast.html">方向 3 · Linear+Raycast</a>
+    </nav>
+  </div>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="site-id">
+        <div class="site-badge">HY</div>
+        <div>
+          <div class="site-title">huanyun-optics.com <span style="font-weight:500;color:#64748b;">· 站点体检驾驶舱</span></div>
+          <div class="site-sub">上次巡检: 今天 14:22 · 44 页 · 对比 7 天前快照</div>
+        </div>
+      </div>
+
+      <div class="tablist" role="tablist" aria-label="SEO 驾驶舱模块" id="tabs">
+        <button class="tab-btn" role="tab" type="button" data-tab="overview" aria-selected="true">诊断总览</button>
+        <button class="tab-btn" role="tab" type="button" data-tab="seo" aria-selected="false">SEO/GEO 8层</button>
+        <button class="tab-btn" role="tab" type="button" data-tab="bots" aria-selected="false">AI 爬虫</button>
+        <button class="tab-btn" role="tab" type="button" data-tab="search" aria-selected="false">搜索引擎</button>
+        <button class="tab-btn" role="tab" type="button" data-tab="structure" aria-selected="false">站点结构</button>
+        <button class="tab-btn" role="tab" type="button" data-tab="content" aria-selected="false">内容规划</button>
+        <button class="tab-btn" role="tab" type="button" data-tab="studio" aria-selected="false">页面工作台</button>
+      </div>
+
+      <div style="display:flex;gap:8px;flex-shrink:0;">
+        <button class="btn" type="button" id="exportReportBtn">导出体检摘要</button>
+        <button class="btn btn-primary" type="button" id="recrawlBtn">重新全站巡检</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="page-wrap">
+    <!-- OVERVIEW -->
+    <section id="view-overview">
+      <!-- Top-Down 3-Column Macro Cockpit -->
+      <div class="macro-grid">
+        <!-- Col 1: North Star Gauge -->
+        <div class="panel gauge-card">
+          <div class="gauge-top">
+            <div class="gauge-svg-box">
+              <svg width="116" height="116" viewBox="0 0 116 116">
+                <circle cx="58" cy="58" r="48" fill="none" stroke="#e2e8f0" stroke-width="11" />
+                <circle id="gaugeArc" cx="58" cy="58" r="48" fill="none" stroke="#059669" stroke-width="11"
+                        stroke-linecap="round" stroke-dasharray="301.6" stroke-dashoffset="54.3"
+                        transform="rotate(-90 58 58)" />
+              </svg>
+              <div class="gauge-center">
+                <span class="gauge-val" id="gaugeVal">82%</span>
+                <span class="gauge-lbl">Site Health</span>
+              </div>
+            </div>
+            <div>
+              <div style="font-size:13px;font-weight:700;">综合健康度评分</div>
+              <div style="font-size:12px;color:var(--ink-3);margin-top:2px;">行业 B2B 优秀线：85%</div>
+              <span class="delta-up">↑ +6% vs 7天前</span>
+            </div>
+          </div>
+
+          <div class="dual-sub">
+            <div class="sub-score">
+              <span>传统技术 SEO</span>
+              <strong style="color:#059669;">88 / 100</strong>
+            </div>
+            <div class="sub-score">
+              <span>AI Search (GEO)</span>
+              <strong style="color:#d97706;" id="geoSubScore">74 / 100</strong>
+            </div>
+          </div>
+        </div>
+
+        <!-- Col 2: Crawl Status & Three-Tier Severity -->
+        <div class="panel sev-card">
+          <div>
+            <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+              <strong style="font-size:13.5px;">已巡检 44 页状态分布</strong>
+              <span style="font-size:11.5px;color:var(--ink-3);font-family:var(--font-mono);white-space:nowrap;">健康 31 · 警告 8 · 错误 3 · 阻塞 2</span>
+            </div>
+            <div class="stacked-bar" aria-label="页面健康状态比例">
+              <div style="width:70.4%;background:#059669;" title="健康页 31"></div>
+              <div style="width:18.2%;background:#d97706;" title="警告页 8"></div>
+              <div style="width:6.8%;background:#dc2626;" title="错误页 3"></div>
+              <div style="width:4.6%;background:#64748b;" title="重定向/阻塞 2"></div>
+            </div>
+          </div>
+
+          <div class="sev-buckets">
+            <button class="sev-box" type="button" data-sev="err">
+              <div class="sev-box-label" style="color:#dc2626;">● 严重错误 Errors</div>
+              <div class="sev-box-num" style="color:#dc2626;" id="errCount">3</div>
+              <div class="sev-box-delta">较上次 -2 已修复</div>
+            </button>
+            <button class="sev-box" type="button" data-sev="warn">
+              <div class="sev-box-label" style="color:#d97706;">▲ 警告 Warnings</div>
+              <div class="sev-box-num" style="color:#d97706;" id="warnCount">8</div>
+              <div class="sev-box-delta">较上次 +1 新增</div>
+            </button>
+            <button class="sev-box" type="button" data-sev="notice">
+              <div class="sev-box-label" style="color:#0284c7;">■ 建议 Notices</div>
+              <div class="sev-box-num" style="color:#0284c7;">11</div>
+              <div class="sev-box-delta">低优先级优化</div>
+            </button>
+          </div>
+        </div>
+
+        <!-- Col 3: Historical Crawl Trend -->
+        <div class="panel hist-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <strong style="font-size:13.5px;">近 6 次巡检健康趋势</strong>
+            <span style="font-size:11.5px;color:#059669;font-weight:700;">连续 4 次提升</span>
+          </div>
+          <div class="hist-kpis">
+            <span>健康度：68% → 82%</span>
+            <span>AI 引用抓取：+31%</span>
+          </div>
+          <svg width="100%" height="122" viewBox="0 0 320 122" preserveAspectRatio="none">
+            <line x1="24" y1="20" x2="306" y2="20" stroke="#e2e8f0" stroke-dasharray="3 3"/>
+            <line x1="24" y1="60" x2="306" y2="60" stroke="#e2e8f0" stroke-dasharray="3 3"/>
+            <line x1="24" y1="100" x2="306" y2="100" stroke="#e2e8f0"/>
+            <path d="M28,88 L82,78 L136,72 L190,56 L244,44 L298,32 L298,100 L28,100 Z" fill="rgba(29,78,216,0.12)"/>
+            <path d="M28,88 L82,78 L136,72 L190,56 L244,44 L298,32" fill="none" stroke="#1d4ed8" stroke-width="2.5"/>
+            <circle cx="28" cy="88" r="3.5" fill="#1d4ed8"/><circle cx="82" cy="78" r="3.5" fill="#1d4ed8"/>
+            <circle cx="136" cy="72" r="3.5" fill="#1d4ed8"/><circle cx="190" cy="56" r="3.5" fill="#1d4ed8"/>
+            <circle cx="244" cy="44" r="3.5" fill="#1d4ed8"/><circle cx="298" cy="32" r="4.5" fill="#059669" stroke="#fff" stroke-width="2"/>
+            <text x="28" y="116" font-size="10" fill="#64748b" font-family="monospace">11/28</text>
+            <text x="130" y="116" font-size="10" fill="#64748b" font-family="monospace">12/12</text>
+            <text x="274" y="116" font-size="10" fill="#0f172a" font-weight="700" font-family="monospace">今天</text>
+          </svg>
+        </div>
+      </div>
+
+      <!-- Main Analytical Split: Top Issues Table + L1-L8 Score Matrix -->
+      <div class="main-split">
+        <div class="panel" style="overflow:hidden;">
+          <div class="panel-header">
+            <h2>Top Issues 优先级问题清单（含「原因与修复方案」）</h2>
+            <div class="filter-pills" id="issueFilters">
+              <button class="f-pill active" type="button" data-filter="all">全部 (5)</button>
+              <button class="f-pill" type="button" data-filter="err">严重错误 (2)</button>
+              <button class="f-pill" type="button" data-filter="warn">警告 (2)</button>
+              <button class="f-pill" type="button" data-filter="notice">建议 (1)</button>
+            </div>
+          </div>
+
+          <table class="issue-table">
+            <thead>
+              <tr>
+                <th>问题诊断与所属层</th>
+                <th>受影响页</th>
+                <th>较上次</th>
+                <th>严重度</th>
+                <th>处理</th>
+              </tr>
+            </thead>
+            <tbody id="issueTbody"></tbody>
+          </table>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <h2>L1–L8 专项健康矩阵（点击钻取）</h2>
+            <button class="btn btn-sm" type="button" data-jump="seo">展开 8 层报告</button>
+          </div>
+          <div class="layer-list" id="layerList"></div>
+        </div>
+      </div>
+
+      <!-- Bottom 6 Thematic Pillars -->
+      <div style="font-size:12px;font-weight:700;color:var(--ink-3);margin-bottom:10px;text-transform:uppercase;letter-spacing:0.04em;">
+        六大专题工作区 · 点击原地切换深度视图
+      </div>
+      <div class="pillar-grid">
+        <button class="pillar-card" type="button" data-jump="seo">
+          <span class="pillar-k">SEO / GEO 8层</span>
+          <span class="pillar-v" style="color:#d97706;">L6 58分</span>
+          <span class="pillar-s">最弱项待补 specs-catalog</span>
+        </button>
+        <button class="pillar-card" type="button" data-jump="bots">
+          <span class="pillar-k">AI 爬虫与引用</span>
+          <span class="pillar-v" style="color:#059669;">1,284 次</span>
+          <span class="pillar-s">训练爬虫 100% 拦截</span>
+        </button>
+        <button class="pillar-card" type="button" data-jump="search">
+          <span class="pillar-k">搜索引擎收录</span>
+          <span class="pillar-v">38 / 44</span>
+          <span class="pillar-s">收录率 86.4% · 28词前20</span>
+        </button>
+        <button class="pillar-card" type="button" data-jump="structure">
+          <span class="pillar-k">站点结构内链</span>
+          <span class="pillar-v" style="color:#dc2626;">3 零抓取</span>
+          <span class="pillar-s">平均点击深度 2.1</span>
+        </button>
+        <button class="pillar-card" type="button" data-jump="content">
+          <span class="pillar-k">内容与 FAQ 飞轮</span>
+          <span class="pillar-v" style="color:#1d4ed8;">4 待审批</span>
+          <span class="pillar-s">本周排期 2 篇对比文</span>
+        </button>
+        <button class="pillar-card" type="button" data-jump="studio">
+          <span class="pillar-k">页面工作台</span>
+          <span class="pillar-v">草稿 #v14</span>
+          <span class="pillar-s">+2 区块待对比上线</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- IN-PLACE SUBMODULE VIEW -->
+    <section id="view-sub" hidden>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px;">
+        <div style="display:flex;align-items:center;gap:12px;">
+          <button class="btn" type="button" id="backOverview">← 返回诊断总览</button>
+          <div>
+            <h2 id="subTitle" style="margin:0;font-size:17px;"></h2>
+            <div id="subDesc" style="font-size:12px;color:var(--ink-3);"></div>
+          </div>
+        </div>
+        <button class="btn btn-primary" type="button" id="subFixBtn">AI 生成本模块修复单</button>
+      </div>
+      <div id="subBody"></div>
+    </section>
+  </main>
+
+  <!-- Floating Bottom Analytical AI Dock -->
+  <div class="ai-dock">
+    <div class="ai-drawer" id="aiDrawer">
+      <div class="ai-drawer-head">
+        <span>AI SEO/GEO 诊断助手 · 结合当前巡检快照生成可执行补丁</span>
+        <button class="btn btn-sm" type="button" id="closeDrawer" style="background:rgba(255,255,255,0.12);color:#fff;border-color:transparent;">收起</button>
+      </div>
+      <div class="ai-drawer-body" id="aiDrawerBody">
+        <div style="font-size:12.5px;color:var(--ink-2);">点击问题表中的「AI 一键修」或下方快捷指令，直接生成带 diff 说明的修复单。</div>
+      </div>
+    </div>
+    <div class="ai-strip">
+      <strong style="font-size:12px;color:#93c5fd;white-space:nowrap;">AI 诊断栏</strong>
+      <input id="aiInput" type="text" placeholder="例如：修复 L6 得分低的问题、排查为什么 3 个产品页没被抓取..." />
+      <button class="quick-chip" type="button" data-quick="issue-1">修 L6 AI 信号</button>
+      <button class="quick-chip" type="button" data-quick="issue-2">补孤岛内链</button>
+      <button class="btn btn-sm btn-primary" type="button" id="aiSend">生成方案</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    const ISSUES = [
+      {
+        id: 'issue-1', sev: 'err', layer: 'L6 GEO', title: 'specs-catalog.json 缺少 6 款红外镜头公差与镀膜参数',
+        pages: 6, delta: '+2 新增',
+        why: 'AI 搜索引擎（Perplexity / OAI-SearchBot）优先抽取结构化规格目录，缺失公差会导致型号对比回答时跳过我方产品。',
+        how: '自动从 dossier.json 同步 6 款红外镜头的焦距、波段（MWIR 3-5μm）与 AR 镀膜透射率至 /specs-catalog.json。',
+        fixed: false
+      },
+      {
+        id: 'issue-2', sev: 'err', layer: '结构内链', title: '3 个核心产品页 14 天零爬虫访问（入站内链 ≤ 1）',
+        pages: 3, delta: '无变化',
+        why: '页面位于点击深度第 4 层，缺少分类目录页和解决方案页的上下文锚文本，导致 Googlebot 分配抓取预算极低。',
+        how: '在 /en/products 与 /en/solutions/thermal-imaging 页面插入产品推荐位，并重新提交 Sitemap。',
+        fixed: false
+      },
+      {
+        id: 'issue-3', sev: 'warn', layer: 'L7 Schema', title: '4 条高频询盘 FAQ 草案尚未发布并写入 FAQPage JSON-LD',
+        pages: 4, delta: '+4 待审',
+        why: '买家反复咨询 CaF2 镜头 MOQ 与交期，写入双语 FAQ 与结构化标记可直接提升长尾搜索和 AI 摘要引用。',
+        how: '审批并发布 4 条已核验事实的 FAQ 草案，自动注入 FAQPage Schema。',
+        fixed: false
+      },
+      {
+        id: 'issue-4', sev: 'warn', layer: 'L2 SSR', title: '德语产品页 Meta Description 低于 90 字符',
+        pages: 5, delta: '-3 已修',
+        why: '过短的德语描述会导致 SERP 摘要自动截取页脚碎片文字，降低欧洲工业买家点击率。',
+        how: '基于真实产品规格生成 140–155 字符德语专业摘要，保留 ISO 9001 与交期卖点。',
+        fixed: false
+      },
+      {
+        id: 'issue-5', sev: 'notice', layer: '页面工作台', title: '候选草稿 #v14 已验收完成，等待合并至线上',
+        pages: 2, delta: '新草稿',
+        why: '候选版新增了首屏光学公差速查条与 CAD 索取按钮，LCP 保持 1.18s。',
+        how: '进入页面工作台对比双版本差异后一键切换上线。',
+        fixed: false
+      }
+    ];
+
+    const LAYERS = [
+      { code: 'L1 可抓取性', score: 96, color: '#059669' },
+      { code: 'L2 SSR 语义', score: 91, color: '#059669' },
+      { code: 'L3 性能 CWV', score: 89, color: '#059669' },
+      { code: 'L4 多语 Hreflang', score: 92, color: '#059669' },
+      { code: 'L5 站点内链', score: 74, color: '#d97706' },
+      { code: 'L6 AI 信号 GEO', score: 58, color: '#dc2626' },
+      { code: 'L7 Schema 标记', score: 86, color: '#1d4ed8' },
+      { code: 'L8 运维飞轮', score: 80, color: '#1d4ed8' }
+    ];
+
+    let activeFilter = 'all';
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.add('show');
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => t.classList.remove('show'), 2600);
+    }
+
+    function renderIssues() {
+      const tb = document.getElementById('issueTbody');
+      const rows = ISSUES.filter(it => activeFilter === 'all' || it.sev === activeFilter);
+      const sevMap = { err: ['严重错误', 'err'], warn: ['警告', 'warn'], notice: ['建议', 'notice'] };
+      tb.innerHTML = rows.map(it => {
+        const [lbl, cls] = it.fixed ? ['已修复', 'ok'] : sevMap[it.sev];
+        return `
+          <tr style="${it.fixed ? 'opacity:0.55;' : ''}">
+            <td>
+              <div style="font-weight:700;color:var(--ink);">${it.title}</div>
+              <div style="font-size:11.5px;color:var(--ink-3);margin-top:2px;">模块：${it.layer} · <button type="button" data-why="${it.id}" style="border:none;background:none;color:var(--blue);cursor:pointer;padding:0;font-size:11.5px;font-weight:600;">查看原因与修法 ▾</button></div>
+              <div class="why-box" id="why-${it.id}">
+                <div><strong>为什么重要：</strong>${it.why}</div>
+                <div style="margin-top:5px;"><strong>怎么修复：</strong>${it.how}</div>
+              </div>
+            </td>
+            <td style="font-family:var(--font-mono);font-weight:700;">${it.pages} 页</td>
+            <td style="font-size:12px;color:var(--ink-3);">${it.delta}</td>
+            <td><span class="sev-tag ${cls}">${lbl}</span></td>
+            <td>
+              ${it.fixed
+                ? '<span style="font-size:12px;color:#059669;font-weight:700;">✓ 完成</span>'
+                : `<button class="btn btn-sm btn-primary" type="button" data-fix="${it.id}">AI 一键修</button>`}
+            </td>
+          </tr>`;
+      }).join('');
+    }
+
+    function renderLayers() {
+      document.getElementById('layerList').innerHTML = LAYERS.map(l => `
+        <div class="layer-row" data-jump="seo" title="点击进入 SEO/GEO 8层详细视图">
+          <span class="layer-name">${l.code}</span>
+          <div class="bar-bg"><div class="bar-fill" style="width:${l.score}%;background:${l.color};"></div></div>
+          <span class="layer-score" style="color:${l.color};">${l.score}</span>
+        </div>`).join('');
+    }
+
+    function openPatchInDrawer(issueId) {
+      const it = ISSUES.find(x => x.id === issueId) || ISSUES[0];
+      const drawer = document.getElementById('aiDrawer');
+      const body = document.getElementById('aiDrawerBody');
+      drawer.classList.add('open');
+      const div = document.createElement('div');
+      div.className = 'ai-patch-card';
+      div.innerHTML = `
+        <div style="font-weight:700;font-size:13px;margin-bottom:4px;">可执行修复单 · ${it.title}</div>
+        <div style="font-size:12px;color:var(--ink-2);margin-bottom:10px;">${it.how}</div>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-sm btn-primary" type="button" data-apply="${it.id}">批准并应用补丁</button>
+          <button class="btn btn-sm" type="button" data-cancel-card>忽略</button>
+        </div>`;
+      body.prepend(div);
+    }
+
+    function switchView(tab) {
+      document.querySelectorAll('#tabs .tab-btn').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === tab ? 'true' : 'false'));
+      const ov = document.getElementById('view-overview');
+      const sub = document.getElementById('view-sub');
+      if (tab === 'overview') {
+        ov.hidden = false; sub.hidden = true;
+      } else {
+        ov.hidden = true; sub.hidden = false;
+        const meta = {
+          seo: ['SEO / GEO 8 层详细审计报告', '逐层展示通过项、阻塞项与 AI 搜索可读性检测明细。'],
+          bots: ['AI 爬虫抓取与引用日志', 'OAI-SearchBot / PerplexityBot / GPTBot 实时请求量与拦截策略。'],
+          search: ['搜索引擎索引与 B2B 询盘词排名', '覆盖率 86.4%，重点跟踪 6 个未收录产品页原因。'],
+          structure: ['站点结构与抓取深度分析', '3 个零抓取页面已标注推荐入站锚文本来源页。'],
+          content: ['内容与买家 FAQ 飞轮工作台', '4 条真实询盘衍生 FAQ 待审批上线。'],
+          studio: ['页面工作台 · #v13 vs #v14 差异审阅', '双视口与结构化事实校验已全部通过。']
+        }[tab];
+        document.getElementById('subTitle').textContent = meta[0];
+        document.getElementById('subDesc').textContent = meta[1];
+        document.getElementById('subBody').innerHTML = `
+          <div class="panel" style="padding:20px;">
+            <div style="font-size:13.5px;font-weight:700;margin-bottom:8px;">已原地切换至「${meta[0]}」全宽深度工作区</div>
+            <p style="font-size:13px;color:var(--ink-2);margin:0 0 14px;">在正式实现中，此处完整挂载该板块的明细表、趋势图与单条操作栏；底部 AI 诊断栏会自动锁定当前板块上下文。</p>
+            <div style="display:flex;gap:10px;">
+              <button class="btn btn-primary" type="button" data-quick="issue-1">调用 AI 诊断此板块</button>
+              <button class="btn" type="button" onclick="switchView('overview')">返回驾驶舱总览</button>
+            </div>
+          </div>`;
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    document.addEventListener('click', e => {
+      const tab = e.target.closest('#tabs .tab-btn');
+      if (tab) { switchView(tab.dataset.tab); return; }
+
+      const jump = e.target.closest('[data-jump]');
+      if (jump) { switchView(jump.dataset.jump); return; }
+
+      const f = e.target.closest('[data-filter]');
+      if (f) {
+        activeFilter = f.dataset.filter;
+        document.querySelectorAll('[data-filter]').forEach(x => x.classList.toggle('active', x === f));
+        document.querySelectorAll('.sev-box').forEach(x => x.classList.toggle('active', x.dataset.sev === activeFilter));
+        renderIssues();
+        return;
+      }
+
+      const sb = e.target.closest('.sev-box');
+      if (sb) {
+        activeFilter = activeFilter === sb.dataset.sev ? 'all' : sb.dataset.sev;
+        document.querySelectorAll('.sev-box').forEach(x => x.classList.toggle('active', x.dataset.sev === activeFilter));
+        document.querySelectorAll('[data-filter]').forEach(x => x.classList.toggle('active', x.dataset.filter === activeFilter));
+        renderIssues();
+        return;
+      }
+
+      const why = e.target.closest('[data-why]');
+      if (why) {
+        document.getElementById('why-' + why.dataset.why).classList.toggle('open');
+        return;
+      }
+
+      const fix = e.target.closest('[data-fix], [data-quick]');
+      if (fix) {
+        openPatchInDrawer(fix.dataset.fix || fix.dataset.quick);
+        return;
+      }
+
+      const apply = e.target.closest('[data-apply]');
+      if (apply) {
+        const it = ISSUES.find(x => x.id === apply.dataset.apply);
+        if (it && !it.fixed) {
+          it.fixed = true;
+          if (it.id === 'issue-1') {
+            LAYERS[5].score = 86; LAYERS[5].color = '#059669';
+            document.getElementById('gaugeVal').textContent = '90%';
+            document.getElementById('gaugeArc').setAttribute('stroke-dashoffset', '30.2');
+            document.getElementById('geoSubScore').textContent = '89 / 100';
+            document.getElementById('geoSubScore').style.color = '#059669';
+            renderLayers();
+          }
+          const remErr = ISSUES.filter(x => x.sev === 'err' && !x.fixed).length;
+          document.getElementById('errCount').textContent = String(remErr);
+          renderIssues();
+          apply.closest('.ai-patch-card').innerHTML = `<strong style="color:#059669;font-size:12.5px;">✓ 已应用补丁：${it.title}</strong>`;
+          showToast('修复补丁已应用，健康度评分已实时重算');
+        }
+        return;
+      }
+
+      if (e.target.closest('[data-cancel-card]')) e.target.closest('.ai-patch-card').remove();
+    });
+
+    document.getElementById('backOverview').addEventListener('click', () => switchView('overview'));
+    document.getElementById('closeDrawer').addEventListener('click', () => document.getElementById('aiDrawer').classList.remove('open'));
+    document.getElementById('aiInput').addEventListener('focus', () => document.getElementById('aiDrawer').classList.add('open'));
+    document.getElementById('aiSend').addEventListener('click', () => { openPatchInDrawer('issue-1'); document.getElementById('aiInput').value = ''; });
+    document.getElementById('subFixBtn').addEventListener('click', () => openPatchInDrawer('issue-1'));
+    document.getElementById('recrawlBtn').addEventListener('click', () => showToast('已启动全站 44 页深度巡检，预计 25 秒完成'));
+    document.getElementById('exportReportBtn').addEventListener('click', () => showToast('已生成本周 SEO/GEO 诊断摘要 Markdown'));
+
+    renderIssues();
+    renderLayers();
+  </script>
+</body>
+</html>

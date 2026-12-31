@@ -26,6 +26,7 @@ import { buildFiles } from "../lib/build-files";
 import { loadPublishedSite } from "../lib/tenant-store";
 import { issueVitalTicket } from "../lib/field-vitals";
 import { FieldVitals } from "./FieldVitals";
+import { PreviewHotPatchBridge } from "./PreviewHotPatchBridge";
 import { StudioPreviewBridge } from "./StudioPreviewBridge";
 import { editorialSections } from "./editorial/Editorial";
 import "./editorial/editorial.css";
@@ -296,7 +297,9 @@ export default async function TenantStorefrontPage({
   const mediaPrefix = runId ? `/preview/${tenantId}/${runId}` : `/sites/${tenantId}`;
   const linkPrefix = runId || isDirectPreview ? mediaPrefix : "";
   const resolvedSearch = await searchParams;
-  const studioInspectable = Boolean(runId && resolvedSearch.studio === "1");
+  // Next.js App Router RSC 严禁在服务端直接调用 `"use client"` 模块导出的普通函数（会触发 React Error #441）
+  const previewHotPatchEnabled = typeof runId === "string" && runId.trim().length > 0;
+  const studioInspectable = Boolean(previewHotPatchEnabled && resolvedSearch.studio === "1");
   const ticket = !runId && !isDirectPreview ? issueVitalTicket(tenantId, hdrs, site.domain) : undefined;
 
   const shellSite: ShellSiteData = {
@@ -354,7 +357,12 @@ export default async function TenantStorefrontPage({
       studioInspectable={studioInspectable}
       previewBridge={
         studioInspectable ? (
-          <StudioPreviewBridge pageRoute={page.route} locale={locale} />
+          <>
+            <StudioPreviewBridge pageRoute={page.route} locale={locale} />
+            <PreviewHotPatchBridge pageRoute={page.route} locale={locale} />
+          </>
+        ) : previewHotPatchEnabled ? (
+          <PreviewHotPatchBridge pageRoute={page.route} locale={locale} />
         ) : undefined
       }
     >

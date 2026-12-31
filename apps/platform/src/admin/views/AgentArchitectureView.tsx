@@ -219,9 +219,9 @@ export function AgentArchitectureView({
       {contextHolder}
       <div className="page-heading">
         <div>
-          <h1>多 Agent 协作架构（6-Agent 媒体感知并行 DAG）</h1>
+          <h1>多 Agent 协同源码锻造架构（1 主管 + 6 Agent + B2B 组件模板库）</h1>
           <p>
-            采用「1 个确定性编排总控 + 6 个单写入者专业 Agent」媒体感知并行 DAG 架构：阶段 1 抽取全量可溯源事实，阶段 1.5 由 AGT-03 毫秒级探测实拍画幅与撞图并输出 MediaProfile，阶段 2 通过 Promise.all 真并行调度品牌文案与可组合设计语法架构师，阶段 3 编译并暂存预览（preview-ready.json），阶段 4 并行执行静态门禁与闭环内 Playwright/多模态视觉审稿，经质量棘轮与最多 2 轮定向返工保障交付质感。
+            全面收敛为「数据拆封汇集知识库 → 1 确定性总控主管 + 6 Agent 协同源码锻造 + B2B 组件模板库赋能」唯一建站主路径：Stage 1 将多源企业资料拆封为 1:1 可读目录树知识库并抽取可溯源事实；Stage 1.5 由 AGT-03 执行 PDF 文档首图降级、WebP/AVIF 二次优化与产品防裁切标注；Stage 2 通过 Promise.all 并行驱动 AGT-02 品牌多语文案与 AGT-04 UI 架构及 B2B 组件模板选型；Stage 3 由 AGT-05 Coding Agent 直接手写并构建独立 Next.js 源码站；Stage 4 由 AGT-06 独立站点评审官执行 1440px/375px 防裁切实测与 VLM 多模态视觉审稿，经质量棘轮与最多 2 轮定向视觉返工放行交付。
           </p>
         </div>
         <Space wrap>
@@ -261,9 +261,9 @@ export function AgentArchitectureView({
               <ApartmentOutlined />
             </span>
           </div>
-          <div className="dashboard-kpi-value">1 总控 + 6 Agent</div>
+          <div className="dashboard-kpi-value">1 主管 + 6 Agent</div>
           <div className="dashboard-kpi-foot">
-            完全就绪 {readyCount} / {allAgents.length || 7} · 单写入者零冲突并行
+            完全就绪 {readyCount} / {allAgents.length || 7} · 统一源码锻造 + B2B 模板库赋能
           </div>
         </div>
 
@@ -521,13 +521,47 @@ export function AgentArchitectureView({
         <div className="sf-agent-topo-head">
           <div className="sf-toolbar-title">
             <ClusterOutlined style={{ color: "#2563eb" }} />
-            <span>建站与验收流水线拓扑</span>
+            <span>数据拆封知识库 → 1 主管 + 6 Agent 源码锻造拓扑</span>
             <span className="sf-count-pill">{stages.length || 5} 阶段</span>
           </div>
-          <span className="sf-agent-topo-loop">
-            <SyncOutlined />
-            审稿打回精准派发 · 最多 {runtime?.max_rework_rounds ?? 2} 轮自动熔断
-          </span>
+          <Space size={8} wrap>
+            <Tag color="geekblue" style={{ marginInlineEnd: 0 }}>
+              B2B 组件模板库赋能（10+ 首屏 · 5 大高转化小组件 · L1 动效）
+            </Tag>
+            <span className="sf-agent-topo-loop">
+              <SyncOutlined />
+              视觉评审与防裁切打回 · 最多 {runtime?.max_rework_rounds ?? 2} 轮定向返工
+            </span>
+          </Space>
+        </div>
+
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: 6,
+            padding: "10px 12px",
+            marginBottom: 14,
+            borderRadius: 10,
+            border: "1px solid var(--adm-border, #e2e8f0)",
+            background: "var(--adm-canvas, #f8fafc)",
+            fontSize: 12,
+          }}
+        >
+          <Tag color="blue" style={{ marginInlineEnd: 0 }}>数据拆封汇集知识库</Tag>
+          <span style={{ color: "#94a3b8" }}>→</span>
+          <Tag color="purple" style={{ marginInlineEnd: 0 }}>ORCH-00 确定性总控主管</Tag>
+          <span style={{ color: "#94a3b8" }}>→</span>
+          <Tag style={{ marginInlineEnd: 0 }}>AGT-01 知识库与事实解析</Tag>
+          <span style={{ color: "#94a3b8" }}>→</span>
+          <Tag color="cyan" style={{ marginInlineEnd: 0 }}>AGT-03 美工图片二次优化</Tag>
+          <span style={{ color: "#94a3b8" }}>→</span>
+          <Tag color="geekblue" style={{ marginInlineEnd: 0 }}>AGT-02 品牌多语文案 ∥ AGT-04 UI 架构与 B2B 模板选型</Tag>
+          <span style={{ color: "#94a3b8" }}>→</span>
+          <Tag color="purple" style={{ marginInlineEnd: 0 }}>AGT-05 Coding Agent 源码锻造</Tag>
+          <span style={{ color: "#94a3b8" }}>→</span>
+          <Tag color="success" style={{ marginInlineEnd: 0 }}>AGT-06 独立站点评审与视觉返工</Tag>
         </div>
 
         {loading ? (

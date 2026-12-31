@@ -35,6 +35,7 @@ import {
   lookupFindingRule,
   normalizeBuildRoleId,
   normalizeFindingOwner,
+  splitBlueprint,
   type ActiveBuildRoleId,
   type AgentBuildStats,
   type BuildExecutionMode,
@@ -54,6 +55,7 @@ import {
   type MediaProfile,
   type PageDesignPlan,
   type ScopedPageConstraint,
+  type SiteArticle,
   type SiteBuildRun,
   type SiteSkillQualitySummary,
   type SkeletonCandidate,
@@ -291,6 +293,91 @@ export interface SiteBuildResult {
   quality: SiteSkillQualitySummary;
   run: SiteBuildRun;
   workspace: ProvisionWorkspaceResult;
+}
+
+/** 单次建站运行内 `compileSiteManifest` 哈希记忆化缓存统计信息。 */
+export interface CompileManifestCacheStats {
+  hits: number;
+  misses: number;
+  compiles: number;
+  entries: number;
+}
+
+/** 带有内容哈希记忆化的单次建站编译器封装（生命周期随单次建站结束自动释放）。 */
+export interface MemoizedSiteGenerator {
+  engine: SiteGeneratorEngine;
+  getStats: () => CompileManifestCacheStats;
+  clear: () => void;
+}
+
+/** 基于 dossier、structure、design 与文章列表内容哈希计算 `compileSiteManifest` 确定性缓存键。 */
+export function computeCompileManifestCacheKey(
+  dossier: EnterpriseDossier,
+  blueprint: TemplateBlueprint,
+  articles: SiteArticle[] = []
+): string {
+  const dossierHash = digest(dossier);
+  const articlesHash = digest(articles);
+  try {
+    const { structure, design } = splitBlueprint(blueprint);
+    return digest({
+      dossierHash,
+      structureHash: digest(structure),
+      designHash: digest(design),
+      blueprintHash: digest(blueprint),
+      articlesHash,
+    });
+  } catch {
+    return digest({
+      dossierHash,
+      blueprintHash: digest(blueprint),
+      articlesHash,
+    });
+  }
+}
+
+/**
+ * 为单次建站构造带内容哈希记忆化的 `SiteGeneratorEngine`：
+ * 按 dossier + structure + design + articles 哈希缓存编译结果并返回深拷贝副本，
+ * 使同一构建内 Stage 2.5 / Stage 3 / Stage 3.5 / Finalize 的重复编译降至 <= 2 次。
+ */
+export function createMemoizedSiteGenerator(
+  baseEngine: SiteGeneratorEngine = new SiteGeneratorEngine()
+): MemoizedSiteGenerator {
+  const cache = new Map<string, CompiledTenantSite>();
+  let hits = 0;
+  let misses = 0;
+  const rawCompile = baseEngine.compileSiteManifest.bind(baseEngine);
+
+  baseEngine.compileSiteManifest = (
+    dossier: EnterpriseDossier,
+    blueprint: TemplateBlueprint,
+    articles: SiteArticle[] = []
+  ): CompiledTenantSite => {
+    const key = computeCompileManifestCacheKey(dossier, blueprint, articles);
+    const cached = cache.get(key);
+    if (cached) {
+      hits += 1;
+      return structuredClone(cached);
+    }
+    misses += 1;
+    const compiled = rawCompile(dossier, blueprint, articles);
+    cache.set(key, structuredClone(compiled));
+    return compiled;
+  };
+
+  return {
+    engine: baseEngine,
+    getStats: () => ({
+      hits,
+      misses,
+      compiles: misses,
+      entries: cache.size,
+    }),
+    clear: () => {
+      cache.clear();
+    },
+  };
 }
 
 const PRIMARY_MIN_CONTRAST = 4.5;
@@ -1482,7 +1569,8 @@ export async function runSiteBuild(request: SiteBuildRequest): Promise<SiteBuild
 async function executeBuild(request: SiteBuildRequest, journal: BuildJournal): Promise<SiteBuildResult> {
   const { workspaceRoot, slug, mode, dossier } = request;
   const { candidate: paths, source } = journal.files;
-  const generator = new SiteGeneratorEngine();
+  const memoizedGenerator = createMemoizedSiteGenerator();
+  const generator = memoizedGenerator.engine;
   const started = Date.parse(journal.data.started_at);
   const steps = journal.steps;
   const signal = journal.control.signal ?? request.planning?.signal;

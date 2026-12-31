@@ -1,5 +1,12 @@
-import type { CompiledTenantSite, EnterpriseDossier } from "@siteforge/contracts";
 import {
+  isVerifiedRealPhoto,
+  type CompiledPage,
+  type CompiledTenantSite,
+  type EnterpriseDossier,
+  type MediaAsset,
+} from "@siteforge/contracts";
+import {
+  HERO_VARIANTS,
   SUPPORTED_GOOGLE_FONTS,
   TYPOGRAPHY_PRESETS,
   brandMonogram,
@@ -39,6 +46,7 @@ import {
 } from "./machine-endpoints";
 
 export {
+  HERO_VARIANTS,
   SUPPORTED_GOOGLE_FONTS,
   TYPOGRAPHY_PRESETS,
   brandMonogram,
@@ -223,6 +231,414 @@ export function MotionRevealClient({ children }: MotionRevealClientProps) {
 }
 `;
 
+const SVG_PATH_RE = /\.svg(?:[?#]|$)/i;
+const GENERATED_HINT_RE = /(?:^|\/)(?:skill-hero|skill-factory|generated[-_]|composite[-_])/i;
+
+export interface StandaloneVerifiedMediaEntry {
+  path: string;
+  verified: boolean;
+  isHero?: boolean;
+  productSlug?: string;
+}
+
+export interface StandaloneVerifiedMediaManifest {
+  assets: StandaloneVerifiedMediaEntry[];
+  productMeta: Record<string, { sku?: string; verifiedHeroPhoto?: string }>;
+}
+
+/** 从企业档案构建轻量、无敏感内情的公开实拍媒体核验清单，供独立站 OG 与 JSON-LD 净化与托管端 100% 平权。 */
+export function buildVerifiedMediaManifest(
+  dossier: EnterpriseDossier | null
+): StandaloneVerifiedMediaManifest {
+  if (!dossier) return { assets: [], productMeta: {} };
+  const assets: StandaloneVerifiedMediaEntry[] = [];
+  const seen = new Set<string>();
+  const register = (asset?: MediaAsset, productSlug?: string) => {
+    if (!asset?.path) return;
+    const path = asset.path.trim();
+    if (!path) return;
+    const dedup = `${path}::${productSlug ?? ""}`;
+    if (seen.has(dedup)) return;
+    seen.add(dedup);
+    assets.push({
+      path,
+      verified: isVerifiedRealPhoto(asset),
+      ...(asset.isHero ? { isHero: true } : {}),
+      ...(productSlug ? { productSlug } : {}),
+    });
+  };
+  register(dossier.heroMedia);
+  for (const m of dossier.factoryMedia ?? []) register(m);
+  const productMeta: Record<string, { sku?: string; verifiedHeroPhoto?: string }> = {};
+  for (const p of dossier.products ?? []) {
+    for (const m of p.mediaAssets ?? []) register(m, p.slug);
+    const verifiedPhoto =
+      (p.mediaAssets ?? []).find((m) => m.isHero && isVerifiedRealPhoto(m)) ??
+      (p.mediaAssets ?? []).find((m) => isVerifiedRealPhoto(m));
+    productMeta[p.slug] = {
+      ...(p.sku?.trim() ? { sku: p.sku.trim() } : {}),
+      ...(verifiedPhoto?.path ? { verifiedHeroPhoto: verifiedPhoto.path.trim() } : {}),
+    };
+  }
+  for (const cs of dossier.caseStudies ?? []) register(cs.image);
+  for (const st of dossier.stories ?? []) register(st.image);
+  return { assets, productMeta };
+}
+
+function buildDossierAssetLookup(
+  dossier: EnterpriseDossier | null,
+  baseDomain: string
+): Map<string, MediaAsset> {
+  const map = new Map<string, MediaAsset>();
+  if (!dossier) return map;
+  const register = (asset?: MediaAsset) => {
+    if (!asset?.path) return;
+    const trimmed = asset.path.trim();
+    if (!trimmed) return;
+    map.set(trimmed, asset);
+    if (trimmed.startsWith("/")) {
+      map.set(`${baseDomain}${trimmed}`, asset);
+    }
+  };
+  register(dossier.heroMedia);
+  for (const m of dossier.factoryMedia ?? []) register(m);
+  for (const p of dossier.products ?? []) {
+    for (const m of p.mediaAssets ?? []) register(m);
+  }
+  for (const cs of dossier.caseStudies ?? []) register(cs.image);
+  for (const st of dossier.stories ?? []) register(st.image);
+  return map;
+}
+
+function isVerifiedEvidenceImageUrl(
+  rawUrl: string | undefined,
+  baseDomain: string,
+  assetLookup: ReadonlyMap<string, MediaAsset>,
+  hasDossier: boolean
+): boolean {
+  const trimmed = rawUrl?.trim();
+  if (!trimmed) return false;
+  if (SVG_PATH_RE.test(trimmed)) return false;
+  if (!trimmed.startsWith("/") && !/^https?:\/\//i.test(trimmed)) return false;
+
+  const relativePath = trimmed.startsWith(baseDomain)
+    ? trimmed.slice(baseDomain.length)
+    : trimmed;
+  const asset = assetLookup.get(trimmed) ?? assetLookup.get(relativePath);
+  if (asset) {
+    return isVerifiedRealPhoto(asset);
+  }
+  if (GENERATED_HINT_RE.test(relativePath)) return false;
+  return !hasDossier;
+}
+
+function toAbsoluteImageUrl(rawPath: string, baseDomain: string): string {
+  return /^https?:\/\//i.test(rawPath) ? rawPath : `${baseDomain}${rawPath}`;
+}
+
+/** 解析独立站页面安全的 og:image 绝对地址（与托管端 resolveVerifiedPageOgImage 完全同源）：仅放行实拍图。 */
+export function resolveVerifiedPageOgImage(
+  site: Pick<CompiledTenantSite, "domain">,
+  page: Pick<CompiledPage, "pageType" | "route" | "blocks">,
+  dossier: EnterpriseDossier | null
+): string | undefined {
+  const baseDomain = site.domain.replace(/\/$/, "");
+  const assetLookup = buildDossierAssetLookup(dossier, baseDomain);
+  const hasDossier = Boolean(dossier);
+
+  if (page.pageType === "product-detail" && dossier) {
+    const productSlug = page.route.split("/").pop();
+    const matched = (dossier.products ?? []).find((p) => p.slug === productSlug);
+    const verifiedProdPhoto =
+      matched?.mediaAssets.find((m) => m.isHero && isVerifiedRealPhoto(m)) ??
+      matched?.mediaAssets.find((m) => isVerifiedRealPhoto(m));
+    if (verifiedProdPhoto) {
+      return toAbsoluteImageUrl(verifiedProdPhoto.path, baseDomain);
+    }
+    return undefined;
+  }
+
+  const candidateSrcs: string[] = [];
+  for (const block of page.blocks) {
+    const props = block.props as Record<string, unknown>;
+    if (block.blockType === "HeroMetricsBlock") {
+      const heroImg = props.heroImage as { src?: unknown } | undefined;
+      if (typeof heroImg?.src === "string") candidateSrcs.push(heroImg.src);
+    } else if (block.blockType === "ProductShowcaseGridBlock" && Array.isArray(props.products)) {
+      for (const item of props.products as Array<{ image?: { src?: unknown } }>) {
+        if (typeof item?.image?.src === "string") candidateSrcs.push(item.image.src);
+      }
+    } else if (block.blockType === "FactoryProofGalleryBlock" && Array.isArray(props.gallery)) {
+      for (const img of props.gallery as Array<{ src?: unknown }>) {
+        if (typeof img?.src === "string") candidateSrcs.push(img.src);
+      }
+    }
+  }
+  if (dossier) {
+    if (dossier.heroMedia?.path) candidateSrcs.push(dossier.heroMedia.path);
+    for (const p of dossier.products ?? []) {
+      for (const m of p.mediaAssets ?? []) candidateSrcs.push(m.path);
+    }
+    for (const m of dossier.factoryMedia ?? []) candidateSrcs.push(m.path);
+  }
+
+  for (const src of candidateSrcs) {
+    if (isVerifiedEvidenceImageUrl(src, baseDomain, assetLookup, hasDossier)) {
+      return toAbsoluteImageUrl(src, baseDomain);
+    }
+  }
+  return undefined;
+}
+
+/** 净化独立站输出的 JSON-LD 图谱（与托管端 sanitizeStorefrontJsonLdGraph 完全同源）：过滤未核验图片并清除无依据 Offer / AggregateRating。 */
+export function sanitizeStorefrontJsonLdGraph(
+  page: Pick<CompiledPage, "pageType" | "route" | "jsonLdGraph">,
+  baseDomain: string,
+  dossier: EnterpriseDossier | null
+): Array<Record<string, unknown>> {
+  const cleanBase = baseDomain.replace(/\/$/, "");
+  const assetLookup = buildDossierAssetLookup(dossier, cleanBase);
+  const hasDossier = Boolean(dossier);
+  const productSlug =
+    page.pageType === "product-detail" ? page.route.split("/").pop() : undefined;
+  const matchedProduct = productSlug
+    ? (dossier?.products ?? []).find((p) => p.slug === productSlug)
+    : undefined;
+
+  return (page.jsonLdGraph ?? []).map((entity) => {
+    if (entity["@type"] !== "Product") return entity;
+    const { offers: _offers, aggregateRating: _rating, image, sku, ...rest } = entity;
+    const resolvedSku =
+      (typeof sku === "string" && sku.trim()) ||
+      matchedProduct?.sku?.trim() ||
+      matchedProduct?.slug ||
+      undefined;
+
+    const rawImages = Array.isArray(image) ? image : image !== undefined ? [image] : [];
+    const verifiedImages = rawImages
+      .filter((item): item is string => typeof item === "string")
+      .filter((url) => isVerifiedEvidenceImageUrl(url, cleanBase, assetLookup, hasDossier));
+
+    let nextImage: string | string[] | undefined =
+      verifiedImages.length === 1
+        ? verifiedImages[0]
+        : verifiedImages.length > 1
+          ? verifiedImages
+          : undefined;
+
+    if (!nextImage && matchedProduct) {
+      const fallbackPhoto =
+        matchedProduct.mediaAssets.find((m) => m.isHero && isVerifiedRealPhoto(m)) ??
+        matchedProduct.mediaAssets.find((m) => isVerifiedRealPhoto(m));
+      if (fallbackPhoto) {
+        nextImage = toAbsoluteImageUrl(fallbackPhoto.path, cleanBase);
+      }
+    }
+
+    return {
+      ...rest,
+      ...(resolvedSku ? { sku: resolvedSku } : {}),
+      ...(nextImage ? { image: nextImage } : {}),
+    };
+  });
+}
+
+/** 按站点已用区块类型可选裁剪未引用的大段文章 CSS 模块，避免破坏核心样式且可供静态瘦身按需调用。 */
+export function pruneStandaloneCssForSite(css: string, site: CompiledTenantSite): string {
+  const usedBlockTypes = new Set<string>();
+  for (const page of site.pages) {
+    for (const block of page.blocks) {
+      usedBlockTypes.add(block.blockType);
+    }
+  }
+  let output = css;
+  if (!usedBlockTypes.has("ArticleListBlock") && !usedBlockTypes.has("ArticleDetailBlock")) {
+    output = output.replace(
+      /\/\* =+ Autonomous Articles[\s\S]*?(?=\/\* =+|$)/g,
+      ""
+    );
+  }
+  return output;
+}
+
+/** 将 StorefrontShell 转为离线安全字体模式，彻底消除独立站对 fonts.googleapis.com / fonts.gstatic.com 的强制外链依赖。 */
+function makeOfflineSafeStorefrontShell(source: string): string {
+  return source
+    .replaceAll('from "./theme"', 'from "../lib/storefront-theme"')
+    .replace(/\s*buildGoogleFontsHref,\r?\n/g, "\n")
+    .replace(
+      /const fontsHref = buildGoogleFontsHref\(site\.designTokens, locale\);/,
+      'const customFontStylesheet = typeof process !== "undefined" ? process.env?.NEXT_PUBLIC_FONT_STYLESHEET_URL?.trim() || null : null;'
+    )
+    .replace(
+      /\{fontsHref \? \(\s*<>\s*<link rel="preconnect" href="https:\/\/fonts\.googleapis\.com" \/>\s*<link rel="preconnect" href="https:\/\/fonts\.gstatic\.com" crossOrigin="anonymous" \/>\s*<link rel="stylesheet" href=\{fontsHref\} \/>\s*<\/>\s*\) : null\}/,
+      '{customFontStylesheet ? <link rel="stylesheet" href={customFontStylesheet} /> : null}'
+    );
+}
+
+const STANDALONE_SEO_HELPER_TS = `/**
+ * 独立站自包含 SEO / OpenGraph / JSON-LD 净化工具（零母仓私有包依赖，与托管端 StorefrontPage 100% 平权）。
+ */
+
+export interface VerifiedMediaEntry {
+  path: string;
+  verified: boolean;
+  isHero?: boolean;
+  productSlug?: string;
+}
+
+export interface VerifiedMediaManifest {
+  assets: VerifiedMediaEntry[];
+  productMeta: Record<string, { sku?: string; verifiedHeroPhoto?: string }>;
+}
+
+interface MinimalPageForSeo {
+  pageType: string;
+  route: string;
+  blocks: Array<{ blockType: string; props: Record<string, unknown> }>;
+  jsonLdGraph?: Array<Record<string, unknown>>;
+}
+
+const SVG_PATH_RE = /\\.svg(?:[?#]|$)/i;
+const GENERATED_HINT_RE = /(?:^|\\/)(?:skill-hero|skill-factory|generated[-_]|composite[-_])/i;
+
+function toAbsoluteImageUrl(rawPath: string, baseDomain: string): string {
+  return /^https?:\\/\\//i.test(rawPath) ? rawPath : \`\${baseDomain}\${rawPath}\`;
+}
+
+function buildVerifiedLookup(
+  manifest: VerifiedMediaManifest | null,
+  baseDomain: string
+): Map<string, boolean> {
+  const map = new Map<string, boolean>();
+  if (!manifest) return map;
+  for (const entry of manifest.assets) {
+    const clean = entry.path.trim();
+    if (!clean) continue;
+    map.set(clean, entry.verified);
+    if (clean.startsWith("/")) {
+      map.set(\`\${baseDomain}\${clean}\`, entry.verified);
+    }
+  }
+  return map;
+}
+
+function isVerifiedEvidenceImageUrl(
+  rawUrl: string | undefined,
+  baseDomain: string,
+  lookup: ReadonlyMap<string, boolean>,
+  hasManifest: boolean
+): boolean {
+  const trimmed = rawUrl?.trim();
+  if (!trimmed) return false;
+  if (SVG_PATH_RE.test(trimmed)) return false;
+  if (!trimmed.startsWith("/") && !/^https?:\\/\\//i.test(trimmed)) return false;
+
+  const relativePath = trimmed.startsWith(baseDomain)
+    ? trimmed.slice(baseDomain.length)
+    : trimmed;
+  if (lookup.has(trimmed)) return Boolean(lookup.get(trimmed));
+  if (lookup.has(relativePath)) return Boolean(lookup.get(relativePath));
+  if (GENERATED_HINT_RE.test(relativePath)) return false;
+  return !hasManifest;
+}
+
+/** 解析页面经核验的 og:image 绝对地址：严禁 SVG、生成图与合成图进入 OpenGraph。 */
+export function resolveVerifiedPageOgImage(
+  site: { domain: string },
+  page: Pick<MinimalPageForSeo, "pageType" | "route" | "blocks">,
+  manifest: VerifiedMediaManifest | null
+): string | undefined {
+  const baseDomain = site.domain.replace(/\\/$/, "");
+  const lookup = buildVerifiedLookup(manifest, baseDomain);
+  const hasManifest = Boolean(manifest && (manifest.assets.length > 0 || Object.keys(manifest.productMeta).length > 0));
+
+  if (page.pageType === "product-detail" && manifest) {
+    const productSlug = page.route.split("/").pop() ?? "";
+    const meta = manifest.productMeta[productSlug];
+    if (meta?.verifiedHeroPhoto) {
+      return toAbsoluteImageUrl(meta.verifiedHeroPhoto, baseDomain);
+    }
+    return undefined;
+  }
+
+  const candidateSrcs: string[] = [];
+  for (const block of page.blocks) {
+    const props = block.props;
+    if (block.blockType === "HeroMetricsBlock") {
+      const heroImg = props.heroImage as { src?: unknown } | undefined;
+      if (typeof heroImg?.src === "string") candidateSrcs.push(heroImg.src);
+    } else if (block.blockType === "ProductShowcaseGridBlock" && Array.isArray(props.products)) {
+      for (const item of props.products as Array<{ image?: { src?: unknown } }>) {
+        if (typeof item?.image?.src === "string") candidateSrcs.push(item.image.src);
+      }
+    } else if (block.blockType === "FactoryProofGalleryBlock" && Array.isArray(props.gallery)) {
+      for (const img of props.gallery as Array<{ src?: unknown }>) {
+        if (typeof img?.src === "string") candidateSrcs.push(img.src);
+      }
+    }
+  }
+  if (manifest) {
+    for (const entry of manifest.assets) {
+      if (entry.verified) candidateSrcs.push(entry.path);
+    }
+  }
+
+  for (const src of candidateSrcs) {
+    if (isVerifiedEvidenceImageUrl(src, baseDomain, lookup, hasManifest)) {
+      return toAbsoluteImageUrl(src, baseDomain);
+    }
+  }
+  return undefined;
+}
+
+/** 净化页面 JSON-LD 图谱：过滤未通过实拍核验的 Product.image，并剔除无核验依据的 Offer 与 AggregateRating。 */
+export function sanitizeStorefrontJsonLdGraph(
+  page: Pick<MinimalPageForSeo, "pageType" | "route" | "jsonLdGraph">,
+  baseDomain: string,
+  manifest: VerifiedMediaManifest | null
+): Array<Record<string, unknown>> {
+  const cleanBase = baseDomain.replace(/\\/$/, "");
+  const lookup = buildVerifiedLookup(manifest, cleanBase);
+  const hasManifest = Boolean(manifest && (manifest.assets.length > 0 || Object.keys(manifest.productMeta).length > 0));
+  const productSlug =
+    page.pageType === "product-detail" ? page.route.split("/").pop() : undefined;
+  const prodMeta = productSlug && manifest ? manifest.productMeta[productSlug] : undefined;
+
+  return (page.jsonLdGraph ?? []).map((entity) => {
+    if (entity["@type"] !== "Product") return entity;
+    const { offers: _offers, aggregateRating: _rating, image, sku, ...rest } = entity;
+    const resolvedSku =
+      (typeof sku === "string" && sku.trim()) ||
+      prodMeta?.sku ||
+      productSlug ||
+      undefined;
+
+    const rawImages = Array.isArray(image) ? image : image !== undefined ? [image] : [];
+    const verifiedImages = rawImages
+      .filter((item): item is string => typeof item === "string")
+      .filter((url) => isVerifiedEvidenceImageUrl(url, cleanBase, lookup, hasManifest));
+
+    let nextImage: string | string[] | undefined =
+      verifiedImages.length === 1
+        ? verifiedImages[0]
+        : verifiedImages.length > 1
+          ? verifiedImages
+          : undefined;
+
+    if (!nextImage && prodMeta?.verifiedHeroPhoto) {
+      nextImage = toAbsoluteImageUrl(prodMeta.verifiedHeroPhoto, cleanBase);
+    }
+
+    return {
+      ...rest,
+      ...(resolvedSku ? { sku: resolvedSku } : {}),
+      ...(nextImage ? { image: nextImage } : {}),
+    };
+  });
+}
+`;
+
 /** 构建双态裁剪（Next.js 16 generateStaticParams + standalone / static export）独立站的全部工程文件清单。 */
 export function buildStandaloneSiteFiles(params: {
   site: CompiledTenantSite;
@@ -232,6 +648,7 @@ export function buildStandaloneSiteFiles(params: {
   llmsTxt?: string;
   specsCatalogJson?: string;
   rssXml?: string;
+  pruneCss?: boolean;
 }): GeneratedSiteFile[] {
   const { site, dossier, robotsTxt, sitemapXml } = params;
   const llmsTxt = params.llmsTxt ?? generateLlmsTxt(site, dossier);
@@ -241,6 +658,14 @@ export function buildStandaloneSiteFiles(params: {
   const editorial = site.designTokens.storefrontLayout === "editorial";
   const useCatalog = editorial || site.designTokens.catalogFinder === true;
   const usesMotion = siteUsesMotionRuntime(site);
+  const verifiedMediaManifest = buildVerifiedMediaManifest(dossier);
+  const sanitizedSite: CompiledTenantSite = {
+    ...site,
+    pages: site.pages.map((page) => ({
+      ...page,
+      jsonLdGraph: sanitizeStorefrontJsonLdGraph(page, site.domain, dossier),
+    })),
+  };
   // 两种部署共享同一份 SSR 和交互源码，导出的工程不再依赖母仓。
   // 隔离建站的 cwd 可能仅含企业资料，模板仍须从代码目录解析。打包后的 Next 服务沿用应用目录。
   const relative = "apps/platform/src/components/editorial";
@@ -260,8 +685,12 @@ export function buildStandaloneSiteFiles(params: {
     site.brandName.en ??
     dossier.legalName;
 
-  const sharedCss = readSharedStorefrontFile("storefront.css");
+  const rawSharedCss = readSharedStorefrontFile("storefront.css");
+  const sharedCss = params.pruneCss
+    ? pruneStandaloneCssForSite(rawSharedCss, sanitizedSite)
+    : rawSharedCss;
   const sharedStudioTarget = readSharedStorefrontFile("studio-target.ts");
+  const sharedParametricFilter = readSharedStorefrontFile("ParametricFilterClient.tsx");
   const sharedRfqClient = readSharedStorefrontFile("RfqFormClient.tsx").replaceAll(
     'from "./theme"',
     'from "../lib/storefront-theme"'
@@ -271,9 +700,8 @@ export function buildStandaloneSiteFiles(params: {
     'from "../lib/storefront-theme"'
   );
   const sharedThemeTs = readSharedStorefrontFile("theme.ts");
-  const sharedStorefrontShell = readSharedStorefrontFile("StorefrontShell.tsx").replaceAll(
-    'from "./theme"',
-    'from "../lib/storefront-theme"'
+  const sharedStorefrontShell = makeOfflineSafeStorefrontShell(
+    readSharedStorefrontFile("StorefrontShell.tsx")
   );
   const motionTemplateFiles: GeneratedSiteFile[] = usesMotion
     ? [
@@ -492,6 +920,11 @@ export function buildStandaloneSiteFiles(params: {
       content: sharedStudioTarget,
     },
     {
+      relativePath: "src/components/ParametricFilterClient.tsx",
+      policy: "template",
+      content: sharedParametricFilter,
+    },
+    {
       relativePath: "src/components/RfqFormClient.tsx",
       policy: "template",
       content: sharedRfqClient,
@@ -515,6 +948,11 @@ export function buildStandaloneSiteFiles(params: {
       relativePath: "src/lib/storefront-theme.ts",
       policy: "template",
       content: sharedThemeTs,
+    },
+    {
+      relativePath: "src/lib/storefront-seo.ts",
+      policy: "template",
+      content: STANDALONE_SEO_HELPER_TS,
     },
     {
       relativePath: "src/app/(root)/layout.tsx",
@@ -635,6 +1073,7 @@ export function buildStandaloneSiteFiles(params: {
         'import { notFound } from "next/navigation";',
         'import type { Metadata } from "next";',
         'import siteData from "../../../data/site.json";',
+        'import verifiedMedia from "../../../data/verified-media.json";',
         'import { BlockRenderer, type StandaloneBlock } from "../../../components/BlockRenderer";',
         'import {',
         "  StorefrontShell,",
@@ -649,8 +1088,14 @@ export function buildStandaloneSiteFiles(params: {
             ]
           : []),
         'import { buildMonogramFavicon, resolveStorefrontTheme } from "../../../lib/storefront-theme";',
+        'import {',
+        "  resolveVerifiedPageOgImage,",
+        "  sanitizeStorefrontJsonLdGraph,",
+        "  type VerifiedMediaManifest,",
+        '} from "../../../lib/storefront-seo";',
         "",
         "export const dynamicParams = false;",
+        'const IS_STATIC_EXPORT = process.env.NEXT_PUBLIC_STATIC_EXPORT === "true";',
         "",
         "interface RouteParams {",
         "  locale: string;",
@@ -671,6 +1116,7 @@ export function buildStandaloneSiteFiles(params: {
         "  return siteData.pages.find((p) => p.route === route);",
         "}",
         "",
+        "/** 生成包含 Canonical、双向 Hreflang、受实拍守卫保护的 OpenGraph 与品牌内联 Favicon 的完整元数据（与托管端 100% 平权）。 */",
         "export async function generateMetadata({",
         "  params,",
         "}: {",
@@ -686,22 +1132,57 @@ export function buildStandaloneSiteFiles(params: {
         "  const icon =",
         "    (siteData.designTokens as { brandImage?: string }).brandImage ??",
         "    buildMonogramFavicon(brand, primaryColor);",
+        "  const ogImage = resolveVerifiedPageOgImage(",
+        "    siteData,",
+        "    page as unknown as { pageType: string; route: string; blocks: Array<{ blockType: string; props: Record<string, unknown> }> },",
+        "    verifiedMedia as unknown as VerifiedMediaManifest",
+        "  );",
         "  return {",
         "    title: page.title,",
         "    description: page.description,",
-        '    robots: "index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1",',
+        "    robots: {",
+        "      index: true,",
+        "      follow: true,",
+        '      "max-snippet": -1,',
+        '      "max-image-preview": "large",',
+        '      "max-video-preview": -1,',
+        "      googleBot: {",
+        "        index: true,",
+        "        follow: true,",
+        '        "max-snippet": -1,',
+        '        "max-image-preview": "large",',
+        '        "max-video-preview": -1,',
+        "      },",
+        "    },",
         "    alternates: {",
         "      canonical: page.canonicalUrl,",
         "      languages: page.alternates,",
+        "    },",
+        "    openGraph: {",
+        "      title: page.title,",
+        "      description: page.description,",
+        "      url: page.canonicalUrl,",
+        "      siteName: brand,",
+        '      type: "website",',
+        "      ...(ogImage ? { images: [{ url: ogImage }] } : {}),",
+        "    },",
+        "    twitter: {",
+        '      card: ogImage ? "summary_large_image" : "summary",',
+        "      title: page.title,",
+        "      description: page.description,",
+        "      ...(ogImage ? { images: [ogImage] } : {}),",
         "    },",
         "    icons: { icon },",
         "  };",
         "}",
         "",
+        "/** 渲染独立站页面，支持 JSON-LD 净化与联系页 ?product=<slug> SSR 预填（静态导出模式自动安全降级至前端参数预填）。 */",
         "export default async function StandaloneStorefrontPage({",
         "  params,",
+        "  searchParams,",
         "}: {",
         "  params: Promise<RouteParams>;",
+        "  searchParams?: Promise<{ product?: string | string[] }>;",
         "}) {",
         "  const { locale, slug } = await params;",
         "  const page = findCompiledPage(locale, slug);",
@@ -710,13 +1191,28 @@ export function buildStandaloneSiteFiles(params: {
         "  const shellSite = siteData as unknown as ShellSiteData;",
         "  const brandMap = siteData.brandName as Record<string, string>;",
         "  const brand = brandMap[locale] ?? brandMap.en ?? siteData.tenantId;",
-        '  const model = page.pageType === "product-detail" ? slug?.[1] : undefined;',
+        "  const resolvedSearch = !IS_STATIC_EXPORT && searchParams ? await searchParams : undefined;",
+        '  const requested = page.pageType === "contact" ? resolvedSearch?.product : undefined;',
+        '  const model = page.pageType === "product-detail"',
+        "    ? slug?.[1]",
+        '    : typeof requested === "string" && /^[a-z0-9-]+$/.test(requested)',
+        "      ? requested",
+        "      : undefined;",
         '  const choices = page.pageType === "contact" ? extractProductChoices(shellSite, locale) : undefined;',
         '  const source = model ? shellSite.pages.find((entry) => entry.route === "/" + locale + "/products/" + model) : undefined;',
         "  const product = resolvePageProductContext(source);",
         '  const query = product && model ? "?product=" + model : "";',
         '  const blocks = page.blocks.map((b) => (product || choices) && b.blockType === "RfqInquiryFormBlock"',
         "    ? { ...b, props: { ...b.props, ...(product ? { product } : {}), ...(choices ? { choices } : {}) } } : b);",
+        "",
+        "  const sanitizedPage = {",
+        "    ...page,",
+        "    jsonLdGraph: sanitizeStorefrontJsonLdGraph(",
+        "      page as unknown as { pageType: string; route: string; jsonLdGraph?: Array<Record<string, unknown>> },",
+        "      siteData.domain,",
+        "      verifiedMedia as unknown as VerifiedMediaManifest",
+        "    ),",
+        "  };",
         "",
         "  const theme = resolveStorefrontTheme(",
         "    siteData.designTokens as unknown as Record<string, unknown>, blocks",
@@ -725,7 +1221,7 @@ export function buildStandaloneSiteFiles(params: {
         "  return (",
         "    <StorefrontShell",
         "      site={shellSite}",
-        '      page={page as unknown as ShellSiteData["pages"][number]}',
+        '      page={sanitizedPage as unknown as ShellSiteData["pages"][number]}',
         "      locale={locale}",
         "      slug={slug}",
         "      theme={theme}",
@@ -786,10 +1282,48 @@ export function buildStandaloneSiteFiles(params: {
       policy: "template",
       content: [
         'import { NextResponse, type NextRequest } from "next/server";',
-        'import { appendFileSync, mkdirSync } from "node:fs";',
-        'import { join, resolve } from "node:path";',
+        'import { createHash, randomUUID } from "node:crypto";',
+        'import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";',
+        'import { join, resolve, sep } from "node:path";',
         'import siteData from "../../../data/site.json";',
         'import { resolvePageProductContext, type ShellPageData } from "../../../components/StorefrontShell";',
+        "",
+        "const MAX_FILE_BYTES = 10 * 1024 * 1024;",
+        "const MAX_TOTAL_BYTES = 25 * 1024 * 1024;",
+        "const MAX_FILES = 5;",
+        'const ALLOWED_FILE_FIELDS = new Set(["attachment", "attachments", "file", "files", "drawing", "drawings"]);',
+        "const ALLOWED_MIME_BY_EXT: Record<string, string> = {",
+        '  ".pdf": "application/pdf",',
+        '  ".step": "model/step",',
+        '  ".stp": "model/step",',
+        '  ".igs": "model/iges",',
+        '  ".dxf": "image/vnd.dxf",',
+        '  ".dwg": "image/vnd.dwg",',
+        '  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",',
+        '  ".csv": "text/csv",',
+        '  ".png": "image/png",',
+        '  ".jpg": "image/jpeg",',
+        '  ".jpeg": "image/jpeg",',
+        '  ".webp": "image/webp",',
+        '  ".zip": "application/zip",',
+        "};",
+        "const FORBIDDEN_MIMES = new Set([",
+        '  "text/html",',
+        '  "application/xhtml+xml",',
+        '  "image/svg+xml",',
+        '  "application/javascript",',
+        '  "text/javascript",',
+        '  "application/ecmascript",',
+        '  "application/x-msdownload",',
+        '  "application/x-dosexec",',
+        '  "application/x-executable",',
+        '  "application/x-sh",',
+        '  "application/x-httpd-php",',
+        '  "text/xml",',
+        '  "application/xml",',
+        "]);",
+        "const DANGEROUS_MARKUP_RE =",
+        "  /(?:<!doctype\\s+html|<html\\b|<head\\b|<body\\b|<svg\\b|<script\\b|<iframe\\b|<object\\b|<embed\\b|javascript:|vbscript:|on(?:error|load|click|mouseover)\\s*=)/i;",
         "",
         "interface ValidatedLineItem {",
         "  slug?: string;",
@@ -798,6 +1332,174 @@ export function buildStandaloneSiteFiles(params: {
         "  quantity: string;",
         "  specifications?: string;",
         "  sourcePage?: string;",
+        "}",
+        "",
+        "interface ValidatedAttachment {",
+        "  safeName: string;",
+        "  extension: string;",
+        "  mimeType: string;",
+        "  sizeBytes: number;",
+        "  sha256: string;",
+        "  bytes: Buffer;",
+        "}",
+        "",
+        "interface SavedAttachmentMeta {",
+        "  id: string;",
+        "  file_name: string;",
+        "  extension: string;",
+        "  mime_type: string;",
+        "  size_bytes: number;",
+        "  sha256: string;",
+        "  uploaded_at: string;",
+        "}",
+        "",
+        "function isUploadedFile(value: FormDataEntryValue): value is File {",
+        "  return (",
+        '    typeof value === "object" &&',
+        "    value !== null &&",
+        '    typeof (value as File).arrayBuffer === "function" &&',
+        '    typeof (value as File).name === "string"',
+        "  );",
+        "}",
+        "",
+        "function sanitizeFileName(rawName: string): { safeName: string; extension: string; mimeType: string } | null {",
+        '  if (!rawName || rawName.includes("\\0")) return null;',
+        '  const baseName = rawName.split(/[\\\\/]/).pop()?.trim() ?? "";',
+        '  const dotIdx = baseName.lastIndexOf(".");',
+        "  if (!baseName || dotIdx <= 0) return null;",
+        "  const extension = baseName.slice(dotIdx).toLowerCase();",
+        "  if (!Object.hasOwn(ALLOWED_MIME_BY_EXT, extension)) return null;",
+        "  const stem =",
+        "    baseName",
+        "      .slice(0, dotIdx)",
+        '      .replace(/[^a-zA-Z0-9._-]+/g, "_")',
+        '      .replace(/\\.{2,}/g, "_")',
+        '      .replace(/^[_.-]+|[_.-]+$/g, "")',
+        '      .slice(0, 80) || "drawing";',
+        "  return { safeName: `${stem}${extension}`, extension, mimeType: ALLOWED_MIME_BY_EXT[extension] };",
+        "}",
+        "",
+        "function hasExecutableMagic(bytes: Buffer): boolean {",
+        "  if (bytes.length >= 2 && bytes[0] === 0x4d && bytes[1] === 0x5a) return true;",
+        "  if (bytes.length >= 2 && bytes[0] === 0x23 && bytes[1] === 0x21) return true;",
+        "  if (bytes.length >= 4 && bytes[0] === 0x7f && bytes[1] === 0x45 && bytes[2] === 0x4c && bytes[3] === 0x46) return true;",
+        "  if (bytes.length >= 4) {",
+        "    const [b0, b1, b2, b3] = [bytes[0], bytes[1], bytes[2], bytes[3]];",
+        "    if (",
+        "      (b0 === 0xfe && b1 === 0xed && b2 === 0xfa && (b3 === 0xce || b3 === 0xcf)) ||",
+        "      ((b0 === 0xce || b0 === 0xcf) && b1 === 0xfa && b2 === 0xed && b3 === 0xfe) ||",
+        "      (b0 === 0xca && b1 === 0xfe && b2 === 0xba && b3 === 0xbe)",
+        "    ) {",
+        "      return true;",
+        "    }",
+        "  }",
+        "  return false;",
+        "}",
+        "",
+        "function isSafeAscii(bytes: Buffer): boolean {",
+        "  const start = bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 3 : 0;",
+        "  for (let i = start; i < bytes.length; i += 1) {",
+        "    const b = bytes[i];",
+        "    if (!(b === 0x09 || b === 0x0a || b === 0x0d || (b >= 0x20 && b <= 0x7e))) return false;",
+        "  }",
+        "  return true;",
+        "}",
+        "",
+        "/** 校验单个图纸/BOM 附件扩展名白名单、魔数文件头、体积与全量危险标记扫描（与 EXEC-02 规则完全对齐）。 */",
+        "function validateAttachment(",
+        "  name: string,",
+        "  declaredMime: string,",
+        "  bytes: Buffer",
+        "): { ok: true; item: ValidatedAttachment } | { ok: false; error: string } {",
+        "  const clean = sanitizeFileName(name);",
+        '  if (!clean) return { ok: false, error: "Unsupported attachment file type." };',
+        '  const mime = declaredMime.split(";")[0].trim().toLowerCase();',
+        '  if (mime && FORBIDDEN_MIMES.has(mime)) return { ok: false, error: "Forbidden attachment MIME type." };',
+        '  if (bytes.length === 0) return { ok: false, error: "Attachment file is empty." };',
+        '  if (bytes.length > MAX_FILE_BYTES) return { ok: false, error: "Attachment exceeds the 10 MB per-file limit." };',
+        '  if (hasExecutableMagic(bytes)) return { ok: false, error: "Executable payloads are not allowed." };',
+        "",
+        '  const fullText = bytes.toString("utf8").replace(/^\\uFEFF/, "");',
+        "  switch (clean.extension) {",
+        '    case ".pdf":',
+        "      if (!(bytes.length >= 5 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46 && bytes[4] === 0x2d)) {",
+        '        return { ok: false, error: "Invalid PDF magic header." };',
+        "      }",
+        "      break;",
+        '    case ".png": {',
+        "      const sig = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];",
+        "      if (bytes.length < sig.length || !sig.every((v, idx) => bytes[idx] === v)) {",
+        '        return { ok: false, error: "Invalid PNG magic header." };',
+        "      }",
+        "      break;",
+        "    }",
+        '    case ".jpg":',
+        '    case ".jpeg":',
+        "      if (!(bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff)) {",
+        '        return { ok: false, error: "Invalid JPEG magic header." };',
+        "      }",
+        "      break;",
+        '    case ".webp":',
+        "      if (!(bytes.length >= 12 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50)) {",
+        '        return { ok: false, error: "Invalid WebP magic header." };',
+        "      }",
+        "      break;",
+        '    case ".zip":',
+        "      if (!(bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && ((bytes[2] === 0x03 && bytes[3] === 0x04) || (bytes[2] === 0x05 && bytes[3] === 0x06) || (bytes[2] === 0x07 && bytes[3] === 0x08)))) {",
+        '        return { ok: false, error: "Invalid ZIP magic header." };',
+        "      }",
+        "      break;",
+        '    case ".xlsx": {',
+        "      const hasZip = bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;",
+        '      const isOffice = bytes.includes(Buffer.from("[Content_Types].xml", "ascii")) || bytes.includes(Buffer.from("xl/", "ascii"));',
+        "      if (!hasZip || !isOffice) {",
+        '        return { ok: false, error: "Invalid XLSX workbook signature." };',
+        "      }",
+        "      break;",
+        "    }",
+        '    case ".csv":',
+        "      if (bytes.includes(0x00) || DANGEROUS_MARKUP_RE.test(fullText) || /^\\s*<\\?xml\\b/i.test(fullText)) {",
+        '        return { ok: false, error: "Invalid CSV file content." };',
+        "      }",
+        "      break;",
+        '    case ".dwg":',
+        "      if (!(bytes.length >= 6 && bytes[0] === 0x41 && bytes[1] === 0x43 && bytes[2] === 0x31 && (bytes[3] === 0x30 || bytes[3] === 0x2e))) {",
+        '        return { ok: false, error: "Invalid DWG magic header." };',
+        "      }",
+        "      break;",
+        '    case ".step":',
+        '    case ".stp":',
+        "      if (!isSafeAscii(bytes) || DANGEROUS_MARKUP_RE.test(fullText) || /^\\s*</.test(fullText) || !/^\\s*ISO-10303-21;/i.test(fullText)) {",
+        '        return { ok: false, error: "Invalid STEP file content." };',
+        "      }",
+        "      break;",
+        '    case ".igs":',
+        "      if (!isSafeAscii(bytes) || DANGEROUS_MARKUP_RE.test(fullText) || /^\\s*</.test(fullText) || !(/^.{72}[SGDPT]/m.test(fullText) || /\\bS\\s*1\\s*$/m.test(fullText) || /1H[,;]/.test(fullText))) {",
+        '        return { ok: false, error: "Invalid IGES file content." };',
+        "      }",
+        "      break;",
+        '    case ".dxf": {',
+        '      const isBin = bytes.subarray(0, 22).equals(Buffer.from("AutoCAD Binary DXF\\r\\n\\x1a\\x00", "ascii"));',
+        "      if (!isBin && (!isSafeAscii(bytes) || DANGEROUS_MARKUP_RE.test(fullText) || /^\\s*</.test(fullText) || !/^\\s*(?:0|999)\\r?\\n/.test(fullText))) {",
+        '        return { ok: false, error: "Invalid DXF file content." };',
+        "      }",
+        "      break;",
+        "    }",
+        "    default:",
+        '      return { ok: false, error: "Unsupported attachment file type." };',
+        "  }",
+        "",
+        "  return {",
+        "    ok: true,",
+        "    item: {",
+        "      safeName: clean.safeName,",
+        "      extension: clean.extension,",
+        "      mimeType: clean.mimeType,",
+        "      sizeBytes: bytes.length,",
+        '      sha256: createHash("sha256").update(bytes).digest("hex"),',
+        "      bytes,",
+        "    },",
+        "  };",
         "}",
         "",
         "/** 校验多型号 BOM 询价清单，支持 FormData JSON 字符串或原生数组格式。 */",
@@ -835,15 +1537,43 @@ export function buildStandaloneSiteFiles(params: {
         "  return validated;",
         "}",
         "",
-        "/** 独立站自带防垃圾蜜罐询盘接收接口，支持单款/多型号 BOM 持久化与可选总控台 Webhook 回流。 */",
+        "/** 独立站自带防垃圾蜜罐询盘接收接口：双兼容 application/json 与多图纸 multipart/form-data，非公开 UUID 落盘并支持总控台 Webhook 回流。 */",
         "export async function POST(req: NextRequest) {",
-        "  const input: unknown = await req.json().catch(() => null);",
-        '  const invalid = () => NextResponse.json({ ok: false, error: "Invalid inquiry fields." }, { status: 400 });',
-        '  if (!input || typeof input !== "object" || Array.isArray(input)) return invalid();',
-        "  const rawEntries = Object.entries(input as Record<string, unknown>);",
-        '  if (rawEntries.some(([k, v]) => k !== "lineItems" && typeof v !== "string")) return invalid();',
+        '  const invalid = (error = "Invalid inquiry fields.") => NextResponse.json({ ok: false, error }, { status: 400 });',
+        '  const contentType = (req.headers.get("content-type") ?? "").toLowerCase();',
         "  const body: Record<string, string> = {};",
-        '  for (const [k, v] of rawEntries) { if (typeof v === "string") body[k] = v; }',
+        "  let rawLineItems: unknown = undefined;",
+        "  const rawFiles: File[] = [];",
+        "",
+        '  if (contentType.includes("multipart/form-data")) {',
+        "    const formData = await req.formData().catch(() => null);",
+        '    if (!formData) return invalid("Invalid multipart inquiry payload.");',
+        "    for (const [key, value] of formData.entries()) {",
+        "      if (ALLOWED_FILE_FIELDS.has(key)) {",
+        '        if (typeof value === "string") {',
+        '          if (value.trim().length > 0) return invalid("Invalid attachment field.");',
+        "          continue;",
+        "        }",
+        '        if (!isUploadedFile(value)) return invalid("Invalid attachment field.");',
+        "        if (value.size === 0 && !value.name.trim()) continue;",
+        "        rawFiles.push(value);",
+        "        continue;",
+        "      }",
+        '      if (typeof value !== "string") return invalid("Unexpected file field.");',
+        '      if (key === "lineItems") rawLineItems = value;',
+        "      else body[key] = value;",
+        "    }",
+        "  } else {",
+        "    const input: unknown = await req.json().catch(() => null);",
+        '    if (!input || typeof input !== "object" || Array.isArray(input)) return invalid();',
+        "    const rawEntries = Object.entries(input as Record<string, unknown>);",
+        '    if (rawEntries.some(([k, v]) => k !== "lineItems" && typeof v !== "string")) return invalid();',
+        "    for (const [k, v] of rawEntries) {",
+        '      if (k === "lineItems") rawLineItems = v;',
+        '      else if (typeof v === "string") body[k] = v;',
+        "    }",
+        "  }",
+        "",
         "  if (body.company_website_fax?.trim()) return NextResponse.json({ ok: true, filtered: true });",
         "  const tenantId = body.tenantId;",
         "  const fullName = body.fullName?.trim();",
@@ -866,11 +1596,61 @@ export function buildStandaloneSiteFiles(params: {
         '    if (!expected || ["productName", "sku", "specifications", "sourcePage"].some((key) => body[key] !== expected[key])) return invalid();',
         "    context = expected;",
         "  }",
-        "  const lineItems = parseLineItems((input as Record<string, unknown>).lineItems, locale);",
+        "  const lineItems = parseLineItems(rawLineItems, locale);",
         "  if (lineItems === null) return invalid();",
+        "",
+        "  if (rawFiles.length > MAX_FILES) {",
+        "    return invalid(`At most ${MAX_FILES} attachments are allowed per inquiry.`);",
+        "  }",
+        "  const validatedAttachments: ValidatedAttachment[] = [];",
+        "  let totalBytes = 0;",
+        "  for (const file of rawFiles) {",
+        '    if (file.size > MAX_FILE_BYTES) return invalid("Attachment exceeds the 10 MB per-file limit.");',
+        "    const bytes = Buffer.from(await file.arrayBuffer());",
+        "    totalBytes += bytes.length;",
+        '    if (totalBytes > MAX_TOTAL_BYTES) return invalid("Total attachment size exceeds the 25 MB limit.");',
+        '    const checked = validateAttachment(file.name, file.type || "", bytes);',
+        "    if (!checked.ok) return invalid(checked.error);",
+        "    validatedAttachments.push(checked.item);",
+        "  }",
+        "",
+        "  const inquiryId = randomUUID();",
+        "  const savedAttachments: SavedAttachmentMeta[] = [];",
         '  const outDir = resolve(process.cwd(), "data", "inquiries");',
         "  mkdirSync(outDir, { recursive: true });",
+        "  if (validatedAttachments.length > 0) {",
+        '    const attachmentsDir = resolve(outDir, "attachments", siteData.tenantId);',
+        '    if (!attachmentsDir.startsWith(outDir + sep)) return invalid("Invalid attachment directory.");',
+        "    mkdirSync(attachmentsDir, { recursive: true });",
+        "    const uploadedAt = new Date().toISOString();",
+        "    for (const item of validatedAttachments) {",
+        "      const attachmentId = randomUUID();",
+        "      const targetPath = resolve(attachmentsDir, `${attachmentId}${item.extension}`);",
+        "      const sidecarPath = resolve(attachmentsDir, `${attachmentId}.meta.json`);",
+        "      if (!targetPath.startsWith(attachmentsDir + sep) || !sidecarPath.startsWith(attachmentsDir + sep)) {",
+        '        return invalid("Invalid attachment target path.");',
+        "      }",
+        "      const meta: SavedAttachmentMeta = {",
+        "        id: attachmentId,",
+        "        file_name: item.safeName,",
+        "        extension: item.extension,",
+        "        mime_type: item.mimeType,",
+        "        size_bytes: item.sizeBytes,",
+        "        sha256: item.sha256,",
+        "        uploaded_at: uploadedAt,",
+        "      };",
+        "      writeFileSync(targetPath, item.bytes);",
+        "      writeFileSync(",
+        "        sidecarPath,",
+        '        JSON.stringify({ ...meta, tenant_id: siteData.tenantId, inquiry_id: inquiryId }, null, 2) + "\\n",',
+        '        "utf8"',
+        "      );",
+        "      savedAttachments.push(meta);",
+        "    }",
+        "  }",
+        "",
         "  const record = {",
+        "    id: inquiryId,",
         "    receivedAt: new Date().toISOString(),",
         "    tenantId: siteData.tenantId,",
         "    locale, ...context,",
@@ -882,6 +1662,7 @@ export function buildStandaloneSiteFiles(params: {
         "    email,",
         '    phone: body.phone || "",',
         "    requirements,",
+        "    ...(savedAttachments.length > 0 ? { attachments: savedAttachments } : {}),",
         "  };",
         "  appendFileSync(",
         "    join(outDir, `${siteData.tenantId}.jsonl`),",
@@ -891,14 +1672,40 @@ export function buildStandaloneSiteFiles(params: {
         "",
         "  const webhook = process.env.SITEFORGE_WEBHOOK_URL?.trim();",
         "  if (webhook) {",
-        "    void fetch(webhook, {",
-        '      method: "POST",',
-        '      headers: { "Content-Type": "application/json" },',
-        "      body: JSON.stringify(record),",
-        "    }).catch(() => undefined);",
+        "    const forwardFields: Record<string, string> = {",
+        "      tenantId: siteData.tenantId,",
+        "      locale,",
+        "      fullName,",
+        "      email,",
+        "      requirements,",
+        '      ...(body.phone?.trim() ? { phone: body.phone.trim() } : {}),',
+        '      ...(body.requestType?.trim() ? { requestType: body.requestType.trim().slice(0, 60) } : {}),',
+        '      ...(body.quantity?.trim() ? { quantity: body.quantity.trim().slice(0, 60) } : {}),',
+        '      ...(body.aiSource?.trim() ? { aiSource: body.aiSource.trim().slice(0, 80) } : {}),',
+        "      ...context,",
+        "      ...(lineItems.length > 0 ? { lineItems: JSON.stringify(lineItems) } : {}),",
+        "    };",
+        "    if (validatedAttachments.length > 0) {",
+        "      const forwardForm = new FormData();",
+        "      for (const [k, v] of Object.entries(forwardFields)) forwardForm.append(k, v);",
+        "      for (const item of validatedAttachments) {",
+        '        forwardForm.append("attachments", new File([new Uint8Array(item.bytes)], item.safeName, { type: item.mimeType }));',
+        "      }",
+        '      void fetch(webhook, { method: "POST", body: forwardForm }).catch(() => undefined);',
+        "    } else {",
+        "      void fetch(webhook, {",
+        '        method: "POST",',
+        '        headers: { "Content-Type": "application/json" },',
+        "        body: JSON.stringify(forwardFields),",
+        "      }).catch(() => undefined);",
+        "    }",
         "  }",
         "",
-        "  return NextResponse.json({ ok: true });",
+        "  return NextResponse.json({",
+        "    ok: true,",
+        "    id: inquiryId,",
+        "    ...(savedAttachments.length > 0 ? { attachments: savedAttachments } : {}),",
+        "  });",
         "}",
         "",
       ].join("\n"),
@@ -964,7 +1771,12 @@ export function buildStandaloneSiteFiles(params: {
     {
       relativePath: "src/data/site.json",
       policy: "data-always",
-      content: JSON.stringify(site, null, 2),
+      content: JSON.stringify(sanitizedSite, null, 2),
+    },
+    {
+      relativePath: "src/data/verified-media.json",
+      policy: "data-always",
+      content: JSON.stringify(verifiedMediaManifest, null, 2),
     },
   ];
 }

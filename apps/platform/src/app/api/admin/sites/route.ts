@@ -13,7 +13,6 @@ import { enqueueBuild } from "../../../../lib/build-tasks";
 import { adminCrawlAccess } from "../../../../lib/metered-crawl";
 import {
   createAndProvisionSite,
-  createSiteFromMaterials,
   listAuthorizedSites,
 } from "../../../../lib/admin-service";
 
@@ -28,7 +27,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-/** 核对管理员权限及企业资料后生成站点；请求体含 materials 时按公司资料草稿建站。 */
+/** 核对管理员权限及企业资料后提交 AI Agent 源码建站任务；已移除极速标准模式。 */
 export async function POST(req: NextRequest) {
   try {
     const admin = requireAdminSession(req);
@@ -36,11 +35,9 @@ export async function POST(req: NextRequest) {
     const body: unknown = await req.json().catch(() => null);
     if (body && typeof body === "object" && "materials" in body) {
       const input = CreateSiteFromMaterialsInputSchema.safeParse(body);
-      if (!input.success) throw new AdminHttpError(400, "请检查公司资料草稿与建站参数格式");
-      if (input.data.forge_provider && input.data.build_track !== "forge") throw new AdminHttpError(400, "请在源码定制模式下选择 CLI");
-      if (input.data.build_track === "forge" || process.env.SITEFORGE_DATABASE_URL) return okJson({ task: await enqueueBuild(input.data.slug, admin.username, {}, input.data) }, 202);
-      const created = await createSiteFromMaterials(input.data, access);
-      return okJson(created, 201);
+      if (!input.success) throw new AdminHttpError(400, "请检查公司资料草稿与建站参数格式（仅支持 AI Agent 源码建站模式）");
+      const forgeInput = { ...input.data, build_track: "forge" as const };
+      return okJson({ task: await enqueueBuild(forgeInput.slug, admin.username, {}, forgeInput) }, 202);
     }
     const input = CreateSiteFromDossierInputSchema.safeParse(body);
     if (!input.success) throw new AdminHttpError(400, "请检查企业资料与建站参数格式");

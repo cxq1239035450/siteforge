@@ -1,0 +1,4245 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SiteForge · 站点数据看板优化原型（状态总览 · 周/月折线 · 全量历史进程）</title>
+  <style>
+    :root {
+      --sf-canvas: #f5f7fb;
+      --sf-surface: #ffffff;
+      --sf-surface-soft: #f8fafc;
+      --sf-subtle: #f1f5f9;
+      --sf-border: #e2e8f0;
+      --sf-border-strong: #cbd5e1;
+      --sf-ink: #0f172a;
+      --sf-ink-2: #334155;
+      --sf-muted: #64748b;
+
+      --sf-primary: #2563eb;
+      --sf-primary-hover: #1d4ed8;
+      --sf-primary-soft: #eff6ff;
+      --sf-primary-border: #bfdbfe;
+
+      --sf-emerald: #059669;
+      --sf-emerald-soft: #ecfdf5;
+      --sf-emerald-border: #a7f3d0;
+
+      --sf-indigo: #4f46e5;
+      --sf-indigo-soft: #eef2ff;
+      --sf-indigo-border: #c7d2fe;
+
+      --sf-cyan: #0284c7;
+      --sf-cyan-soft: #f0f9ff;
+      --sf-cyan-border: #bae6fd;
+
+      --sf-amber: #d97706;
+      --sf-amber-soft: #fffbeb;
+      --sf-amber-border: #fde68a;
+
+      --sf-red: #dc2626;
+      --sf-red-soft: #fef2f2;
+      --sf-red-border: #fecaca;
+
+      --sf-radius-sm: 6px;
+      --sf-radius-md: 10px;
+      --sf-radius-lg: 14px;
+      --sf-shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+      --sf-shadow-sm: 0 2px 8px -2px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+      --sf-shadow-md: 0 12px 28px -10px rgba(15, 23, 42, 0.14);
+
+      --sf-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      --sf-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      font-family: var(--sf-sans);
+      font-size: 14px;
+      line-height: 1.5;
+      color: var(--sf-ink);
+      background: var(--sf-canvas);
+      -webkit-font-smoothing: antialiased;
+      accent-color: var(--sf-primary);
+    }
+
+    /* Visually hidden utility (accessible skip link & SR live region) */
+    .visually-hidden:where(:not(:focus-within, :active)) {
+      position: absolute !important;
+      clip-path: inset(50%) !important;
+      overflow: hidden !important;
+      inline-size: 1px !important;
+      block-size: 1px !important;
+      margin: -1px !important;
+      padding: 0 !important;
+      border: 0 !important;
+      white-space: nowrap !important;
+    }
+
+    .skip-link:focus-visible {
+      position: fixed;
+      inset-block-start: 12px;
+      inset-inline-start: 12px;
+      z-index: 200;
+      padding: 8px 14px;
+      border-radius: 8px;
+      background: var(--sf-ink);
+      color: #ffffff;
+      font-weight: 600;
+      text-decoration: none;
+    }
+
+    :where(a:any-link, button, input, select, [tabindex]):focus-visible {
+      outline: 2.5px solid var(--sf-primary);
+      outline-offset: 2px;
+    }
+
+    button {
+      font: inherit;
+      color: inherit;
+      cursor: pointer;
+    }
+
+    /* ==================== 原型评审顶条 ==================== */
+    .proto-bar {
+      position: sticky;
+      inset-block-start: 0;
+      z-index: 50;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: safe center;
+      justify-content: space-between;
+      gap: 10px 16px;
+      padding: 9px 20px;
+      background: #0b1629;
+      color: #e2e8f0;
+      border-block-end: 1px solid rgba(148, 163, 184, 0.2);
+    }
+
+    .proto-bar-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .proto-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.16);
+      border: 1px solid rgba(56, 189, 248, 0.36);
+      color: #7dd3fc;
+      font-size: 11.5px;
+      font-weight: 700;
+    }
+
+    .proto-bar-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: #f8fafc;
+    }
+
+    .proto-bar-sub {
+      font-size: 12px;
+      color: #94a3b8;
+    }
+
+    .proto-bar-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .proto-site-switch {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 9px;
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      gap: 3px;
+    }
+
+    .proto-site-btn {
+      border: 0;
+      background: transparent;
+      color: #cbd5e1;
+      padding: 5px 11px;
+      min-block-size: 30px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background 0.14s ease, color 0.14s ease;
+    }
+
+    .proto-site-btn:hover {
+      background: rgba(255, 255, 255, 0.12);
+      color: #ffffff;
+    }
+
+    .proto-site-btn[aria-pressed="true"] {
+      background: var(--sf-primary);
+      color: #ffffff;
+      box-shadow: 0 2px 8px rgba(37, 99, 235, 0.4);
+    }
+
+    .proto-dot {
+      inline-size: 7px;
+      block-size: 7px;
+      border-radius: 50%;
+      flex: 0 0 7px;
+    }
+    .proto-dot.is-ok { background: #34d399; }
+    .proto-dot.is-warn { background: #fbbf24; }
+
+    /* ==================== 模拟 SiteForge 后台壳层 ==================== */
+    .app-shell {
+      display: grid;
+      grid-template-columns: 236px minmax(0, 1fr);
+      min-block-size: calc(100dvh - 49px);
+    }
+
+    @media (max-width: 1020px) {
+      .app-shell {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .sf-sidebar {
+        display: none;
+      }
+    }
+
+    .sf-sidebar {
+      position: sticky;
+      inset-block-start: 49px;
+      block-size: calc(100dvh - 49px);
+      display: flex;
+      flex-direction: column;
+      background: var(--sf-surface);
+      border-inline-end: 1px solid var(--sf-border);
+      padding: 16px 12px;
+      overflow-y: auto;
+      scrollbar-gutter: stable;
+      overscroll-behavior: contain;
+    }
+
+    .sf-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 2px 8px 14px;
+      margin-block-end: 10px;
+      border-block-end: 1px solid var(--sf-border);
+    }
+
+    .sf-brand-mark {
+      inline-size: 32px;
+      block-size: 32px;
+      border-radius: 8px;
+      display: grid;
+      place-items: center;
+      background: linear-gradient(135deg, #2563eb 0%, #0ea5e9 100%);
+      color: #ffffff;
+      font-size: 13px;
+      font-weight: 800;
+      box-shadow: 0 3px 10px rgba(37, 99, 235, 0.25);
+    }
+
+    .sf-brand-name {
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: var(--sf-ink);
+    }
+
+    .sf-brand-sub {
+      font-size: 11px;
+      color: var(--sf-muted);
+    }
+
+    .sf-nav-group {
+      padding: 10px 10px 4px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--sf-muted);
+    }
+
+    .sf-nav-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      gap: 2px;
+    }
+
+    .sf-nav-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--sf-ink-2);
+    }
+
+    .sf-nav-item.is-sub {
+      padding-inline-start: 26px;
+      font-size: 12.5px;
+      color: var(--sf-muted);
+    }
+
+    .sf-nav-item.is-active {
+      background: var(--sf-primary-soft);
+      color: var(--sf-primary);
+      font-weight: 700;
+      box-shadow: inset 3px 0 0 var(--sf-primary);
+    }
+
+    .sf-nav-badge {
+      padding: 0 6px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-family: var(--sf-mono);
+      font-weight: 600;
+      background: var(--sf-subtle);
+      color: var(--sf-muted);
+    }
+
+    .sf-nav-badge.is-alert {
+      background: var(--sf-red-soft);
+      color: var(--sf-red);
+    }
+
+    .sf-sidebar-foot {
+      margin-block-start: auto;
+      padding: 12px;
+      border-radius: 10px;
+      background: var(--sf-surface-soft);
+      border: 1px solid var(--sf-border);
+      font-size: 12px;
+      display: grid;
+      gap: 4px;
+    }
+
+    .sf-sidebar-foot strong {
+      color: var(--sf-ink);
+      font-size: 12.5px;
+    }
+
+    .sf-sidebar-foot span {
+      color: var(--sf-muted);
+      font-family: var(--sf-mono);
+      font-size: 11.5px;
+    }
+
+    /* ==================== 主工作区（Container Query 根） ==================== */
+    .dashboard-main {
+      container: dash / inline-size;
+      padding: 18px 22px 44px;
+      min-inline-size: 0;
+      display: grid;
+      gap: 16px;
+      align-content: start;
+      max-inline-size: 1520px;
+    }
+
+    /* ==================== 首屏区域 1：整个站点状态一屏总览 ==================== */
+    .status-hero-card {
+      background: var(--sf-surface);
+      border: 1px solid var(--sf-border);
+      border-radius: var(--sf-radius-lg);
+      box-shadow: var(--sf-shadow-sm);
+      overflow: clip;
+    }
+
+    .status-hero-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: safe center;
+      justify-content: space-between;
+      gap: 12px 18px;
+      padding: 14px 18px;
+      background: linear-gradient(135deg, #ffffff 0%, #f8fbff 64%, #eff6ff 100%);
+      border-block-end: 1px solid var(--sf-border);
+    }
+
+    .site-identity {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px 12px;
+      min-inline-size: 0;
+    }
+
+    .site-title-block {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .site-title-block h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: var(--sf-ink);
+      line-height: 1.25;
+    }
+
+    .live-status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 4px 11px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .live-status-badge.is-online {
+      background: var(--sf-emerald-soft);
+      border: 1px solid var(--sf-emerald-border);
+      color: #047857;
+    }
+
+    .live-status-badge.is-warning {
+      background: var(--sf-amber-soft);
+      border: 1px solid var(--sf-amber-border);
+      color: #b45309;
+    }
+
+    .pulse-dot {
+      inline-size: 8px;
+      block-size: 8px;
+      border-radius: 50%;
+      background: currentColor;
+      box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 22%, transparent);
+    }
+
+    .site-meta-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 10px;
+      font-size: 12px;
+      color: var(--sf-muted);
+    }
+
+    .mono-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: var(--sf-subtle);
+      border: 1px solid var(--sf-border);
+      font-family: var(--sf-mono);
+      font-size: 11.5px;
+      color: var(--sf-ink-2);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-block-size: 32px;
+      padding: 5px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--sf-border-strong);
+      background: var(--sf-surface);
+      color: var(--sf-ink-2);
+      font-size: 12.5px;
+      font-weight: 600;
+      transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+    }
+
+    .btn:hover {
+      border-color: var(--sf-primary);
+      color: var(--sf-primary);
+      background: var(--sf-primary-soft);
+    }
+
+    .btn-primary {
+      border-color: var(--sf-primary);
+      background: var(--sf-primary);
+      color: #ffffff;
+    }
+
+    .btn-primary:hover {
+      background: var(--sf-primary-hover);
+      border-color: var(--sf-primary-hover);
+      color: #ffffff;
+    }
+
+    .btn-sm {
+      min-block-size: 28px;
+      padding: 3px 10px;
+      font-size: 12px;
+    }
+
+    /* 5 格全站核心体征带（第一眼读完） */
+    .vital-strip-5 {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      background: var(--sf-border);
+      gap: 1px;
+    }
+
+    @container dash (inline-size < 1040px) {
+      .vital-strip-5 {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+    }
+
+    @container dash (inline-size < 640px) {
+      .vital-strip-5 {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @container dash (inline-size < 430px) {
+      .vital-strip-5 {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+
+    .vital-cell {
+      background: var(--sf-surface);
+      padding: 13px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-inline-size: 0;
+    }
+
+    .vital-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--sf-muted);
+    }
+
+    .vital-val-row {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .vital-num {
+      font-size: 24px;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1.1;
+      font-variant-numeric: tabular-nums;
+      color: var(--sf-ink);
+    }
+
+    .vital-num.is-emerald { color: var(--sf-emerald); }
+    .vital-num.is-primary { color: var(--sf-primary); }
+    .vital-num.is-amber { color: var(--sf-amber); }
+
+    .vital-unit {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--sf-muted);
+    }
+
+    .delta-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      font-family: var(--sf-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .delta-pill.is-up {
+      background: var(--sf-emerald-soft);
+      color: #047857;
+    }
+
+    .delta-pill.is-down {
+      background: var(--sf-red-soft);
+      color: var(--sf-red);
+    }
+
+    .delta-pill.is-warn {
+      background: var(--sf-amber-soft);
+      color: #b45309;
+    }
+
+    .vital-sub {
+      font-size: 11.5px;
+      color: var(--sf-muted);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .vital-sub strong {
+      color: var(--sf-ink-2);
+      font-weight: 700;
+    }
+
+    /* 8层迷你状态格 */
+    .l8-mini-bar {
+      display: grid;
+      grid-template-columns: repeat(8, minmax(0, 1fr));
+      gap: 3px;
+      margin-block-start: 2px;
+    }
+
+    .l8-mini-seg {
+      block-size: 5px;
+      border-radius: 99px;
+      background: var(--sf-emerald);
+    }
+    .l8-mini-seg.is-warn { background: var(--sf-amber); }
+    .l8-mini-seg.is-fail { background: var(--sf-red); }
+
+    /* 数据源核验微带 */
+    .source-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 14px;
+      padding: 9px 18px;
+      background: var(--sf-surface-soft);
+      border-block-start: 1px solid var(--sf-border);
+      font-size: 12px;
+    }
+
+    .source-chips {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 8px;
+    }
+
+    .source-label-k {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--sf-muted);
+      margin-inline-end: 2px;
+    }
+
+    .src-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      background: var(--sf-surface);
+      border: 1px solid var(--sf-border);
+      font-size: 11.5px;
+      color: var(--sf-ink-2);
+    }
+
+    .src-dot {
+      inline-size: 6px;
+      block-size: 6px;
+      border-radius: 50%;
+    }
+    .src-chip.is-ok .src-dot { background: var(--sf-emerald); }
+    .src-chip.is-warn .src-dot { background: var(--sf-amber); }
+    .src-chip.is-off .src-dot { background: #94a3b8; }
+    .src-chip.is-off { color: var(--sf-muted); }
+
+    /* Toggletip button & native Popover styling */
+    .info-tip-btn {
+      display: inline-grid;
+      place-items: center;
+      inline-size: 20px;
+      block-size: 20px;
+      min-inline-size: 24px;
+      min-block-size: 24px;
+      padding: 0;
+      border-radius: 999px;
+      border: 1px solid var(--sf-border-strong);
+      background: var(--sf-surface);
+      color: var(--sf-muted);
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 1;
+    }
+
+    .info-tip-btn:hover {
+      border-color: var(--sf-primary);
+      color: var(--sf-primary);
+    }
+
+    [popover].sf-hint-pop {
+      max-inline-size: 320px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid #334155;
+      background: #0f172a;
+      color: #f8fafc;
+      font-size: 12px;
+      line-height: 1.55;
+      box-shadow: var(--sf-shadow-md);
+    }
+
+    @supports (position-area: block-end) {
+      [popover].sf-hint-pop {
+        inset: auto;
+        margin: 6px 0 0;
+        position-area: block-end span-inline-end;
+        position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+      }
+    }
+
+    /* ==================== 首屏区域 2：爬虫/个人访问折线图 + 访问记录 ==================== */
+    .traffic-bento {
+      display: grid;
+      grid-template-columns: minmax(0, 1.72fr) minmax(320px, 1fr);
+      gap: 16px;
+      align-items: stretch;
+    }
+
+    @container dash (inline-size < 1020px) {
+      .traffic-bento {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+
+    .panel-card {
+      background: var(--sf-surface);
+      border: 1px solid var(--sf-border);
+      border-radius: var(--sf-radius-lg);
+      box-shadow: var(--sf-shadow-sm);
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      min-inline-size: 0;
+    }
+
+    .panel-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px 14px;
+    }
+
+    .panel-title-wrap {
+      display: grid;
+      gap: 2px;
+      min-inline-size: 0;
+    }
+
+    .panel-title-wrap h2 {
+      margin: 0;
+      font-size: 15.5px;
+      font-weight: 800;
+      letter-spacing: -0.015em;
+      color: var(--sf-ink);
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .panel-sub {
+      margin: 0;
+      font-size: 12px;
+      color: var(--sf-muted);
+    }
+
+    .chart-controls-right {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* 醒目的 周 / 月 切换器 */
+    .period-switcher {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 10px;
+      background: var(--sf-subtle);
+      border: 1px solid var(--sf-border);
+      gap: 2px;
+    }
+
+    .period-btn {
+      position: relative;
+      border: 0;
+      background: transparent;
+      color: var(--sf-muted);
+      padding: 5px 12px;
+      min-block-size: 30px;
+      border-radius: 7px;
+      font-size: 12.5px;
+      font-weight: 700;
+      transition: color 0.14s ease, background 0.14s ease;
+    }
+
+    .period-btn:hover {
+      color: var(--sf-ink);
+    }
+
+    .period-btn[aria-pressed="true"] {
+      background: var(--sf-surface);
+      color: var(--sf-primary);
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+    }
+
+    .period-btn[aria-pressed="true"]::after {
+      content: "";
+      position: absolute;
+      inset-inline: 10px;
+      inset-block-end: 2px;
+      border-block-end: 2px solid var(--sf-primary);
+    }
+
+    .period-stepper {
+      display: inline-flex;
+      align-items: center;
+      border: 1px solid var(--sf-border);
+      border-radius: 8px;
+      background: var(--sf-surface);
+      overflow: clip;
+    }
+
+    .step-btn {
+      border: 0;
+      background: transparent;
+      padding: 4px 9px;
+      min-block-size: 30px;
+      min-inline-size: 30px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--sf-ink-2);
+    }
+
+    .step-btn:hover:not(:disabled) {
+      background: var(--sf-primary-soft);
+      color: var(--sf-primary);
+    }
+
+    .step-btn:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+    }
+
+    .step-label {
+      padding-inline: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      font-family: var(--sf-mono);
+      color: var(--sf-ink-2);
+      border-inline: 1px solid var(--sf-border);
+      white-space: nowrap;
+    }
+
+    /* 图例与系列开关条 */
+    .chart-legend-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 12px;
+    }
+
+    .legend-chips {
+      display: flex;
+      flex-wrap: wrap;
+      flex-wrap: balance;
+      gap: 6px;
+    }
+
+    .legend-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-block-size: 28px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--sf-border);
+      background: var(--sf-surface);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--sf-ink-2);
+      transition: all 0.14s ease;
+    }
+
+    .legend-chip[aria-pressed="true"] {
+      background: var(--sf-surface-soft);
+      border-color: var(--sf-border-strong);
+      color: var(--sf-ink);
+    }
+
+    .legend-chip[aria-pressed="false"] {
+      opacity: 0.45;
+      text-decoration: line-through;
+    }
+
+    .legend-swatch {
+      inline-size: 10px;
+      block-size: 10px;
+      border-radius: 3px;
+      flex: 0 0 10px;
+    }
+
+    .legend-swatch.is-dashed {
+      block-size: 0;
+      border-block-start: 2.5px dashed var(--sf-amber);
+      border-radius: 0;
+      inline-size: 12px;
+    }
+
+    .legend-swatch.is-diamond {
+      inline-size: 8px;
+      block-size: 8px;
+      border-radius: 2px;
+      transform: rotate(45deg);
+      background: var(--sf-indigo);
+    }
+
+    /* SVG 折线图画布容器 */
+    .chart-stage {
+      position: relative;
+      inline-size: 100%;
+      border-radius: 12px;
+      background: linear-gradient(180deg, #fbfdff 0%, #ffffff 100%);
+      border: 1px solid #edf2f7;
+      padding: 10px 8px 6px;
+      margin: 0;
+    }
+
+    .chart-svg {
+      display: block;
+      inline-size: 100%;
+      block-size: 274px;
+      overflow: visible;
+      user-select: none;
+    }
+
+    .chart-tooltip {
+      position: absolute;
+      inset-block-start: 14px;
+      inset-inline-start: 14px;
+      z-index: 15;
+      min-inline-size: 226px;
+      max-inline-size: 280px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: rgba(15, 23, 42, 0.95);
+      color: #f8fafc;
+      font-size: 12px;
+      box-shadow: 0 14px 30px -8px rgba(15, 23, 42, 0.35);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(4px);
+      transition: opacity 0.12s ease, transform 0.12s ease;
+    }
+
+    .chart-tooltip.is-visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .tt-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-block-end: 6px;
+      margin-block-end: 6px;
+      border-block-end: 1px solid rgba(148, 163, 184, 0.2);
+      font-weight: 700;
+      font-family: var(--sf-mono);
+    }
+
+    .tt-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-block: 2px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .tt-name {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: #cbd5e1;
+    }
+
+    .tt-val {
+      font-family: var(--sf-mono);
+      font-weight: 700;
+      color: #ffffff;
+    }
+
+    .tt-event {
+      margin-block-start: 7px;
+      padding: 6px 8px;
+      border-radius: 7px;
+      background: rgba(79, 70, 229, 0.25);
+      border: 1px solid rgba(129, 140, 248, 0.4);
+      color: #e0e7ff;
+      font-size: 11.5px;
+      line-height: 1.4;
+    }
+
+    .chart-foot-metrics {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+      padding-block-start: 4px;
+    }
+
+    @container dash (inline-size < 680px) {
+      .chart-foot-metrics {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    .cf-box {
+      padding: 8px 10px;
+      border-radius: 9px;
+      background: var(--sf-surface-soft);
+      border: 1px solid var(--sf-border);
+      display: grid;
+      gap: 2px;
+      min-inline-size: 0;
+    }
+
+    .cf-box span {
+      font-size: 11px;
+      color: var(--sf-muted);
+    }
+
+    .cf-box strong {
+      font-size: 13px;
+      font-weight: 700;
+      font-family: var(--sf-mono);
+      color: var(--sf-ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* ==================== 右侧面板：实时访问记录 & 爬虫排行（无障碍 Tabs） ==================== */
+    .sf-tablist {
+      display: flex;
+      gap: 4px;
+      border-block-end: 1px solid var(--sf-border);
+      overflow-x: auto;
+    }
+
+    .sf-tab {
+      position: relative;
+      flex: none;
+      border: 0;
+      background: transparent;
+      padding: 8px 12px 10px;
+      min-block-size: 36px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--sf-muted);
+      white-space: nowrap;
+    }
+
+    .sf-tab:hover {
+      color: var(--sf-ink);
+    }
+
+    .sf-tab[aria-selected="true"] {
+      color: var(--sf-primary);
+    }
+
+    .sf-tab[aria-selected="true"]::after {
+      content: "";
+      position: absolute;
+      inset-inline: 0;
+      inset-block-end: -1px;
+      border-block-end: 2.5px solid var(--sf-primary);
+    }
+
+    .sf-tabpanel-inner {
+      display: grid;
+      gap: 10px;
+      padding-block-start: 2px;
+    }
+
+    .record-filter-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .pill-group {
+      display: inline-flex;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+
+    .filter-pill {
+      border: 1px solid var(--sf-border);
+      background: var(--sf-surface);
+      color: var(--sf-ink-2);
+      padding: 3px 9px;
+      min-block-size: 28px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+
+    .filter-pill[aria-pressed="true"] {
+      background: var(--sf-primary);
+      border-color: var(--sf-primary);
+      color: #ffffff;
+    }
+
+    .records-scroll {
+      max-block-size: 312px;
+      overflow-y: auto;
+      scrollbar-gutter: stable;
+      overscroll-behavior: contain;
+      display: grid;
+      gap: 6px;
+      padding-inline-end: 2px;
+    }
+
+    .record-row {
+      display: grid;
+      gap: 4px;
+      padding: 9px 11px;
+      border-radius: 9px;
+      border: 1px solid var(--sf-border);
+      background: var(--sf-surface-soft);
+      font-size: 12px;
+      transition: border-color 0.14s ease, background 0.14s ease;
+    }
+
+    .record-row:hover {
+      border-color: var(--sf-primary-border);
+      background: #ffffff;
+    }
+
+    .record-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .record-who {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 700;
+      color: var(--sf-ink);
+      min-inline-size: 0;
+    }
+
+    .tier-tag {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .tier-tag.is-human {
+      background: var(--sf-emerald-soft);
+      color: #047857;
+      border: 1px solid var(--sf-emerald-border);
+    }
+
+    .tier-tag.is-search {
+      background: var(--sf-indigo-soft);
+      color: var(--sf-indigo);
+      border: 1px solid var(--sf-indigo-border);
+    }
+
+    .tier-tag.is-live {
+      background: var(--sf-cyan-soft);
+      color: var(--sf-cyan);
+      border: 1px solid var(--sf-cyan-border);
+    }
+
+    .tier-tag.is-train {
+      background: var(--sf-amber-soft);
+      color: #b45309;
+      border: 1px solid var(--sf-amber-border);
+    }
+
+    .record-time {
+      font-family: var(--sf-mono);
+      font-size: 11px;
+      color: var(--sf-muted);
+      white-space: nowrap;
+    }
+
+    .record-bottom {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .record-path {
+      font-family: var(--sf-mono);
+      font-size: 11.5px;
+      color: var(--sf-ink-2);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-inline-size: 0;
+    }
+
+    .record-metrics {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--sf-mono);
+      font-size: 11px;
+      white-space: nowrap;
+      color: var(--sf-muted);
+    }
+
+    .http-badge {
+      padding: 0 5px;
+      border-radius: 4px;
+      font-weight: 700;
+    }
+    .http-badge.is-ok { background: var(--sf-emerald-soft); color: #047857; }
+    .http-badge.is-block { background: var(--sf-red-soft); color: var(--sf-red); }
+
+    /* 爬虫排行条 */
+    .bot-rank-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      gap: 9px;
+      max-block-size: 312px;
+      overflow-y: auto;
+      scrollbar-gutter: stable;
+      overscroll-behavior: contain;
+    }
+
+    .bot-rank-item {
+      display: grid;
+      gap: 5px;
+      padding: 8px 10px;
+      border-radius: 9px;
+      background: var(--sf-surface-soft);
+      border: 1px solid var(--sf-border);
+    }
+
+    .bot-rank-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12.5px;
+    }
+
+    .bot-rank-name {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 700;
+      color: var(--sf-ink);
+    }
+
+    .bot-rank-bar-track {
+      block-size: 6px;
+      border-radius: 99px;
+      background: var(--sf-border);
+      overflow: clip;
+    }
+
+    .bot-rank-bar-fill {
+      display: block;
+      block-size: 100%;
+      border-radius: 99px;
+    }
+
+    /* ==================== 核心区域 3：站点从发布至今全量历史进程 ==================== */
+    .history-section {
+      background: var(--sf-surface);
+      border: 1px solid var(--sf-border);
+      border-radius: var(--sf-radius-lg);
+      box-shadow: var(--sf-shadow-sm);
+      padding: 18px 20px 22px;
+      display: grid;
+      gap: 16px;
+      container: history / inline-size;
+    }
+
+    .history-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px 16px;
+    }
+
+    .history-title-group {
+      display: grid;
+      gap: 3px;
+    }
+
+    .history-title-row {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      flex-wrap: wrap;
+    }
+
+    .history-title-row h2 {
+      margin: 0;
+      font-size: 16.5px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: var(--sf-ink);
+    }
+
+    .lifespan-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 10px;
+      border-radius: 999px;
+      background: var(--sf-primary-soft);
+      border: 1px solid var(--sf-primary-border);
+      color: var(--sf-primary);
+      font-size: 11.5px;
+      font-weight: 700;
+      font-family: var(--sf-mono);
+    }
+
+    /* 生命周期阶段演进轨道（Publish -> Now） */
+    .lifecycle-ribbon {
+      padding: 14px 16px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #0f172a 0%, #172554 100%);
+      color: #f8fafc;
+      display: grid;
+      gap: 14px;
+    }
+
+    .ribbon-top-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .ribbon-label {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #e2e8f0;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .ribbon-deltas {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .ribbon-delta-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      font-size: 11.5px;
+      color: #cbd5e1;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .ribbon-delta-pill strong {
+      color: #ffffff;
+      font-family: var(--sf-mono);
+    }
+
+    .ribbon-delta-pill em {
+      font-style: normal;
+      color: #6ee7b7;
+      font-weight: 700;
+    }
+
+    .stage-track {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 10px;
+      position: relative;
+    }
+
+    @container history (inline-size < 840px) {
+      .stage-track {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @container history (inline-size < 460px) {
+      .stage-track {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+
+    .stage-node {
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      background: rgba(255, 255, 255, 0.06);
+      border-radius: 10px;
+      padding: 10px 12px;
+      text-align: left;
+      color: #f8fafc;
+      display: grid;
+      gap: 4px;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+    }
+
+    .stage-node:hover {
+      background: rgba(255, 255, 255, 0.13);
+      border-color: rgba(147, 197, 253, 0.6);
+      transform: translateY(-1px);
+    }
+
+    .stage-node.is-current {
+      background: rgba(37, 99, 235, 0.35);
+      border-color: #60a5fa;
+      box-shadow: 0 0 0 1px rgba(96, 165, 250, 0.45);
+    }
+
+    .stage-node-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 11px;
+      font-family: var(--sf-mono);
+      color: #93c5fd;
+    }
+
+    .stage-node strong {
+      font-size: 13px;
+      font-weight: 700;
+      color: #ffffff;
+    }
+
+    .stage-node small {
+      font-size: 11.5px;
+      color: #cbd5e1;
+      line-height: 1.4;
+    }
+
+    /* 历史进程筛选工具栏 */
+    .history-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px 14px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--sf-surface-soft);
+      border: 1px solid var(--sf-border);
+    }
+
+    .history-filters {
+      display: flex;
+      flex-wrap: wrap;
+      flex-wrap: balance;
+      gap: 6px;
+    }
+
+    .cat-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      min-block-size: 30px;
+      padding: 4px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--sf-border);
+      background: var(--sf-surface);
+      color: var(--sf-ink-2);
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .cat-pill:hover {
+      border-color: var(--sf-primary-border);
+      color: var(--sf-primary);
+    }
+
+    .cat-pill[aria-pressed="true"] {
+      background: var(--sf-ink);
+      border-color: var(--sf-ink);
+      color: #ffffff;
+    }
+
+    .cat-count {
+      font-family: var(--sf-mono);
+      font-size: 11px;
+      opacity: 0.78;
+    }
+
+    .history-tools-right {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .search-field {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+    }
+
+    .search-input {
+      inline-size: 210px;
+      min-block-size: 30px;
+      padding: 4px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--sf-border-strong);
+      background: var(--sf-surface);
+      font: inherit;
+      font-size: 12.5px;
+      color: var(--sf-ink);
+    }
+
+    /* 月度分组时间轴 */
+    .timeline-months {
+      display: grid;
+      gap: 18px;
+    }
+
+    .month-group {
+      display: grid;
+      gap: 10px;
+    }
+
+    .month-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-block-end: 6px;
+      border-block-end: 1px dashed var(--sf-border-strong);
+    }
+
+    .month-header h3 {
+      margin: 0;
+      font-size: 13.5px;
+      font-weight: 800;
+      color: var(--sf-ink);
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .month-stats {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      font-size: 11.5px;
+      color: var(--sf-muted);
+      font-family: var(--sf-mono);
+    }
+
+    .timeline-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      gap: 10px;
+      position: relative;
+    }
+
+    .timeline-list::before {
+      content: "";
+      position: absolute;
+      inset-inline-start: 118px;
+      inset-block: 10px;
+      inline-size: 2px;
+      background: var(--sf-border);
+    }
+
+    @container history (inline-size < 680px) {
+      .timeline-list::before {
+        inset-inline-start: 15px;
+      }
+    }
+
+    .timeline-item {
+      display: grid;
+      grid-template-columns: 104px 30px minmax(0, 1fr);
+      gap: 0 12px;
+      align-items: start;
+      position: relative;
+    }
+
+    @container history (inline-size < 680px) {
+      .timeline-item {
+        grid-template-columns: 30px minmax(0, 1fr);
+      }
+      .tl-time-col {
+        grid-column: 2;
+        text-align: left !important;
+        margin-block-end: 4px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .tl-dot-col {
+        grid-row: 1 / span 2;
+      }
+    }
+
+    .tl-time-col {
+      text-align: right;
+      padding-block-start: 8px;
+      font-family: var(--sf-mono);
+      font-size: 11.5px;
+      color: var(--sf-muted);
+      line-height: 1.35;
+    }
+
+    .tl-day-tag {
+      display: inline-block;
+      margin-block-start: 3px;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: var(--sf-subtle);
+      color: var(--sf-ink-2);
+      font-size: 10.5px;
+      font-weight: 700;
+    }
+
+    .tl-dot-col {
+      display: grid;
+      place-items: center;
+      padding-block-start: 8px;
+      position: relative;
+      z-index: 2;
+    }
+
+    .tl-node-dot {
+      inline-size: 24px;
+      block-size: 24px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      font-size: 11px;
+      font-weight: 800;
+      border: 2px solid #ffffff;
+      box-shadow: 0 0 0 1px var(--sf-border);
+    }
+
+    .tl-node-dot.is-release { background: var(--sf-primary); color: #ffffff; }
+    .tl-node-dot.is-seo { background: var(--sf-indigo); color: #ffffff; }
+    .tl-node-dot.is-content { background: var(--sf-emerald); color: #ffffff; }
+    .tl-node-dot.is-traffic { background: var(--sf-cyan); color: #ffffff; }
+    .tl-node-dot.is-ops { background: var(--sf-amber); color: #ffffff; }
+
+    .tl-card {
+      padding: 12px 14px;
+      border-radius: 11px;
+      border: 1px solid var(--sf-border);
+      background: var(--sf-surface-soft);
+      display: grid;
+      gap: 7px;
+      min-inline-size: 0;
+      transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .tl-card:hover {
+      background: #ffffff;
+      border-color: var(--sf-primary-border);
+      box-shadow: 0 4px 14px -6px rgba(37, 99, 235, 0.18);
+    }
+
+    .tl-card.is-highlighted {
+      border-color: var(--sf-primary);
+      background: var(--sf-primary-soft);
+      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.16);
+    }
+
+    .tl-card-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .tl-card-title-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .tl-card-title {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--sf-ink);
+    }
+
+    .cat-tag {
+      padding: 1px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .cat-tag.is-release { background: var(--sf-primary-soft); color: var(--sf-primary); border: 1px solid var(--sf-primary-border); }
+    .cat-tag.is-seo { background: var(--sf-indigo-soft); color: var(--sf-indigo); border: 1px solid var(--sf-indigo-border); }
+    .cat-tag.is-content { background: var(--sf-emerald-soft); color: #047857; border: 1px solid var(--sf-emerald-border); }
+    .cat-tag.is-traffic { background: var(--sf-cyan-soft); color: var(--sf-cyan); border: 1px solid var(--sf-cyan-border); }
+    .cat-tag.is-ops { background: var(--sf-amber-soft); color: #b45309; border: 1px solid var(--sf-amber-border); }
+
+    .tl-card-desc {
+      margin: 0;
+      font-size: 12.5px;
+      color: var(--sf-ink-2);
+      line-height: 1.55;
+    }
+
+    .tl-card-foot {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-block-start: 4px;
+    }
+
+    .diff-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .diff-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: var(--sf-surface);
+      border: 1px solid var(--sf-border);
+      font-size: 11.5px;
+      font-family: var(--sf-mono);
+      color: var(--sf-ink-2);
+    }
+
+    .diff-pill.is-good {
+      background: var(--sf-emerald-soft);
+      border-color: var(--sf-emerald-border);
+      color: #047857;
+    }
+
+    .diff-pill.is-warn {
+      background: var(--sf-amber-soft);
+      border-color: var(--sf-amber-border);
+      color: #b45309;
+    }
+
+    /* 紧凑历史总表（Responsive Table Pattern） */
+    .table-wrapper {
+      overflow: auto;
+      max-inline-size: 100%;
+      max-block-size: 460px;
+      border: 1px solid var(--sf-border);
+      border-radius: 10px;
+      container-type: inline-size;
+      scrollbar-gutter: stable;
+    }
+
+    .sf-table {
+      inline-size: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      font-size: 12.5px;
+    }
+
+    .sf-table caption {
+      text-align: left;
+      padding: 10px 14px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--sf-muted);
+      background: var(--sf-surface-soft);
+      border-block-end: 1px solid var(--sf-border);
+    }
+
+    .sf-table thead th {
+      position: sticky;
+      inset-block-start: 0;
+      z-index: 2;
+      background: var(--sf-subtle);
+      color: var(--sf-ink-2);
+      font-weight: 700;
+      text-align: left;
+      padding: 9px 12px;
+      border-block-end: 1px solid var(--sf-border);
+      white-space: nowrap;
+    }
+
+    .sf-table tbody th,
+    .sf-table tbody td {
+      padding: 9px 12px;
+      border-block-end: 1px solid #f1f5f9;
+      vertical-align: top;
+      text-align: left;
+    }
+
+    .sf-table tbody th {
+      position: sticky;
+      inset-inline-start: 0;
+      background: var(--sf-surface);
+      font-family: var(--sf-mono);
+      font-weight: 600;
+      white-space: nowrap;
+      z-index: 1;
+    }
+
+    .sf-table tbody tr:hover td,
+    .sf-table tbody tr:hover th {
+      background: var(--sf-surface-soft);
+    }
+
+    @container (inline-size < 620px) {
+      .sf-table, .sf-table thead, .sf-table tbody, .sf-table tr, .sf-table th, .sf-table td {
+        display: block;
+      }
+      .sf-table thead {
+        display: none;
+      }
+      .sf-table tbody tr {
+        margin: 10px;
+        border: 1px solid var(--sf-border);
+        border-radius: 10px;
+        overflow: clip;
+      }
+      .sf-table tbody th {
+        position: static;
+        background: var(--sf-subtle);
+        border-block-end: 1px solid var(--sf-border);
+      }
+      .sf-table tbody td {
+        display: flex;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      .sf-table tbody td::before {
+        content: attr(data-label);
+        font-weight: 700;
+        color: var(--sf-muted);
+        flex: 0 0 auto;
+      }
+    }
+
+    /* ==================== 底部轻量速览带：八层体检 & 真实待办 ==================== */
+    .bottom-bento {
+      display: grid;
+      grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+      gap: 16px;
+    }
+
+    @container dash (inline-size < 940px) {
+      .bottom-bento {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+
+    .l8-compact-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    @container dash (inline-size < 620px) {
+      .l8-compact-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    .l8-chip-card {
+      padding: 10px 11px;
+      border-radius: 10px;
+      border: 1px solid var(--sf-border);
+      background: var(--sf-surface-soft);
+      display: grid;
+      gap: 5px;
+      text-align: left;
+      transition: border-color 0.14s ease, background 0.14s ease;
+    }
+
+    .l8-chip-card:hover {
+      border-color: var(--sf-primary);
+      background: #ffffff;
+    }
+
+    .l8-chip-card.is-fail {
+      border-color: var(--sf-red-border);
+      background: var(--sf-red-soft);
+    }
+
+    .l8-chip-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 11.5px;
+      color: var(--sf-muted);
+      font-weight: 700;
+    }
+
+    .l8-chip-score {
+      font-family: var(--sf-mono);
+      font-size: 17px;
+      font-weight: 800;
+      color: var(--sf-ink);
+    }
+
+    .l8-chip-bar {
+      block-size: 4px;
+      border-radius: 99px;
+      background: var(--sf-border);
+      overflow: clip;
+    }
+
+    .l8-chip-bar > span {
+      display: block;
+      block-size: 100%;
+      border-radius: 99px;
+    }
+
+    .todo-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      gap: 8px;
+    }
+
+    .todo-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--sf-border);
+      background: var(--sf-surface-soft);
+    }
+
+    .todo-copy {
+      display: grid;
+      gap: 2px;
+      min-inline-size: 0;
+    }
+
+    .todo-title-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--sf-ink);
+    }
+
+    .todo-desc {
+      font-size: 12px;
+      color: var(--sf-muted);
+    }
+
+    .prio-tag {
+      padding: 1px 6px;
+      border-radius: 5px;
+      font-family: var(--sf-mono);
+      font-size: 10.5px;
+      font-weight: 800;
+    }
+    .prio-tag.is-P0 { background: var(--sf-red-soft); color: var(--sf-red); border: 1px solid var(--sf-red-border); }
+    .prio-tag.is-P1 { background: var(--sf-amber-soft); color: #b45309; border: 1px solid var(--sf-amber-border); }
+    .prio-tag.is-P2 { background: var(--sf-subtle); color: var(--sf-muted); border: 1px solid var(--sf-border); }
+
+    /* ==================== Native Modal Dialog（历史事件快照详情） ==================== */
+    dialog.sf-dialog {
+      inline-size: min(620px, calc(100dvw - 32px));
+      max-block-size: calc(100dvh - 48px);
+      padding: 0;
+      border: 1px solid var(--sf-border-strong);
+      border-radius: 16px;
+      background: var(--sf-surface);
+      color: var(--sf-ink);
+      box-shadow: 0 24px 60px -12px rgba(15, 23, 42, 0.35);
+      overflow: hidden;
+    }
+
+    dialog.sf-dialog::backdrop {
+      background: rgba(15, 23, 42, 0.52);
+      backdrop-filter: blur(3px);
+    }
+
+    .dlg-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 16px 20px;
+      border-block-end: 1px solid var(--sf-border);
+      background: var(--sf-surface-soft);
+    }
+
+    .dlg-head h2 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 800;
+      color: var(--sf-ink);
+    }
+
+    .dlg-body {
+      padding: 18px 20px;
+      overflow-y: auto;
+      max-block-size: calc(100dvh - 180px);
+      display: grid;
+      gap: 14px;
+    }
+
+    .dlg-meta-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .dlg-meta-item {
+      padding: 9px 11px;
+      border-radius: 9px;
+      background: var(--sf-surface-soft);
+      border: 1px solid var(--sf-border);
+      display: grid;
+      gap: 2px;
+      font-size: 12px;
+    }
+
+    .dlg-meta-item span { color: var(--sf-muted); font-size: 11px; }
+    .dlg-meta-item strong { font-family: var(--sf-mono); color: var(--sf-ink); }
+
+    .dlg-routes {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .dlg-foot {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+      padding: 12px 20px;
+      border-block-start: 1px solid var(--sf-border);
+      background: var(--sf-surface-soft);
+    }
+
+    /* Toast 轻量提示 */
+    .sf-toast {
+      position: fixed;
+      inset-block-end: 20px;
+      inset-inline-end: 20px;
+      z-index: 120;
+      padding: 10px 16px;
+      border-radius: 10px;
+      background: #0f172a;
+      color: #f8fafc;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: var(--sf-shadow-md);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      opacity: 0;
+      transform: translateY(8px);
+      pointer-events: none;
+      transition: opacity 0.18s ease, transform 0.18s ease;
+    }
+
+    .sf-toast.is-show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <a href="#main-content" class="skip-link visually-hidden">跳至主看板内容</a>
+
+  <!-- 原型评审控制条（仅用于原型演示，可切换不同状态的站点） -->
+  <header class="proto-bar" aria-label="原型评审控制条">
+    <div class="proto-bar-left">
+      <span class="proto-pill">HTML 交互原型 · v2</span>
+      <span class="proto-bar-title">SiteForge · 站点数据看板优化方案</span>
+      <span class="proto-bar-sub">首屏即见整站状态 + 周/月爬虫与个人访问折线图 + 从发布至今完整历史进程</span>
+    </div>
+    <div class="proto-bar-controls">
+      <span style="font-size: 12px; color: #94a3b8;">切换演示站点：</span>
+      <div class="proto-site-switch" role="group" aria-label="切换演示站点场景">
+        <button type="button" class="proto-site-btn" data-site="huanyu" aria-pressed="true">
+          <span class="proto-dot is-ok" aria-hidden="true"></span>
+          环宇传感（成熟健康 · 运行142天）
+        </button>
+        <button type="button" class="proto-site-btn" data-site="nuoxi" aria-pressed="false">
+          <span class="proto-dot is-warn" aria-hidden="true"></span>
+          诺曦自动化（新站告警 · 运行28天）
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div class="app-shell">
+    <!-- 模拟 SiteForge 后台左侧边栏 -->
+    <aside class="sf-sidebar" aria-label="后台导航菜单">
+      <div class="sf-brand">
+        <div class="sf-brand-mark" aria-hidden="true">SF</div>
+        <div>
+          <div class="sf-brand-name">SiteForge</div>
+          <div class="sf-brand-sub">多租户建站与运维平台</div>
+        </div>
+      </div>
+
+      <nav aria-label="主导航">
+        <div class="sf-nav-group">工作台</div>
+        <ul class="sf-nav-list">
+          <li class="sf-nav-item"><span>运营总览工作台</span></li>
+          <li class="sf-nav-item"><span>企业画像与询盘</span><span class="sf-nav-badge" id="navInquiryCount">19</span></li>
+          <li class="sf-nav-item"><span>建站与长期更新</span></li>
+        </ul>
+
+        <div class="sf-nav-group">站点维护</div>
+        <ul class="sf-nav-list">
+          <li class="sf-nav-item is-sub"><span>AI 运营指挥塔</span></li>
+          <li class="sf-nav-item is-sub is-active" aria-current="page"><span>站点数据看板</span></li>
+          <li class="sf-nav-item is-sub"><span>长期对话与选区改版</span></li>
+          <li class="sf-nav-item is-sub"><span>SEO/GEO 优化</span><span class="sf-nav-badge" id="navBlockerCount">0</span></li>
+          <li class="sf-nav-item is-sub"><span>网站结构优化</span></li>
+          <li class="sf-nav-item is-sub"><span>文章发布</span></li>
+          <li class="sf-nav-item is-sub"><span>巡检与 FAQ 飞轮</span></li>
+        </ul>
+      </nav>
+
+      <div class="sf-sidebar-foot">
+        <strong id="sideSiteName">环宇传感 Huanyu Sensing</strong>
+        <span id="sideSiteDomain">huanyu-sensing.com</span>
+        <span id="sideSiteVersion">线上版本 v2.4 · 3 语种</span>
+      </div>
+    </aside>
+
+    <!-- 主看板工作区 -->
+    <main id="main-content" class="dashboard-main" tabindex="-1">
+
+      <!-- ==================== 第一眼区域 1：整个站点状态总览 ==================== -->
+      <section class="status-hero-card" aria-label="整站状态一屏总览">
+        <div class="status-hero-top">
+          <div class="site-identity">
+            <div class="site-title-block">
+              <h1 id="heroSiteName">环宇传感 Huanyu Sensing</h1>
+              <span class="live-status-badge is-online" id="heroLiveBadge">
+                <span class="pulse-dot" aria-hidden="true"></span>
+                <span id="heroLiveText">运行正常 · 已上线 142 天</span>
+              </span>
+            </div>
+            <div class="site-meta-strip">
+              <span class="mono-chip" id="heroDomain">https://huanyu-sensing.com</span>
+              <span class="mono-chip" id="heroVersion">当前线上 v2.4</span>
+              <span id="heroPublishSince">首次发布 2026-08-10 · 最近更新 3 天前</span>
+            </div>
+          </div>
+
+          <div class="hero-actions">
+            <button type="button" class="btn" id="jumpHistoryBtn">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+              直达发布历史进程
+            </button>
+            <button type="button" class="btn btn-primary" id="runProbeBtn">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              立即巡检体检
+            </button>
+          </div>
+        </div>
+
+        <!-- 5 格站点核心体征（第一眼无需滚动即掌握全站状态） -->
+        <div class="vital-strip-5" id="vitalStrip"></div>
+
+        <!-- 数据源透明核验条 -->
+        <div class="source-strip">
+          <div class="source-chips" id="sourceChips"></div>
+          <div style="display:flex; align-items:center; gap:6px; color:var(--sf-muted); font-size:11.5px;">
+            <span id="lastUpdatedText">数据更新于 12-29 17:20 · UTC 自然日统计</span>
+            <button
+              type="button"
+              class="info-tip-btn"
+              interestfor="metric-policy-tip"
+              popovertarget="metric-policy-tip"
+              popovertargetaction="show"
+              aria-label="查看统计口径与数据源真实性说明"
+            >?</button>
+            <div id="metric-policy-tip" popover="hint" class="sf-hint-pop">
+              <strong>数据口径说明：</strong>个人访问与站点爬虫按 User-Agent 实时分流记录（探针请求独立标注）；未接入 Search Console 或未配置巡检的指标如实标注状态，绝不伪造为 0。
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== 第一眼区域 2：爬虫/个人访问折线图（可切周/月） + 访问记录 ==================== -->
+      <section class="traffic-bento" aria-label="站点爬虫与个人访问趋势及明细记录">
+        <!-- 左侧主图：折线图 -->
+        <article class="panel-card">
+          <div class="panel-head">
+            <div class="panel-title-wrap">
+              <h2>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2.2" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                <span>站点爬虫 &amp; 个人访问趋势折线图</span>
+              </h2>
+              <p class="panel-sub" id="chartSubtitle">按周查看每日个人访问与爬虫抓取对比 · 悬停折线节点查看各爬虫明细与当日变更事件</p>
+            </div>
+
+            <div class="chart-controls-right">
+              <!-- 核心需求：切换 周 / 月 -->
+              <div class="period-switcher" role="group" aria-label="折线图周期切换">
+                <button type="button" class="period-btn" data-period="week" aria-pressed="true">按周 (7天)</button>
+                <button type="button" class="period-btn" data-period="month" aria-pressed="false">按月 (30天)</button>
+                <button type="button" class="period-btn" data-period="lifetime" aria-pressed="false">发布至今 (按月)</button>
+              </div>
+
+              <div class="period-stepper" aria-label="前后翻页时间周期">
+                <button type="button" class="step-btn" id="prevPeriodBtn" aria-label="查看上一周期">‹</button>
+                <span class="step-label" id="periodRangeLabel">12-23 ~ 12-29</span>
+                <button type="button" class="step-btn" id="nextPeriodBtn" aria-label="查看下一周期" disabled>›</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 图例与交互选项 -->
+          <div class="chart-legend-bar">
+            <div class="legend-chips" id="legendChips" role="group" aria-label="折线系列显示开关"></div>
+            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+              <button type="button" class="filter-pill" id="splitBotBtn" aria-pressed="false">细分爬虫通道</button>
+              <button type="button" class="filter-pill" id="toggleMilestoneBtn" aria-pressed="true">叠加历史节点</button>
+              <button type="button" class="filter-pill" id="toggleChartTableBtn" aria-pressed="false">数据表视图</button>
+            </div>
+          </div>
+
+          <!-- SVG 折线图 -->
+          <figure class="chart-stage" id="chartFigure">
+            <svg id="trafficSvg" class="chart-svg" role="img" aria-label="站点爬虫与个人访问折线图"></svg>
+            <div id="chartTooltip" class="chart-tooltip" aria-hidden="true"></div>
+            <figcaption class="visually-hidden" id="chartCaption"></figcaption>
+          </figure>
+
+          <!-- 可访问数据表替代视图（切换显示） -->
+          <div id="chartDataTableWrap" class="table-wrapper" hidden tabindex="0" role="region" aria-labelledby="chart-data-caption">
+            <table class="sf-table">
+              <caption id="chart-data-caption">当前周期个人访问与爬虫抓取数据明细表</caption>
+              <thead>
+                <tr>
+                  <th scope="col">日期 / 周期</th>
+                  <th scope="col">个人访问 (真人)</th>
+                  <th scope="col">站点爬虫总计</th>
+                  <th scope="col">搜索/AI 引用</th>
+                  <th scope="col">ChatGPT 实时</th>
+                  <th scope="col">AI 训练拦截</th>
+                  <th scope="col">平均 TTFB</th>
+                  <th scope="col">当日站点进程</th>
+                </tr>
+              </thead>
+              <tbody id="chartDataTableBody"></tbody>
+            </table>
+          </div>
+
+          <!-- 折线图底部四项周期洞察 -->
+          <div class="chart-foot-metrics" id="chartFootMetrics"></div>
+        </article>
+
+        <!-- 右侧伴随卡片：实时访问记录流水 + 爬虫来源排行 -->
+        <aside class="panel-card" aria-label="爬虫与个人访问明细面板">
+          <div class="sf-tablist" role="tablist" aria-label="访问记录与爬虫分布标签页">
+            <button type="button" class="sf-tab" role="tab" id="tab-records" aria-selected="true" tabindex="0">访问记录流水</button>
+            <button type="button" class="sf-tab" role="tab" id="tab-bots" aria-selected="false" tabindex="-1">爬虫排行与策略</button>
+          </div>
+
+          <div role="tabpanel" id="panel-records" aria-labelledby="tab-records">
+            <div class="sf-tabpanel-inner">
+              <div class="record-filter-row">
+                <div class="pill-group" role="group" aria-label="筛选访问者身份">
+                  <button type="button" class="filter-pill" data-rec-filter="all" aria-pressed="true">全部</button>
+                  <button type="button" class="filter-pill" data-rec-filter="bot" aria-pressed="false">仅爬虫</button>
+                  <button type="button" class="filter-pill" data-rec-filter="human" aria-pressed="false">仅个人访问</button>
+                </div>
+                <span style="font-size:11.5px; color:var(--sf-muted); font-family:var(--sf-mono);" id="recordCountLabel">近48h · 12条</span>
+              </div>
+              <div class="records-scroll" id="recordsList" aria-label="实时个人与爬虫访问记录列表"></div>
+            </div>
+          </div>
+
+          <div role="tabpanel" id="panel-bots" aria-labelledby="tab-bots" hidden>
+            <div class="sf-tabpanel-inner">
+              <div style="display:flex; align-items:center; justify-content:space-between; font-size:12px; color:var(--sf-muted);">
+                <span>当前周期活跃爬虫（按抓取量）</span>
+                <span style="color:#047857; font-weight:700;">搜索/AI 永久放行</span>
+              </div>
+              <ul class="bot-rank-list" id="botRankList"></ul>
+            </div>
+          </div>
+        </aside>
+      </section>
+
+      <!-- ==================== 核心区域 3：站点从发布到现在的所有历史进程 ==================== -->
+      <section id="history-section" class="history-section" aria-label="站点从发布到现在的所有历史进程">
+        <div class="history-header">
+          <div class="history-title-group">
+            <div class="history-title-row">
+              <h2>站点全生命周期历史进程（从首次发布至今）</h2>
+              <span class="lifespan-badge" id="historySpanBadge">2026-08-10 发布 → 2026-12-29 · 共 142 天</span>
+            </div>
+            <p class="panel-sub">完整留存建站发布、版本迭代与回滚、SEO/GEO 达标演进、内容与产品上线、爬虫首次抓取及线上巡检记录，任意节点可点开核验快照证据。</p>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <div class="period-switcher" role="group" aria-label="历史进程展示视图">
+              <button type="button" class="period-btn" data-hist-view="timeline" aria-pressed="true">时间轴视图</button>
+              <button type="button" class="period-btn" data-hist-view="table" aria-pressed="false">全量总表</button>
+            </div>
+            <button type="button" class="btn btn-sm" id="toggleOrderBtn">
+              排序：<strong id="orderLabel">最新优先</strong>
+            </button>
+          </div>
+        </div>
+
+        <!-- 从发布到现在的阶段演进全景轨道 -->
+        <div class="lifecycle-ribbon">
+          <div class="ribbon-top-row">
+            <span class="ribbon-label">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#60a5fa" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+              <span>从首次上线到当前状态的累计成长轨迹（点击阶段快速筛选）</span>
+            </span>
+            <div class="ribbon-deltas" id="ribbonDeltas"></div>
+          </div>
+          <div class="stage-track" id="stageTrack" role="group" aria-label="站点演进阶段快捷筛选"></div>
+        </div>
+
+        <!-- 历史筛选与搜索条 -->
+        <div class="history-toolbar">
+          <div class="history-filters" id="historyCategoryFilters" role="group" aria-label="按历史事件类型筛选"></div>
+          <div class="history-tools-right">
+            <label class="visually-hidden" for="historySearchInput">搜索历史进程关键词</label>
+            <input id="historySearchInput" class="search-input" type="search" placeholder="搜索版本号、页面、事件或执行者…" />
+            <button type="button" class="btn btn-sm" id="resetHistoryFilterBtn" hidden>重置筛选</button>
+          </div>
+        </div>
+
+        <!-- 时间轴视图 -->
+        <div id="historyTimelineWrap" class="timeline-months"></div>
+
+        <!-- 全量总表视图 -->
+        <div id="historyTableWrap" class="table-wrapper" hidden tabindex="0" role="region" aria-labelledby="history-table-caption">
+          <table class="sf-table">
+            <caption id="history-table-caption">站点从发布至今全部历史进程台账</caption>
+            <thead>
+              <tr>
+                <th scope="col">时间 / 天数</th>
+                <th scope="col">类型</th>
+                <th scope="col">版本 / 标识</th>
+                <th scope="col">进程说明与变更摘要</th>
+                <th scope="col">前后量化变化</th>
+                <th scope="col">执行来源</th>
+                <th scope="col">详情</th>
+              </tr>
+            </thead>
+            <tbody id="historyTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ==================== 底部轻量速览：L1-L8 八层体检 + 真实待办 ==================== -->
+      <section class="bottom-bento" aria-label="八层健康快览与待办收口">
+        <article class="panel-card">
+          <div class="panel-head">
+            <div class="panel-title-wrap">
+              <h2>L1–L8 八层健康快览</h2>
+              <p class="panel-sub">快速定位当前短板维度，点击任意一层可进入 SEO/GEO 专项修复</p>
+            </div>
+            <span class="mono-chip" id="l8SummaryChip">加权 88 分 · 8/8 过关</span>
+          </div>
+          <div class="l8-compact-grid" id="l8CompactGrid"></div>
+        </article>
+
+        <article class="panel-card">
+          <div class="panel-head">
+            <div class="panel-title-wrap">
+              <h2>当前触发待办（真实信号）</h2>
+              <p class="panel-sub">仅展示由真实体检、访问遥测与询盘数据触发的优先事项</p>
+            </div>
+            <span class="mono-chip" id="todoSummaryChip">2 项待处理</span>
+          </div>
+          <ul class="todo-list" id="todoList"></ul>
+        </article>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- 原生无障碍 Modal Dialog：历史节点快照与变更详情 -->
+  <dialog id="eventDialog" class="sf-dialog" aria-labelledby="dlgTitle">
+    <div class="dlg-head">
+      <div>
+        <div style="display:flex; align-items:center; gap:8px; margin-block-end:4px;">
+          <span id="dlgCatTag" class="cat-tag is-release">版本发布</span>
+          <span id="dlgVersionChip" class="mono-chip">v2.4</span>
+        </div>
+        <h2 id="dlgTitle">事件详情</h2>
+      </div>
+      <button type="button" class="btn btn-sm" id="dlgCloseTopBtn" aria-label="关闭弹窗">✕</button>
+    </div>
+    <div class="dlg-body" id="dlgBody"></div>
+    <div class="dlg-foot">
+      <button type="button" class="btn" id="dlgExtraActionBtn" hidden>回退到此版本（原型演示）</button>
+      <button type="button" class="btn btn-primary" id="dlgCloseBtn">关闭</button>
+    </div>
+  </dialog>
+
+  <div id="srStatus" class="visually-hidden" aria-live="polite"></div>
+  <div id="sfToast" class="sf-toast" role="status" aria-live="polite"></div>
+
+  <script>
+    /* =========================================================================
+       Popover="hint" 渐进降级兼容（遵循 Modern Web Guidance Tooltip 规范）
+       ========================================================================= */
+    (function ensureHintPopoverFallback() {
+      const probe = document.createElement("div");
+      if ("popover" in HTMLElement.prototype) {
+        probe.popover = "hint";
+        if (probe.popover !== "hint") {
+          document.addEventListener("beforetoggle", (ev) => {
+            const target = ev.target;
+            if (
+              ev.newState === "open" &&
+              target instanceof HTMLElement &&
+              target.getAttribute("popover") === "hint" &&
+              document.querySelector(`[popovertarget="${CSS.escape(target.id)}"]`)
+            ) {
+              target.popover = "auto";
+            }
+          }, true);
+        }
+      }
+    })();
+
+    /* =========================================================================
+       两套真实感 SiteForge 站点数据集（成熟健康站 vs 新上线告警站）
+       ========================================================================= */
+    const CATEGORY_META = {
+      all: { label: "全部进程", short: "全部" },
+      release: { label: "版本发布/回滚", short: "发布" },
+      seo: { label: "SEO/GEO 演进", short: "SEO" },
+      content: { label: "内容与产品", short: "内容" },
+      traffic: { label: "爬虫与流量里程碑", short: "流量" },
+      ops: { label: "巡检与异常处置", short: "巡检" },
+    };
+
+    const SITES = {
+      huanyu: {
+        key: "huanyu",
+        name: "环宇传感 Huanyu Sensing",
+        domain: "https://huanyu-sensing.com",
+        shortDomain: "huanyu-sensing.com",
+        publishedAt: "2026-08-10",
+        runningDays: 142,
+        currentVersion: "v2.4",
+        lastUpdatedLabel: "3 天前 (12-26)",
+        statusKind: "online",
+        statusText: "运行正常 · 已上线 142 天",
+        uptimePct: "99.96%",
+        avgTtfb: 148,
+        lastCheckText: "12 分钟前 通过",
+        score: 88,
+        grade: "A 级",
+        gatesPassed: 8,
+        blockers: 0,
+        warnings: 2,
+        pages: 46,
+        products: 18,
+        articles: 12,
+        locales: ["EN", "ZH", "VI"],
+        coveragePct: 91,
+        zeroCrawlPages: 4,
+        inquiriesMonth: 19,
+        inquiriesAiMonth: 7,
+        inquiriesTotal: 67,
+        pendingFaq: 3,
+        sources: [
+          { label: "访问遥测", status: "ok", detail: "实时采集 · 17:20" },
+          { label: "线上巡检", status: "ok", detail: "每 24h · 通过 30/30" },
+          { label: "询盘库", status: "ok", detail: "累计 67 条" },
+          { label: "现场性能 CWV", status: "ok", detail: "LCP 1.7s · INP 84ms" },
+          { label: "Search Console", status: "off", detail: "未接入（抓取≠收录）" },
+        ],
+        l8: [
+          { id: "L1", name: "基础速度", score: 94, pass: true },
+          { id: "L2", name: "允许抓取", score: 96, pass: true },
+          { id: "L3", name: "多语言", score: 90, pass: true },
+          { id: "L4", name: "内容引用", score: 86, pass: true },
+          { id: "L5", name: "品牌身份", score: 91, pass: true },
+          { id: "L6", name: "真实溯源", score: 89, pass: true },
+          { id: "L7", name: "主动推送", score: 78, pass: true },
+          { id: "L8", name: "询盘转化", score: 82, pass: true },
+        ],
+        todos: [
+          { prio: "P1", title: "4 个长尾产品页近 30 天从未被访问", desc: "建议在英文产品分类页与首页应用案例区补充站内入口链接。", cta: "去结构优化" },
+          { prio: "P2", title: "3 条买家询盘沉淀 FAQ 草案待审核上线", desc: "源自近 2 周关于 IP68 防护与 4-20mA 接线的高频买家提问。", cta: "审 FAQ 草案" },
+        ],
+        // 按周数据（支持切换「本周」和「上周」两页）
+        weeks: [
+          {
+            label: "12-16 ~ 12-22（上周）",
+            prevHumanTotal: 1510,
+            prevBotTotal: 960,
+            points: [
+              { date: "2026-12-16", label: "12-16 周三", short: "12-16", human: 214, search: 110, live: 18, train: 14, ttfb: 158 },
+              { date: "2026-12-17", label: "12-17 周四", short: "12-17", human: 236, search: 118, live: 22, train: 15, ttfb: 154 },
+              { date: "2026-12-18", label: "12-18 周五", short: "12-18", human: 249, search: 132, live: 24, train: 12, ttfb: 152, eventId: "ev-2026-12-18" },
+              { date: "2026-12-19", label: "12-19 周六", short: "12-19", human: 189, search: 121, live: 19, train: 11, ttfb: 150 },
+              { date: "2026-12-20", label: "12-20 周日", short: "12-20", human: 198, search: 116, live: 17, train: 13, ttfb: 149 },
+              { date: "2026-12-21", label: "12-21 周一", short: "12-21", human: 258, search: 135, live: 25, train: 16, ttfb: 151 },
+              { date: "2026-12-22", label: "12-22 周二", short: "12-22", human: 269, search: 140, live: 27, train: 15, ttfb: 149 },
+            ],
+          },
+          {
+            label: "12-23 ~ 12-29（本周）",
+            prevHumanTotal: 1613,
+            prevBotTotal: 1029,
+            points: [
+              { date: "2026-12-23", label: "12-23 周三", short: "12-23", human: 242, search: 126, live: 21, train: 12, ttfb: 151 },
+              { date: "2026-12-24", label: "12-24 周四", short: "12-24", human: 255, search: 131, live: 24, train: 13, ttfb: 149 },
+              { date: "2026-12-25", label: "12-25 周五", short: "12-25", human: 218, search: 128, live: 20, train: 14, ttfb: 147 },
+              { date: "2026-12-26", label: "12-26 周六", short: "12-26", human: 274, search: 158, live: 31, train: 15, ttfb: 145, eventId: "ev-2026-12-26" },
+              { date: "2026-12-27", label: "12-27 周日", short: "12-27", human: 261, search: 149, live: 28, train: 13, ttfb: 146 },
+              { date: "2026-12-28", label: "12-28 周一", short: "12-28", human: 288, search: 144, live: 29, train: 14, ttfb: 148, eventId: "ev-2026-12-28" },
+              { date: "2026-12-29", label: "12-29 周二（今日）", short: "12-29", human: 304, search: 150, live: 31, train: 13, ttfb: 146 },
+            ],
+          },
+        ],
+        // 按月数据（支持切换「11月」与「12月」）
+        months: [
+          {
+            label: "2026年11月（30天）",
+            prevHumanTotal: 5420,
+            prevBotTotal: 3480,
+            points: Array.from({ length: 30 }, (_, i) => {
+              const d = String(i + 1).padStart(2, "0");
+              const wave = Math.round(Math.sin(i * 0.55) * 24 + i * 2.1);
+              return {
+                date: `2026-11-${d}`,
+                label: `11-${d}`,
+                short: `11-${d}`,
+                human: 176 + wave + (i === 19 ? 46 : 0),
+                search: 92 + Math.round(wave * 0.65) + (i === 19 ? 34 : 0),
+                live: 14 + (i % 6),
+                train: 12 + (i % 5),
+                ttfb: 164 - Math.round(i * 0.35),
+                ...(i === 11 ? { eventId: "ev-2026-11-12" } : {}),
+                ...(i === 19 ? { eventId: "ev-2026-11-20" } : {}),
+              };
+            }),
+          },
+          {
+            label: "2026年12月（近30天）",
+            prevHumanTotal: 6390,
+            prevBotTotal: 4210,
+            points: Array.from({ length: 29 }, (_, i) => {
+              const d = String(i + 1).padStart(2, "0");
+              const wave = Math.round(Math.sin(i * 0.5) * 22 + i * 2.5);
+              const isReleaseDay = i === 25;
+              const isArticleDay = i === 17;
+              const isOpsDay = i === 8;
+              return {
+                date: `2026-12-${d}`,
+                label: `12-${d}${i === 28 ? "（今日）" : ""}`,
+                short: `12-${d}`,
+                human: 208 + wave + (isReleaseDay ? 30 : 0) + (isArticleDay ? 18 : 0),
+                search: 108 + Math.round(wave * 0.6) + (isReleaseDay ? 26 : 0),
+                live: 18 + Math.round((i % 7) * 2),
+                train: 12 + (i % 4),
+                ttfb: 155 - Math.round(i * 0.3),
+                ...(isOpsDay ? { eventId: "ev-2026-12-09" } : {}),
+                ...(isArticleDay ? { eventId: "ev-2026-12-18" } : {}),
+                ...(isReleaseDay ? { eventId: "ev-2026-12-26" } : {}),
+                ...(i === 27 ? { eventId: "ev-2026-12-28" } : {}),
+              };
+            }),
+          },
+        ],
+        // 发布至今按月趋势（8月~12月）
+        lifetime: {
+          label: "2026-08 ~ 2026-12（发布至今按月）",
+          prevHumanTotal: 0,
+          prevBotTotal: 0,
+          points: [
+            { date: "2026-08", label: "2026年08月（首次发布）", short: "08月", human: 1840, search: 1120, live: 140, train: 380, ttfb: 218, eventId: "ev-2026-08-10" },
+            { date: "2026-09", label: "2026年09月（SEO 达标）", short: "09月", human: 3680, search: 2490, live: 360, train: 420, ttfb: 186, eventId: "ev-2026-09-18" },
+            { date: "2026-10", label: "2026年10月（多语种放量）", short: "10月", human: 5420, search: 3320, live: 520, train: 360, ttfb: 168, eventId: "ev-2026-10-25" },
+            { date: "2026-11", label: "2026年11月（AI 询盘突破）", short: "11月", human: 6390, search: 3980, live: 640, train: 370, ttfb: 156, eventId: "ev-2026-11-20" },
+            { date: "2026-12", label: "2026年12月（v2.4 稳定运行）", short: "12月", human: 7580, search: 4620, live: 790, train: 380, ttfb: 148, eventId: "ev-2026-12-26" },
+          ],
+        },
+        recentRecords: [
+          { time: "17:21:08", who: "Googlebot", tier: "search", path: "/en/products/pt-300-pressure-transmitter", status: 200, ttfb: 124, src: "真实" },
+          { time: "17:19:42", who: "个人访客 · 德国", tier: "human", path: "/en/products/pt-300-pressure-transmitter", status: 200, ttfb: 142, src: "真实" },
+          { time: "17:16:15", who: "OAI-SearchBot", tier: "search", path: "/llms.txt", status: 200, ttfb: 68, src: "真实" },
+          { time: "17:12:51", who: "个人访客 · 美国", tier: "human", path: "/en/articles/4-20ma-vs-rs485-selection", status: 200, ttfb: 156, src: "真实" },
+          { time: "17:08:04", who: "PerplexityBot", tier: "search", path: "/specs-catalog.json", status: 200, ttfb: 79, src: "真实" },
+          { time: "17:04:33", who: "GPTBot", tier: "train", path: "/en/products", status: 403, ttfb: 19, src: "真实" },
+          { time: "16:58:19", who: "ChatGPT-User", tier: "live", path: "/en/rfq", status: 200, ttfb: 138, src: "真实" },
+          { time: "16:52:47", who: "个人访客 · 越南", tier: "human", path: "/vi/products/level-sensor-ls80", status: 200, ttfb: 162, src: "真实" },
+          { time: "16:45:11", who: "Bingbot", tier: "search", path: "/sitemap.xml", status: 200, ttfb: 74, src: "真实" },
+          { time: "16:39:00", who: "Claude-SearchBot", tier: "search", path: "/en/faq", status: 200, ttfb: 118, src: "真实" },
+          { time: "16:31:20", who: "个人访客 · 日本", tier: "human", path: "/en/about", status: 200, ttfb: 149, src: "真实" },
+          { time: "16:20:05", who: "Googlebot", tier: "search", path: "/en", status: 200, ttfb: 112, src: "探针" },
+        ],
+        botRanks: [
+          { name: "Googlebot", tier: "search", hits: 462, policy: "永久放行", color: "#4f46e5" },
+          { name: "OAI-SearchBot", tier: "search", hits: 238, policy: "永久放行", color: "#2563eb" },
+          { name: "PerplexityBot", tier: "search", hits: 164, policy: "永久放行", color: "#0284c7" },
+          { name: "ChatGPT-User", tier: "live", hits: 184, policy: "允许实时访问", color: "#0ea5e9" },
+          { name: "Bingbot", tier: "search", hits: 122, policy: "永久放行", color: "#6366f1" },
+          { name: "GPTBot", tier: "train", hits: 58, policy: "已拦截 (403)", color: "#d97706" },
+          { name: "Bytespider", tier: "train", hits: 36, policy: "已拦截 (403)", color: "#f59e0b" },
+        ],
+        lifecycleDeltas: [
+          { k: "版本迭代", v: "v1.0 → v2.4", em: "6 次发布" },
+          { k: "八层评分", v: "68 → 88", em: "+20 分" },
+          { k: "页面规模", v: "24 → 46 页", em: "+22 页" },
+          { k: "累计访问", v: "真人 24.9k · 爬虫 18.4k", em: "覆盖 91%" },
+          { k: "累计询盘", v: "67 条", em: "AI 归因 24" },
+        ],
+        stages: [
+          { id: "s1", range: "2026-08", title: "01 · 建站首发", desc: "v1.0 正式上线 · 首次抓取", monthKey: "2026-08" },
+          { id: "s2", range: "2026-09", title: "02 · SEO 达标", desc: "阻断清零 · 82 分 B 级", monthKey: "2026-09" },
+          { id: "s3", range: "2026-10", title: "03 · 多语种放量", desc: "/vi 越南语与 18 款产品", monthKey: "2026-10" },
+          { id: "s4", range: "2026-11", title: "04 · AI 引用增长", desc: "ChatGPT 归因询盘突破", monthKey: "2026-11" },
+          { id: "s5", range: "2026-12", title: "05 · 当前稳定运行", desc: "v2.4 · 88 分 A 级", monthKey: "2026-12", current: true },
+        ],
+        history: [
+          {
+            id: "ev-2026-12-28",
+            at: "2026-12-28 16:40",
+            month: "2026-12",
+            monthTitle: "2026 年 12 月",
+            dayNum: 141,
+            cat: "content",
+            version: "FAQ #12",
+            actor: "AI 内容主笔 + admin 审批",
+            title: "上线 4 条工业防爆认证与 4-20mA 接线多语种 FAQ",
+            desc: "基于 12 月欧美买家真实询盘沉淀，自动生成 EN/ZH/VI 三语种结构化 FAQPage Schema 并推送 IndexNow。",
+            diffs: [
+              { text: "FAQ 问答 16 → 20 条", tone: "good" },
+              { text: "L4 内容易引用 83 → 86", tone: "good" },
+            ],
+            routes: ["/en/faq", "/zh/faq", "/vi/faq", "/llms.txt"],
+            evidence: "关联 5 条核验询盘（INQ-2026-058 ~ 062），全部参数均回链至核验事实档案 dossier.json，未引入任何未证实参数。",
+            canRollback: false,
+          },
+          {
+            id: "ev-2026-12-26",
+            at: "2026-12-26 14:32",
+            month: "2026-12",
+            monthTitle: "2026 年 12 月",
+            dayNum: 139,
+            cat: "release",
+            version: "v2.4 · 当前线上",
+            actor: "admin (设计台审批发布)",
+            title: "正式发布 v2.4：首页工业传感器选型矩阵改版 + 询盘悬浮入口",
+            desc: "通过选区画布完成首页核心参数对比卡重构，补齐 4 款高精度防爆变送器实拍大图，并锁定不可变发布快照。",
+            diffs: [
+              { text: "SEO/GEO 85 → 88 (+3)", tone: "good" },
+              { text: "页面 42 → 46 (+4)", tone: "good" },
+              { text: "LCP 1.9s → 1.7s", tone: "good" },
+            ],
+            routes: ["/en", "/en/products/pt-300-pressure-transmitter", "/zh", "/vi"],
+            evidence: "发布副本 SHA-256 校验通过（hash: 9a4f...e12b）；发布后 24 小时内 Googlebot 与 OAI-SearchBot 抓取频次提升 21%。",
+            canRollback: false,
+            isCurrentRelease: true,
+          },
+          {
+            id: "ev-2026-12-18",
+            at: "2026-12-18 11:05",
+            month: "2026-12",
+            monthTitle: "2026 年 12 月",
+            dayNum: 131,
+            cat: "content",
+            version: "ART-12",
+            actor: "AI 文章中心",
+            title: "发布英文技术选型文章《4-20mA vs RS485 压力变送器工厂选型指南》",
+            desc: "面向欧美自动化工程师采购意图，嵌入 3 款在册产品规格对照表与内链锚点，自动生成图文排版。",
+            diffs: [
+              { text: "已发文章 11 → 12 篇", tone: "good" },
+              { text: "内链入链 +9 条", tone: "good" },
+            ],
+            routes: ["/en/articles/4-20ma-vs-rs485-selection", "/en/products/pt-300-pressure-transmitter"],
+            evidence: "上线 48 小时内被 Googlebot 与 PerplexityBot 抓取，近 7 天已贡献 184 次精准个人访问及 2 条有效询盘。",
+            canRollback: false,
+          },
+          {
+            id: "ev-2026-12-09",
+            at: "2026-12-09 04:15",
+            month: "2026-12",
+            monthTitle: "2026 年 12 月",
+            dayNum: 122,
+            cat: "ops",
+            version: "OPS-CHK",
+            actor: "系统定时巡检 + 自动修复",
+            title: "夜间巡检检出停产型号旧链接 404，已自动配置 301 跳转",
+            desc: "定时死链巡检发现旧页面 /en/products/hx-120 返回 404，自动映射 301 重定向至替代新品 PT-300，保障在线率 99.96%。",
+            diffs: [
+              { text: "404 死链 1 → 0", tone: "good" },
+              { text: "巡检状态 告警 → 通过", tone: "good" },
+            ],
+            routes: ["/en/products/hx-120 → /en/products/pt-300-pressure-transmitter"],
+            evidence: "2026-12-09 04:22 复检确认 HTTP 301 → 200 链路畅通，未影响搜索引擎索引权重。",
+            canRollback: false,
+          },
+          {
+            id: "ev-2026-11-20",
+            at: "2026-11-20 18:22",
+            month: "2026-11",
+            monthTitle: "2026 年 11 月",
+            dayNum: 103,
+            cat: "traffic",
+            version: "MILESTONE",
+            actor: "站点遥测与询盘归因引擎",
+            title: "AI 搜索引用流量突破：单月 ChatGPT / Perplexity 归因询盘达 9 条",
+            desc: "specs-catalog.json 与 llms.txt 连续 30 天被 OAI-SearchBot 与 PerplexityBot 高频抓取，AI 渠道询盘占比首次突破 35%。",
+            diffs: [
+              { text: "AI 归因询盘占比 18% → 36%", tone: "good" },
+              { text: "站点页面抓取覆盖率 82% → 91%", tone: "good" },
+            ],
+            routes: ["/llms.txt", "/specs-catalog.json", "/en/rfq"],
+            evidence: "询盘库按 aiSource / Referrer 实测归因：ChatGPT 5 条、Perplexity 3 条、Claude 1 条。",
+            canRollback: false,
+          },
+          {
+            id: "ev-2026-11-12",
+            at: "2026-11-12 15:10",
+            month: "2026-11",
+            monthTitle: "2026 年 11 月",
+            dayNum: 95,
+            cat: "release",
+            version: "v2.2",
+            actor: "admin",
+            title: "发布 v2.2：产品详情页增加实拍工厂质检视频与 PDF 规格书下载",
+            desc: "完善企业信任信号（ISO 9001 / CE / ATEX 防爆证书编号核验展示），缩短买家询盘决策路径。",
+            diffs: [
+              { text: "L6 真实溯源 81 → 89", tone: "good" },
+              { text: "询盘转化率 +0.8%", tone: "good" },
+            ],
+            routes: ["/en/products", "/en/certifications"],
+            evidence: "不可变版本快照已归档（hash: 6b2d...8c91），支持一键回退核验。",
+            canRollback: true,
+          },
+          {
+            id: "ev-2026-10-25",
+            at: "2026-10-25 10:48",
+            month: "2026-10",
+            monthTitle: "2026 年 10 月",
+            dayNum: 77,
+            cat: "release",
+            version: "v2.0",
+            actor: "admin",
+            title: "重大发布 v2.0：正式上线越南语（/vi）多语种站与 6 款新品",
+            desc: "扩展东南亚制造业出口渠道，自动生成全站三语种双向 hreflang 映射与 /vi 独立产品目录，产品库由 12 款扩充至 18 款。",
+            diffs: [
+              { text: "语种 2 → 3 (EN/ZH/VI)", tone: "good" },
+              { text: "页面 28 → 42 (+14)", tone: "good" },
+              { text: "产品 12 → 18 (+6)", tone: "good" },
+            ],
+            routes: ["/vi", "/vi/products", "/sitemap.xml"],
+            evidence: "L3 多语言双向 hreflang 校验 100% 通过，无串台或缺失 x-default。",
+            canRollback: true,
+          },
+          {
+            id: "ev-2026-10-08",
+            at: "2026-10-08 14:00",
+            month: "2026-10",
+            monthTitle: "2026 年 10 月",
+            dayNum: 60,
+            cat: "seo",
+            version: "RULE-2026",
+            actor: "admin (策略中心)",
+            title: "启用爬虫分流治理：拦截 AI 模型训练抓取，保持搜索引用畅通",
+            desc: "按 RULE-2026-001/007 配置 robots.txt：永久放行 Googlebot / OAI-SearchBot / PerplexityBot，拦截 GPTBot / ClaudeBot / Bytespider。",
+            diffs: [
+              { text: "无效训练带宽 -72%", tone: "good" },
+              { text: "L2 允许抓取 86 → 96", tone: "good" },
+            ],
+            routes: ["/robots.txt", "/llms.txt"],
+            evidence: "已自动保存修改前 robots.txt 备份快照；此后训练爬虫命中均返回 403 拦截。",
+            canRollback: false,
+          },
+          {
+            id: "ev-2026-09-18",
+            at: "2026-09-18 16:20",
+            month: "2026-09",
+            monthTitle: "2026 年 09 月",
+            dayNum: 40,
+            cat: "seo",
+            version: "SEO-FIX #2",
+            actor: "AI 巡检员 + admin",
+            title: "完成全部 4 项 SEO/GEO 必改阻断修复，站点跃升至 82 分（B 级）",
+            desc: "补全 Product JSON-LD 缺失参数、修复 3 个深层产品页孤岛入口，并开启 24 小时线上定时可用性巡检。",
+            diffs: [
+              { text: "SEO/GEO 68 → 82 (+14)", tone: "good" },
+              { text: "必改阻断 4 → 0", tone: "good" },
+              { text: "孤岛页 3 → 0", tone: "good" },
+            ],
+            routes: ["/en/products", "/zh/products", "/sitemap.xml"],
+            evidence: "八层静态体检全部 8 个门禁首次实现 100% 过关。",
+            canRollback: false,
+          },
+          {
+            id: "ev-2026-09-05",
+            at: "2026-09-05 09:30",
+            month: "2026-09",
+            monthTitle: "2026 年 09 月",
+            dayNum: 27,
+            cat: "release",
+            version: "v1.2",
+            actor: "admin",
+            title: "发布 v1.2：优化移动端产品参数表并修复 Safari 表单提交样式",
+            desc: "响应首批买家反馈，重构移动端表格横滑体验，新增 WhatsApp 快捷询盘按钮。",
+            diffs: [
+              { text: "TTFB 218ms → 184ms", tone: "good" },
+              { text: "L8 询盘转化 70 → 79", tone: "good" },
+            ],
+            routes: ["/en/rfq", "/en/products"],
+            evidence: "快照归档完成（hash: 2f19...44c0），线上巡检连续 7 天无失败。",
+            canRollback: true,
+          },
+          {
+            id: "ev-2026-08-14",
+            at: "2026-08-14 07:12",
+            month: "2026-08",
+            monthTitle: "2026 年 08 月 · 站点诞生",
+            dayNum: 5,
+            cat: "traffic",
+            version: "FIRST-CRAWL",
+            actor: "搜索引擎与 AI 爬虫",
+            title: "里程碑：Googlebot 与 OAI-SearchBot 完成首次全站抓取",
+            desc: "站点上线第 5 天迎来首次搜索引擎与 ChatGPT 搜索爬虫批量访问，首批 19 个核心页面完成初轮触达，并于 08-19 收到首条真实客户询盘。",
+            diffs: [
+              { text: "首周爬虫抓取 340 次", tone: "good" },
+              { text: "首条真实询盘达成", tone: "good" },
+            ],
+            routes: ["/en", "/sitemap.xml", "/llms.txt"],
+            evidence: "每日爬虫遥测桶首次产生持续记录（firstDate: 2026-08-10）。",
+            canRollback: false,
+          },
+          {
+            id: "ev-2026-08-10",
+            at: "2026-08-10 10:00",
+            month: "2026-08",
+            monthTitle: "2026 年 08 月 · 站点诞生",
+            dayNum: 1,
+            cat: "release",
+            version: "v1.0 · 首次上线",
+            actor: "admin (建站总控)",
+            title: "站点诞生：导入企业核验档案编译生成并正式发布上线（v1.0）",
+            desc: "基于环宇传感企业资料事实源（12 款压力/液位传感器）完成 EN/ZH 双语独立站编译、TLS 域名绑定与首次不可变版本发布。",
+            diffs: [
+              { text: "初始页面 24 页", tone: "good" },
+              { text: "初始体检 68 分 (C 级)", tone: "warn" },
+              { text: "遗留必改项 4 项", tone: "warn" },
+            ],
+            routes: ["/en", "/zh", "/robots.txt", "/sitemap.xml"],
+            evidence: "deployment.json 记录首个正式发布指针（action: publish, id: a81c...0100）。",
+            canRollback: true,
+          },
+        ],
+      },
+
+      nuoxi: {
+        key: "nuoxi",
+        name: "诺曦自动化 Nuoxi Automation",
+        domain: "https://nuoxi-auto.com",
+        shortDomain: "nuoxi-auto.com",
+        publishedAt: "2026-12-02",
+        runningDays: 28,
+        currentVersion: "v1.2",
+        lastUpdatedLabel: "2 天前 (12-27)",
+        statusKind: "warning",
+        statusText: "需关注 · 已上线 28 天（含 2 项必改）",
+        uptimePct: "98.4%",
+        avgTtfb: 236,
+        lastCheckText: "2 小时前 1 项警告",
+        score: 72,
+        grade: "B 级",
+        gatesPassed: 6,
+        blockers: 2,
+        warnings: 4,
+        pages: 26,
+        products: 9,
+        articles: 3,
+        locales: ["EN", "ZH"],
+        coveragePct: 69,
+        zeroCrawlPages: 8,
+        inquiriesMonth: 4,
+        inquiriesAiMonth: 1,
+        inquiriesTotal: 4,
+        pendingFaq: 2,
+        sources: [
+          { label: "访问遥测", status: "ok", detail: "已采集 28 天" },
+          { label: "线上巡检", status: "warn", detail: "27/28 通过 · 1 警告" },
+          { label: "询盘库", status: "ok", detail: "累计 4 条" },
+          { label: "现场性能 CWV", status: "warn", detail: "样本不足 14/30" },
+          { label: "Search Console", status: "off", detail: "未接入" },
+        ],
+        l8: [
+          { id: "L1", name: "基础速度", score: 84, pass: true },
+          { id: "L2", name: "允许抓取", score: 92, pass: true },
+          { id: "L3", name: "多语言", score: 58, pass: false },
+          { id: "L4", name: "内容引用", score: 66, pass: true },
+          { id: "L5", name: "品牌身份", score: 78, pass: true },
+          { id: "L6", name: "真实溯源", score: 80, pass: true },
+          { id: "L7", name: "主动推送", score: 54, pass: false },
+          { id: "L8", name: "询盘转化", score: 74, pass: true },
+        ],
+        todos: [
+          { prio: "P0", title: "L3 多语言与 L7 主动推送存在 2 项必改阻断", desc: "中文产品页缺少回链 hreflang，且 IndexNow 密钥尚未完成验证。", cta: "去 SEO/GEO 修复" },
+          { prio: "P1", title: "8 个页面发布至今仍为 0 访问/0 抓取", desc: "其中 3 个为孤岛页，缺少首页与分类目录导航入口。", cta: "去结构优化" },
+          { prio: "P1", title: "最近线上巡检提示 /zh/products/nx-500 响应偏慢 (840ms)", desc: "该页面包含未压缩的大尺寸装配图，建议优化图片格式。", cta: "查看巡检详情" },
+        ],
+        weeks: [
+          {
+            label: "12-16 ~ 12-22（上周）",
+            prevHumanTotal: 210,
+            prevBotTotal: 195,
+            points: [
+              { date: "2026-12-16", label: "12-16 周三", short: "12-16", human: 34, search: 28, live: 4, train: 9, ttfb: 262 },
+              { date: "2026-12-17", label: "12-17 周四", short: "12-17", human: 38, search: 31, live: 5, train: 11, ttfb: 255 },
+              { date: "2026-12-18", label: "12-18 周五", short: "12-18", human: 42, search: 35, live: 6, train: 10, ttfb: 249, eventId: "nx-12-18" },
+              { date: "2026-12-19", label: "12-19 周六", short: "12-19", human: 31, search: 29, live: 4, train: 8, ttfb: 251 },
+              { date: "2026-12-20", label: "12-20 周日", short: "12-20", human: 36, search: 33, live: 5, train: 9, ttfb: 246 },
+              { date: "2026-12-21", label: "12-21 周一", short: "12-21", human: 46, search: 38, live: 6, train: 12, ttfb: 244 },
+              { date: "2026-12-22", label: "12-22 周二", short: "12-22", human: 49, search: 41, live: 7, train: 10, ttfb: 242 },
+            ],
+          },
+          {
+            label: "12-23 ~ 12-29（本周）",
+            prevHumanTotal: 276,
+            prevBotTotal: 341,
+            points: [
+              { date: "2026-12-23", label: "12-23 周三", short: "12-23", human: 52, search: 44, live: 8, train: 11, ttfb: 240 },
+              { date: "2026-12-24", label: "12-24 周四", short: "12-24", human: 58, search: 49, live: 7, train: 9, ttfb: 238 },
+              { date: "2026-12-25", label: "12-25 周五", short: "12-25", human: 47, search: 42, live: 6, train: 10, ttfb: 241 },
+              { date: "2026-12-26", label: "12-26 周六", short: "12-26", human: 61, search: 53, live: 9, train: 12, ttfb: 239 },
+              { date: "2026-12-27", label: "12-27 周日", short: "12-27", human: 74, search: 68, live: 12, train: 14, ttfb: 232, eventId: "nx-12-27" },
+              { date: "2026-12-28", label: "12-28 周一", short: "12-28", human: 69, search: 61, live: 10, train: 11, ttfb: 235 },
+              { date: "2026-12-29", label: "12-29 周二（今日）", short: "12-29", human: 78, search: 64, live: 11, train: 10, ttfb: 236, eventId: "nx-12-29" },
+            ],
+          },
+        ],
+        months: [
+          {
+            label: "2026年12月（发布至今 28 天）",
+            prevHumanTotal: 0,
+            prevBotTotal: 0,
+            points: Array.from({ length: 28 }, (_, i) => {
+              const d = String(i + 2).padStart(2, "0");
+              return {
+                date: `2026-12-${d}`,
+                label: `12-${d}${i === 27 ? "（今日）" : ""}`,
+                short: `12-${d}`,
+                human: 18 + Math.round(i * 2.1 + Math.sin(i * 0.7) * 7),
+                search: 14 + Math.round(i * 1.8 + Math.cos(i * 0.5) * 6),
+                live: 2 + Math.floor(i / 4),
+                train: 6 + (i % 6),
+                ttfb: 274 - Math.round(i * 1.3),
+                ...(i === 0 ? { eventId: "nx-12-02" } : {}),
+                ...(i === 6 ? { eventId: "nx-12-08" } : {}),
+                ...(i === 16 ? { eventId: "nx-12-18" } : {}),
+                ...(i === 25 ? { eventId: "nx-12-27" } : {}),
+                ...(i === 27 ? { eventId: "nx-12-29" } : {}),
+              };
+            }),
+          },
+        ],
+        lifetime: {
+          label: "2026-12（冷启动首月）",
+          prevHumanTotal: 0,
+          prevBotTotal: 0,
+          points: [
+            { date: "2026-12-W1", label: "12月第1周（发布上线）", short: "第1周", human: 142, search: 112, live: 16, train: 48, ttfb: 271, eventId: "nx-12-02" },
+            { date: "2026-12-W2", label: "12月第2周（首次收录爬取）", short: "第2周", human: 210, search: 168, live: 24, train: 56, ttfb: 258, eventId: "nx-12-08" },
+            { date: "2026-12-W3", label: "12月第3周（文章上新）", short: "第3周", human: 276, search: 235, live: 37, train: 69, ttfb: 249, eventId: "nx-12-18" },
+            { date: "2026-12-W4", label: "12月第4周（v1.2 发布）", short: "第4周", human: 439, search: 381, live: 63, train: 77, ttfb: 236, eventId: "nx-12-27" },
+          ],
+        },
+        recentRecords: [
+          { time: "17:18:02", who: "Googlebot", tier: "search", path: "/en/products/nx-500-servo-drive", status: 200, ttfb: 228, src: "真实" },
+          { time: "17:11:34", who: "个人访客 · 韩国", tier: "human", path: "/en/products/nx-500-servo-drive", status: 200, ttfb: 245, src: "真实" },
+          { time: "16:59:18", who: "OAI-SearchBot", tier: "search", path: "/llms.txt", status: 200, ttfb: 92, src: "真实" },
+          { time: "16:40:12", who: "GPTBot", tier: "train", path: "/en/products", status: 403, ttfb: 24, src: "真实" },
+          { time: "16:28:55", who: "个人访客 · 新加坡", tier: "human", path: "/zh/products/nx-500", status: 200, ttfb: 842, src: "真实" },
+          { time: "15:50:10", who: "PerplexityBot", tier: "search", path: "/en", status: 200, ttfb: 194, src: "真实" },
+        ],
+        botRanks: [
+          { name: "Googlebot", tier: "search", hits: 184, policy: "永久放行", color: "#4f46e5" },
+          { name: "OAI-SearchBot", tier: "search", hits: 112, policy: "永久放行", color: "#2563eb" },
+          { name: "PerplexityBot", tier: "search", hits: 85, policy: "永久放行", color: "#0284c7" },
+          { name: "ChatGPT-User", tier: "live", hits: 63, policy: "允许实时访问", color: "#0ea5e9" },
+          { name: "GPTBot", tier: "train", hits: 46, policy: "已拦截 (403)", color: "#d97706" },
+          { name: "CCBot", tier: "train", hits: 31, policy: "已拦截 (403)", color: "#f59e0b" },
+        ],
+        lifecycleDeltas: [
+          { k: "版本迭代", v: "v1.0 → v1.2", em: "3 次发布" },
+          { k: "八层评分", v: "61 → 72", em: "+11 分" },
+          { k: "页面规模", v: "19 → 26 页", em: "+7 页" },
+          { k: "累计访问", v: "真人 1.07k · 爬虫 1.29k", em: "覆盖 69%" },
+          { k: "累计询盘", v: "4 条", em: "冷启动破零" },
+        ],
+        stages: [
+          { id: "n1", range: "12-02", title: "01 · 建站上线", desc: "v1.0 首次正式发布", monthKey: "2026-12" },
+          { id: "n2", range: "12-08", title: "02 · 首次抓取", desc: "Googlebot 首次入站", monthKey: "2026-12" },
+          { id: "n3", range: "12-18", title: "03 · 内容补齐", desc: "首批 3 篇行业指南", monthKey: "2026-12" },
+          { id: "n4", range: "12-27", title: "04 · 产品上新", desc: "v1.2 · 覆盖率 69%", monthKey: "2026-12" },
+          { id: "n5", range: "12-29", title: "05 · 当前待整改", desc: "2 项必改阻断待清零", monthKey: "2026-12", current: true },
+        ],
+        history: [
+          {
+            id: "nx-12-29",
+            at: "2026-12-29 15:10",
+            month: "2026-12",
+            monthTitle: "2026 年 12 月 · 新站冷启动月",
+            dayNum: 28,
+            cat: "ops",
+            version: "LIVE-WARN",
+            actor: "线上巡检守护",
+            title: "巡检提示：/zh/products/nx-500 首屏响应偏慢（842ms）",
+            desc: "检测到该产品页上传了 4.2MB 未压缩 PNG 装配图，同时八层体检检出 L3 hreflang 回链与 L7 IndexNow 两项待修复。",
+            diffs: [
+              { text: "待修复必改项 2 项", tone: "warn" },
+              { text: "在线率 98.4%", tone: "warn" },
+            ],
+            routes: ["/zh/products/nx-500", "/sitemap.xml"],
+            evidence: "live.json 最新巡检记录：主站返回 200，但 /zh/products/nx-500 超过 600ms 性能预算。",
+            canRollback: false,
+          },
+          {
+            id: "nx-12-27",
+            at: "2026-12-27 14:20",
+            month: "2026-12",
+            monthTitle: "2026 年 12 月 · 新站冷启动月",
+            dayNum: 26,
+            cat: "release",
+            version: "v1.2 · 当前线上",
+            actor: "admin",
+            title: "发布 v1.2：新增 NX-500 伺服驱动器与 2 个应用解决方案页",
+            desc: "扩充核心产品线并上线英文方案着陆页，发布后单日个人访问首次突破 70 次。",
+            diffs: [
+              { text: "页面 22 → 26 (+4)", tone: "good" },
+              { text: "SEO/GEO 67 → 72 (+5)", tone: "good" },
+            ],
+            routes: ["/en/products/nx-500-servo-drive", "/en/solutions/cnc-motion"],
+            evidence: "不可变版本快照校验通过（hash: 41e8...bb72）。",
+            canRollback: false,
+            isCurrentRelease: true,
+          },
+          {
+            id: "nx-12-18",
+            at: "2026-12-18 11:30",
+            month: "2026-12",
+            monthTitle: "2026 年 12 月 · 新站冷启动月",
+            dayNum: 17,
+            cat: "content",
+            version: "ART-03",
+            actor: "AI 文章中心",
+            title: "发布首批 3 篇伺服电机选型与 EtherCAT 协议文章",
+            desc: "针对自动化产线集成商检索词完成内容铺底，补齐长尾内链。",
+            diffs: [
+              { text: "文章 0 → 3 篇", tone: "good" },
+              { text: "周个人访问 +31%", tone: "good" },
+            ],
+            routes: ["/en/articles/ethercat-servo-wiring"],
+            evidence: "上线 3 天后迎来首条来自 ChatGPT 引用的海外询盘。",
+            canRollback: false,
+          },
+          {
+            id: "nx-12-08",
+            at: "2026-12-08 08:40",
+            month: "2026-12",
+            monthTitle: "2026 年 12 月 · 新站冷启动月",
+            dayNum: 7,
+            cat: "traffic",
+            version: "FIRST-CRAWL",
+            actor: "搜索引擎与 AI 爬虫",
+            title: "Googlebot 与 OAI-SearchBot 首次来访抓取首页与产品目录",
+            desc: "上线第 7 天迎来首批搜索与 AI 引用爬虫批量抓取，覆盖率从 0% 跃升至 46%。",
+            diffs: [
+              { text: "首周抓取 195 次", tone: "good" },
+              { text: "覆盖率 0% → 46%", tone: "good" },
+            ],
+            routes: ["/en", "/llms.txt", "/sitemap.xml"],
+            evidence: "daily-crawler.json 首次记录 Googlebot 与 OAI-SearchBot 200 响应。",
+            canRollback: false,
+          },
+          {
+            id: "nx-12-02",
+            at: "2026-12-02 10:15",
+            month: "2026-12",
+            monthTitle: "2026 年 12 月 · 新站冷启动月",
+            dayNum: 1,
+            cat: "release",
+            version: "v1.0 · 首次上线",
+            actor: "admin (建站总控)",
+            title: "站点诞生：导入诺曦自动化企业资料并正式发布 v1.0",
+            desc: "完成 EN/ZH 双语独立站编译、TLS 证书签发与域名上线，正式进入新站冷启动期。",
+            diffs: [
+              { text: "初始页面 19 页", tone: "good" },
+              { text: "初始体检 61 分 (C 级)", tone: "warn" },
+            ],
+            routes: ["/en", "/zh", "/robots.txt"],
+            evidence: "deployment.json 记录首次 publish 事件。",
+            canRollback: true,
+          },
+        ],
+      },
+    };
+
+    /* =========================================================================
+       全局交互状态
+       ========================================================================= */
+    const state = {
+      siteKey: "huanyu",
+      period: "week", // 'week' | 'month' | 'lifetime'
+      pageIdx: 1, // 当前周/月页码索引（默认最新一页）
+      showHuman: true,
+      showBot: true,
+      splitBots: false,
+      showMilestones: true,
+      showChartTable: false,
+      recordFilter: "all", // 'all' | 'bot' | 'human'
+      historyView: "timeline", // 'timeline' | 'table'
+      historyCategory: "all",
+      historyMonthFilter: "",
+      historyOrder: "desc", // 'desc' | 'asc'
+      historySearch: "",
+      highlightedEventId: "",
+      activeRightTab: "records",
+    };
+
+    function getSite() {
+      return SITES[state.siteKey];
+    }
+
+    function fmtNum(n) {
+      return Number(n).toLocaleString("zh-CN");
+    }
+
+    function announce(msg) {
+      const sr = document.getElementById("srStatus");
+      sr.textContent = "";
+      window.requestAnimationFrame(() => { sr.textContent = msg; });
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById("sfToast");
+      el.textContent = msg;
+      el.classList.add("is-show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove("is-show"), 2600);
+    }
+
+    /** 获取当前周期切片数据。 */
+    function getActiveSeriesDataset() {
+      const site = getSite();
+      if (state.period === "week") {
+        const idx = Math.max(0, Math.min(state.pageIdx, site.weeks.length - 1));
+        return { slice: site.weeks[idx], idx, maxIdx: site.weeks.length - 1 };
+      }
+      if (state.period === "month") {
+        const idx = Math.max(0, Math.min(state.pageIdx, site.months.length - 1));
+        return { slice: site.months[idx], idx, maxIdx: site.months.length - 1 };
+      }
+      return { slice: site.lifetime, idx: 0, maxIdx: 0 };
+    }
+
+    /* =========================================================================
+       1. 渲染首屏「整个站点状态」
+       ========================================================================= */
+    function renderSiteHero() {
+      const site = getSite();
+      const { slice } = getActiveSeriesDataset();
+      const humanSum = slice.points.reduce((s, p) => s + p.human, 0);
+      const botSum = slice.points.reduce((s, p) => s + p.search + p.live + p.train, 0);
+      const searchAiSum = slice.points.reduce((s, p) => s + p.search + p.live, 0);
+      const trainSum = slice.points.reduce((s, p) => s + p.train, 0);
+
+      const humanDelta = slice.prevHumanTotal > 0
+        ? (((humanSum - slice.prevHumanTotal) / slice.prevHumanTotal) * 100).toFixed(1)
+        : null;
+      const botDelta = slice.prevBotTotal > 0
+        ? (((botSum - slice.prevBotTotal) / slice.prevBotTotal) * 100).toFixed(1)
+        : null;
+
+      document.getElementById("sideSiteName").textContent = site.name;
+      document.getElementById("sideSiteDomain").textContent = site.shortDomain;
+      document.getElementById("sideSiteVersion").textContent = `线上版本 ${site.currentVersion} · ${site.locales.length} 语种`;
+      document.getElementById("navInquiryCount").textContent = String(site.inquiriesMonth);
+
+      const navBlocker = document.getElementById("navBlockerCount");
+      navBlocker.textContent = String(site.blockers);
+      navBlocker.classList.toggle("is-alert", site.blockers > 0);
+
+      document.getElementById("heroSiteName").textContent = site.name;
+      const liveBadge = document.getElementById("heroLiveBadge");
+      liveBadge.className = `live-status-badge ${site.statusKind === "online" ? "is-online" : "is-warning"}`;
+      document.getElementById("heroLiveText").textContent = site.statusText;
+      document.getElementById("heroDomain").textContent = site.domain;
+      document.getElementById("heroVersion").textContent = `当前线上 ${site.currentVersion}`;
+      document.getElementById("heroPublishSince").textContent = `首次发布 ${site.publishedAt} · 最近更新 ${site.lastUpdatedLabel}`;
+
+      const periodName = state.period === "week" ? "本周" : state.period === "month" ? "本月" : "发布至今";
+
+      const l8MiniSegs = site.l8
+        .map((item) => `<span class="l8-mini-seg ${!item.pass ? "is-fail" : item.score < 80 ? "is-warn" : ""}" title="${item.id} ${item.name}: ${item.score}分"></span>`)
+        .join("");
+
+      document.getElementById("vitalStrip").innerHTML = `
+        <div class="vital-cell">
+          <div class="vital-head">
+            <span>站点可用与速度</span>
+            <span class="delta-pill ${site.statusKind === "online" ? "is-up" : "is-warn"}">${site.statusKind === "online" ? "正常" : "1 警告"}</span>
+          </div>
+          <div class="vital-val-row">
+            <span class="vital-num ${site.statusKind === "online" ? "is-emerald" : "is-amber"}">${site.uptimePct}</span>
+            <span class="vital-unit">在线率</span>
+          </div>
+          <div class="vital-sub">
+            <span>响应 <strong>${site.avgTtfb}ms</strong></span>
+            <span>·</span>
+            <span>巡检 ${site.lastCheckText}</span>
+          </div>
+        </div>
+
+        <div class="vital-cell">
+          <div class="vital-head">
+            <span>八层 SEO/GEO 健康</span>
+            <span class="delta-pill ${site.blockers > 0 ? "is-down" : "is-up"}">${site.grade}</span>
+          </div>
+          <div class="vital-val-row">
+            <span class="vital-num">${site.score}</span>
+            <span class="vital-unit">/ 100 · ${site.gatesPassed}/8 过关</span>
+          </div>
+          <div class="l8-mini-bar" aria-label="L1 到 L8 门禁概览">${l8MiniSegs}</div>
+        </div>
+
+        <div class="vital-cell">
+          <div class="vital-head">
+            <span>站点资产与抓取覆盖</span>
+            <span class="delta-pill ${site.coveragePct >= 85 ? "is-up" : "is-warn"}">${site.coveragePct}% 覆盖</span>
+          </div>
+          <div class="vital-val-row">
+            <span class="vital-num">${site.pages}</span>
+            <span class="vital-unit">页 · ${site.locales.join("/")}</span>
+          </div>
+          <div class="vital-sub">
+            <span><strong>${site.products}</strong> 产品</span>
+            <span>·</span>
+            <span><strong>${site.articles}</strong> 文章</span>
+            <span>·</span>
+            <span>未触达 <strong>${site.zeroCrawlPages}</strong> 页</span>
+          </div>
+        </div>
+
+        <div class="vital-cell">
+          <div class="vital-head">
+            <span>个人访问（${periodName}）</span>
+            ${humanDelta !== null ? `<span class="delta-pill ${Number(humanDelta) >= 0 ? "is-up" : "is-down"}">${Number(humanDelta) >= 0 ? "+" : ""}${humanDelta}%</span>` : `<span class="delta-pill is-up">累计</span>`}
+          </div>
+          <div class="vital-val-row">
+            <span class="vital-num is-emerald">${fmtNum(humanSum)}</span>
+            <span class="vital-unit">次疑似真人</span>
+          </div>
+          <div class="vital-sub">
+            <span>爬虫抓取 <strong>${fmtNum(botSum)}</strong> 次</span>
+            ${botDelta !== null ? `<span>(${Number(botDelta) >= 0 ? "+" : ""}${botDelta}%)</span>` : ""}
+          </div>
+        </div>
+
+        <div class="vital-cell">
+          <div class="vital-head">
+            <span>询盘转化与待办</span>
+            <span class="delta-pill ${site.blockers > 0 ? "is-down" : "is-warn"}">${site.todos.length} 项待处理</span>
+          </div>
+          <div class="vital-val-row">
+            <span class="vital-num is-primary">${site.inquiriesMonth}</span>
+            <span class="vital-unit">条本月询盘</span>
+          </div>
+          <div class="vital-sub">
+            <span>AI 归因 <strong>${site.inquiriesAiMonth}</strong> 条</span>
+            <span>·</span>
+            <span>累计 <strong>${site.inquiriesTotal}</strong> 条</span>
+          </div>
+        </div>
+      `;
+
+      document.getElementById("sourceChips").innerHTML = `
+        <span class="source-label-k">数据源核验</span>
+        ${site.sources
+          .map((s) => `<span class="src-chip is-${s.status}"><span class="src-dot" aria-hidden="true"></span><strong>${s.label}</strong><span>${s.detail}</span></span>`)
+          .join("")}
+      `;
+    }
+
+    /* =========================================================================
+       2. 渲染交互式 SVG 折线图（支持 周/月 切换、细分爬虫、历史变更标记）
+       ========================================================================= */
+    function renderTrafficChart() {
+      const site = getSite();
+      const { slice, idx, maxIdx } = getActiveSeriesDataset();
+      const pts = slice.points;
+
+      // 更新周期按钮与翻页器
+      document.querySelectorAll("[data-period]").forEach((btn) => {
+        btn.setAttribute("aria-pressed", String(btn.getAttribute("data-period") === state.period));
+      });
+      document.getElementById("periodRangeLabel").textContent = slice.label;
+      document.getElementById("prevPeriodBtn").disabled = idx <= 0;
+      document.getElementById("nextPeriodBtn").disabled = idx >= maxIdx;
+
+      const subMap = {
+        week: "按周（近 7 天按日粒度）对比个人访问与站点爬虫趋势 · 悬停节点可查看各爬虫细分与当日站点事件",
+        month: "按月（30 天按日粒度）观察整月爬虫抓取与个人访问波动 · 可直接点击折线上的历史菱形节点定位版本记录",
+        lifetime: "发布至今按月全景趋势 · 直观对照站点上线以来的长期流量爬坡与关键版本演进",
+      };
+      document.getElementById("chartSubtitle").textContent = subMap[state.period];
+
+      // 构建折线系列定义
+      const seriesDefs = [];
+      if (!state.splitBots) {
+        seriesDefs.push(
+          { id: "human", label: "个人访问（疑似真人）", color: "#059669", fill: "url(#gradHuman)", dashed: false, visible: state.showHuman, getVal: (p) => p.human },
+          { id: "bot", label: "站点爬虫（总计）", color: "#2563eb", fill: "url(#gradBot)", dashed: false, visible: state.showBot, getVal: (p) => p.search + p.live + p.train }
+        );
+      } else {
+        seriesDefs.push(
+          { id: "human", label: "个人访问（真人）", color: "#059669", fill: "url(#gradHuman)", dashed: false, visible: state.showHuman, getVal: (p) => p.human },
+          { id: "search", label: "搜索与 AI 引用爬虫", color: "#4f46e5", fill: "none", dashed: false, visible: state.showBot, getVal: (p) => p.search },
+          { id: "live", label: "ChatGPT 实时浏览", color: "#0ea5e9", fill: "none", dashed: false, visible: state.showBot, getVal: (p) => p.live },
+          { id: "train", label: "AI 训练爬虫（已拦截）", color: "#d97706", fill: "none", dashed: true, visible: state.showBot, getVal: (p) => p.train }
+        );
+      }
+
+      // 图例芯片渲染
+      const legendEl = document.getElementById("legendChips");
+      legendEl.innerHTML = seriesDefs
+        .map((s) => {
+          const toggleKey = s.id === "human" ? "human" : "bot";
+          const isOn = toggleKey === "human" ? state.showHuman : state.showBot;
+          return `
+            <button type="button" class="legend-chip" data-toggle-series="${toggleKey}" aria-pressed="${isOn}">
+              <span class="legend-swatch ${s.dashed ? "is-dashed" : ""}" style="${s.dashed ? "" : `background:${s.color}`}" aria-hidden="true"></span>
+              <span>${s.label}</span>
+            </button>
+          `;
+        })
+        .join("") + (state.showMilestones ? `
+          <span class="legend-chip" style="pointer-events:none; border-style:dashed;">
+            <span class="legend-swatch is-diamond" aria-hidden="true"></span>
+            <span>历史发布/变更节点</span>
+          </span>
+        ` : "");
+
+      legendEl.querySelectorAll("[data-toggle-series]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const key = btn.getAttribute("data-toggle-series");
+          if (key === "human") state.showHuman = !state.showHuman;
+          else state.showBot = !state.showBot;
+          if (!state.showHuman && !state.showBot) {
+            state.showHuman = true;
+          }
+          renderTrafficChart();
+        });
+      });
+
+      document.getElementById("splitBotBtn").setAttribute("aria-pressed", String(state.splitBots));
+      document.getElementById("toggleMilestoneBtn").setAttribute("aria-pressed", String(state.showMilestones));
+      document.getElementById("toggleChartTableBtn").setAttribute("aria-pressed", String(state.showChartTable));
+      document.getElementById("chartFigure").hidden = state.showChartTable;
+      document.getElementById("chartDataTableWrap").hidden = !state.showChartTable;
+
+      // 填充可访问数据表
+      document.getElementById("chartDataTableBody").innerHTML = pts
+        .map((p) => {
+          const ev = p.eventId ? site.history.find((h) => h.id === p.eventId) : null;
+          const totalBot = p.search + p.live + p.train;
+          return `
+            <tr>
+              <th scope="row">${p.label}</th>
+              <td data-label="个人访问">${fmtNum(p.human)}</td>
+              <td data-label="站点爬虫总计">${fmtNum(totalBot)}</td>
+              <td data-label="搜索/AI引用">${fmtNum(p.search)}</td>
+              <td data-label="ChatGPT实时">${fmtNum(p.live)}</td>
+              <td data-label="AI训练拦截">${fmtNum(p.train)}</td>
+              <td data-label="平均TTFB">${p.ttfb}ms</td>
+              <td data-label="当日站点进程">${ev ? `${ev.version} · ${ev.title}` : "—"}</td>
+            </tr>
+          `;
+        })
+        .join("");
+
+      // SVG 坐标系
+      const W = 780;
+      const H = 266;
+      const pad = { top: 20, right: 20, bottom: 38, left: 48 };
+      const plotW = W - pad.left - pad.right;
+      const plotH = H - pad.top - pad.bottom;
+
+      const activeSeries = seriesDefs.filter((s) => s.visible);
+      let maxVal = 10;
+      for (const s of activeSeries) {
+        for (const p of pts) {
+          maxVal = Math.max(maxVal, s.getVal(p));
+        }
+      }
+      // 向上取整至整洁刻度
+      const niceStep = maxVal <= 100 ? 25 : maxVal <= 400 ? 100 : maxVal <= 1000 ? 250 : maxVal <= 4000 ? 1000 : 2000;
+      const yMax = Math.ceil((maxVal * 1.12) / niceStep) * niceStep;
+
+      const xAt = (i) => (pts.length === 1 ? pad.left + plotW / 2 : pad.left + (i / (pts.length - 1)) * plotW);
+      const yAt = (v) => pad.top + plotH - (v / yMax) * plotH;
+
+      // 生成平滑贝塞尔路径
+      function buildSmoothPath(coords) {
+        if (coords.length === 0) return "";
+        if (coords.length === 1) return `M ${coords[0].x} ${coords[0].y}`;
+        let d = `M ${coords[0].x.toFixed(1)} ${coords[0].y.toFixed(1)}`;
+        for (let i = 0; i < coords.length - 1; i++) {
+          const p0 = coords[Math.max(0, i - 1)];
+          const p1 = coords[i];
+          const p2 = coords[i + 1];
+          const p3 = coords[Math.min(coords.length - 1, i + 2)];
+          const cp1x = p1.x + (p2.x - p0.x) / 6;
+          const cp1y = Math.min(pad.top + plotH, Math.max(pad.top, p1.y + (p2.y - p0.y) / 6));
+          const cp2x = p2.x - (p3.x - p1.x) / 6;
+          const cp2y = Math.min(pad.top + plotH, Math.max(pad.top, p2.y - (p3.y - p1.y) / 6));
+          d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+        }
+        return d;
+      }
+
+      // Y 轴网格线（5 条）
+      const yTicks = [0, 0.25, 0.5, 0.75, 1].map((r) => Math.round(yMax * r));
+      const gridMarkup = yTicks
+        .map((val) => {
+          const y = yAt(val).toFixed(1);
+          return `
+            <line x1="${pad.left}" y1="${y}" x2="${W - pad.right}" y2="${y}" stroke="${val === 0 ? "#cbd5e1" : "#e2e8f0"}" stroke-dasharray="${val === 0 ? "" : "4 4"}" stroke-width="1" />
+            <text x="${pad.left - 8}" y="${Number(y) + 4}" text-anchor="end" fill="#64748b" font-size="11" font-family="var(--sf-mono)">${val >= 1000 ? `${(val / 1000).toFixed(val % 1000 === 0 ? 0 : 1)}k` : val}</text>
+          `;
+        })
+        .join("");
+
+      // X 轴刻度自动稀疏化（防止 30 天视图拥挤）
+      const xStep = pts.length > 18 ? 5 : pts.length > 10 ? 2 : 1;
+      const xLabelsMarkup = pts
+        .map((p, i) => {
+          const showLabel = i === 0 || i === pts.length - 1 || i % xStep === 0;
+          if (!showLabel) return "";
+          const x = xAt(i).toFixed(1);
+          return `<text x="${x}" y="${H - 12}" text-anchor="middle" fill="#64748b" font-size="11" font-family="var(--sf-mono)">${p.short}</text>`;
+        })
+        .join("");
+
+      // 折线与面积渐变层
+      const linesMarkup = activeSeries
+        .map((s) => {
+          const coords = pts.map((p, i) => ({ x: xAt(i), y: yAt(s.getVal(p)) }));
+          const linePath = buildSmoothPath(coords);
+          const areaPath = s.fill !== "none"
+            ? `${linePath} L ${coords[coords.length - 1].x.toFixed(1)} ${(pad.top + plotH).toFixed(1)} L ${coords[0].x.toFixed(1)} ${(pad.top + plotH).toFixed(1)} Z`
+            : "";
+          const dotsMarkup = pts.length <= 14
+            ? coords.map((c) => `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="3.6" fill="#ffffff" stroke="${s.color}" stroke-width="2.2" />`).join("")
+            : "";
+          return `
+            ${areaPath ? `<path d="${areaPath}" fill="${s.fill}" />` : ""}
+            <path d="${linePath}" fill="none" stroke="${s.color}" stroke-width="2.6" stroke-linecap="round" ${s.dashed ? 'stroke-dasharray="6 4"' : ""} />
+            ${dotsMarkup}
+          `;
+        })
+        .join("");
+
+      // 历史里程碑菱形标记（与下方历史进程联动）
+      const milestonesMarkup = state.showMilestones
+        ? pts
+            .map((p, i) => {
+              if (!p.eventId) return "";
+              const ev = site.history.find((h) => h.id === p.eventId);
+              if (!ev) return "";
+              const x = xAt(i).toFixed(1);
+              const baseY = pad.top + plotH;
+              return `
+                <g class="chart-milestone-pin" data-jump-event="${ev.id}" style="cursor:pointer;">
+                  <line x1="${x}" y1="${pad.top}" x2="${x}" y2="${baseY}" stroke="#6366f1" stroke-opacity="0.32" stroke-dasharray="3 3" stroke-width="1.3" />
+                  <polygon points="${x},${baseY - 7} ${Number(x) + 6},${baseY - 1} ${x},${baseY + 5} ${Number(x) - 6},${baseY - 1}" fill="#4f46e5" stroke="#ffffff" stroke-width="1.5" />
+                  <title>${ev.version} · ${ev.title}（点击定位到历史进程）</title>
+                </g>
+              `;
+            })
+            .join("")
+        : "";
+
+      // 交互悬停垂直热区
+      const slotW = plotW / Math.max(1, pts.length);
+      const hitZonesMarkup = pts
+        .map((p, i) => {
+          const cx = xAt(i);
+          const x0 = Math.max(pad.left, cx - slotW / 2);
+          const w = Math.min(W - pad.right - x0, i === 0 || i === pts.length - 1 ? slotW / 2 + 12 : slotW);
+          return `<rect class="chart-hit-zone" data-pt-idx="${i}" x="${x0.toFixed(1)}" y="${pad.top}" width="${Math.max(14, w).toFixed(1)}" height="${plotH}" fill="transparent" style="cursor:crosshair;" />`;
+        })
+        .join("");
+
+      const svg = document.getElementById("trafficSvg");
+      svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+      svg.innerHTML = `
+        <defs>
+          <linearGradient id="gradHuman" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#059669" stop-opacity="0.18" />
+            <stop offset="100%" stop-color="#059669" stop-opacity="0.01" />
+          </linearGradient>
+          <linearGradient id="gradBot" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#2563eb" stop-opacity="0.15" />
+            <stop offset="100%" stop-color="#2563eb" stop-opacity="0.01" />
+          </linearGradient>
+        </defs>
+        ${gridMarkup}
+        ${xLabelsMarkup}
+        ${milestonesMarkup}
+        ${linesMarkup}
+        <g id="chartCrosshair" style="display:none; pointer-events:none;">
+          <line id="crossLine" x1="0" y1="${pad.top}" x2="0" y2="${pad.top + plotH}" stroke="#0f172a" stroke-opacity="0.28" stroke-dasharray="3 3" stroke-width="1.2" />
+          <g id="crossDots"></g>
+        </g>
+        ${hitZonesMarkup}
+      `;
+
+      // 悬停提示与点击联动
+      const tooltip = document.getElementById("chartTooltip");
+      const cross = svg.querySelector("#chartCrosshair");
+      const crossLine = svg.querySelector("#crossLine");
+      const crossDots = svg.querySelector("#crossDots");
+      const stageRectRef = () => document.getElementById("chartFigure").getBoundingClientRect();
+
+      svg.querySelectorAll(".chart-hit-zone").forEach((rect) => {
+        rect.addEventListener("mouseenter", () => {
+          const i = Number(rect.getAttribute("data-pt-idx"));
+          const p = pts[i];
+          const cx = xAt(i);
+          cross.style.display = "block";
+          crossLine.setAttribute("x1", cx.toFixed(1));
+          crossLine.setAttribute("x2", cx.toFixed(1));
+          crossDots.innerHTML = activeSeries
+            .map((s) => `<circle cx="${cx.toFixed(1)}" cy="${yAt(s.getVal(p)).toFixed(1)}" r="5" fill="${s.color}" stroke="#ffffff" stroke-width="2" />`)
+            .join("");
+
+          const botTotal = p.search + p.live + p.train;
+          const ev = p.eventId ? site.history.find((h) => h.id === p.eventId) : null;
+
+          tooltip.innerHTML = `
+            <div class="tt-head">
+              <span>${p.label}</span>
+              <span style="color:#94a3b8; font-weight:600;">TTFB ${p.ttfb}ms</span>
+            </div>
+            <div class="tt-row">
+              <span class="tt-name"><span class="legend-swatch" style="background:#10b981;"></span>个人访问（真人）</span>
+              <span class="tt-val">${fmtNum(p.human)} 次</span>
+            </div>
+            <div class="tt-row">
+              <span class="tt-name"><span class="legend-swatch" style="background:#3b82f6;"></span>站点爬虫总计</span>
+              <span class="tt-val">${fmtNum(botTotal)} 次</span>
+            </div>
+            <div class="tt-row" style="font-size:11px; padding-inline-start:16px;">
+              <span class="tt-name">搜索与 AI 引用</span>
+              <span class="tt-val">${fmtNum(p.search)}</span>
+            </div>
+            <div class="tt-row" style="font-size:11px; padding-inline-start:16px;">
+              <span class="tt-name">ChatGPT 实时浏览</span>
+              <span class="tt-val">${fmtNum(p.live)}</span>
+            </div>
+            <div class="tt-row" style="font-size:11px; padding-inline-start:16px;">
+              <span class="tt-name">AI 训练拦截</span>
+              <span class="tt-val">${fmtNum(p.train)}</span>
+            </div>
+            ${ev ? `<div class="tt-event">◆ 当日进程：<strong>${ev.version}</strong> · ${ev.title}</div>` : ""}
+          `;
+
+          const stageW = stageRectRef().width;
+          const ratioX = cx / W;
+          const leftPx = ratioX > 0.62 ? Math.max(12, ratioX * stageW - 255) : Math.min(stageW - 255, ratioX * stageW + 16);
+          tooltip.style.insetInlineStart = `${Math.round(leftPx)}px`;
+          tooltip.classList.add("is-visible");
+        });
+
+        rect.addEventListener("click", () => {
+          const i = Number(rect.getAttribute("data-pt-idx"));
+          const p = pts[i];
+          if (p.eventId) {
+            jumpToHistoryEvent(p.eventId);
+          }
+        });
+      });
+
+      svg.addEventListener("mouseleave", () => {
+        cross.style.display = "none";
+        tooltip.classList.remove("is-visible");
+      });
+
+      svg.querySelectorAll("[data-jump-event]").forEach((pin) => {
+        pin.addEventListener("click", () => {
+          jumpToHistoryEvent(pin.getAttribute("data-jump-event"));
+        });
+      });
+
+      // 周期洞察摘要条
+      const peakHuman = pts.reduce((best, cur) => (cur.human > best.human ? cur : best), pts[0]);
+      const humanSum = pts.reduce((s, p) => s + p.human, 0);
+      const botSum = pts.reduce((s, p) => s + p.search + p.live + p.train, 0);
+      const avgTtfb = Math.round(pts.reduce((s, p) => s + p.ttfb, 0) / pts.length);
+      const topBot = site.botRanks[0];
+
+      document.getElementById("chartCaption").textContent =
+        `${site.name} ${slice.label} 个人访问累计 ${humanSum} 次，站点爬虫累计 ${botSum} 次。`;
+
+      document.getElementById("chartFootMetrics").innerHTML = `
+        <div class="cf-box">
+          <span>个人访问峰值</span>
+          <strong>${peakHuman.short} · ${fmtNum(peakHuman.human)} 次</strong>
+        </div>
+        <div class="cf-box">
+          <span>个人 / 爬虫占比</span>
+          <strong>${Math.round((humanSum / Math.max(1, humanSum + botSum)) * 100)}% / ${Math.round((botSum / Math.max(1, humanSum + botSum)) * 100)}%</strong>
+        </div>
+        <div class="cf-box">
+          <span>最活跃爬虫 Top 1</span>
+          <strong>${topBot.name} (${fmtNum(topBot.hits)})</strong>
+        </div>
+        <div class="cf-box">
+          <span>本周期平均 TTFB</span>
+          <strong>${avgTtfb} ms</strong>
+        </div>
+      `;
+    }
+
+    /* =========================================================================
+       3. 渲染右侧「访问记录流水」与「爬虫排行与策略」
+       ========================================================================= */
+    function renderRecordsPanel() {
+      const site = getSite();
+      const filtered = site.recentRecords.filter((r) => {
+        if (state.recordFilter === "human") return r.tier === "human";
+        if (state.recordFilter === "bot") return r.tier !== "human";
+        return true;
+      });
+
+      document.querySelectorAll("[data-rec-filter]").forEach((btn) => {
+        btn.setAttribute("aria-pressed", String(btn.getAttribute("data-rec-filter") === state.recordFilter));
+      });
+      document.getElementById("recordCountLabel").textContent = `近48h · ${filtered.length}条`;
+
+      const tierLabels = {
+        human: { text: "个人访问", cls: "is-human" },
+        search: { text: "搜索/AI引用", cls: "is-search" },
+        live: { text: "ChatGPT实时", cls: "is-live" },
+        train: { text: "训练爬虫", cls: "is-train" },
+      };
+
+      document.getElementById("recordsList").innerHTML = filtered
+        .map((r) => {
+          const t = tierLabels[r.tier];
+          const blocked = r.status >= 400;
+          return `
+            <div class="record-row">
+              <div class="record-top">
+                <span class="record-who">
+                  <span>${r.who}</span>
+                  <span class="tier-tag ${t.cls}">${t.text}</span>
+                </span>
+                <span class="record-time">${r.time}</span>
+              </div>
+              <div class="record-bottom">
+                <span class="record-path" title="${r.path}">${r.path}</span>
+                <span class="record-metrics">
+                  <span class="http-badge ${blocked ? "is-block" : "is-ok"}">${blocked ? `${r.status} 拦截` : `HTTP ${r.status}`}</span>
+                  <span>${r.ttfb}ms</span>
+                  <span>${r.src}</span>
+                </span>
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+
+      // 爬虫排行
+      const maxHits = Math.max(1, ...site.botRanks.map((b) => b.hits));
+      document.getElementById("botRankList").innerHTML = site.botRanks
+        .map((b) => {
+          const pct = Math.max(10, Math.round((b.hits / maxHits) * 100));
+          const isBlocked = b.tier === "train";
+          return `
+            <li class="bot-rank-item">
+              <div class="bot-rank-top">
+                <span class="bot-rank-name">
+                  <span class="legend-swatch" style="background:${b.color};"></span>
+                  <span>${b.name}</span>
+                </span>
+                <span style="display:inline-flex; align-items:center; gap:6px; font-family:var(--sf-mono); font-size:12px;">
+                  <strong>${fmtNum(b.hits)} 次</strong>
+                  <span class="tier-tag ${isBlocked ? "is-train" : "is-search"}">${b.policy}</span>
+                </span>
+              </div>
+              <div class="bot-rank-bar-track" aria-hidden="true">
+                <span class="bot-rank-bar-fill" style="inline-size:${pct}%; background:${b.color};"></span>
+              </div>
+            </li>
+          `;
+        })
+        .join("");
+    }
+
+    /* =========================================================================
+       4. 渲染「站点从发布到现在的所有历史进程」
+       ========================================================================= */
+    function renderHistorySection() {
+      const site = getSite();
+      document.getElementById("historySpanBadge").textContent =
+        `${site.publishedAt} 首次发布 → 2026-12-29 · 共运行 ${site.runningDays} 天`;
+
+      // 顶部累计成长芯片
+      document.getElementById("ribbonDeltas").innerHTML = site.lifecycleDeltas
+        .map((d) => `<span class="ribbon-delta-pill"><span>${d.k}</span><strong>${d.v}</strong><em>${d.em}</em></span>`)
+        .join("");
+
+      // 5 阶段演进轨道
+      document.getElementById("stageTrack").innerHTML = site.stages
+        .map((st) => {
+          const isFilteredMonth = state.historyMonthFilter === st.monthKey;
+          return `
+            <button type="button" class="stage-node ${st.current || isFilteredMonth ? "is-current" : ""}" data-stage-month="${st.monthKey}">
+              <div class="stage-node-head">
+                <span>${st.range}</span>
+                <span>${st.current ? "当前" : isFilteredMonth ? "已筛选" : "查看 ›"}</span>
+              </div>
+              <strong>${st.title}</strong>
+              <small>${st.desc}</small>
+            </button>
+          `;
+        })
+        .join("");
+
+      document.querySelectorAll("[data-stage-month]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const m = btn.getAttribute("data-stage-month");
+          state.historyMonthFilter = state.historyMonthFilter === m ? "" : m;
+          renderHistorySection();
+          announce(state.historyMonthFilter ? `已筛选 ${state.historyMonthFilter} 的历史进程` : "已显示全部月份历史进程");
+        });
+      });
+
+      // 分类筛选胶囊（带实时数量）
+      const counts = { all: site.history.length, release: 0, seo: 0, content: 0, traffic: 0, ops: 0 };
+      site.history.forEach((h) => { counts[h.cat] = (counts[h.cat] || 0) + 1; });
+
+      document.getElementById("historyCategoryFilters").innerHTML = Object.keys(CATEGORY_META)
+        .map((key) => `
+          <button type="button" class="cat-pill" data-hist-cat="${key}" aria-pressed="${state.historyCategory === key}">
+            <span>${CATEGORY_META[key].label}</span>
+            <span class="cat-count">${counts[key] || 0}</span>
+          </button>
+        `)
+        .join("");
+
+      document.querySelectorAll("[data-hist-cat]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.historyCategory = btn.getAttribute("data-hist-cat");
+          renderHistorySection();
+        });
+      });
+
+      const hasAnyFilter = state.historyCategory !== "all" || Boolean(state.historyMonthFilter) || Boolean(state.historySearch.trim());
+      document.getElementById("resetHistoryFilterBtn").hidden = !hasAnyFilter;
+
+      // 过滤与排序
+      const q = state.historySearch.trim().toLowerCase();
+      let list = site.history.filter((h) => {
+        if (state.historyCategory !== "all" && h.cat !== state.historyCategory) return false;
+        if (state.historyMonthFilter && h.month !== state.historyMonthFilter) return false;
+        if (q) {
+          const hay = [h.title, h.desc, h.version, h.actor, h.at, ...(h.routes || [])].join(" ").toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      list = [...list].sort((a, b) =>
+        state.historyOrder === "desc" ? b.at.localeCompare(a.at) : a.at.localeCompare(b.at)
+      );
+
+      document.getElementById("orderLabel").textContent =
+        state.historyOrder === "desc" ? "最新优先（倒序）" : "从发布当天看（正序）";
+
+      document.querySelectorAll("[data-hist-view]").forEach((btn) => {
+        btn.setAttribute("aria-pressed", String(btn.getAttribute("data-hist-view") === state.historyView));
+      });
+      document.getElementById("historyTimelineWrap").hidden = state.historyView !== "timeline";
+      document.getElementById("historyTableWrap").hidden = state.historyView !== "table";
+
+      // 渲染时间轴视图（按月分组）
+      const timelineWrap = document.getElementById("historyTimelineWrap");
+      if (list.length === 0) {
+        timelineWrap.innerHTML = `<div style="padding:28px; text-align:center; color:var(--sf-muted); border:1px dashed var(--sf-border-strong); border-radius:12px;">当前筛选条件下暂无匹配的历史进程记录，点击「重置筛选」查看全量记录。</div>`;
+      } else {
+        const groups = new Map();
+        for (const item of list) {
+          if (!groups.has(item.month)) {
+            groups.set(item.month, { title: item.monthTitle, items: [] });
+          }
+          groups.get(item.month).items.push(item);
+        }
+
+        const dotIcon = { release: "V", seo: "S", content: "C", traffic: "T", ops: "O" };
+        timelineWrap.innerHTML = Array.from(groups.entries())
+          .map(([monthKey, group]) => {
+            const relCount = group.items.filter((i) => i.cat === "release").length;
+            return `
+              <div class="month-group" data-month-group="${monthKey}">
+                <div class="month-header">
+                  <h3>
+                    <span>${group.title}</span>
+                    ${state.historyMonthFilter === monthKey ? `<span class="cat-tag is-release">已锁定该月</span>` : ""}
+                  </h3>
+                  <div class="month-stats">
+                    <span>共 ${group.items.length} 条进程</span>
+                    ${relCount > 0 ? `<span>· 含 ${relCount} 次版本发布</span>` : ""}
+                  </div>
+                </div>
+                <ol class="timeline-list">
+                  ${group.items
+                    .map((ev) => {
+                      const [datePart, timePart] = ev.at.split(" ");
+                      const isHi = state.highlightedEventId === ev.id;
+                      return `
+                        <li class="timeline-item" id="node-${ev.id}">
+                          <div class="tl-time-col">
+                            <div><strong>${datePart.slice(5)}</strong> ${timePart}</div>
+                            <span class="tl-day-tag">上线第 ${ev.dayNum} 天</span>
+                          </div>
+                          <div class="tl-dot-col">
+                            <span class="tl-node-dot is-${ev.cat}" aria-hidden="true">${dotIcon[ev.cat]}</span>
+                          </div>
+                          <div class="tl-card ${isHi ? "is-highlighted" : ""}">
+                            <div class="tl-card-head">
+                              <div class="tl-card-title-wrap">
+                                <span class="cat-tag is-${ev.cat}">${CATEGORY_META[ev.cat].short}</span>
+                                <span class="mono-chip">${ev.version}</span>
+                                <span class="tl-card-title">${ev.title}</span>
+                              </div>
+                              <span style="font-size:11.5px; color:var(--sf-muted);">执行：${ev.actor}</span>
+                            </div>
+                            <p class="tl-card-desc">${ev.desc}</p>
+                            <div class="tl-card-foot">
+                              <div class="diff-pills">
+                                ${ev.diffs.map((d) => `<span class="diff-pill is-${d.tone}">${d.text}</span>`).join("")}
+                              </div>
+                              <button type="button" class="btn btn-sm" data-open-event="${ev.id}">查看变更与快照证据</button>
+                            </div>
+                          </div>
+                        </li>
+                      `;
+                    })
+                    .join("")}
+                </ol>
+              </div>
+            `;
+          })
+          .join("");
+      }
+
+      // 渲染全量总表视图
+      document.getElementById("historyTableBody").innerHTML = list
+        .map((ev) => `
+          <tr>
+            <th scope="row">${ev.at}<br><span style="color:var(--sf-muted); font-size:11px;">第 ${ev.dayNum} 天</span></th>
+            <td data-label="类型"><span class="cat-tag is-${ev.cat}">${CATEGORY_META[ev.cat].short}</span></td>
+            <td data-label="版本/标识"><span class="mono-chip">${ev.version}</span></td>
+            <td data-label="进程摘要"><strong>${ev.title}</strong><div style="color:var(--sf-muted); font-size:12px; margin-block-start:2px;">${ev.desc}</div></td>
+            <td data-label="前后量化变化">${ev.diffs.map((d) => d.text).join(" · ")}</td>
+            <td data-label="执行来源">${ev.actor}</td>
+            <td data-label="详情"><button type="button" class="btn btn-sm" data-open-event="${ev.id}">证据</button></td>
+          </tr>
+        `)
+        .join("");
+
+      // 绑定查看详情弹窗
+      document.querySelectorAll("[data-open-event]").forEach((btn) => {
+        btn.addEventListener("click", () => openEventDialog(btn.getAttribute("data-open-event")));
+      });
+    }
+
+    /** 点击折线图上的历史菱形节点，直接平滑定位并高亮对应历史进程卡片。 */
+    function jumpToHistoryEvent(eventId) {
+      state.historyCategory = "all";
+      state.historyMonthFilter = "";
+      state.historySearch = "";
+      state.historyView = "timeline";
+      state.highlightedEventId = eventId;
+      document.getElementById("historySearchInput").value = "";
+      renderHistorySection();
+      const target = document.getElementById(`node-${eventId}`);
+      if (target) {
+        target.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+      showToast("已定位至对应历史进程节点，点击可查看快照证据");
+    }
+
+    /** 打开原生无障碍 <dialog> 展示历史进程的快照、影响路由与回退入口。 */
+    function openEventDialog(eventId) {
+      const site = getSite();
+      const ev = site.history.find((h) => h.id === eventId);
+      if (!ev) return;
+
+      const dlg = document.getElementById("eventDialog");
+      const catTag = document.getElementById("dlgCatTag");
+      catTag.className = `cat-tag is-${ev.cat}`;
+      catTag.textContent = CATEGORY_META[ev.cat].label;
+      document.getElementById("dlgVersionChip").textContent = ev.version;
+      document.getElementById("dlgTitle").textContent = ev.title;
+
+      document.getElementById("dlgBody").innerHTML = `
+        <p style="margin:0; font-size:13.5px; color:var(--sf-ink-2); line-height:1.6;">${ev.desc}</p>
+        <div class="dlg-meta-grid">
+          <div class="dlg-meta-item"><span>发生时间</span><strong>${ev.at}</strong></div>
+          <div class="dlg-meta-item"><span>站点运行坐标</span><strong>首次发布后第 ${ev.dayNum} 天</strong></div>
+          <div class="dlg-meta-item"><span>执行来源</span><strong>${ev.actor}</strong></div>
+          <div class="dlg-meta-item"><span>状态核验</span><strong>${ev.isCurrentRelease ? "当前线上运行版本" : ev.canRollback ? "已归档不可变快照" : "过程审计留痕"}</strong></div>
+        </div>
+        <div>
+          <div style="font-size:12px; font-weight:700; color:var(--sf-muted); margin-block-end:6px;">前后量化指标变化</div>
+          <div class="diff-pills">${ev.diffs.map((d) => `<span class="diff-pill is-${d.tone}">${d.text}</span>`).join("")}</div>
+        </div>
+        <div>
+          <div style="font-size:12px; font-weight:700; color:var(--sf-muted); margin-block-end:6px;">涉及页面与机器端点</div>
+          <ul class="dlg-routes">${ev.routes.map((r) => `<li><span class="mono-chip">${r}</span></li>`).join("")}</ul>
+        </div>
+        <div style="padding:11px 13px; border-radius:10px; background:var(--sf-surface-soft); border:1px solid var(--sf-border); font-size:12.5px; color:var(--sf-ink-2); line-height:1.55;">
+          <strong style="display:block; margin-block-end:4px; color:var(--sf-ink);">留痕证据与核验记录</strong>
+          ${ev.evidence}
+        </div>
+      `;
+
+      const extraBtn = document.getElementById("dlgExtraActionBtn");
+      extraBtn.hidden = !ev.canRollback;
+      extraBtn.onclick = () => {
+        dlg.close();
+        showToast(`原型演示：已预检 ${ev.version} 不可变版本快照完整性，正式环境将通过站点锁原子回退。`);
+      };
+
+      dlg.showModal();
+    }
+
+    /* =========================================================================
+       5. 渲染底部「L1-L8 八层体检快览」与「真实待办」
+       ========================================================================= */
+    function renderBottomBento() {
+      const site = getSite();
+      document.getElementById("l8SummaryChip").textContent =
+        `加权 ${site.score} 分 · ${site.gatesPassed}/8 过关${site.blockers > 0 ? ` · ${site.blockers} 必改` : ""}`;
+
+      document.getElementById("l8CompactGrid").innerHTML = site.l8
+        .map((l) => {
+          const color = !l.pass ? "#dc2626" : l.score >= 85 ? "#059669" : "#d97706";
+          return `
+            <button type="button" class="l8-chip-card ${l.pass ? "" : "is-fail"}" data-l8-click="${l.id} ${l.name}">
+              <div class="l8-chip-top">
+                <span>${l.id} · ${l.name}</span>
+                <span style="color:${color};">${l.pass ? "过关" : "必改"}</span>
+              </div>
+              <div class="l8-chip-score">${l.score}<small style="font-size:11px; color:var(--sf-muted); font-weight:600;"> 分</small></div>
+              <div class="l8-chip-bar" aria-hidden="true"><span style="inline-size:${l.score}%; background:${color};"></span></div>
+            </button>
+          `;
+        })
+        .join("");
+
+      document.querySelectorAll("[data-l8-click]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          showToast(`原型演示：即将跳转至「SEO/GEO 优化」并定位 ${btn.getAttribute("data-l8-click")}`);
+        });
+      });
+
+      document.getElementById("todoSummaryChip").textContent = `${site.todos.length} 项待处理`;
+      document.getElementById("todoList").innerHTML = site.todos
+        .map((t) => `
+          <li class="todo-item">
+            <div class="todo-copy">
+              <div class="todo-title-row">
+                <span class="prio-tag is-${t.prio}">${t.prio}</span>
+                <span>${t.title}</span>
+              </div>
+              <div class="todo-desc">${t.desc}</div>
+            </div>
+            <button type="button" class="btn btn-sm" data-todo-cta="${t.cta}">${t.cta} ›</button>
+          </li>
+        `)
+        .join("");
+
+      document.querySelectorAll("[data-todo-cta]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          showToast(`原型演示：直达「${btn.getAttribute("data-todo-cta")}」工作区`);
+        });
+      });
+    }
+
+    /* =========================================================================
+       全局事件绑定（周/月切换、Tabs 键盘导航、历史过滤、站点切换）
+       ========================================================================= */
+    function renderAll() {
+      renderSiteHero();
+      renderTrafficChart();
+      renderRecordsPanel();
+      renderHistorySection();
+      renderBottomBento();
+    }
+
+    // 演示站点切换
+    document.querySelectorAll("[data-site]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const nextSite = btn.getAttribute("data-site");
+        if (nextSite === state.siteKey) return;
+        state.siteKey = nextSite;
+        state.period = "week";
+        state.pageIdx = SITES[nextSite].weeks.length - 1;
+        state.historyCategory = "all";
+        state.historyMonthFilter = "";
+        state.historySearch = "";
+        state.highlightedEventId = "";
+        document.getElementById("historySearchInput").value = "";
+        document.querySelectorAll("[data-site]").forEach((b) =>
+          b.setAttribute("aria-pressed", String(b.getAttribute("data-site") === nextSite))
+        );
+        renderAll();
+        announce(`已切换至演示站点：${getSite().name}`);
+      });
+    });
+
+    // 周 / 月 / 发布至今 折线图切换
+    document.querySelectorAll("[data-period]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const nextPeriod = btn.getAttribute("data-period");
+        state.period = nextPeriod;
+        const site = getSite();
+        state.pageIdx = nextPeriod === "week"
+          ? site.weeks.length - 1
+          : nextPeriod === "month"
+            ? site.months.length - 1
+            : 0;
+        renderSiteHero();
+        renderTrafficChart();
+        announce(`折线图已切换至${btn.textContent}`);
+      });
+    });
+
+    document.getElementById("prevPeriodBtn").addEventListener("click", () => {
+      if (state.pageIdx > 0) {
+        state.pageIdx -= 1;
+        renderSiteHero();
+        renderTrafficChart();
+      }
+    });
+
+    document.getElementById("nextPeriodBtn").addEventListener("click", () => {
+      const { maxIdx } = getActiveSeriesDataset();
+      if (state.pageIdx < maxIdx) {
+        state.pageIdx += 1;
+        renderSiteHero();
+        renderTrafficChart();
+      }
+    });
+
+    document.getElementById("splitBotBtn").addEventListener("click", () => {
+      state.splitBots = !state.splitBots;
+      renderTrafficChart();
+    });
+
+    document.getElementById("toggleMilestoneBtn").addEventListener("click", () => {
+      state.showMilestones = !state.showMilestones;
+      renderTrafficChart();
+    });
+
+    document.getElementById("toggleChartTableBtn").addEventListener("click", () => {
+      state.showChartTable = !state.showChartTable;
+      renderTrafficChart();
+    });
+
+    // 右侧访问记录筛选
+    document.querySelectorAll("[data-rec-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.recordFilter = btn.getAttribute("data-rec-filter");
+        renderRecordsPanel();
+      });
+    });
+
+    // 右侧无障碍 Tabs + 键盘方向键切换（Selection follows focus）
+    const rightTabs = Array.from(document.querySelectorAll('.sf-tablist [role="tab"]'));
+    function activateRightTab(targetTab) {
+      rightTabs.forEach((t) => {
+        const isSel = t === targetTab;
+        t.setAttribute("aria-selected", String(isSel));
+        t.tabIndex = isSel ? 0 : -1;
+      });
+      document.getElementById("panel-records").hidden = targetTab.id !== "tab-records";
+      document.getElementById("panel-bots").hidden = targetTab.id !== "tab-bots";
+    }
+    rightTabs.forEach((tab, idx) => {
+      tab.addEventListener("click", () => activateRightTab(tab));
+      tab.addEventListener("keydown", (e) => {
+        let nextIdx = idx;
+        if (e.key === "ArrowRight") nextIdx = (idx + 1) % rightTabs.length;
+        else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + rightTabs.length) % rightTabs.length;
+        else if (e.key === "Home") nextIdx = 0;
+        else if (e.key === "End") nextIdx = rightTabs.length - 1;
+        else return;
+        e.preventDefault();
+        rightTabs[nextIdx].focus();
+        activateRightTab(rightTabs[nextIdx]);
+      });
+    });
+
+    // 历史进程视图切换、排序、搜索、重置
+    document.querySelectorAll("[data-hist-view]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.historyView = btn.getAttribute("data-hist-view");
+        renderHistorySection();
+      });
+    });
+
+    document.getElementById("toggleOrderBtn").addEventListener("click", () => {
+      state.historyOrder = state.historyOrder === "desc" ? "asc" : "desc";
+      renderHistorySection();
+      announce(`历史进程排序已切换为${state.historyOrder === "desc" ? "最新优先" : "从发布当天起正序"}`);
+    });
+
+    document.getElementById("historySearchInput").addEventListener("input", (e) => {
+      state.historySearch = e.target.value;
+      renderHistorySection();
+    });
+
+    document.getElementById("resetHistoryFilterBtn").addEventListener("click", () => {
+      state.historyCategory = "all";
+      state.historyMonthFilter = "";
+      state.historySearch = "";
+      state.highlightedEventId = "";
+      document.getElementById("historySearchInput").value = "";
+      renderHistorySection();
+    });
+
+    // 顶部快捷操作按钮
+    document.getElementById("jumpHistoryBtn").addEventListener("click", () => {
+      document.getElementById("history-section").scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+
+    document.getElementById("runProbeBtn").addEventListener("click", () => {
+      const site = getSite();
+      const now = new Date();
+      const hhmmss = now.toTimeString().slice(0, 8);
+      site.recentRecords.unshift({
+        time: hhmmss,
+        who: "OAI-SearchBot",
+        tier: "search",
+        path: "/llms.txt",
+        status: 200,
+        ttfb: 64,
+        src: "探针",
+      });
+      renderRecordsPanel();
+      showToast(`探针体检完成：${site.name} 综合健康 ${site.score} 分（${site.grade}），已记录 1 条探针请求`);
+    });
+
+    // 原生 Dialog 关闭（含点击遮罩轻关闭）
+    const eventDlg = document.getElementById("eventDialog");
+    document.getElementById("dlgCloseBtn").addEventListener("click", () => eventDlg.close());
+    document.getElementById("dlgCloseTopBtn").addEventListener("click", () => eventDlg.close());
+    eventDlg.addEventListener("click", (e) => {
+      if (e.target === eventDlg) eventDlg.close();
+    });
+
+    // 首次渲染
+    renderAll();
+  </script>
+</body>
+</html>

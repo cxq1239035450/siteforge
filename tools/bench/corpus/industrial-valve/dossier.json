@@ -1,0 +1,715 @@
+{
+  "tenantId": "industrial-valve",
+  "industry": "industrial",
+  "subVertical": "industrial-valve",
+  "brandName": {
+    "en": "ValvCore Flow Systems",
+    "zh": "阀科流体控制系统"
+  },
+  "legalName": "ValvCore Flow Control Equipment Co., Ltd.",
+  "foundedYear": 2009,
+  "locales": [
+    "en",
+    "zh"
+  ],
+  "defaultLocale": "en",
+  "domain": "https://valvcore-bench.example.invalid",
+  "customHostnames": [],
+  "heroMedia": {
+    "id": "vc-hero-plant",
+    "path": "/media/valve-hero.png",
+    "alt": {
+      "en": "ValvCore CNC machining bay for high-pressure trunnion ball valves",
+      "zh": "阀科高压固定式球阀数控加工车间实景"
+    },
+    "width": 1200,
+    "height": 800,
+    "isHero": true,
+    "mediaRole": "hero",
+    "provenance": "original",
+    "verifiedSource": "valvcore-catalog-2026.pdf#p1"
+  },
+  "factoryMedia": [
+    {
+      "id": "vc-factory-hydro",
+      "path": "/media/valve-factory.png",
+      "alt": {
+        "en": "API 598 hydrostatic shell and seat pressure test bench",
+        "zh": "API 598 壳体与密封液压试验台"
+      },
+      "width": 1200,
+      "height": 800,
+      "isHero": false,
+      "mediaRole": "scene",
+      "provenance": "original",
+      "verifiedSource": "valvcore-quality-manual.pdf#p4"
+    },
+    {
+      "id": "vc-factory-cmm",
+      "path": "/media/valve-cmm-lab.png",
+      "alt": {
+        "en": "Coordinate measuring machine inspecting forged valve bodies",
+        "zh": "锻钢阀体三坐标精密检测实验室"
+      },
+      "width": 1200,
+      "height": 800,
+      "isHero": false,
+      "mediaRole": "scene",
+      "provenance": "original",
+      "verifiedSource": "valvcore-quality-manual.pdf#p6"
+    }
+  ],
+  "valueProposition": {
+    "headline": {
+      "en": "API 6D Forged Trunnion Ball & High-Pressure Gate Valves for Oil, Gas, and Petrochemical Pipelines",
+      "zh": "面向油气与石化管线的 API 6D 锻钢固定球阀及高压闸阀制造商"
+    },
+    "subheadline": {
+      "en": "Every valve assembly undergoes 100% API 598 hydrostatic shell testing, PMI alloy verification, and fugitive emission qualification before dispatch.",
+      "zh": "每台阀门出厂均通过 100% API 598 壳体与密封液压试验、PMI 材质光谱复检及微泄漏测试，检验记录全批次可追溯。"
+    }
+  },
+  "companyProfile": {
+    "summary": {
+      "en": "Founded in 2009, ValvCore operates a 28,000 m² forging and CNC valve manufacturing base supplying Class 150 to Class 2500 pipeline valves across 34 countries.",
+      "zh": "阀科成立于 2009 年，拥有 28,000 m² 锻造与数控精加工生产基地，面向全球 34 个国家和地区供应 Class 150 至 Class 2500 管线阀门。"
+    },
+    "verifiedSource": "valvcore-company-profile-2026.pdf#p2"
+  },
+  "contact": {
+    "verifiedSource": "valvcore-company-profile-2026.pdf#p12",
+    "email": "rfq@valvcore-bench.example.invalid",
+    "phone": "+86-577-5550-0101",
+    "whatsapp": "+8613900000101",
+    "addresses": [
+      {
+        "label": "Forging & Machining HQ",
+        "countryCode": "CN",
+        "fullAddress": {
+          "en": "No. 88 Dongou Valve Industrial Zone, Oubei, Wenzhou, Zhejiang, China",
+          "zh": "中国浙江省温州市瓯北东瓯阀门工业区 88 号"
+        }
+      }
+    ]
+  },
+  "trustSignals": {
+    "certifications": [
+      "API 6D-2418",
+      "ISO 9001:2015",
+      "CE PED 2014/68/EU",
+      "ISO 15848-1 Fugitive Emission",
+      "SIL 3 Functional Safety"
+    ],
+    "manufacturingMethodology": {
+      "en": "In-house closed-die forging, 5-axis CNC spherical grinding, HVOF tungsten carbide seat coating, and cryogenic helium leak testing down to -196 °C.",
+      "zh": "厂内闭式模锻、五轴数控球面磨削、HVOF 碳化钨阀座喷涂以及低至 -196 °C 深冷氦检漏工艺全流程闭环管控。"
+    },
+    "factoryMetrics": [
+      {
+        "key": "plant_area",
+        "label": {
+          "en": "Manufacturing Campus",
+          "zh": "生产基地面积"
+        },
+        "value": "28,000",
+        "unit": "m²",
+        "verifiedSource": "valvcore-company-profile-2026.pdf#p2"
+      },
+      {
+        "key": "annual_output",
+        "label": {
+          "en": "Annual Valve Output",
+          "zh": "年交付阀门产能"
+        },
+        "value": "46,000",
+        "unit": "units/yr",
+        "verifiedSource": "valvcore-company-profile-2026.pdf#p3"
+      },
+      {
+        "key": "cnc_centers",
+        "label": {
+          "en": "CNC Machining Centers",
+          "zh": "大型数控加工中心"
+        },
+        "value": "64",
+        "unit": "sets",
+        "verifiedSource": "valvcore-company-profile-2026.pdf#p5"
+      }
+    ],
+    "clientRegions": [
+      "Middle East",
+      "Europe",
+      "North America",
+      "Southeast Asia"
+    ]
+  },
+  "highlights": [
+    {
+      "title": {
+        "en": "Full Traceability EN 10204 3.1/3.2 MTC",
+        "zh": "EN 10204 3.1/3.2 全批次材质追踪证书"
+      },
+      "description": {
+        "en": "Heat numbers are laser-marked on body, closure, ball, and stem with positive material identification reports archived per serial number.",
+        "zh": "阀体、阀盖、球体与阀杆均激光刻印炉批号，按单台序列号归档 PMI 光谱与无损检测报告。"
+      },
+      "verifiedSource": "valvcore-quality-manual.pdf#p3"
+    },
+    {
+      "title": {
+        "en": "API 607 Fire-Safe & Anti-Static Design",
+        "zh": "API 607 防火与防静电结构认证"
+      },
+      "description": {
+        "en": "Secondary metal-to-metal fire-safe lip and spring-loaded grounding plunger prevent static buildup in volatile hydrocarbon service.",
+        "zh": "二次金属防火密封唇口配合弹簧防静电导通装置，满足易燃烃类介质安全工况。"
+      },
+      "verifiedSource": "valvcore-catalog-2026.pdf#p6"
+    },
+    {
+      "title": {
+        "en": "Cryogenic & High-Cycle Actuation Ready",
+        "zh": "深冷与高频执行机构直连适配"
+      },
+      "description": {
+        "en": "ISO 5211 top mounting pads accept pneumatic, electric, and hydraulic actuators with verified break-to-open torque tables.",
+        "zh": "标配 ISO 5211 顶法兰接口，附实测启闭扭矩表，兼容气动、电动与液动执行机构。"
+      },
+      "verifiedSource": "valvcore-catalog-2026.pdf#p8"
+    }
+  ],
+  "partnerBrands": [
+    {
+      "name": "PetroGulf Engineering",
+      "verifiedSource": "valvcore-reference-list-2026.pdf#p1"
+    },
+    {
+      "name": "NordSea Refining Group",
+      "verifiedSource": "valvcore-reference-list-2026.pdf#p1"
+    },
+    {
+      "name": "Meridian LNG Terminals",
+      "verifiedSource": "valvcore-reference-list-2026.pdf#p2"
+    }
+  ],
+  "processSteps": [
+    {
+      "title": {
+        "en": "1. Pipeline Spec & Torque Review",
+        "zh": "1. 管线工况与扭矩校核"
+      },
+      "description": {
+        "en": "Engineers verify ANSI/ASME pressure class, NACE MR0175 sour service alloy grade, and actuation torque margin within 24 hours.",
+        "zh": "工程团队 24 小时内核验 ASME 压力等级、NACE MR0175 抗硫合金牌号及执行机构扭矩余量。"
+      },
+      "verifiedSource": "valvcore-order-workflow.pdf#p1"
+    },
+    {
+      "title": {
+        "en": "2. Forging, Heat Treatment & NDT",
+        "zh": "2. 锻造热处理与无损探伤"
+      },
+      "description": {
+        "en": "100% UT volumetric inspection on pressure-retaining forgings plus Charpy impact verification for low-temperature grades.",
+        "zh": "承压锻件执行 100% UT 超声波内部探伤，低温材料逐炉执行夏比冲击试验。"
+      },
+      "verifiedSource": "valvcore-order-workflow.pdf#p2"
+    },
+    {
+      "title": {
+        "en": "3. API 598 Pressure & Witness Testing",
+        "zh": "3. API 598 试压与第三方见证"
+      },
+      "description": {
+        "en": "High-pressure shell, low-pressure air seat, and DBB cavity relief tests logged digitally for client or TPI witness inspection.",
+        "zh": "全程数字记录高压壳体、低压气密及 DBB 中腔泄压试验，支持业主与第三方检验机构见证。"
+      },
+      "verifiedSource": "valvcore-order-workflow.pdf#p3"
+    }
+  ],
+  "caseStudies": [
+    {
+      "id": "lng-cryogenic-terminal",
+      "title": {
+        "en": "Coastal LNG Regasification Manifold — 180 Cryogenic Trunnion Valves",
+        "zh": "沿海 LNG 接收站气化汇管 — 180 台深冷固定球阀交付"
+      },
+      "industry": {
+        "en": "LNG & Cryogenic Gas Processing",
+        "zh": "LNG 与深冷气体处理"
+      },
+      "summary": {
+        "en": "Delivered DN150–DN600 Class 900 extended-bonnet valves in ASTM A182 F316L for continuous -162 °C boil-off gas isolation.",
+        "zh": "交付 DN150–DN600 Class 900 ASTM A182 F316L 加长阀盖深冷球阀，用于 -162 °C 蒸发气隔离工况。"
+      },
+      "outcome": {
+        "en": "Passed BS 6364 cryogenic helium testing at 0.08 scc/min leakage rate with zero commissioning rework.",
+        "zh": "通过 BS 6364 深冷氦检漏验证，实测泄漏率 0.08 scc/min，现场调试零返工。"
+      },
+      "metrics": [
+        {
+          "label": {
+            "en": "Test Temperature",
+            "zh": "深冷测试温度"
+          },
+          "value": "-196 °C"
+        },
+        {
+          "label": {
+            "en": "Delivered Units",
+            "zh": "交付台数"
+          },
+          "value": "180 sets"
+        }
+      ],
+      "relatedProductSlug": "vc-tb600-trunnion-ball-valve",
+      "verifiedSource": "valvcore-case-lng-2025.pdf#p2"
+    }
+  ],
+  "resources": [
+    {
+      "id": "api-6d-valve-catalog-2026",
+      "title": {
+        "en": "API 6D Pipeline Valve Engineering Catalog (DN50–DN1200)",
+        "zh": "API 6D 管线阀门工程选型手册（DN50–DN1200）"
+      },
+      "category": "catalog",
+      "format": "PDF",
+      "sizeLabel": "6.4 MB",
+      "href": "/en/contact?resource=api-6d-catalog",
+      "description": {
+        "en": "Complete face-to-face dimensions, Cv flow coefficients, and torque charts.",
+        "zh": "包含全系列结构长度、Cv 流通系数与启闭扭矩速查表。"
+      },
+      "verifiedSource": "valvcore-catalog-2026.pdf#p1"
+    }
+  ],
+  "testimonials": [
+    {
+      "id": "petrogulf-procurement-lead",
+      "quote": {
+        "en": "Every batch arrived with complete EN 10204 3.2 packages and passed our site hydrostatic witness inspection on the first attempt.",
+        "zh": "每批到货均附完整 EN 10204 3.2 证书包，现场液压见证检验一次性通过。"
+      },
+      "author": "Tariq Al-Mansoor",
+      "role": {
+        "en": "Lead Piping Engineer",
+        "zh": "首席管道工程师"
+      },
+      "company": "PetroGulf Engineering",
+      "region": "UAE",
+      "verifiedSource": "valvcore-client-feedback-2025.pdf#p1"
+    }
+  ],
+  "categories": [
+    {
+      "slug": "trunnion-ball-valves",
+      "names": {
+        "en": "Forged Trunnion Ball Valves",
+        "zh": "锻钢固定式球阀"
+      },
+      "descriptions": {
+        "en": "API 6D side-entry and top-entry trunnion mounted ball valves from Class 150 to Class 2500.",
+        "zh": "覆盖 Class 150 至 Class 2500 的 API 6D 侧装与上装式锻钢固定球阀。"
+      }
+    },
+    {
+      "slug": "high-pressure-gate-valves",
+      "names": {
+        "en": "Pressure-Seal Gate & Globe Valves",
+        "zh": "高压自密封闸阀与截止阀"
+      },
+      "descriptions": {
+        "en": "ASME B16.34 forged and cast alloy gate and globe valves engineered for refinery and power steam isolation.",
+        "zh": "面向炼化与电站高温高压蒸汽工况的 ASME B16.34 自密封闸阀与截止阀。"
+      }
+    }
+  ],
+  "products": [
+    {
+      "verifiedSource": "valvcore-catalog-2026.pdf#p10",
+      "slug": "vc-tb600-trunnion-ball-valve",
+      "sku": "VC-TB600",
+      "categorySlug": "trunnion-ball-valves",
+      "names": {
+        "en": "VC-TB600 Forged Steel Trunnion Ball Valve (Class 600)",
+        "zh": "VC-TB600 锻钢固定式管线球阀（Class 600）"
+      },
+      "summaries": {
+        "en": "Full-bore API 6D forged A105N trunnion ball valve with double-block-and-bleed seats and API 607 fire-safe certification.",
+        "zh": "全通径 API 6D 锻钢 A105N 固定球阀，具备双截断泄放阀座与 API 607 防火认证。"
+      },
+      "specs": [
+        {
+          "key": "nominal_size",
+          "label": {
+            "en": "Nominal Size Range",
+            "zh": "公称通径范围"
+          },
+          "value": "DN50 – DN900",
+          "unit": "2\"–36\"",
+          "verifiedSource": "valvcore-catalog-2026.pdf#p10"
+        },
+        {
+          "key": "pressure_class",
+          "label": {
+            "en": "Pressure Rating",
+            "zh": "压力等级"
+          },
+          "value": "ASME Class 600",
+          "unit": "PN100",
+          "verifiedSource": "valvcore-catalog-2026.pdf#p10"
+        },
+        {
+          "key": "temp_range",
+          "label": {
+            "en": "Operating Temperature",
+            "zh": "适用温度范围"
+          },
+          "value": "-46 to +200",
+          "unit": "°C",
+          "verifiedSource": "valvcore-catalog-2026.pdf#p11"
+        },
+        {
+          "key": "seat_leakage",
+          "label": {
+            "en": "Seat Leakage Standard",
+            "zh": "阀座密封等级"
+          },
+          "value": "ISO 5208 Rate A",
+          "unit": "Zero Bubble",
+          "verifiedSource": "valvcore-catalog-2026.pdf#p11"
+        }
+      ],
+      "applications": [
+        "Crude oil transmission manifolds",
+        "Natural gas compressor stations",
+        "Sour gas H2S gathering lines"
+      ],
+      "mediaAssets": [
+        {
+          "id": "vc-tb600-main",
+          "path": "/media/vc-ball-600.png",
+          "alt": {
+            "en": "VC-TB600 Class 600 forged steel trunnion ball valve side profile",
+            "zh": "VC-TB600 Class 600 锻钢固定球阀整机侧视图"
+          },
+          "width": 900,
+          "height": 600,
+          "isHero": true,
+          "mediaRole": "cutout",
+          "provenance": "original",
+          "verifiedSource": "valvcore-catalog-2026.pdf#p10"
+        },
+        {
+          "id": "vc-tb600-cutaway",
+          "path": "/media/vc-ball-600-cutaway.png",
+          "alt": {
+            "en": "VC-TB600 double piston effect seat ring and trunnion bearing detail",
+            "zh": "VC-TB600 双活塞效应阀座与固定轴结构详图"
+          },
+          "width": 900,
+          "height": 600,
+          "isHero": false,
+          "mediaRole": "scene",
+          "provenance": "original",
+          "verifiedSource": "valvcore-catalog-2026.pdf#p11"
+        }
+      ],
+      "faqs": [
+        {
+          "question": {
+            "en": "Does VC-TB600 comply with NACE MR0175 for sour gas pipelines?",
+            "zh": "VC-TB600 是否满足酸性含硫油气管线 NACE MR0175 要求？"
+          },
+          "answer": {
+            "en": "Yes. Wetted forged A105N or F316 bodies and Inconel 718 springs are hardness-controlled below 22 HRC in full compliance with NACE MR0175 / ISO 15156.",
+            "zh": "满足。过流锻钢 A105N 或 F316 阀体及 Inconel 718 弹簧均按 NACE MR0175 / ISO 15156 控制硬度低于 22 HRC。"
+          },
+          "verifiedSource": "valvcore-catalog-2026.pdf#p11"
+        },
+        {
+          "question": {
+            "en": "What are the key specifications of VC-TB600 Forged Steel Trunnion Ball Valve?",
+            "zh": "VC-TB600 锻钢固定球阀的主要技术参数有哪些？"
+          },
+          "answer": {
+            "en": "VC-TB600 covers DN50–DN900 sizes, ASME Class 600 (PN100) pressure rating, -46 to +200 °C operating range, and ISO 5208 Rate A zero-bubble shutoff.",
+            "zh": "VC-TB600 覆盖 DN50–DN900 通径、ASME Class 600（PN100）压力等级、-46 至 +200 °C 温度范围与 ISO 5208 Rate A 零泄漏密封。"
+          },
+          "verifiedSource": "valvcore-catalog-2026.pdf#p10-11"
+        }
+      ]
+    },
+    {
+      "verifiedSource": "valvcore-catalog-2026.pdf#p14",
+      "slug": "vc-cryo900-lng-ball-valve",
+      "sku": "VC-CRYO900",
+      "categorySlug": "trunnion-ball-valves",
+      "names": {
+        "en": "VC-CRYO900 Cryogenic Extended-Bonnet Ball Valve (Class 900)",
+        "zh": "VC-CRYO900 加长阀盖深冷球阀（Class 900）"
+      },
+      "summaries": {
+        "en": "BS 6364 qualified stainless steel cryogenic trunnion ball valve with drip plate and cavity pressure relief hole.",
+        "zh": "符合 BS 6364 规范的不锈钢深冷固定球阀，配防结霜滴水盘与上游泄压孔。"
+      },
+      "specs": [
+        {
+          "key": "nominal_size",
+          "label": {
+            "en": "Nominal Size Range",
+            "zh": "公称通径范围"
+          },
+          "value": "DN50 – DN600",
+          "unit": "2\"–24\"",
+          "verifiedSource": "valvcore-catalog-2026.pdf#p14"
+        },
+        {
+          "key": "pressure_class",
+          "label": {
+            "en": "Pressure Rating",
+            "zh": "压力等级"
+          },
+          "value": "ASME Class 900",
+          "unit": "PN150",
+          "verifiedSource": "valvcore-catalog-2026.pdf#p14"
+        },
+        {
+          "key": "min_temp",
+          "label": {
+            "en": "Minimum Service Temperature",
+            "zh": "最低工作温度"
+          },
+          "value": "-196",
+          "unit": "°C",
+          "verifiedSource": "valvcore-catalog-2026.pdf#p15"
+        },
+        {
+          "key": "bonnet_extension",
+          "label": {
+            "en": "Bonnet Extension Length",
+            "zh": "加长阀盖高度"
+          },
+          "value": "350 – 610",
+          "unit": "mm",
+          "verifiedSource": "valvcore-catalog-2026.pdf#p15"
+        }
+      ],
+      "applications": [
+        "LNG liquefaction trains",
+        "Liquid nitrogen air separation plants",
+        "Cryogenic ethylene storage terminals"
+      ],
+      "mediaAssets": [
+        {
+          "id": "vc-cryo900-main",
+          "path": "/media/vc-cryo-900.png",
+          "alt": {
+            "en": "VC-CRYO900 stainless steel extended-bonnet cryogenic ball valve",
+            "zh": "VC-CRYO900 不锈钢加长阀盖深冷球阀实拍图"
+          },
+          "width": 900,
+          "height": 600,
+          "isHero": true,
+          "mediaRole": "cutout",
+          "provenance": "original",
+          "verifiedSource": "valvcore-catalog-2026.pdf#p14"
+        }
+      ],
+      "faqs": [
+        {
+          "question": {
+            "en": "How is stem packing protected from freezing on VC-CRYO900?",
+            "zh": "VC-CRYO900 如何防止阀杆填料在深冷工况下结冰失效？"
+          },
+          "answer": {
+            "en": "A 350–610 mm extended bonnet establishes a vapor column isolating the live-loaded PTFE/graphite packing above 0 °C.",
+            "zh": "350–610 mm 加长阀盖在内部形成气相隔热柱，使重载 PTFE/石墨填料始终维持在 0 °C 以上。"
+          },
+          "verifiedSource": "valvcore-catalog-2026.pdf#p15"
+        }
+      ]
+    },
+    {
+      "verifiedSource": "valvcore-catalog-2026.pdf#p22",
+      "slug": "vc-psg1500-pressure-seal-gate-valve",
+      "sku": "VC-PSG1500",
+      "categorySlug": "high-pressure-gate-valves",
+      "names": {
+        "en": "VC-PSG1500 Pressure-Seal Forged Gate Valve (Class 1500)",
+        "zh": "VC-PSG1500 压力自密封高压闸阀（Class 1500）"
+      },
+      "summaries": {
+        "en": "ASME B16.34 butt-weld alloy steel pressure-seal gate valve with Stellite 6 hardfaced flexible wedge for supercritical steam lines.",
+        "zh": "符合 ASME B16.34 的合金钢对焊压力自密封闸阀，弹性闸板堆焊司太立 6 号硬质合金。"
+      },
+      "specs": [
+        {
+          "key": "nominal_size",
+          "label": {
+            "en": "Nominal Size Range",
+            "zh": "公称通径范围"
+          },
+          "value": "DN80 – DN600",
+          "unit": "3\"–24\"",
+          "verifiedSource": "valvcore-catalog-2026.pdf#p22"
+        },
+        {
+          "key": "pressure_class",
+          "label": {
+            "en": "Pressure Rating",
+            "zh": "压力等级"
+          },
+          "value": "ASME Class 1500",
+          "unit": "PN250",
+          "verifiedSource": "valvcore-catalog-2026.pdf#p22"
+        },
+        {
+          "key": "max_temp",
+          "label": {
+            "en": "Max Steam Temperature",
+            "zh": "最高蒸汽温度"
+          },
+          "value": "593",
+          "unit": "°C",
+          "verifiedSource": "valvcore-catalog-2026.pdf#p23"
+        },
+        {
+          "key": "body_alloy",
+          "label": {
+            "en": "Pressure Body Alloy",
+            "zh": "承压阀体材质"
+          },
+          "value": "ASTM A182 F91",
+          "unit": "Cr-Mo-V",
+          "verifiedSource": "valvcore-catalog-2026.pdf#p23"
+        }
+      ],
+      "applications": [
+        "Supercritical power plant main steam",
+        "Hydrocracking refinery reactor feeds",
+        "High-pressure boiler feedwater isolation"
+      ],
+      "mediaAssets": [
+        {
+          "id": "vc-psg1500-main",
+          "path": "/media/vc-gate-1500.png",
+          "alt": {
+            "en": "VC-PSG1500 Class 1500 butt-weld pressure-seal gate valve",
+            "zh": "VC-PSG1500 Class 1500 对焊高压自密封闸阀"
+          },
+          "width": 900,
+          "height": 600,
+          "isHero": true,
+          "mediaRole": "cutout",
+          "provenance": "original",
+          "verifiedSource": "valvcore-catalog-2026.pdf#p22"
+        }
+      ],
+      "faqs": [
+        {
+          "question": {
+            "en": "Why use a pressure-seal bonnet instead of a bolted bonnet at Class 1500?",
+            "zh": "为什么在 Class 1500 高压工况优先采用压力自密封阀盖？"
+          },
+          "answer": {
+            "en": "Internal system pressure drives the segmental retaining ring tighter against the graphite seal ring as pressure rises, reducing bonnet mass by 38% while preventing thermal-cycle flange leaks.",
+            "zh": "介质压力越高，阀盖自密封石墨环贴合越紧，相比螺栓阀盖减重 38% 且可杜绝热循环工况下的法兰外漏。"
+          },
+          "verifiedSource": "valvcore-catalog-2026.pdf#p23"
+        }
+      ]
+    },
+    {
+      "verifiedSource": "valvcore-catalog-2026.pdf#p28",
+      "slug": "vc-to300-triple-offset-butterfly",
+      "sku": "VC-TO300",
+      "categorySlug": "high-pressure-gate-valves",
+      "names": {
+        "en": "VC-TO300 Triple-Offset Metal-Seated Butterfly Valve (Class 300)",
+        "zh": "VC-TO300 三偏心金属硬密封蝶阀（Class 300）"
+      },
+      "summaries": {
+        "en": "Torque-seated API 609 triple-offset butterfly valve with laminated 316SS/graphite disc seal for zero-friction bi-directional shutoff.",
+        "zh": "扭矩密封式 API 609 三偏心蝶阀，采用 316SS/石墨多层复合阀座实现无摩擦双向零泄漏切断。"
+      },
+      "specs": [
+        {
+          "key": "nominal_size",
+          "label": {
+            "en": "Nominal Size Range",
+            "zh": "公称通径范围"
+          },
+          "value": "DN100 – DN1200",
+          "unit": "4\"–48\"",
+          "verifiedSource": "valvcore-catalog-2026.pdf#p28"
+        },
+        {
+          "key": "pressure_class",
+          "label": {
+            "en": "Pressure Rating",
+            "zh": "压力等级"
+          },
+          "value": "ASME Class 300",
+          "unit": "PN50",
+          "verifiedSource": "valvcore-catalog-2026.pdf#p28"
+        },
+        {
+          "key": "temp_range",
+          "label": {
+            "en": "Operating Temperature",
+            "zh": "适用温度范围"
+          },
+          "value": "-29 to +425",
+          "unit": "°C",
+          "verifiedSource": "valvcore-catalog-2026.pdf#p29"
+        },
+        {
+          "key": "endurance",
+          "label": {
+            "en": "Verified Cycle Endurance",
+            "zh": "验证启闭寿命"
+          },
+          "value": "50,000",
+          "unit": "cycles",
+          "verifiedSource": "valvcore-catalog-2026.pdf#p29"
+        }
+      ],
+      "applications": [
+        "District heating main headers",
+        "Refinery catalytic cracking isolation",
+        "Desalination brine recovery loops"
+      ],
+      "mediaAssets": [
+        {
+          "id": "vc-to300-main",
+          "path": "/media/vc-butterfly-300.png",
+          "alt": {
+            "en": "VC-TO300 triple-offset metal-seated butterfly valve with gear operator",
+            "zh": "VC-TO300 带蜗轮箱三偏心金属硬密封蝶阀"
+          },
+          "width": 900,
+          "height": 600,
+          "isHero": true,
+          "mediaRole": "cutout",
+          "provenance": "original",
+          "verifiedSource": "valvcore-catalog-2026.pdf#p28"
+        }
+      ],
+      "faqs": [
+        {
+          "question": {
+            "en": "Is the laminated seal ring replaceable in the field on VC-TO300?",
+            "zh": "VC-TO300 的多层复合密封圈是否支持现场在线更换？"
+          },
+          "answer": {
+            "en": "Yes. The retaining ring bolts remove from the disc face so technicians can swap the laminated seal ring without removing the shaft or actuator.",
+            "zh": "支持。拆下蝶板端面压圈螺栓即可现场更换多层密封圈，无需拆卸阀杆或执行机构。"
+          },
+          "verifiedSource": "valvcore-catalog-2026.pdf#p29"
+        }
+      ]
+    }
+  ]
+}

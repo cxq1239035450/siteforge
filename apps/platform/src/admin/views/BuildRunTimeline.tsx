@@ -9,13 +9,28 @@ import {
 import { BuildProgress, PreviewButton } from "./BuildControls";
 
 export const ACTIVE_BUILD_ROLE_LABELS: Record<ActiveBuildRoleId, string> = {
-  "fact-dossier-agent": "AGT-01 事实与证据解析",
-  "brand-copywriter-agent": "AGT-02 品牌文案与双语创译",
-  "media-art-director-agent": "AGT-03 视觉素材与艺术指导",
-  "site-architect-agent": "AGT-04 全站视觉与信息架构师",
-  "ui-forge-agent": "AGT-05 双态编译与前端锻造",
-  "critic-qa-agent": "AGT-06 多模态视觉与质量审稿",
+  "fact-dossier-agent": "AGT-01 知识库与事实解析",
+  "media-art-director-agent": "AGT-03 美工图片二次优化",
+  "brand-copywriter-agent": "AGT-02 品牌多语文案",
+  "site-architect-agent": "AGT-04 UI 架构与 B2B 模板选型",
+  "ui-forge-agent": "AGT-05 Coding Agent 源码锻造",
+  "critic-qa-agent": "AGT-06 独立站点评审与视觉返工",
 };
+
+/** 1 主管 + 6 Agent 源码锻造全链路顺序定义（展示并行阶段 AGT-02 ∥ AGT-04）。 */
+export const FORGE_BUILD_ROLE_ORDER: ReadonlyArray<{
+  role: ActiveBuildRoleId;
+  code: string;
+  label: string;
+  parallel?: boolean;
+}> = [
+  { role: "fact-dossier-agent", code: "AGT-01", label: "知识库与事实解析" },
+  { role: "media-art-director-agent", code: "AGT-03", label: "美工图片二次优化" },
+  { role: "brand-copywriter-agent", code: "AGT-02", label: "品牌多语文案", parallel: true },
+  { role: "site-architect-agent", code: "AGT-04", label: "UI 架构与 B2B 模板选型", parallel: true },
+  { role: "ui-forge-agent", code: "AGT-05", label: "Coding Agent 源码锻造" },
+  { role: "critic-qa-agent", code: "AGT-06", label: "独立站点评审与视觉返工" },
+];
 
 export const BUILD_ROLE_LABELS: Record<BuildRoleId, string> = {
   ...ACTIVE_BUILD_ROLE_LABELS,
@@ -24,6 +39,209 @@ export const BUILD_ROLE_LABELS: Record<BuildRoleId, string> = {
   "industry-architect-agent": "AGT-04 行业结构设计（旧版）",
   "ia-cro-planner-agent": "AGT-05 信息架构与转化规划（旧版）",
 };
+
+/** 从 SiteBuildRun 步骤与引擎记录中提取 1 主管 + 6 Agent 源码锻造关键徽章信号。 */
+export interface ForgePipelineSignals {
+  isForgePipeline: boolean;
+  provider?: string;
+  selectedBanner?: string;
+  selectedWidgets: string[];
+  derivedWebpCount?: number;
+  derivedAvifCount?: number;
+  containProductCount?: number;
+  heroDemotedFromDocument: boolean;
+  antiCropStatus?: "passed" | "failed" | "contain-enforced";
+  vlmScore?: number;
+}
+
+/** 读取步骤 outputs 中首个命中的非空字符串字段。 */
+function readOutputString(
+  outputs: Record<string, string | number | boolean> | undefined,
+  keys: readonly string[]
+): string | undefined {
+  if (!outputs) return undefined;
+  for (const key of keys) {
+    const value = outputs[key];
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  return undefined;
+}
+
+/** 读取步骤 outputs 中首个命中的有限数字字段。 */
+function readOutputNumber(
+  outputs: Record<string, string | number | boolean> | undefined,
+  keys: readonly string[]
+): number | undefined {
+  if (!outputs) return undefined;
+  for (const key of keys) {
+    const value = outputs[key];
+    if (typeof value === "number" && Number.isFinite(value)) return value;
+  }
+  return undefined;
+}
+
+/** 读取步骤 outputs 中首个命中的布尔字段。 */
+function readOutputBoolean(
+  outputs: Record<string, string | number | boolean> | undefined,
+  keys: readonly string[]
+): boolean | undefined {
+  if (!outputs) return undefined;
+  for (const key of keys) {
+    const value = outputs[key];
+    if (typeof value === "boolean") return value;
+  }
+  return undefined;
+}
+
+/** 将底层 provider 标识规范化为后台可读名称。 */
+function formatForgeProviderName(raw: string): string {
+  const lower = raw.toLowerCase();
+  if (lower.includes("codex")) return "Codex CLI";
+  if (lower.includes("agy")) return "AGY CLI";
+  return raw;
+}
+
+/** 解析建站运行记录中的 1 主管 + 6 Agent 源码锻造全链路指标，兼容新旧 build-run.json 格式。 */
+export function extractForgePipelineSignals(run: SiteBuildRun): ForgePipelineSignals {
+  const latestByRole = new Map<BuildRoleId, BuildRoleStep>();
+  for (const step of run.steps) {
+    latestByRole.set(step.role, step);
+  }
+
+  const engineMatch = run.engines?.find((item) =>
+    /forge|codex-cli|agy-cli|code-forge|coding/i.test(`${item.stage} ${item.engine}`)
+  );
+
+  const mediaStep = latestByRole.get("media-art-director-agent");
+  const archStep = latestByRole.get("site-architect-agent");
+  const forgeStep = latestByRole.get("ui-forge-agent");
+  const criticStep = latestByRole.get("critic-qa-agent");
+
+  const providerRaw =
+    readOutputString(forgeStep?.outputs, ["forge_provider", "provider", "cli_provider"]) ??
+    readOutputString(archStep?.outputs, ["forge_provider", "provider"]) ??
+    engineMatch?.engine;
+  const provider = providerRaw ? formatForgeProviderName(providerRaw) : undefined;
+
+  const selectedBanner =
+    readOutputString(archStep?.outputs, [
+      "selected_banner_pattern",
+      "selectedBannerPattern",
+      "banner_pattern",
+      "b2b_banner",
+      "banner",
+    ]) ??
+    readOutputString(forgeStep?.outputs, [
+      "selected_banner_pattern",
+      "selectedBannerPattern",
+      "banner_pattern",
+      "b2b_banner",
+    ]);
+
+  const widgetsRaw =
+    readOutputString(archStep?.outputs, [
+      "selected_widgets",
+      "selectedWidgets",
+      "b2b_widgets",
+      "widgets",
+    ]) ??
+    readOutputString(forgeStep?.outputs, [
+      "selected_widgets",
+      "selectedWidgets",
+      "b2b_widgets",
+      "widgets",
+    ]);
+  const selectedWidgets = widgetsRaw
+    ? Array.from(
+        new Set(
+          widgetsRaw
+            .split(/[,，|]/)
+            .map((item) => item.trim())
+            .filter(Boolean)
+        )
+      )
+    : [];
+
+  const derivedWebpCount = readOutputNumber(mediaStep?.outputs, [
+    "derived_webp_count",
+    "derivedWebpCount",
+    "webp_count",
+  ]);
+  const derivedAvifCount = readOutputNumber(mediaStep?.outputs, [
+    "derived_avif_count",
+    "derivedAvifCount",
+    "avif_count",
+  ]);
+  const containProductCount = readOutputNumber(mediaStep?.outputs, [
+    "contain_product_count",
+    "containProductCount",
+    "anti_crop_products",
+  ]);
+  const heroDemotedFromDocument = Boolean(
+    readOutputBoolean(mediaStep?.outputs, [
+      "hero_demoted_from_document",
+      "heroDemotedFromDocument",
+    ])
+  );
+
+  const antiCropBool = readOutputBoolean(criticStep?.outputs, [
+    "anti_crop_passed",
+    "antiCropPassed",
+    "product_anti_crop_passed",
+  ]);
+  const cropIssuesCount = readOutputNumber(criticStep?.outputs, [
+    "product_crop_issues",
+    "crop_issues",
+    "cropped_products",
+  ]);
+  let antiCropStatus: ForgePipelineSignals["antiCropStatus"];
+  if (antiCropBool === false || (cropIssuesCount !== undefined && cropIssuesCount > 0)) {
+    antiCropStatus = "failed";
+  } else if (antiCropBool === true || cropIssuesCount === 0) {
+    antiCropStatus = "passed";
+  } else if (containProductCount !== undefined && containProductCount > 0) {
+    antiCropStatus = "contain-enforced";
+  }
+
+  const vlmScore =
+    readOutputNumber(criticStep?.outputs, [
+      "vlm_score",
+      "vlmScore",
+      "visual_score",
+      "visualScore",
+    ]) ?? readOutputNumber(forgeStep?.outputs, ["vlm_score", "visual_score"]);
+
+  const hasForgeStepMarker = run.steps.some((step) => {
+    const track = readOutputString(step.outputs, ["build_track", "pipeline", "track"]);
+    if (track && /forge/i.test(track)) return true;
+    return /Coding Agent|源码锻造|B2B 模板|美工图片二次优化/i.test(`${step.name} ${step.summary}`);
+  });
+
+  const isForgePipeline = Boolean(
+    engineMatch ||
+      hasForgeStepMarker ||
+      selectedBanner ||
+      selectedWidgets.length > 0 ||
+      derivedWebpCount !== undefined ||
+      derivedAvifCount !== undefined ||
+      containProductCount !== undefined ||
+      vlmScore !== undefined ||
+      antiCropStatus !== undefined
+  );
+
+  return {
+    isForgePipeline,
+    ...(provider ? { provider } : {}),
+    ...(selectedBanner ? { selectedBanner } : {}),
+    selectedWidgets,
+    ...(derivedWebpCount !== undefined ? { derivedWebpCount } : {}),
+    ...(derivedAvifCount !== undefined ? { derivedAvifCount } : {}),
+    ...(containProductCount !== undefined ? { containProductCount } : {}),
+    heroDemotedFromDocument,
+    ...(antiCropStatus ? { antiCropStatus } : {}),
+    ...(vlmScore !== undefined ? { vlmScore } : {}),
+  };
+}
 
 const STEP_STATUS: Record<BuildRoleStep["status"], { color: string; label: string; dot: string }> = {
   passed: { color: "success", label: "完成", dot: "green" },
@@ -46,52 +264,18 @@ export const BUILD_MODE_LABELS: Record<SiteBuildRun["mode"], string> = {
 
 type LoadState = "loading" | "ready" | "missing" | "error";
 
-/** 展示站点最近一次建站中总控对各角色的调度过程、返工轮次与遗留问题。 */
-function LegacyRun({ slug }: { slug: string }) {
-  const [run, setRun] = useState<SiteBuildRun | null>(null);
-  const [state, setState] = useState<LoadState>("loading");
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    let alive = true;
-    setState("loading");
-    fetchSiteBuildRun(slug)
-      .then((data) => {
-        if (!alive) return;
-        setRun(data);
-        setState("ready");
-      })
-      .catch((err: unknown) => {
-        if (!alive) return;
-        if (err instanceof AdminRequestError && err.status === 404) {
-          setState("missing");
-          return;
-        }
-        setError(err instanceof Error ? err.message : "读取建站记录失败");
-        setState("error");
-      });
-    return () => {
-      alive = false;
-    };
-  }, [slug]);
-
-  if (state === "loading") return <Skeleton active paragraph={{ rows: 6 }} />;
-  if (state === "missing") {
-    return <Empty description="该站点在建站总控上线前创建，暂无建站过程记录。重新执行 site:provision 后可生成。" />;
-  }
-  if (state === "error" || !run) return <Alert type="error" showIcon message={error || "读取建站记录失败"} />;
-  return <BuildRunDetails run={run} />;
-}
-
 const states = { running: "执行中", failed: "执行失败", cancelled: "已取消", paused: "已暂停",
   stale: "已过期", blocked: "待处理", deliverable: "可审批" };
 
-/** 保持正式版、所选候选与执行中任务的状态独立。管理员可选定角色重跑，后续阶段一律重新校验。 */
+/** 保持正式版、所选候选与执行中任务的状态独立。支持旧版候选与 1 主管 + 6 Agent 源码锻造全链路时间线并存展示。 */
 export function BuildRunTimeline({ slug, revision, submittedJob, onChange }: {
   slug: string; revision?: string; submittedJob?: string; onChange?: () => void;
 }) {
   const [versions, setVersions] = useState<BuildVersions>();
   const [inspection, setInspection] = useState<BuildInspection>();
+  const [siteRun, setSiteRun] = useState<SiteBuildRun | null>(null);
+  const [siteRunState, setSiteRunState] = useState<LoadState>("loading");
+  const [siteRunError, setSiteRunError] = useState("");
   const [selected, setSelected] = useState<string>();
   const [role, setRole] = useState<BuildRoleId>("critic-qa-agent");
   const [busy, setBusy] = useState("");
@@ -116,6 +300,30 @@ export function BuildRunTimeline({ slug, revision, submittedJob, onChange }: {
     return () => { alive = false; };
   }, [slug, id, versions]);
 
+  useEffect(() => {
+    let alive = true;
+    setSiteRun(null);
+    setSiteRunState("loading");
+    setSiteRunError("");
+    fetchSiteBuildRun(slug)
+      .then((data) => {
+        if (!alive) return;
+        setSiteRun(data);
+        setSiteRunState("ready");
+      })
+      .catch((err: unknown) => {
+        if (!alive) return;
+        setSiteRun(null);
+        if (err instanceof AdminRequestError && err.status === 404) {
+          setSiteRunState("missing");
+          return;
+        }
+        setSiteRunError(err instanceof Error ? err.message : "读取建站记录失败");
+        setSiteRunState("error");
+      });
+    return () => { alive = false; };
+  }, [slug, revision, tick]);
+
   /** 操作后重新读取服务端状态，不提前标记为成功。 */
   async function act(action: "verify" | "publish" | "rollback" | "rebuild", target: string) {
     setBusy(action);
@@ -138,6 +346,18 @@ export function BuildRunTimeline({ slug, revision, submittedJob, onChange }: {
   const verification = inspection?.status.run_id === id ? inspection?.verification : undefined;
   const disabled = Boolean(busy || active);
   const complete = !!inspection?.run && inspection.run.run_id === id;
+  const siteRunSignals = siteRun ? extractForgePipelineSignals(siteRun) : null;
+  const matchedVersionSiteRun = siteRun && id && siteRun.run_id === id ? siteRun : null;
+  const displayRun = inspection?.run ?? matchedVersionSiteRun;
+  const canPreviewSelected = complete || Boolean(matchedVersionSiteRun && siteRunSignals?.isForgePipeline);
+  const showSupplementalForgeRun = Boolean(
+    !displayRun &&
+      siteRun &&
+      siteRunSignals?.isForgePipeline &&
+      status &&
+      !["running", "paused"].includes(status.state)
+  );
+
   return <Space direction="vertical" style={{ width: "100%" }} size={12}>
     {context}
     {error && <Alert type="error" message={error} />}
@@ -163,7 +383,7 @@ export function BuildRunTimeline({ slug, revision, submittedJob, onChange }: {
       {status.stale && <Alert showIcon type="warning" message="企业资料已更新。可查看历史，需完整重建后再审批。" />}
       {status.error && <Alert type="warning" message={status.error} />}
       <Space wrap>
-        {complete && <PreviewButton slug={slug} id={id} />}
+        {canPreviewSelected && <PreviewButton slug={slug} id={id} />}
         {complete && <Tag color={status.verified ? "success" : "default"}>
           {status.verified ? "浏览器已通过" : status.verified_at ? "浏览器未通过" : "浏览器待验收"}</Tag>}
         {versions.can_manage && complete && <>
@@ -183,7 +403,7 @@ export function BuildRunTimeline({ slug, revision, submittedJob, onChange }: {
           description={verification.affected.join("、") || "请查看验收明细"} />}
       </div>}
       {versions.can_manage && !status.stale && status.completed > 0 && <Space wrap>
-        <Select aria-label="重跑起始角色" value={role} onChange={setRole} disabled={disabled} style={{ minWidth: 228 }}
+        <Select aria-label="重跑起始角色" value={role} onChange={setRole} disabled={disabled} style={{ minWidth: 248 }}
           options={Object.entries(ACTIVE_BUILD_ROLE_LABELS).map(([value, label], i) => ({ value, label, disabled: i > status.completed }))} />
         <Popconfirm title="从选定角色重跑？" description="复用通过校验的前置阶段，重新运行该角色及其下游，生成独立候选。"
           okText="确认重跑" cancelText="取消" onConfirm={() => act("rebuild", id)}>
@@ -191,24 +411,144 @@ export function BuildRunTimeline({ slug, revision, submittedJob, onChange }: {
             loading={busy === "rebuild"}>从此角色重跑</Button>
         </Popconfirm>
       </Space>}
-      {inspection?.run ? <BuildRunDetails run={inspection.run} /> : inspection ? <Timeline items={inspection.steps.map(step => ({
-        color: STEP_STATUS[step.status].dot, children: step.code + " " + step.name + " · " + step.summary,
-      }))} /> : !error && <Skeleton active />}
-    </> : !active && <LegacyRun slug={slug} />}
+      {displayRun ? <BuildRunDetails run={displayRun} /> : inspection ? <>
+        <Timeline items={inspection.steps.map(step => ({
+          color: STEP_STATUS[step.status].dot, children: step.code + " " + step.name + " · " + step.summary,
+        }))} />
+        {showSupplementalForgeRun && siteRun ? (
+          <Space direction="vertical" style={{ width: "100%" }} size={10}>
+            <Space wrap>
+              <Tag color="purple" style={{ marginInlineEnd: 0 }}>最新源码锻造全链路 · {siteRun.run_id.slice(0, 8)}</Tag>
+              <PreviewButton slug={slug} id={siteRun.run_id} small />
+            </Space>
+            <BuildRunDetails run={siteRun} />
+          </Space>
+        ) : null}
+      </> : !error && <Skeleton active />}
+    </> : !active && (
+      siteRunState === "loading" ? <Skeleton active paragraph={{ rows: 6 }} /> :
+      siteRunState === "ready" && siteRun ? (
+        <Space direction="vertical" style={{ width: "100%" }} size={12}>
+          {siteRunSignals?.isForgePipeline ? (
+            <Space wrap>
+              <PreviewButton slug={slug} id={siteRun.run_id} />
+              <Tag color="purple" style={{ marginInlineEnd: 0 }}>源码锻造候选 · {siteRun.run_id.slice(0, 8)}</Tag>
+            </Space>
+          ) : null}
+          <BuildRunDetails run={siteRun} />
+        </Space>
+      ) : siteRunState === "error" ? (
+        <Alert type="error" showIcon message={siteRunError || "读取建站记录失败"} />
+      ) : (
+        <Empty description="该站点在建站总控上线前创建，暂无建站过程记录。重新执行建站后可生成完整时间线。" />
+      )
+    )}
   </Space>;
 }
 
-/** 渲染一次建站记录的结论、角色时间线、返工轮次与遗留问题。 */
+/** 渲染单个步骤在源码锻造模式下的关键产出微徽章。 */
+function StepTelemetryBadges({ step }: { step: BuildRoleStep }) {
+  const badges: React.ReactNode[] = [];
+  if (step.role === "media-art-director-agent") {
+    const webp = readOutputNumber(step.outputs, ["derived_webp_count", "derivedWebpCount", "webp_count"]);
+    const avif = readOutputNumber(step.outputs, ["derived_avif_count", "derivedAvifCount", "avif_count"]);
+    const containCount = readOutputNumber(step.outputs, ["contain_product_count", "containProductCount"]);
+    const demoted = readOutputBoolean(step.outputs, ["hero_demoted_from_document", "heroDemotedFromDocument"]);
+    if (webp !== undefined || avif !== undefined) {
+      badges.push(
+        <Tag key="derived" color="cyan" style={{ marginInlineEnd: 0 }}>
+          派生 WebP {webp ?? 0} · AVIF {avif ?? 0}
+        </Tag>
+      );
+    }
+    if (containCount !== undefined && containCount > 0) {
+      badges.push(
+        <Tag key="contain" color="geekblue" style={{ marginInlineEnd: 0 }}>
+          防裁切 contain · {containCount} 款
+        </Tag>
+      );
+    }
+    if (demoted) {
+      badges.push(
+        <Tag key="demoted" color="gold" style={{ marginInlineEnd: 0 }}>
+          PDF 首图已自动降级替换
+        </Tag>
+      );
+    }
+  } else if (step.role === "site-architect-agent") {
+    const banner = readOutputString(step.outputs, ["selected_banner_pattern", "selectedBannerPattern", "banner_pattern", "b2b_banner"]);
+    const widgets = readOutputString(step.outputs, ["selected_widgets", "selectedWidgets", "b2b_widgets"]);
+    if (banner) {
+      badges.push(
+        <Tag key="banner" color="blue" style={{ marginInlineEnd: 0 }}>
+          B2B Banner: {banner}
+        </Tag>
+      );
+    }
+    if (widgets) {
+      badges.push(
+        <Tag key="widgets" color="cyan" style={{ marginInlineEnd: 0 }}>
+          B2B Widgets: {widgets}
+        </Tag>
+      );
+    }
+  } else if (step.role === "critic-qa-agent") {
+    const vlm = readOutputNumber(step.outputs, ["vlm_score", "vlmScore", "visual_score", "visualScore"]);
+    const antiCrop = readOutputBoolean(step.outputs, ["anti_crop_passed", "antiCropPassed"]);
+    const cropIssues = readOutputNumber(step.outputs, ["product_crop_issues", "crop_issues"]);
+    if (vlm !== undefined) {
+      badges.push(
+        <Tag key="vlm" color={vlm >= 85 ? "success" : "warning"} style={{ marginInlineEnd: 0 }}>
+          VLM 视觉分 {vlm}/100
+        </Tag>
+      );
+    }
+    if (antiCrop === true || cropIssues === 0) {
+      badges.push(
+        <Tag key="anticrop-ok" color="success" style={{ marginInlineEnd: 0 }}>
+          产品防裁切通过
+        </Tag>
+      );
+    } else if (antiCrop === false || (cropIssues !== undefined && cropIssues > 0)) {
+      badges.push(
+        <Tag key="anticrop-fail" color="error" style={{ marginInlineEnd: 0 }}>
+          检出产品裁切 {cropIssues ?? 1} 项
+        </Tag>
+      );
+    }
+  }
+  if (!badges.length) return null;
+  return <Space size={[4, 4]} wrap style={{ marginTop: 4 }}>{badges}</Space>;
+}
+
+/** 渲染一次建站记录的结论、1 主管 + 6 Agent 源码锻造或标准时间线、返工轮次与遗留问题。 */
 export function BuildRunDetails({ run }: { run: SiteBuildRun }) {
   const autoFixable = run.open_findings.filter((f) => f.auto_fix).length;
   const verdict = run.outcome === "deliverable" ? "可交付" : "未放行";
   const grade = run.quality.grade.includes(verdict) ? "" : ` · ${run.quality.grade}`;
+  const forgeSignals = extractForgePipelineSignals(run);
+
+  const latestStepStatusByRole = new Map<BuildRoleId, BuildRoleStep["status"]>();
+  for (const step of run.steps) {
+    latestStepStatusByRole.set(step.role, step.status);
+  }
+
   return (
     <Space direction="vertical" size={16} style={{ width: "100%" }}>
       <Alert
         type={run.outcome === "deliverable" ? "success" : "warning"}
         showIcon
-        message={`${verdict} · 质量分 ${run.quality.total_score}${grade}`}
+        message={
+          <Space size={6} wrap>
+            <span>{verdict} · 质量分 {run.quality.total_score}{grade}</span>
+            {forgeSignals.isForgePipeline ? (
+              <Tag color="purple" style={{ marginInlineEnd: 0 }}>1 主管 + 6 Agent 源码锻造</Tag>
+            ) : null}
+            {forgeSignals.provider ? (
+              <Tag color="blue" style={{ marginInlineEnd: 0 }}>{forgeSignals.provider}</Tag>
+            ) : null}
+          </Space>
+        }
         description={
           <span className="muted-text" style={{ fontSize: 12 }}>
             {BUILD_MODE_LABELS[run.mode]} · {run.source === "admin" ? "后台" : "命令行"} ·
@@ -218,8 +558,93 @@ export function BuildRunDetails({ run }: { run: SiteBuildRun }) {
         }
       />
 
+      {forgeSignals.isForgePipeline ? (
+        <div
+          style={{
+            padding: "10px 12px",
+            borderRadius: 10,
+            border: "1px solid var(--adm-border, #e2e8f0)",
+            background: "var(--adm-canvas, #f8fafc)",
+          }}
+        >
+          <div style={{ fontSize: 12, fontWeight: 600, color: "#334155", marginBottom: 8 }}>
+            1 主管 + 6 Agent 协同链路（ORCH-00 确定性总控调度）
+          </div>
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, marginBottom: 8 }}>
+            {FORGE_BUILD_ROLE_ORDER.map((node, index) => {
+              const stepStatus = latestStepStatusByRole.get(node.role);
+              const color = stepStatus ? STEP_STATUS[stepStatus].color : "default";
+              const separator =
+                index === 0 ? null : node.role === "site-architect-agent" ? "∥" : "→";
+              return (
+                <React.Fragment key={node.role}>
+                  {separator ? (
+                    <span style={{ color: "#94a3b8", fontSize: 12, fontWeight: 600 }}>{separator}</span>
+                  ) : null}
+                  <Tag color={color} style={{ marginInlineEnd: 0 }}>
+                    {node.code} {node.label}
+                  </Tag>
+                </React.Fragment>
+              );
+            })}
+          </div>
+          <Space size={[6, 6]} wrap>
+            {forgeSignals.selectedBanner ? (
+              <Tag color="blue" style={{ marginInlineEnd: 0 }}>
+                B2B 首屏：{forgeSignals.selectedBanner}
+              </Tag>
+            ) : null}
+            {forgeSignals.selectedWidgets.length > 0 ? (
+              <Tag color="cyan" style={{ marginInlineEnd: 0 }}>
+                B2B 小组件：{forgeSignals.selectedWidgets.join(" / ")}
+              </Tag>
+            ) : null}
+            {(forgeSignals.derivedWebpCount !== undefined || forgeSignals.derivedAvifCount !== undefined) ? (
+              <Tag color="geekblue" style={{ marginInlineEnd: 0 }}>
+                美工派生：WebP {forgeSignals.derivedWebpCount ?? 0} · AVIF {forgeSignals.derivedAvifCount ?? 0}
+              </Tag>
+            ) : null}
+            {forgeSignals.antiCropStatus ? (
+              <Tag
+                color={
+                  forgeSignals.antiCropStatus === "failed"
+                    ? "error"
+                    : forgeSignals.antiCropStatus === "passed"
+                      ? "success"
+                      : "geekblue"
+                }
+                style={{ marginInlineEnd: 0 }}
+              >
+                {forgeSignals.antiCropStatus === "failed"
+                  ? "防裁切：存在产品裁切待修复"
+                  : forgeSignals.antiCropStatus === "passed"
+                    ? "防裁切：全站实测通过"
+                    : `防裁切：已启用 contain 保护 (${forgeSignals.containProductCount ?? 0} 款)`}
+              </Tag>
+            ) : null}
+            {forgeSignals.heroDemotedFromDocument ? (
+              <Tag color="gold" style={{ marginInlineEnd: 0 }}>
+                文档页首图已降级替换
+              </Tag>
+            ) : null}
+            {forgeSignals.vlmScore !== undefined ? (
+              <Tag
+                color={forgeSignals.vlmScore >= 85 ? "success" : "warning"}
+                style={{ marginInlineEnd: 0 }}
+              >
+                VLM 视觉评分：{forgeSignals.vlmScore}/100
+              </Tag>
+            ) : null}
+          </Space>
+        </div>
+      ) : null}
+
       <div>
-        <Typography.Title level={5} style={{ marginTop: 0 }}>6-Agent 并行执行过程</Typography.Title>
+        <Typography.Title level={5} style={{ marginTop: 0 }}>
+          {forgeSignals.isForgePipeline
+            ? "1 主管 + 6 Agent 源码锻造全链路时间线"
+            : "6-Agent 并行执行过程"}
+        </Typography.Title>
         <Timeline
           items={run.steps.map((step, index) => ({
             key: `${step.role}-${step.round}-${index}`,
@@ -249,6 +674,7 @@ export function BuildRunDetails({ run }: { run: SiteBuildRun }) {
                   <span className="muted-text" style={{ fontSize: 12 }}>{step.duration_ms} ms</span>
                 </Space>
                 <div>{step.summary}</div>
+                <StepTelemetryBadges step={step} />
                 {step.note ? <div className="muted-text" style={{ fontSize: 12 }}>{step.note}</div> : null}
               </div>
             ),

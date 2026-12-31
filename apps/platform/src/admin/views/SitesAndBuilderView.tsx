@@ -8,7 +8,6 @@ import {
   Checkbox,
   Col,
   Collapse,
-  ColorPicker,
   Descriptions,
   Drawer,
   Empty,
@@ -45,7 +44,6 @@ import {
   InboxOutlined,
   PlusOutlined,
   ReloadOutlined,
-  RobotOutlined,
   SearchOutlined,
   SyncOutlined,
   ThunderboltOutlined,
@@ -59,7 +57,6 @@ import type {
   SessionProfile,
   SupplementItem,
   TenantSiteItem,
-  WebDesignArchitecture,
 } from "@siteforge/contracts";
 import {
   MATERIALS_CSV_HEADER,
@@ -70,7 +67,6 @@ import {
   buildDossierFromMaterials,
 } from "@siteforge/ingestor/src/materials";
 import {
-  architectSiteDesign,
   assessDraftReadiness,
   createSiteFromMaterials,
   deleteSite,
@@ -97,16 +93,8 @@ import { ForgeCompareDialog } from "./ForgeComparison";
 import { FORGE_NAMES, ForgeReuseDialog, ForgeRuntimeNotice, useForgeRuntime } from "./ForgeInputs";
 import { SitePreview, BuildProgress } from "./BuildControls";
 import { BuildRunTimeline } from "./BuildRunTimeline";
-import {
-  FOOTER_LAYOUT_LABELS,
-  HEADER_LAYOUT_LABELS,
-  MOOD_LABELS,
-  MiniSitePreview,
-  blockNames,
-  effectiveTokens,
-  type DesignOverrides,
-} from "./ReferenceStylePreview";
-import { WizardModularAssembler } from "./modular/WizardModularAssembler";
+import { B2B_BANNER_CATALOG } from "./modular/B2bComponentTemplates";
+import { B2B_WIDGET_TEMPLATES } from "./modular/B2bWidgetTemplates";
 import "./intake.css";
 
 interface SitesAndBuilderViewProps {
@@ -138,6 +126,167 @@ interface ParsedMaterials {
   intakeId?: string;
 }
 
+/** Agent 源码建站设计简报最大字符数限制（与服务端契约保持一致）。 */
+export const FORGE_DESIGN_BRIEF_MAX_LENGTH = 600;
+
+/** 步骤 2 可选 B2B 首屏 Banner 模板卡片条目。 */
+export interface ForgeB2bBannerOption {
+  id: string;
+  label: string;
+  shortHint: string;
+  badge: string;
+  conversionLogic: string;
+}
+
+/** 步骤 2 可选高转化 B2B 小组件条目。 */
+export interface ForgeB2bWidgetOption {
+  id: string;
+  templateId: string;
+  label: string;
+  badge: string;
+  summary: string;
+}
+
+/** 用户在建站步骤 2 选择的 B2B 组件模板偏好。 */
+export interface ForgeB2bTemplateSelection {
+  banner?: string;
+  widgets?: readonly string[];
+}
+
+const CURATED_BANNER_SPECS: ReadonlyArray<{ id: string; label: string; fallbackHint: string }> = [
+  { id: "catalog-search", label: "型号快搜首屏", fallbackHint: "B2B 批发 / 多料号直搜" },
+  { id: "inline-rfq", label: "首屏嵌入式询价", fallbackHint: "广告落地 / 按图定制强转化" },
+  { id: "industrial-spec", label: "工业规格总览", fallbackHint: "公差参数与标准前置" },
+  { id: "tabbed-category", label: "分类切屏", fallbackHint: "多产品线交互切换" },
+  { id: "oem-dual-track", label: "OEM/ODM 双轨", fallbackHint: "现货批发 + 定制代工分流" },
+  { id: "bento-showcase", label: "暗夜 Bento", fallbackHint: "高信息密度模块拼盘" },
+  { id: "editorial-fullbleed", label: "品牌画册", fallbackHint: "全幅视觉与产能背书" },
+  { id: "carousel-fullbleed", label: "全屏轮播", fallbackHint: "3–4 帧产线与主推切换" },
+  { id: "carousel-thumbs", label: "缩略图导轨轮播", fallbackHint: "底部系列导航进度条" },
+  { id: "split", label: "经典左右分栏", fallbackHint: "左文右图高容错结构" },
+];
+
+/** 从 B2B 组件模板库提炼的新建站首屏 Banner 精选清单（含“由 UI Agent 自动匹配”默认项）。 */
+export const FORGE_B2B_BANNER_OPTIONS: readonly ForgeB2bBannerOption[] = [
+  {
+    id: "",
+    label: "由 UI Agent 自动匹配",
+    shortHint: "按行业信号与实拍画幅自动推荐",
+    badge: "默认",
+    conversionLogic: "交由 AGT-04 UI 架构师结合企业档案与实拍素材自动选定最契合的 B2B 首屏形态。",
+  },
+  ...CURATED_BANNER_SPECS.map((spec) => {
+    const matched = B2B_BANNER_CATALOG.find((item) => item.variant === spec.id);
+    return {
+      id: spec.id,
+      label: spec.label,
+      shortHint: matched?.recommendedTag ?? spec.fallbackHint,
+      badge: matched?.badge ?? "B2B 精选",
+      conversionLogic: matched?.conversionLogic ?? spec.fallbackHint,
+    };
+  }),
+];
+
+const CURATED_WIDGET_SPECS: ReadonlyArray<{
+  id: string;
+  templateId: string;
+  label: string;
+  fallbackBadge: string;
+}> = [
+  {
+    id: "widget-consult-orb",
+    templateId: "widget-consult-orb",
+    label: "悬浮呼吸咨询球",
+    fallbackBadge: "多渠道直连",
+  },
+  {
+    id: "widget-rfq-basket",
+    templateId: "widget-rfq-basket",
+    label: "询盘篮 / BOM 车",
+    fallbackBadge: "批量合并报价",
+  },
+  {
+    id: "widget-quick-sku-search",
+    templateId: "widget-command-search",
+    label: "Ctrl+K 型号快搜",
+    fallbackBadge: "秒搜料号",
+  },
+  {
+    id: "widget-cert-badge-strip",
+    templateId: "widget-cert-badges",
+    label: "国际认证徽章带",
+    fallbackBadge: "合规背书",
+  },
+  {
+    id: "widget-mobile-sticky-bar",
+    templateId: "widget-mobile-bottom-bar",
+    label: "移动端底部操作栏",
+    fallbackBadge: "手机端转化",
+  },
+];
+
+/** 从 B2B 小组件模板库提炼的 5 款高转化核心小组件清单。 */
+export const FORGE_B2B_WIDGET_OPTIONS: readonly ForgeB2bWidgetOption[] =
+  CURATED_WIDGET_SPECS.map((spec) => {
+    const matched = B2B_WIDGET_TEMPLATES.find((item) => item.id === spec.templateId);
+    return {
+      id: spec.id,
+      templateId: spec.templateId,
+      label: spec.label,
+      badge: matched?.badge ?? spec.fallbackBadge,
+      summary: matched?.summary ?? spec.label,
+    };
+  });
+
+const B2B_MARKER_RE = /\s*\[B2B (?:Banner|Widgets):[^\]]*\]/gi;
+
+/** 生成供 UI Agent 规划与 Coding Agent 编码解析的结构化 B2B 模板偏好标记。 */
+export function formatForgeB2bTemplateMarkers(selection: ForgeB2bTemplateSelection): string {
+  const banner = selection.banner?.trim() ?? "";
+  const widgets = Array.from(
+    new Set((selection.widgets ?? []).map((item) => item.trim()).filter(Boolean))
+  );
+  const parts: string[] = [];
+  if (banner) parts.push(`[B2B Banner: ${banner}]`);
+  if (widgets.length > 0) parts.push(`[B2B Widgets: ${widgets.join(", ")}]`);
+  return parts.join(" ");
+}
+
+/** 将用户自定义设计要求与 B2B 组件模板标记合并，严格控制在 600 字上限内且保留用户核心描述。 */
+export function composeForgeDesignBriefWithTemplates(
+  rawBrief: string,
+  selection: ForgeB2bTemplateSelection,
+  maxLength: number = FORGE_DESIGN_BRIEF_MAX_LENGTH
+): string {
+  const limit = Math.max(1, Math.floor(maxLength));
+  const cleanedUserBrief = rawBrief.replace(B2B_MARKER_RE, " ").replace(/\s+/g, " ").trim();
+  const markers = formatForgeB2bTemplateMarkers(selection);
+
+  if (!markers) {
+    return cleanedUserBrief.length <= limit
+      ? cleanedUserBrief
+      : cleanedUserBrief.slice(0, limit).trimEnd();
+  }
+  if (!cleanedUserBrief) {
+    return markers.length <= limit ? markers : markers.slice(0, limit).trimEnd();
+  }
+
+  const combined = `${cleanedUserBrief} ${markers}`;
+  if (combined.length <= limit) return combined;
+
+  if (markers.length >= limit) {
+    return markers.slice(0, limit).trimEnd();
+  }
+
+  const userBudget = limit - markers.length - 1;
+  if (userBudget <= 0) return markers;
+  const truncatedUser =
+    userBudget >= 2
+      ? `${cleanedUserBrief.slice(0, userBudget - 1).trimEnd()}…`
+      : cleanedUserBrief.slice(0, userBudget);
+  return `${truncatedUser} ${markers}`;
+}
+
 const DESIGN_BRIEF_INSPIRATIONS: ReadonlyArray<{ label: string; brief: string }> = [
   {
     label: "瑞士精密工业风",
@@ -157,21 +306,12 @@ const DESIGN_BRIEF_INSPIRATIONS: ReadonlyArray<{ label: string; brief: string }>
   },
 ];
 
-const HERO_VARIANT_LABELS: Record<string, string> = {
-  "industrial-spec": "工业规格总览",
-  "bento-showcase": "暗夜 Bento 拼盘",
-  "editorial-fullbleed": "全幅画册沉浸",
-  centered: "居中大留白",
-  split: "左右工程分栏",
-  banner: "通栏权威横幅",
-};
-
 const languages: { label: string; value: SiteLocale }[] = [
   { label: "英语 (EN)", value: "en" },
   { label: "简体中文 (ZH)", value: "zh" },
   { label: "越南语 (VI)", value: "vi" },
 ];
-const steps = ["站点信息", "公司资料", "网页设计师构思", "核对并生成"].map((title) => ({
+const steps = ["站点信息", "公司资料", "设计要求", "核对并提交"].map((title) => ({
   title,
 }));
 const stepFields: (keyof BuilderFormValues)[][] = [
@@ -190,13 +330,12 @@ const stepFields: (keyof BuilderFormValues)[][] = [
 ];
 const nextLabels = [
   "下一步：公司资料",
-  "下一步：网页设计师构思",
+  "下一步：填写设计要求",
   "下一步：核对",
-  "生成站点",
+  "提交 Agent 建站任务",
 ];
 
 const ACCEPTED_EXTENSIONS: readonly string[] = INTAKE_ACCEPTED_EXTENSIONS;
-const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 
 /** 核对企业资料并由首席网页设计师 Agent 构思专属整站架构，生成后进入检查工作区。 */
 export function SitesAndBuilderView({
@@ -214,11 +353,10 @@ export function SitesAndBuilderView({
   const [ejectingSlug, setEjectingSlug] = useState("");
   const [deletingSlug, setDeletingSlug] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
-  const [track, setTrack] = useState<"standard" | "forge">("standard");
   const [reuseOpen, setReuseOpen] = useState(false);
   const [compareOpen, setCompareOpen] = useState(false);
   const [provider, setProvider] = useState<ForgeProvider>();
-  const status = useForgeRuntime(isAdmin && createOpen && track === "forge");
+  const status = useForgeRuntime(isAdmin && createOpen);
   const selectedProvider = provider ?? status.runtime?.default_provider;
   const activeCli = selectedProvider ? FORGE_NAMES[selectedProvider] : "CLI";
   const prerequisites = !selectedProvider || !status.usable.includes(selectedProvider) || !!status.missing;
@@ -252,12 +390,41 @@ export function SitesAndBuilderView({
   const [draftReadiness, setDraftReadiness] = useState<BuildReadiness | null>(null);
   const [draftReadinessLoading, setDraftReadinessLoading] = useState(false);
   const [draftReadinessError, setDraftReadinessError] = useState("");
-  const [draftBuildMode, setDraftBuildMode] = useState<"release" | "preview">("release");
   const [designBrief, setDesignBrief] = useState("");
-  const [variationIndex, setVariationIndex] = useState(0);
-  const [architecting, setArchitecting] = useState(false);
-  const [architecture, setArchitecture] = useState<WebDesignArchitecture | null>(null);
+  const [selectedB2bBanner, setSelectedB2bBanner] = useState("");
+  const [selectedB2bWidgets, setSelectedB2bWidgets] = useState<string[]>([]);
   const [fileList, setFileList] = useState<UploadFile[]>([]);
+  const b2bTemplateMarkers = useMemo(
+    () =>
+      formatForgeB2bTemplateMarkers({
+        banner: selectedB2bBanner,
+        widgets: selectedB2bWidgets,
+      }),
+    [selectedB2bBanner, selectedB2bWidgets]
+  );
+  const composedDesignBrief = useMemo(
+    () =>
+      composeForgeDesignBriefWithTemplates(designBrief, {
+        banner: selectedB2bBanner,
+        widgets: selectedB2bWidgets,
+      }),
+    [designBrief, selectedB2bBanner, selectedB2bWidgets]
+  );
+  const selectedBannerOption = useMemo(
+    () => FORGE_B2B_BANNER_OPTIONS.find((item) => item.id === selectedB2bBanner) ?? FORGE_B2B_BANNER_OPTIONS[0],
+    [selectedB2bBanner]
+  );
+  const selectedWidgetOptions = useMemo(
+    () => FORGE_B2B_WIDGET_OPTIONS.filter((item) => selectedB2bWidgets.includes(item.id)),
+    [selectedB2bWidgets]
+  );
+
+  /** 切换高转化 B2B 小组件的多选状态。 */
+  const toggleB2bWidget = (widgetId: string) => {
+    setSelectedB2bWidgets((prev) =>
+      prev.includes(widgetId) ? prev.filter((id) => id !== widgetId) : [...prev, widgetId]
+    );
+  };
   const [manualText, setManualText] = useState("");
   const [parsing, setParsing] = useState(false);
   const [parsed, setParsed] = useState<ParsedMaterials | null>(null);
@@ -270,14 +437,13 @@ export function SitesAndBuilderView({
     intake.job?.stage === "normalizing" ||
     intake.job?.stage === "vision_ocr" ||
     intake.job?.stage === "extracting_draft";
-  const [overrides, setOverrides] = useState<DesignOverrides>({});
   const locales = Form.useWatch("locales", form) ?? [];
   const defaultLocale = Form.useWatch("default_locale", form);
   const watchedFacts = Form.useWatch((all: BuilderFormValues) => all, {
     form,
     preserve: true,
   });
-  const busy = saving || parsing || architecting;
+  const busy = saving || parsing;
 
   const signature = useMemo(
     () =>
@@ -322,34 +488,6 @@ export function SitesAndBuilderView({
     }
   };
 
-  /** 呼叫首席网页设计师 Agent 实时构思或切换一套全新的整站架构方案。 */
-  const runWebDesigner = async (nextVariation: number, customBrief?: string) => {
-    const formValues: BuilderFormValues = form.getFieldsValue(true);
-    const activeBrief = (customBrief ?? designBrief).trim();
-    const mergedMaterials = draft ? mergeFacts(draft, formValues) : undefined;
-    setArchitecting(true);
-    try {
-      const proposal = await architectSiteDesign({
-        slug: formValues.slug?.trim() || undefined,
-        brand_en: formValues.brand_en?.trim() || undefined,
-        brand_zh: formValues.brand_zh?.trim() || undefined,
-        locales: formValues.locales?.length ? formValues.locales : ["en", "zh"],
-        design_brief: activeBrief || undefined,
-        variation_index: nextVariation,
-        materials: mergedMaterials,
-      });
-      setVariationIndex(nextVariation);
-      setArchitecture(proposal);
-      setOverrides({});
-    } catch (err) {
-      messageApi.error(
-        err instanceof Error ? err.message : "网页设计师 Agent 构思失败，请稍后重试"
-      );
-    } finally {
-      setArchitecting(false);
-    }
-  };
-
   useEffect(() => {
     void loadSites();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -377,9 +515,6 @@ export function SitesAndBuilderView({
         materials: mergeFacts(draft, formValues),
       });
       setDraftReadiness(result);
-      if (result.status === "not-ready") {
-        setDraftBuildMode("preview");
-      }
     } catch (err) {
       setDraftReadiness(null);
       setDraftReadinessError(
@@ -436,13 +571,6 @@ export function SitesAndBuilderView({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [createOpen, step, draft, materialsStale]);
-
-  useEffect(() => {
-    if (createOpen && track === "standard" && step === 2 && !architecture && !architecting) {
-      void runWebDesigner(0);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [createOpen, step]);
 
   useEffect(() => {
     setIntakeWizardModalOpen(createOpen);
@@ -517,17 +645,15 @@ export function SitesAndBuilderView({
       form.resetFields();
       setStep(0);
       setCreated(null);
-      setArchitecture(null);
       setDesignBrief("");
-      setVariationIndex(0);
+      setSelectedB2bBanner("");
+      setSelectedB2bWidgets([]);
       setFileList([]);
       setManualText("");
       setParsed(null);
-      setOverrides({});
       setSubmitError("");
       setDraftReadiness(null);
       setDraftReadinessError("");
-      setDraftBuildMode("release");
       syncedUploadIdRef.current = "";
       clearActiveIntake();
     }
@@ -684,7 +810,7 @@ export function SitesAndBuilderView({
     }
   };
 
-  /** 合并人工补全的事实后提交建站请求。 */
+  /** 合并人工补全的事实后统一提交 AI Agent 源码建站任务。 */
   const submit = async (
     overrideResult?: MaterialsParseResult,
     overrideIntakeId?: string
@@ -692,18 +818,15 @@ export function SitesAndBuilderView({
     const activeResult = overrideResult ?? parsed?.result;
     const activeIntakeId = overrideIntakeId ?? parsed?.intakeId;
     if (!activeResult) return;
-    if (track === "forge" && prerequisites) {
+    if (prerequisites) {
       setStep(0);
-      messageApi.warning("请选择已配置的源码引擎并检查执行环境");
+      messageApi.warning("请选择已配置的 Agent 源码引擎并检查 PostgreSQL / Redis 执行环境");
       return;
     }
     const formValues: BuilderFormValues = form.getFieldsValue(true);
-    const design = Object.fromEntries(
-      Object.entries(overrides).filter(([, value]) => typeof value === "string" && HEX_COLOR.test(value))
-    ) as DesignOverrides;
     const input: CreateSiteFromMaterialsInput = {
-      build_track: track,
-      ...(track === "forge" ? { forge_provider: selectedProvider } : {}),
+      build_track: "forge",
+      forge_provider: selectedProvider,
       slug: formValues.slug,
       domain: formValues.domain,
       locales: formValues.locales,
@@ -711,9 +834,7 @@ export function SitesAndBuilderView({
       upload_id: activeResult.upload_id,
       ...(activeIntakeId ? { intake_id: activeIntakeId } : {}),
       materials: mergeFacts(activeResult.draft, formValues),
-      design_overrides: track === "standard" && Object.keys(design).length ? design : undefined,
-      ...(designBrief.trim() ? { design_brief: designBrief.trim() } : {}),
-      ...(track === "standard" && architecture ? { design_architecture: architecture } : {}),
+      ...(composedDesignBrief ? { design_brief: composedDesignBrief } : {}),
     };
     setSaving(true);
     setSubmitError("");
@@ -721,21 +842,19 @@ export function SitesAndBuilderView({
       const result = await createSiteFromMaterials(input);
       if ("task" in result) {
         trackBuild(result.task.tenant, result.task.id);
-        setTrack("standard");
         setProvider(undefined);
         setCreateOpen(false);
         setStep(0);
         form.resetFields();
         setParsed(null);
-        setArchitecture(null);
         setDesignBrief("");
-        setVariationIndex(0);
+        setSelectedB2bBanner("");
+        setSelectedB2bWidgets([]);
         setFileList([]);
-        setOverrides({});
         setManualText("");
         syncedUploadIdRef.current = "";
         clearActiveIntake();
-        messageApi.success("任务已排队，可在站点列表查看进度");
+        messageApi.success("Agent 源码建站任务已排队，可在站点列表查看实时进度");
         return;
       }
       setCreated(result);
@@ -749,7 +868,7 @@ export function SitesAndBuilderView({
       clearActiveIntake();
       onSiteChanged();
     } catch (err) {
-      const text = err instanceof Error ? err.message : "生成失败，请稍后重试";
+      const text = err instanceof Error ? err.message : "提交 Agent 建站失败，请稍后重试";
       setSubmitError(text);
       messageApi.error(text);
     } finally {
@@ -796,16 +915,6 @@ export function SitesAndBuilderView({
     } finally {
       setDeletingSlug("");
     }
-  };
-
-  /** 记录管理员微调的主色或强调色，清除后恢复网页设计师原方案配色。 */
-  const tuneColor = (key: keyof DesignOverrides, hex: string | undefined) => {
-    setOverrides((prev) => {
-      const next = { ...prev };
-      if (hex && HEX_COLOR.test(hex)) next[key] = hex.toLowerCase();
-      else delete next[key];
-      return next;
-    });
   };
 
   const columns: TableProps<TenantSiteItem>["columns"] = [
@@ -979,9 +1088,6 @@ export function SitesAndBuilderView({
     },
   ];
 
-  const designTokens = architecture
-    ? effectiveTokens(architecture.design_tokens, overrides)
-    : null;
   const faqCount = draft?.products.reduce((sum, p) => sum + p.faqs.length, 0) ?? 0;
   const specCount = draft?.products.reduce((sum, p) => sum + p.specs.length, 0) ?? 0;
 
@@ -1074,7 +1180,7 @@ export function SitesAndBuilderView({
         <Modal
           title={
             <Space size={10} wrap>
-              <span>新建企业独立站</span>
+              <span>新建企业独立站 · AI Agent 源码建站</span>
               {intakeRunning && (
                 <Tag color="processing">后台预处理运行中 · 可随时关窗操作其他页面</Tag>
               )}
@@ -1082,7 +1188,7 @@ export function SitesAndBuilderView({
           }
           open={createOpen}
           onCancel={closeBuilder}
-          width={step === 1 && intake.job ? 1080 : step === 2 && track === "standard" ? 1040 : 840}
+          width={step === 1 && intake.job ? 1080 : 840}
           keyboard={!saving}
           maskClosable={false}
           closable={!saving}
@@ -1114,23 +1220,17 @@ export function SitesAndBuilderView({
                       (draftReadinessLoading ||
                         (draftReadiness?.status === "not-ready" &&
                           !draftReadiness.can_preview))) ||
-                    ((step === 0 || step === 3) && track === "forge" && prerequisites)
+                    ((step === 0 || step === 3) && prerequisites)
                   }
                   onClick={advance}
                 >
                   {step === 3
                     ? draftReadiness?.status === "not-ready"
                       ? draftReadiness.can_preview
-                        ? "仅生成预览候选（锁定不可发布）"
+                        ? "提交预览候选（锁定不可发布）"
                         : "请先补齐产品或联系方式"
-                      : track === "forge"
-                        ? "提交源码定制任务"
-                        : draftReadiness?.status === "ready-with-downgrade"
-                          ? "降级生成站点"
-                          : nextLabels[step]
-                    : step === 1 && track === "forge"
-                      ? "下一步，填写设计要求"
-                      : nextLabels[step]}
+                      : "提交 Agent 源码建站任务"
+                    : nextLabels[step]}
                 </Button>
               </Space>
             )
@@ -1139,7 +1239,7 @@ export function SitesAndBuilderView({
           <Steps
             size="small"
             current={step}
-            items={track === "forge" ? steps.map((item, i) => i === 2 ? { title: "设计要求" } : item) : steps}
+            items={steps}
             responsive={false}
             className="sf-intake-steps"
           />
@@ -1155,26 +1255,19 @@ export function SitesAndBuilderView({
             }}
           >
             <div hidden={step !== 0}>
-              <Form.Item label="建站模式" extra={track === "forge"
-                ? "独立 Worker 使用本机 " + activeCli + " 生成源码，执行双视口验收。需要 PostgreSQL、Redis 和可用的模型配额。仅生成预览候选。"
-                : "按企业档案组合标准区块，可在设计台调整布局。"}>
-                <Radio.Group value={track} onChange={event => setTrack(event.target.value === "forge" ? "forge" : "standard")}>
-                  <Radio.Button value="standard">极速标准模式</Radio.Button>
-                  <Radio.Button value="forge">AI 源码定制模式</Radio.Button>
+              <Form.Item
+                label="Agent 源码引擎"
+                extra={"独立 Worker 使用本机 " + activeCli + " 规划并实时编写独立站 Next.js 源码，执行双视口视觉与事实验收。需要 PostgreSQL、Redis 与已登录的本机 CLI。"}
+              >
+                <Radio.Group aria-label="源码引擎" value={selectedProvider} onChange={event => setProvider(event.target.value)}>
+                  <Radio.Button value="codex-cli" disabled={!status.usable.includes("codex-cli")}>Codex CLI</Radio.Button>
+                  <Radio.Button value="agy-cli" disabled={!status.usable.includes("agy-cli")}>AGY CLI</Radio.Button>
                 </Radio.Group>
               </Form.Item>
-              {track === "forge" && <>
-                <Form.Item label="源码引擎" extra="同一任务的规划、源码生成、审稿与返工使用同一引擎。">
-                  <Radio.Group aria-label="源码引擎" value={selectedProvider} onChange={event => setProvider(event.target.value)}>
-                    <Radio.Button value="codex-cli" disabled={!status.usable.includes("codex-cli")}>Codex CLI</Radio.Button>
-                    <Radio.Button value="agy-cli" disabled={!status.usable.includes("agy-cli")}>AGY CLI</Radio.Button>
-                  </Radio.Group>
-                </Form.Item>
-                <ForgeRuntimeNotice status={status} />
-                <Button style={{ marginBottom: 12 }} onClick={() => { setCreateOpen(false); setReuseOpen(true); }}>
-                  复用已建站资料或 Velaire 示例
-                </Button>
-              </>}
+              <ForgeRuntimeNotice status={status} />
+              <Button style={{ marginBottom: 12 }} onClick={() => { setCreateOpen(false); setReuseOpen(true); }}>
+                复用已建站资料或 Velaire 示例
+              </Button>
               <div className="sf-intake-section-title">站点地址与语言</div>
               <Row gutter={16}>
                 <Col xs={24} sm={10}>
@@ -1443,194 +1536,241 @@ export function SitesAndBuilderView({
             </div>
 
             <div hidden={step !== 2}>
-              {track === "forge" ? <Form.Item label="源码站设计要求"
-                extra={activeCli + " 将以企业资料和这段要求规划页面。留空时由引擎自行设计，确认提交后才开始生成源码。"}>
-                <Input.TextArea aria-label="源码站设计要求" value={designBrief} maxLength={600} showCount
-                  autoSize={{ minRows: 5, maxRows: 14 }} onChange={event => setDesignBrief(event.target.value)}
-                  placeholder="例如，首屏完整展示产品，使用浅色背景，强调版型和面料细节。手机端优先保留询盘入口。" />
-              </Form.Item> : <div className="sf-designer-studio">
-                <div className="sf-designer-brief-box">
-                  <div className="sf-designer-brief-head">
-                    <Space size={8}>
-                      <RobotOutlined style={{ color: "#2563eb", fontSize: 16 }} />
-                      <strong>首席网页设计师 Agent · 整站架构构思室</strong>
-                    </Space>
-                    <Tag color="purple" style={{ marginInlineEnd: 0 }}>
-                      告别固定模板 · 独立构思导航、骨架与字体
-                    </Tag>
+              <Form.Item
+                label="Agent 源码站设计要求"
+                extra={activeCli + " 将结合企业知识库、行业 DESIGN.md 视觉配方、所选 B2B 组件模板与这段要求协同规划并手写 Next.js 源码。留空时由引擎按行业自动构思，确认提交后才开始生成。"}
+              >
+                <Input.TextArea
+                  aria-label="源码站设计要求"
+                  value={designBrief}
+                  maxLength={FORGE_DESIGN_BRIEF_MAX_LENGTH}
+                  showCount
+                  autoSize={{ minRows: 4, maxRows: 10 }}
+                  onChange={event => setDesignBrief(event.target.value)}
+                  placeholder="例如：首屏完整展示产品与关键技术参数，工业产品卡片用 contain 完整留白不裁切探杆/接头，浅色清爽高对比背景，手机端优先保留询盘入口。"
+                />
+              </Form.Item>
+              <div className="sf-designer-chips">
+                <span className="sf-designer-chips-label">灵感参考（点击填入）：</span>
+                {DESIGN_BRIEF_INSPIRATIONS.map((item) => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    disabled={saving}
+                    className="sf-designer-chip-btn"
+                    onClick={() => setDesignBrief(item.brief)}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+
+              <div
+                style={{
+                  marginTop: 18,
+                  padding: "14px 16px",
+                  borderRadius: 12,
+                  border: "1px solid var(--adm-border, #e2e8f0)",
+                  background: "var(--adm-canvas, #f8fafc)",
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 8,
+                    marginBottom: 10,
+                  }}
+                >
+                  <div>
+                    <strong style={{ fontSize: 13.5, color: "#0f172a" }}>
+                      借鉴 B2B 组件模板库（可选 · 注入 Agent 规划与编码）
+                    </strong>
+                    <div className="muted-text" style={{ fontSize: 12, marginTop: 2 }}>
+                      选择的首屏结构与高转化小组件将自动写入设计简报，交由 AGT-04 UI 架构师与 AGT-05 Coding Agent 落地实现。
+                    </div>
                   </div>
-                  <p className="muted-text" style={{ margin: "6px 0 10px", fontSize: 12.5 }}>
-                    无需套用千篇一律的模板站：告诉网页设计师你期望的品牌调性、阅读节奏或视觉方向（也可留空由设计师根据企业资料自动构思），并可随时点击「换一套架构方案」对比完全不同的站点骨架。
-                  </p>
-                  <Input.TextArea
-                    value={designBrief}
-                    disabled={saving || architecting}
-                    onChange={(event) => setDesignBrief(event.target.value)}
-                    autoSize={{ minRows: 2, maxRows: 4 }}
-                    placeholder="可选输入创意简报，例如：「暗夜硬件科技感，关闭轮播，用 Bento 拼盘呈现旗舰设备，导航只要 4 个极简入口」或「静奢杂志画册风，高对比衬线标题，隐藏工业参数表」"
-                  />
-                  <div className="sf-designer-chips">
-                    <span className="sf-designer-chips-label">灵感方向：</span>
-                    {DESIGN_BRIEF_INSPIRATIONS.map((item) => (
-                      <button
-                        key={item.label}
-                        type="button"
-                        disabled={saving || architecting}
-                        className="sf-designer-chip-btn"
-                        onClick={() => {
-                          setDesignBrief(item.brief);
-                          void runWebDesigner(0, item.brief);
-                        }}
-                      >
-                        {item.label}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="sf-designer-actions">
+                  {(selectedB2bBanner || selectedB2bWidgets.length > 0) && (
                     <Button
-                      type="primary"
-                      icon={<ThunderboltOutlined />}
-                      loading={architecting}
+                      size="small"
+                      type="link"
                       disabled={saving}
-                      onClick={() => void runWebDesigner(0)}
+                      onClick={() => {
+                        setSelectedB2bBanner("");
+                        setSelectedB2bWidgets([]);
+                      }}
                     >
-                      由网页设计师 Agent 构思架构
+                      恢复默认自动匹配
                     </Button>
-                    <Button
-                      icon={<ReloadOutlined />}
-                      loading={architecting}
-                      disabled={saving}
-                      onClick={() => void runWebDesigner((variationIndex + 1) % 6)}
-                    >
-                      换一套架构方案（当前方案 #{variationIndex + 1}）
-                    </Button>
-                  </div>
+                  )}
                 </div>
 
-                {architecture ? (
-                  <Card size="small" className="sf-designer-proposal-card">
-                    <div className="sf-designer-proposal-head">
-                      <div>
-                        <div className="sf-designer-concept-row">
-                          <strong>{architecture.concept_name}</strong>
-                          <Tag color={architecture.engine === "llm" ? "purple" : "geekblue"} style={{ marginInlineEnd: 0 }}>
-                            {architecture.engine === "llm" ? "AI 创意总监构思" : "创意总监架构引擎"}
-                          </Tag>
-                          <span className="mono-chip">{architecture.archetype_id}</span>
-                        </div>
-                        <div className="muted-text" style={{ fontSize: 12.5, marginTop: 3 }}>
-                          {architecture.concept_tagline}
-                        </div>
-                      </div>
-                    </div>
-
-                    <p className="sf-designer-thesis">{architecture.design_thesis}</p>
-
-                    <div className="sf-designer-visual-row">
-                      <div className="sf-designer-specs-col">
-                        <div className="sf-designer-meta-group">
-                          <span className="sf-designer-meta-label">整站骨架组合</span>
-                          <Space wrap size={[6, 6]}>
-                            {architecture.design_tokens.headerLayout ? (
-                              <Tag color="blue">页头：{HEADER_LAYOUT_LABELS[architecture.design_tokens.headerLayout]}</Tag>
-                            ) : null}
-                            <Tag color="cyan">
-                              首屏：{HERO_VARIANT_LABELS[architecture.design_tokens.heroVariant] ?? architecture.design_tokens.heroVariant}
-                            </Tag>
-                            <Tag color={architecture.design_tokens.heroCarousel ? "green" : "default"}>
-                              {architecture.design_tokens.heroCarousel ? "首屏多图轮播" : "静帧建筑首屏"}
-                            </Tag>
-                            {architecture.design_tokens.footerLayout ? (
-                              <Tag>页脚：{FOOTER_LAYOUT_LABELS[architecture.design_tokens.footerLayout]}</Tag>
-                            ) : null}
-                            {architecture.design_tokens.surfaceMood ? (
-                              <Tag>气质：{MOOD_LABELS[architecture.design_tokens.surfaceMood]}</Tag>
-                            ) : null}
-                          </Space>
-                        </div>
-
-                        <div className="sf-designer-meta-group">
-                          <span className="sf-designer-meta-label">真实 Web 字体搭配</span>
-                          <div className="sf-designer-font-strip">
-                            <span>标题 <code>{architecture.typography.heading_font}</code></span>
-                            <span>正文 <code>{architecture.typography.body_font}</code></span>
-                            <span>中文 <code>{architecture.typography.cjk_font}</code></span>
-                            {architecture.typography.mono_font ? (
-                              <span>等宽 <code>{architecture.typography.mono_font}</code></span>
-                            ) : null}
+                <fieldset style={{ border: 0, padding: 0, margin: "0 0 12px" }}>
+                  <legend
+                    style={{
+                      fontSize: 12.5,
+                      fontWeight: 600,
+                      color: "#334155",
+                      marginBottom: 8,
+                      padding: 0,
+                    }}
+                  >
+                    首屏 Banner 模板选择（单选）
+                  </legend>
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(auto-fill, minmax(175px, 1fr))",
+                      gap: 8,
+                    }}
+                  >
+                    {FORGE_B2B_BANNER_OPTIONS.map((option) => {
+                      const active = selectedB2bBanner === option.id;
+                      return (
+                        <button
+                          key={option.id || "auto"}
+                          type="button"
+                          disabled={saving}
+                          aria-pressed={active}
+                          title={option.conversionLogic}
+                          onClick={() => setSelectedB2bBanner(option.id)}
+                          style={{
+                            display: "flex",
+                            flexDirection: "column",
+                            alignItems: "flex-start",
+                            gap: 2,
+                            textAlign: "left",
+                            padding: "8px 10px",
+                            minHeight: 52,
+                            borderRadius: 9,
+                            cursor: saving ? "not-allowed" : "pointer",
+                            border: active ? "1.5px solid #2563eb" : "1px solid #cbd5e1",
+                            background: active ? "#eff6ff" : "#ffffff",
+                            color: "#0f172a",
+                            transition: "border-color 0.15s, background 0.15s",
+                          }}
+                        >
+                          <div
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "space-between",
+                              width: "100%",
+                              gap: 6,
+                              fontSize: 12.5,
+                              fontWeight: 600,
+                            }}
+                          >
+                            <span>
+                              {active ? "✓ " : ""}
+                              {option.label}
+                            </span>
+                            <span
+                              style={{
+                                fontSize: 10.5,
+                                fontWeight: 500,
+                                padding: "1px 6px",
+                                borderRadius: 999,
+                                background: active ? "#dbeafe" : "#f1f5f9",
+                                color: active ? "#1d4ed8" : "#475569",
+                                flexShrink: 0,
+                              }}
+                            >
+                              {option.badge}
+                            </span>
                           </div>
-                        </div>
-
-                        <div className="sf-designer-meta-group">
-                          <span className="sf-designer-meta-label">
-                            精炼顶部导航（{architecture.navigation_strategy.nav_preview.length} 项）
+                          <span style={{ fontSize: 11.5, color: "#64748b", lineHeight: 1.35 }}>
+                            {option.shortHint}
                           </span>
-                          <div className="sf-designer-nav-pills">
-                            {architecture.navigation_strategy.nav_preview.map((label) => (
-                              <span key={label} className="sf-designer-nav-pill">{label}</span>
-                            ))}
-                          </div>
-                          <div className="muted-text" style={{ fontSize: 12, marginTop: 4 }}>
-                            {architecture.navigation_strategy.rationale}
-                          </div>
-                        </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </fieldset>
 
-                        <div className="sf-color-tune" style={{ marginBlockStart: 8 }}>
-                          <span className="sf-color-tune-label">微调主辅色</span>
-                          <Space wrap size={12}>
-                            <Space size={6}>
-                              <ColorPicker
-                                disabledAlpha
-                                size="small"
-                                disabled={saving}
-                                value={overrides.primaryColor ?? architecture.design_tokens.primaryColor}
-                                onChangeComplete={(color) => tuneColor("primaryColor", color.toHexString())}
-                              />
-                              <span>主色</span>
-                            </Space>
-                            <Space size={6}>
-                              <ColorPicker
-                                disabledAlpha
-                                size="small"
-                                disabled={saving}
-                                value={overrides.accentColor ?? architecture.design_tokens.accentColor}
-                                onChangeComplete={(color) => tuneColor("accentColor", color.toHexString())}
-                              />
-                              <span>强调色</span>
-                            </Space>
-                            {(overrides.primaryColor || overrides.accentColor) && (
-                              <Button size="small" type="link" onClick={() => setOverrides({})}>
-                                恢复设计师原色
-                              </Button>
-                            )}
-                          </Space>
-                        </div>
-                      </div>
+                <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
+                  <legend
+                    style={{
+                      fontSize: 12.5,
+                      fontWeight: 600,
+                      color: "#334155",
+                      marginBottom: 8,
+                      padding: 0,
+                    }}
+                  >
+                    高转化 B2B 小组件选择（多选）
+                  </legend>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                    {FORGE_B2B_WIDGET_OPTIONS.map((widget) => {
+                      const checked = selectedB2bWidgets.includes(widget.id);
+                      return (
+                        <button
+                          key={widget.id}
+                          type="button"
+                          disabled={saving}
+                          aria-pressed={checked}
+                          title={widget.summary}
+                          onClick={() => toggleB2bWidget(widget.id)}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 6,
+                            padding: "5px 11px",
+                            minHeight: 32,
+                            borderRadius: 999,
+                            cursor: saving ? "not-allowed" : "pointer",
+                            border: checked ? "1.5px solid #0284c7" : "1px solid #cbd5e1",
+                            background: checked ? "#e0f2fe" : "#ffffff",
+                            color: checked ? "#0369a1" : "#1e293b",
+                            fontSize: 12.5,
+                            fontWeight: checked ? 600 : 500,
+                            transition: "border-color 0.15s, background 0.15s",
+                          }}
+                        >
+                          <span aria-hidden="true">{checked ? "✓" : "+"}</span>
+                          <span>{widget.label}</span>
+                          <span
+                            style={{
+                              fontSize: 11,
+                              color: checked ? "#0284c7" : "#64748b",
+                            }}
+                          >
+                            {widget.badge}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </fieldset>
 
-                      <div className="sf-designer-preview-col">
-                        <MiniSitePreview
-                          tokens={effectiveTokens(architecture.design_tokens, overrides)}
-                        />
-                        <div className="muted-text" style={{ fontSize: 11.5, marginTop: 6 }}>
-                          {architecture.color_rationale}
-                        </div>
-                      </div>
-                    </div>
-
-                    <WizardModularAssembler
-                      architecture={architecture}
-                      disabled={saving || architecting}
-                      onChange={setArchitecture}
-                    />
-                  </Card>
-                ) : (
-                  <Alert
-                    type="info"
-                    showIcon
-                    message="正在等待首席网页设计师 Agent 构思整站架构..."
-                  />
+                {b2bTemplateMarkers && (
+                  <div
+                    style={{
+                      marginTop: 10,
+                      paddingTop: 10,
+                      borderTop: "1px dashed #cbd5e1",
+                      display: "flex",
+                      flexWrap: "wrap",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 8,
+                      fontSize: 12,
+                    }}
+                  >
+                    <span className="muted-text">
+                      将自动注入设计要求：<code className="mono-chip">{b2bTemplateMarkers}</code>
+                    </span>
+                    <span
+                      className="muted-text"
+                      style={{ fontVariantNumeric: "tabular-nums" }}
+                    >
+                      合并总计 {composedDesignBrief.length} / {FORGE_DESIGN_BRIEF_MAX_LENGTH} 字
+                    </span>
+                  </div>
                 )}
-              </div>}
+              </div>
             </div>
 
             <div hidden={step !== 3}>
@@ -1682,58 +1822,30 @@ export function SitesAndBuilderView({
                     </span>
                   )}
                 </Descriptions.Item>
-                <Descriptions.Item label={track === "forge" ? "源码引擎与设计要求" : "网页设计师架构"}>
-                  {track === "forge" ? <><Tag color="blue">{activeCli}</Tag>{designBrief.trim() || "按企业档案设计"}</> : architecture ? (
-                    <Space direction="vertical" size={6}>
-                      <Space wrap size={6}>
-                        <strong>{architecture.concept_name}</strong>
-                        <Tag color="geekblue" style={{ marginInlineEnd: 0 }}>{architecture.archetype_id}</Tag>
-                      </Space>
-                      <span className="muted-text" style={{ fontSize: 12.5 }}>
-                        导航 {architecture.navigation_strategy.nav_preview.join(" · ")} ｜ 首页{" "}
-                        {
-                          architecture.home_architecture.sections.filter(
-                            (blockType) =>
-                              !architecture.home_architecture.hidden_blocks.includes(`home:${blockType}`) &&
-                              !architecture.home_architecture.hidden_blocks.includes(blockType)
-                          ).length
-                        }
-                        /{architecture.home_architecture.sections.length} 屏 ｜ 字体{" "}
-                        {architecture.typography.heading_font} / {architecture.typography.body_font}
-                      </span>
-                      <Space wrap size={[4, 4]}>
-                        {architecture.home_architecture.sections
-                          .filter(
-                            (blockType) =>
-                              !architecture.home_architecture.hidden_blocks.includes(`home:${blockType}`) &&
-                              !architecture.home_architecture.hidden_blocks.includes(blockType)
-                          )
-                          .map((blockType, idx) => (
-                            <Tag key={blockType} style={{ marginInlineEnd: 0, fontSize: 11 }}>
-                              {idx + 1}. {blockNames[blockType] ?? blockType}
-                            </Tag>
-                          ))}
-                      </Space>
-                      {designTokens ? (
-                        <Space wrap size={6}>
-                          {(
-                            [
-                              ["主色", designTokens.primaryColor],
-                              ["强调色", designTokens.accentColor],
-                              ["背景", designTokens.surfaceColor],
-                            ] as const
-                          ).map(([label, color]) => (
-                            <span className="sf-swatch-pill" key={label}>
-                              <span className="sf-swatch-dot" style={{ background: color }} />
-                              {label} {color}
-                            </span>
-                          ))}
-                        </Space>
-                      ) : null}
-                    </Space>
-                  ) : (
-                    "建站时自动由首席网页设计师 Agent 独立构思架构"
-                  )}
+                <Descriptions.Item label="借鉴 B2B 组件模板">
+                  <Space size={[6, 6]} wrap>
+                    <Tag color={selectedB2bBanner ? "geekblue" : "default"} style={{ marginInlineEnd: 0 }}>
+                      首屏 Banner：{selectedBannerOption.label}
+                      {selectedB2bBanner ? ` (${selectedB2bBanner})` : ""}
+                    </Tag>
+                    {selectedWidgetOptions.length > 0 ? (
+                      selectedWidgetOptions.map((widget) => (
+                        <Tag key={widget.id} color="cyan" style={{ marginInlineEnd: 0 }}>
+                          小组件：{widget.label}
+                        </Tag>
+                      ))
+                    ) : (
+                      <Tag style={{ marginInlineEnd: 0 }}>小组件：由 UI Agent 按行业自动配选</Tag>
+                    )}
+                  </Space>
+                </Descriptions.Item>
+                <Descriptions.Item label="Agent 源码引擎与设计要求">
+                  <Space size={[6, 6]} wrap align="start">
+                    <Tag color="blue" style={{ marginInlineEnd: 0 }}>{activeCli}</Tag>
+                    <span>
+                      {composedDesignBrief || "按企业档案与行业 DESIGN.md 配方自动规划"}
+                    </span>
+                  </Space>
                 </Descriptions.Item>
               </Descriptions>
 
@@ -1745,48 +1857,11 @@ export function SitesAndBuilderView({
                   error={draftReadinessError}
                   onRefresh={() => void runDraftReadinessCheck()}
                 />
-                {draftReadiness ? (
-                  <div
-                    style={{
-                      marginTop: 10,
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      flexWrap: "wrap",
-                      gap: 8,
-                    }}
-                  >
-                    <Space size={8} wrap>
-                      <Typography.Text strong style={{ fontSize: 13 }}>
-                        本次构建模式：
-                      </Typography.Text>
-                      <Radio.Group
-                        size="small"
-                        value={
-                          draftReadiness.status === "not-ready"
-                            ? "preview"
-                            : draftBuildMode
-                        }
-                        onChange={(event) =>
-                          setDraftBuildMode(
-                            event.target.value === "preview" ? "preview" : "release"
-                          )
-                        }
-                      >
-                        <Radio.Button
-                          value="release"
-                          disabled={draftReadiness.status === "not-ready"}
-                        >
-                          可发布构建
-                        </Radio.Button>
-                        <Radio.Button value="preview">仅预览模式</Radio.Button>
-                      </Radio.Group>
-                    </Space>
-                    {draftReadiness.status === "not-ready" ? (
-                      <Tag color="error" style={{ marginInlineEnd: 0 }}>
-                        存在阻断项，正式发布模式已锁定为仅预览
-                      </Tag>
-                    ) : null}
+                {draftReadiness?.status === "not-ready" ? (
+                  <div style={{ marginTop: 10 }}>
+                    <Tag color="error" style={{ marginInlineEnd: 0 }}>
+                      存在阻断项，本次生成将仅产出预览候选（不可直接导出发布）
+                    </Tag>
                   </div>
                 ) : null}
               </div>

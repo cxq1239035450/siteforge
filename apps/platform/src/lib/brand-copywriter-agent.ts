@@ -546,7 +546,8 @@ export function detectCopySubVertical(dossier: EnterpriseDossier): CopySubVertic
     primaryCorpus,
     ...Object.values(dossier.valueProposition?.headline ?? {}),
     ...Object.values(dossier.companyProfile?.summary ?? {}),
-    ...dossier.products.slice(0, 12).flatMap((p) => [...Object.values(p.summaries), ...p.applications]),
+    // 仅基于品牌、分类、产品名称/摘要与认证判定自身细分行业，避免下游应用场景（applications，如 Food & Beverage / HVAC）反向劫持主行业分类
+    ...dossier.products.slice(0, 12).flatMap((p) => Object.values(p.summaries)),
     ...dossier.trustSignals.certifications,
   ]
     .filter(Boolean)
@@ -577,7 +578,7 @@ export function detectCopySubVertical(dossier: EnterpriseDossier): CopySubVertic
   add("medical-clean", /\b(?:medical|ivd|sterile|surgical|clinical|diagnostic|biopure|iso\s*13485|consumables|reagent|pipette|microfluidic)\b|医疗|无菌|体外诊断|手术|临床|器械/, 32, 16);
   add("packaging-oem", /\b(?:packaging|rigid\s*box|gift\s*box|carton|corrugated|fsc|folding\s*box|cosmetic\s*box|luxury\s*box|paperboard|pulp\s*molded)\b|礼盒|包装|纸盒|彩盒|纸浆模塑/, 34, 18);
   add("architectural-materials", /\b(?:ceramic|porcelain|sintered\s*stone|slab|slabs|terrazzo|tile|tiles|mosaic|quarry|marble|granite|architectural\s*surface)\b|陶瓷|岩板|瓷砖|石材|建材/, 32, 16);
-  add("food-beverage-machinery", /\b(?:roaster|roastery|coffee\s*roast|espresso|brewing|bakery|food\s*machinery|beverage|chocolate|conching|dairy\s*process)\b|咖啡烘焙|烘焙机|食品机械|饮料设备/, 34, 18);
+  add("food-beverage-machinery", /\b(?:roaster|roastery|coffee\s*roast|espresso|brewing\s*(?:system|equipment|tank|vessel|machinery)|bakery\s*(?:oven|machinery|equipment|line)|food\s*machinery|beverage\s*(?:machinery|equipment|filling\s*line|bottling\s*line)|chocolate\s*(?:temper|conch|machinery)|conching|dairy\s*process(?:ing)?\s*(?:equipment|line|machinery))\b|咖啡烘焙|烘焙机|食品机械|饮料设备/, 34, 18);
   add("new-energy-bess", /\b(?:bess|energy\s*storage|lfp|lithium\s*battery|battery\s*rack|pcs\s*inverter|microgrid|ess\s*container|photovoltaic|solar\s*storage)\b|储能|磷酸铁锂|储能柜|微电网|逆变器/, 32, 16);
   add("optics-vision", /\b(?:telecentric|machine\s*vision|optical\s*lens|c-mount|line\s*scan|illuminator|microscope\s*objective|lumen\s*optics|imaging\s*lens)\b|远心镜头|机器视觉|光学镜头|视觉光源|工业相机/, 32, 16);
   add("laser-photonics", /\b(?:fiber\s*laser|laser\s*cut|laser\s*weld|galvo|photonics|laser\s*marking|laser\s*cladding)\b|光纤激光|激光切割|激光焊接|振镜|光电激光/, 34, 16);
@@ -615,6 +616,15 @@ export function detectCopySubVertical(dossier: EnterpriseDossier): CopySubVertic
   }
   if (scores["food-beverage-machinery"] >= 20) {
     scores["knitwear-atelier"] = 0;
+  }
+  // 工业过程仪表/变送器/流量计/传感器的主品类不应被下游 HVAC/食品工况描述反劫持为空气过滤或烘焙机械
+  if (
+    /\b(?:pressure\s*transmitter|differential\s*pressure|flowmeter|flow\s*meter|level\s*transmitter|temperature\s*transmitter|process\s*instrumentation)\b|变送器|流量计|过程仪表/.test(
+      primaryCorpus
+    )
+  ) {
+    if (scores["filtration-hvac"] < 20) scores["filtration-hvac"] = 0;
+    if (scores["food-beverage-machinery"] < 20) scores["food-beverage-machinery"] = 0;
   }
 
   let best: CopySubVertical = "default";

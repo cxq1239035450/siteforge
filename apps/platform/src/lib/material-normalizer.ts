@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join, posix, resolve, sep } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
+import { parse as parseXmlDom } from "node-html-parser";
 import { z } from "zod";
 import {
   AgentError,
@@ -24,12 +25,31 @@ import type {
 } from "@siteforge/contracts";
 import { markTextLines } from "./material-extract";
 import {
+  convertCmykJpegToSrgb,
   extractImagesFromDocxBuffer,
-  extractImagesFromPdfBuffer,
+  extractImagesFromPdfBufferAsync,
   inspectJpegDimensions,
   inspectPngDimensions,
   inspectWebpDimensions,
 } from "./material-media";
+import {
+  UNPACK_MANIFEST_FILENAME,
+  buildTabularSummaryFromRows,
+  buildUnpackedWorkspaceManifest,
+  detectPdfHybridOrScannedPage,
+  detectRepeatedPdfBoilerplateLines,
+  imageExtToMime,
+  parseA1Range,
+  parseCsvRows,
+  renderPdfPageAsPng,
+  unpackXlsxWorkbook,
+  writeUnpackedWorkspaceManifest,
+  type ManifestCandidateSeed,
+  type UnpackedPageRender,
+  type UnpackedTabularSheetSummary,
+  type UnpackedWorkspaceManifest,
+} from "./material-unpacker";
+import { labelPdfImages } from "./pdf-layout";
 import { listZipEntries, readZipEntry } from "./zip-archive";
 
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
@@ -44,6 +64,11 @@ const MAX_STANDALONE_DOC_OCR = 16;
 const MAX_XLSX_SHEETS = 16;
 const MAX_XLSX_ROWS_PER_SHEET = 600;
 const MAX_XLSX_COLS = 40;
+/** 单工作簿内嵌图片总缓冲熔断阈值（40 MB），超限时停止继续写入剩余内嵌图，防止画册型大表 OOM。 */
+export const MAX_XLSX_EMBEDDED_IMAGE_TOTAL_BYTES = 40 * 1024 * 1024;
+/** 预检硬熔断上限（96 MB）：ZIP 内 `xl/media/*` 未压缩总体积超限时直接跳过 exceljs 图片加载，改走纯文本降级防止解压阶段 OOM。 */
+const HARD_XLSX_ZIP_MEDIA_CEILING_BYTES = 96 * 1024 * 1024;
+const MAX_XLSX_ZIP_ENTRIES = 2000;
 const DOC_LIKE_IMAGE_RE =
   /参数表|规格表|选型表|报价单|证书|资质|执照|检测报告|spec[-_ ]?sheet|certificate|license/i;
 const DERIVED_SCREENSHOT_DIR_RE =
@@ -94,6 +119,16 @@ export interface NormalizedFileRecord {
   readablePath?: string;
   csvPaths?: string[];
   media: MaterialIntakeMediaRef[];
+  mediaDetails?: ManifestCandidateSeed[];
+  pageRenders?: Array<Omit<UnpackedPageRender, "renderId">>;
+  tabularSheets?: UnpackedTabularSheetSummary[];
+  hybridPages?: Array<{
+    page: number;
+    reason: "scanned" | "hybrid";
+    textChars: number;
+    bodyTextChars: number;
+    embeddedImageCount: number;
+  }>;
   chars?: number;
   pages?: number;
   scannedPages?: number;
@@ -542,7 +577,10 @@ function parseExcelColIndex(cellRef: string): number {
   return col - 1;
 }
 
-/** 零外部依赖解析 .xlsx 工作簿（sharedStrings + 多工作表 + 稀疏列对齐）。 */
+/**
+ * 同步降级解析 .xlsx 工作簿（基于 XML DOM 解析器，替代已废弃的旧正则实现，支持 sharedStrings、多工作表、稀疏列对齐与 `<mergeCell>` 合并单元格值展开）。
+ * 正常流程统一使用由 `exceljs` 驱动的异步 `unpackXlsxWorkbook`；本函数仅作为损坏/非标准 OOXML 压缩包或超大媒体硬熔断时的纯文本降级兜底，并保持对历史调用方的同步兼容。
+ */
 export function parseXlsxBuffer(buffer: Buffer): Array<{ name: string; rows: string[][] }> {
   const entries = listZipEntries(buffer, 800);
   const byPath = new Map(entries.map((e) => [e.path.replace(/^\/+/, ""), e]));
@@ -556,21 +594,23 @@ export function parseXlsxBuffer(buffer: Buffer): Array<{ name: string; rows: str
   const sharedStrings: string[] = [];
   const sstXml = readXml("xl/sharedStrings.xml");
   if (sstXml) {
-    for (const si of sstXml.matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>/gi)) {
-      const parts: string[] = [];
-      for (const t of si[1].matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/gi)) {
-        parts.push(decodeXmlEntities(t[1]));
-      }
-      sharedStrings.push(parts.join(""));
+    const sstDom = parseXmlDom(sstXml, { lowerCaseTagName: true });
+    for (const si of sstDom.querySelectorAll("si")) {
+      const tNodes = si.querySelectorAll("t");
+      const text = tNodes.length
+        ? tNodes.map((t) => decodeXmlEntities(t.rawText)).join("")
+        : decodeXmlEntities(si.rawText);
+      sharedStrings.push(text);
     }
   }
 
   const relMap = new Map<string, string>();
   const relsXml = readXml("xl/_rels/workbook.xml.rels");
   if (relsXml) {
-    for (const rel of relsXml.matchAll(/<Relationship\b([^>]*)\/?>/gi)) {
-      const id = rel[1].match(/\bId="([^"]+)"/i)?.[1];
-      const target = rel[1].match(/\bTarget="([^"]+)"/i)?.[1];
+    const relsDom = parseXmlDom(relsXml, { lowerCaseTagName: true });
+    for (const rel of relsDom.querySelectorAll("relationship")) {
+      const id = rel.getAttribute("id") ?? rel.getAttribute("Id");
+      const target = rel.getAttribute("target") ?? rel.getAttribute("Target");
       if (id && target) {
         const cleanTarget = target.startsWith("/")
           ? target.replace(/^\/+/, "")
@@ -583,12 +623,12 @@ export function parseXlsxBuffer(buffer: Buffer): Array<{ name: string; rows: str
   const sheetSpecs: Array<{ name: string; path: string }> = [];
   const workbookXml = readXml("xl/workbook.xml");
   if (workbookXml) {
+    const wbDom = parseXmlDom(workbookXml, { lowerCaseTagName: true });
     let idx = 1;
-    for (const sh of workbookXml.matchAll(/<sheet\b([^>]*)\/?>/gi)) {
-      const name = decodeXmlEntities(
-        sh[1].match(/\bname="([^"]+)"/i)?.[1] ?? `Sheet${idx}`
-      );
-      const rId = sh[1].match(/\br:id="([^"]+)"/i)?.[1];
+    for (const sh of wbDom.querySelectorAll("sheet")) {
+      const rawName = sh.getAttribute("name") ?? `Sheet${idx}`;
+      const name = decodeXmlEntities(rawName);
+      const rId = sh.getAttribute("r:id") ?? sh.getAttribute("id");
       const path = (rId && relMap.get(rId)) || `xl/worksheets/sheet${idx}.xml`;
       sheetSpecs.push({ name, path });
       idx += 1;
@@ -607,32 +647,33 @@ export function parseXlsxBuffer(buffer: Buffer): Array<{ name: string; rows: str
   for (const spec of sheetSpecs.slice(0, MAX_XLSX_SHEETS)) {
     const xml = readXml(spec.path);
     if (!xml) continue;
-    const rows: string[][] = [];
-    for (const rowMatch of xml.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/gi)) {
-      if (rows.length >= MAX_XLSX_ROWS_PER_SHEET) break;
-      const rowCells: string[] = [];
+    const sheetDom = parseXmlDom(xml, { lowerCaseTagName: true });
+
+    const gridByRowNum = new Map<number, string[]>();
+    let fallbackRowNum = 0;
+
+    for (const rowNode of sheetDom.querySelectorAll("sheetdata row")) {
+      fallbackRowNum += 1;
+      const rAttr = rowNode.getAttribute("r");
+      const rowNum = rAttr ? Number.parseInt(rAttr, 10) : fallbackRowNum;
+      if (!Number.isFinite(rowNum) || rowNum <= 0 || rowNum > MAX_XLSX_ROWS_PER_SHEET) continue;
+
+      const rowCells = gridByRowNum.get(rowNum) ?? [];
       let nextCol = 0;
-      for (const cellMatch of rowMatch[1].matchAll(
-        /<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/gi
-      )) {
-        const attrs = cellMatch[1] ?? "";
-        const body = cellMatch[2] ?? "";
-        const ref = attrs.match(/\br="([A-Za-z]+\d+)"/)?.[1];
+      for (const cellNode of rowNode.querySelectorAll("c")) {
+        const ref = cellNode.getAttribute("r") ?? "";
         const colIdx = ref ? parseExcelColIndex(ref) : nextCol;
         const targetCol = colIdx >= 0 ? colIdx : nextCol;
         nextCol = targetCol + 1;
         if (targetCol >= MAX_XLSX_COLS) continue;
 
-        const cellType = attrs.match(/\bt="([^"]+)"/)?.[1] ?? "";
+        const cellType = cellNode.getAttribute("t") ?? "";
         let value = "";
         if (cellType === "inlineStr") {
-          const parts: string[] = [];
-          for (const t of body.matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/gi)) {
-            parts.push(decodeXmlEntities(t[1]));
-          }
-          value = parts.join("");
+          const tNodes = cellNode.querySelectorAll("t");
+          value = tNodes.map((t) => decodeXmlEntities(t.rawText)).join("");
         } else {
-          const rawVal = body.match(/<v(?:\s[^>]*)?>([\s\S]*?)<\/v>/i)?.[1] ?? "";
+          const rawVal = cellNode.querySelector("v")?.rawText ?? "";
           if (cellType === "s") {
             const sstIdx = Number.parseInt(rawVal.trim(), 10);
             value = Number.isFinite(sstIdx) ? (sharedStrings[sstIdx] ?? "") : "";
@@ -645,10 +686,41 @@ export function parseXlsxBuffer(buffer: Buffer): Array<{ name: string; rows: str
         while (rowCells.length <= targetCol) rowCells.push("");
         rowCells[targetCol] = value.trim();
       }
-      if (rowCells.some((cell) => cell !== "")) {
-        rows.push(rowCells);
+      gridByRowNum.set(rowNum, rowCells);
+    }
+
+    // 展开 <mergeCell ref="A2:A4"/>，将主单元格内容回填至合并区域所有子格
+    for (const mergeNode of sheetDom.querySelectorAll("mergecell")) {
+      const ref = mergeNode.getAttribute("ref");
+      if (!ref) continue;
+      const range = parseA1Range(ref);
+      if (!range) continue;
+      const masterVal = gridByRowNum.get(range.top)?.[range.left - 1] ?? "";
+      if (!masterVal) continue;
+      for (let r = range.top; r <= Math.min(range.bottom, MAX_XLSX_ROWS_PER_SHEET); r += 1) {
+        const targetRow = gridByRowNum.get(r) ?? [];
+        for (let c = range.left - 1; c <= Math.min(range.right - 1, MAX_XLSX_COLS - 1); c += 1) {
+          while (targetRow.length <= c) targetRow.push("");
+          if (!targetRow[c]) targetRow[c] = masterVal;
+        }
+        gridByRowNum.set(r, targetRow);
       }
     }
+
+    const rows: string[][] = [...gridByRowNum.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([, cells]) => {
+        let lastNonEmpty = -1;
+        for (let i = cells.length - 1; i >= 0; i -= 1) {
+          if (cells[i].trim() !== "") {
+            lastNonEmpty = i;
+            break;
+          }
+        }
+        return lastNonEmpty >= 0 ? cells.slice(0, lastNonEmpty + 1) : [];
+      })
+      .filter((row) => row.length > 0);
+
     if (rows.length) {
       sheets.push({ name: spec.name, rows });
     }
@@ -730,6 +802,122 @@ function safeStem(fileName: string): string {
   return stem || "doc";
 }
 
+export interface XlsxZipMediaBudgetInfo {
+  validZip: boolean;
+  imageEntryCount: number;
+  totalUncompressedBytes: number;
+}
+
+/** 零解压预检 `.xlsx` ZIP 中央目录内的 `xl/media/*` 条目总未压缩体积，用于在调用 exceljs 之前阻断极端大体积内嵌媒体 OOM。 */
+export function inspectXlsxZipMediaBudget(buffer: Buffer): XlsxZipMediaBudgetInfo {
+  try {
+    const entries = listZipEntries(buffer, MAX_XLSX_ZIP_ENTRIES);
+    let imageEntryCount = 0;
+    let totalUncompressedBytes = 0;
+    for (const entry of entries) {
+      if (entry.isDirectory || entry.encrypted || !/^xl\/media\//i.test(entry.path)) continue;
+      imageEntryCount += 1;
+      totalUncompressedBytes += entry.uncompressedSize;
+    }
+    return { validZip: true, imageEntryCount, totalUncompressedBytes };
+  } catch {
+    return { validZip: false, imageEntryCount: 0, totalUncompressedBytes: 0 };
+  }
+}
+
+/** 构造纯文本降级提取出的 Excel 工作表结果（用于损坏/非标准 OOXML 包或硬熔断跳过图片时的无损表格保底）。 */
+async function writeFallbackXlsxTables(params: {
+  relPath: string;
+  fileName: string;
+  parentRel: string;
+  sizeBytes: number;
+  sourceFilePath: string;
+  readableRoot: string;
+  fallbackSheets: Array<{ name: string; rows: string[][] }>;
+  reasonTag: string;
+  warningNote: string;
+  onProgress?: (event: NormalizationProgressEvent) => void;
+}): Promise<NormalizedFileRecord> {
+  const {
+    relPath,
+    fileName,
+    parentRel,
+    sizeBytes,
+    sourceFilePath,
+    readableRoot,
+    fallbackSheets,
+    reasonTag,
+    warningNote,
+    onProgress,
+  } = params;
+  const stem = safeStem(fileName);
+  const csvPaths: string[] = [];
+  const mdSections: string[] = [`# ${fileName}`, `> 注意：${warningNote}`];
+  const tabularSheets: UnpackedTabularSheetSummary[] = [];
+  let totalRows = 0;
+
+  for (const [idx, sheet] of fallbackSheets.entries()) {
+    const safeSheet =
+      sheet.name
+        .replace(/[\u0000-\u001f\u007f<>:"/\\|?*]+/g, "_")
+        .trim()
+        .slice(0, 40) || `sheet${idx + 1}`;
+    const csvFileName = `${stem}.${safeSheet}.csv`;
+    const csvInsideReadable = parentRel ? `${parentRel}/${csvFileName}` : csvFileName;
+    const csvAbs = resolveInsideRoot(readableRoot, csvInsideReadable);
+    await mkdir(dirname(csvAbs), { recursive: true });
+    await writeFile(csvAbs, rowsToCsv(sheet.rows), "utf8");
+    const csvRel = `readable/${csvInsideReadable}`;
+    csvPaths.push(csvRel);
+    totalRows += sheet.rows.length;
+
+    tabularSheets.push(
+      buildTabularSummaryFromRows({
+        sourceFile: relPath,
+        sheetName: sheet.name,
+        indexedRows: sheet.rows.map((cells, rowIdx) => ({ rowNumber: rowIdx + 1, cells })),
+        csvRelPath: csvRel,
+      }),
+    );
+
+    mdSections.push(
+      `## 工作表 ${idx + 1}：${sheet.name}（共 ${sheet.rows.length} 行，CSV: \`./${csvFileName}\`）`,
+      rowsToMarkdownTable(sheet.rows),
+    );
+  }
+
+  onProgress?.({
+    stage: "normalizing",
+    level: "warning",
+    file: relPath,
+    message: warningNote,
+  });
+
+  const markedBody = markTextLines(mdSections.join("\n\n"));
+  const mdInsideReadable = `${relPath}.md`;
+  const mdAbs = resolveInsideRoot(readableRoot, mdInsideReadable);
+  await mkdir(dirname(mdAbs), { recursive: true });
+  await writeFile(mdAbs, markedBody, "utf8");
+
+  const summary = `${fallbackSheets.length} 张数据表（共 ${totalRows} 行） · ${reasonTag}`;
+  return {
+    relPath,
+    name: fileName,
+    kind: "xlsx",
+    status: "ready",
+    sizeBytes,
+    sourceFilePath,
+    readablePath: `readable/${mdInsideReadable}`,
+    csvPaths,
+    media: [],
+    tabularSheets,
+    chars: markedBody.length,
+    sheets: fallbackSheets.length,
+    message: `已转译 ${summary}`,
+    summaryLine: summary,
+  };
+}
+
 /**
  * 将单个已解压到磁盘的原文件转译为 readable/ 目录树下的可直接读取文件及关联媒体。
  */
@@ -742,6 +930,10 @@ export async function normalizeSingleMaterialFile(params: {
   hasDocumentFiles?: boolean;
   onProgress?: (event: NormalizationProgressEvent) => void;
   signal?: AbortSignal;
+  /** 可选覆盖单工作簿内嵌图片总缓冲上限（默认 40 MB），用于测试或低内存部署。 */
+  maxXlsxImageTotalBytes?: number;
+  /** 可选覆盖 ZIP 预检内嵌媒体硬熔断上限（默认 96 MB），防止超大工作簿在 exceljs 解压阶段 OOM。 */
+  maxXlsxZipRawMediaBytes?: number;
 }): Promise<NormalizedFileRecord> {
   const {
     relPath,
@@ -752,6 +944,8 @@ export async function normalizeSingleMaterialFile(params: {
     hasDocumentFiles = false,
     onProgress,
     signal,
+    maxXlsxImageTotalBytes = MAX_XLSX_EMBEDDED_IMAGE_TOTAL_BYTES,
+    maxXlsxZipRawMediaBytes = HARD_XLSX_ZIP_MEDIA_CEILING_BYTES,
   } = params;
   signal?.throwIfAborted();
   const fileName = posix.basename(relPath);
@@ -774,7 +968,7 @@ export async function normalizeSingleMaterialFile(params: {
   const buffer = await readFile(sourceFilePath);
   signal?.throwIfAborted();
 
-  // 1. 独立图片（.jpg / .jpeg / .png / .webp）
+  // 1. 独立图片（.jpg / .jpeg / .png / .webp）——自动兼容 4 通道 CMYK JPEG 转 sRGB
   if (kind === "image") {
     if (sizeBytes < MIN_SHOWCASE_IMAGE_BYTES || sizeBytes > MAX_STANDALONE_IMAGE_BYTES) {
       return {
@@ -789,12 +983,26 @@ export async function normalizeSingleMaterialFile(params: {
       };
     }
     const lowerExt = extname(fileName).toLowerCase();
-    const dim =
+    let effectiveBuffer: Buffer = buffer;
+    let convertedFromCmyk = false;
+    let dim =
       lowerExt === ".png"
         ? inspectPngDimensions(buffer)
         : lowerExt === ".webp"
           ? inspectWebpDimensions(buffer)
           : inspectJpegDimensions(buffer);
+
+    if (dim && lowerExt !== ".png" && lowerExt !== ".webp" && dim.channels === 4) {
+      const converted = await convertCmykJpegToSrgb(buffer);
+      if (converted) {
+        effectiveBuffer = converted.buffer;
+        dim = { width: converted.width, height: converted.height, channels: converted.channels };
+        convertedFromCmyk = converted.converted;
+      } else {
+        dim = null;
+      }
+    }
+
     if (!dim || (lowerExt !== ".png" && lowerExt !== ".webp" && dim.channels !== 1 && dim.channels !== 3)) {
       return {
         relPath,
@@ -804,7 +1012,7 @@ export async function normalizeSingleMaterialFile(params: {
         sizeBytes,
         sourceFilePath,
         media: [],
-        message: "CMYK 印刷四色或损坏图片，浏览器与模型无法正常渲染，已过滤",
+        message: "图片受损或色彩通道无法解码，已过滤",
       };
     }
     if (dim.width < 160 || dim.height < 120) {
@@ -823,20 +1031,52 @@ export async function normalizeSingleMaterialFile(params: {
     const destRel = `readable/${relPath}`;
     const destAbs = resolveInsideRoot(readableRoot, relPath);
     await mkdir(dirname(destAbs), { recursive: true });
-    await copyFile(sourceFilePath, destAbs);
+    if (convertedFromCmyk) {
+      await writeFile(destAbs, effectiveBuffer);
+    } else {
+      await copyFile(sourceFilePath, destAbs);
+    }
+    const finalBytes = effectiveBuffer.length;
+    const normExt: ".jpg" | ".png" | ".webp" =
+      lowerExt === ".png" ? ".png" : lowerExt === ".webp" ? ".webp" : ".jpg";
+    const sha256 = createHash("sha256").update(effectiveBuffer).digest("hex");
+    const fileStem = basename(fileName, extname(fileName)).trim();
+    const standaloneSkuHint = /^[A-Za-z]{1,6}[-_ ]?\d[A-Za-z0-9-]{1,18}$/.test(fileStem)
+      ? fileStem
+      : undefined;
     const mediaRef: MaterialIntakeMediaRef = {
       name: fileName,
       rel_path: destRel,
       width: dim.width,
       height: dim.height,
-      bytes: sizeBytes,
+      bytes: finalBytes,
+    };
+    const mediaDetail: ManifestCandidateSeed = {
+      relPath: destRel,
+      sha256,
+      sourceFile: relPath,
+      width: dim.width,
+      height: dim.height,
+      bytes: finalBytes,
+      mime: imageExtToMime(normExt),
+      ...(convertedFromCmyk ? { convertedFromCmyk: true } : {}),
+      ...(standaloneSkuHint
+        ? {
+            bindingHint: {
+              kind: "standalone-filename",
+              sku: standaloneSkuHint,
+              label: fileStem,
+              confidence: 0.9,
+            },
+          }
+        : {}),
     };
 
     onProgress?.({
       stage: "normalizing",
       file: relPath,
       extractedImagesDelta: 1,
-      message: `已归档高清图片 ${relPath}（${dim.width}×${dim.height}）`,
+      message: `已归档高清图片 ${relPath}（${dim.width}×${dim.height}${convertedFromCmyk ? " · 已由 CMYK 转为 sRGB" : ""}）`,
     });
 
     // 若图片文件名表明是独立证书/营业执照/参数表（且不属于 PDF 拆页截图目录），直接让视觉大模型识图生成同名 .md
@@ -845,11 +1085,9 @@ export async function normalizeSingleMaterialFile(params: {
       (DOC_LIKE_IMAGE_RE.test(relPath) || !hasDocumentFiles) &&
       docImageOcrBudget.used < MAX_STANDALONE_DOC_OCR &&
       agentSupportsImages() &&
-      sizeBytes <= MAX_VISION_IMAGE_BYTES
+      finalBytes <= MAX_VISION_IMAGE_BYTES
     ) {
       docImageOcrBudget.used += 1;
-      const normExt: ".jpg" | ".png" | ".webp" =
-        lowerExt === ".png" ? ".png" : lowerExt === ".webp" ? ".webp" : ".jpg";
       const vision = await transcribePagesWithVisionLlm({
         docLabel: relPath,
         items: [
@@ -858,7 +1096,7 @@ export async function normalizeSingleMaterialFile(params: {
             mediaName: fileName,
             mediaRelPath: destRel,
             ext: normExt,
-            buffer,
+            buffer: effectiveBuffer,
           },
         ],
         onProgress,
@@ -883,10 +1121,11 @@ export async function normalizeSingleMaterialFile(params: {
           name: fileName,
           kind,
           status: "vision_ocr",
-          sizeBytes,
+          sizeBytes: finalBytes,
           sourceFilePath,
           readablePath: mdRel,
           media: [mediaRef],
+          mediaDetails: [mediaDetail],
           chars: recognizedText.length,
           pages: 1,
           scannedPages: 1,
@@ -901,10 +1140,11 @@ export async function normalizeSingleMaterialFile(params: {
       name: fileName,
       kind,
       status: "ready",
-      sizeBytes,
+      sizeBytes: finalBytes,
       sourceFilePath,
       media: [mediaRef],
-      message: `${dim.width}×${dim.height} 像素`,
+      mediaDetails: [mediaDetail],
+      message: `${dim.width}×${dim.height} 像素${convertedFromCmyk ? " · 已由 CMYK 转为 sRGB" : ""}`,
       summaryLine: `高清图片 ${dim.width}×${dim.height}`,
     };
   }
@@ -921,6 +1161,20 @@ export async function normalizeSingleMaterialFile(params: {
       .map((l) => l.trim())
       .find((l) => l.length > 0)
       ?.slice(0, 80);
+    const tabularSheets: UnpackedTabularSheetSummary[] = [];
+    if (kind === "csv") {
+      const parsedRows = parseCsvRows(decoded);
+      if (parsedRows.length) {
+        tabularSheets.push(
+          buildTabularSummaryFromRows({
+            sourceFile: relPath,
+            sheetName: basename(fileName, extname(fileName)),
+            indexedRows: parsedRows.map((cells, idx) => ({ rowNumber: idx + 1, cells })),
+            csvRelPath: destRel,
+          }),
+        );
+      }
+    }
     return {
       relPath,
       name: fileName,
@@ -930,6 +1184,7 @@ export async function normalizeSingleMaterialFile(params: {
       sourceFilePath,
       readablePath: destRel,
       ...(kind === "csv" ? { csvPaths: [destRel] } : {}),
+      ...(tabularSheets.length ? { tabularSheets } : {}),
       media: [],
       chars: decoded.length,
       message: decoded.length ? "已标准化为 UTF-8 可读文本" : "空文本文件",
@@ -937,12 +1192,63 @@ export async function normalizeSingleMaterialFile(params: {
     };
   }
 
-  // 3. Excel 工作簿（.xlsx）——转多工作表 GFM Markdown + 标准 UTF-8 CSV
+  // 3. Excel 工作簿（.xlsx）——使用 exceljs 展开合并单元格、按 <= 40 MB 熔断逐图落盘释放内存，损坏包降级至 parseXlsxBuffer 纯文本提取
   if (kind === "xlsx") {
-    let sheets: Array<{ name: string; rows: string[][] }> = [];
+    const zipMediaBudget = inspectXlsxZipMediaBudget(buffer);
+    if (zipMediaBudget.validZip && zipMediaBudget.totalUncompressedBytes > maxXlsxZipRawMediaBytes) {
+      let fallbackSheets: Array<{ name: string; rows: string[][] }> = [];
+      try {
+        fallbackSheets = parseXlsxBuffer(buffer);
+      } catch {
+        fallbackSheets = [];
+      }
+      if (fallbackSheets.length) {
+        const rawMb = (zipMediaBudget.totalUncompressedBytes / (1024 * 1024)).toFixed(1);
+        const capMb = (maxXlsxZipRawMediaBytes / (1024 * 1024)).toFixed(1);
+        return writeFallbackXlsxTables({
+          relPath,
+          fileName,
+          parentRel,
+          sizeBytes,
+          sourceFilePath,
+          readableRoot,
+          fallbackSheets,
+          reasonTag: `已触发内嵌图片内存硬熔断（跳过 ${zipMediaBudget.imageEntryCount} 张图）`,
+          warningNote: `Excel《${fileName}》内嵌媒体未压缩总体积达 ${rawMb} MB（超过 ${capMb} MB 硬熔断上限），已跳过内嵌图加载并降级为纯文本工作表提取以防 OOM`,
+          onProgress,
+        });
+      }
+    }
+
+    let unpacked: Awaited<ReturnType<typeof unpackXlsxWorkbook>>;
     try {
-      sheets = parseXlsxBuffer(buffer);
+      unpacked = await unpackXlsxWorkbook(buffer, {
+        sourceFile: relPath,
+        maxSheets: MAX_XLSX_SHEETS,
+        maxRowsPerSheet: MAX_XLSX_ROWS_PER_SHEET,
+        maxCols: MAX_XLSX_COLS,
+      });
     } catch {
+      let fallbackSheets: Array<{ name: string; rows: string[][] }> = [];
+      try {
+        fallbackSheets = parseXlsxBuffer(buffer);
+      } catch {
+        fallbackSheets = [];
+      }
+      if (fallbackSheets.length) {
+        return writeFallbackXlsxTables({
+          relPath,
+          fileName,
+          parentRel,
+          sizeBytes,
+          sourceFilePath,
+          readableRoot,
+          fallbackSheets,
+          reasonTag: "非标准/损坏包纯文本降级提取",
+          warningNote: `Excel《${fileName}》标准解析失败，已通过 XML DOM 纯文本降级恢复 ${fallbackSheets.length} 张工作表（不含内嵌图片）`,
+          onProgress,
+        });
+      }
       return {
         relPath,
         name: fileName,
@@ -954,7 +1260,27 @@ export async function normalizeSingleMaterialFile(params: {
         message: "无法读取 Excel 工作簿，请确认未加密且为标准 .xlsx 格式",
       };
     }
-    if (!sheets.length) {
+    if (!unpacked.sheets.length) {
+      let fallbackSheets: Array<{ name: string; rows: string[][] }> = [];
+      try {
+        fallbackSheets = parseXlsxBuffer(buffer);
+      } catch {
+        fallbackSheets = [];
+      }
+      if (fallbackSheets.length) {
+        return writeFallbackXlsxTables({
+          relPath,
+          fileName,
+          parentRel,
+          sizeBytes,
+          sourceFilePath,
+          readableRoot,
+          fallbackSheets,
+          reasonTag: "非标准/精简 OOXML 纯文本降级提取",
+          warningNote: `Excel《${fileName}》缺少标准工作簿元数据，已通过 XML DOM 纯文本降级恢复 ${fallbackSheets.length} 张工作表（不含内嵌图片）`,
+          onProgress,
+        });
+      }
       return {
         relPath,
         name: fileName,
@@ -972,26 +1298,140 @@ export async function normalizeSingleMaterialFile(params: {
     const stem = safeStem(fileName);
     const csvPaths: string[] = [];
     const mdSections: string[] = [`# ${fileName}`];
+    const mediaRelDir = parentRel ? `${parentRel}/_media` : "_media";
+    const mediaAbsDir = resolveInsideRoot(readableRoot, mediaRelDir);
+    const mediaRefs: MaterialIntakeMediaRef[] = [];
+    const mediaDetails: ManifestCandidateSeed[] = [];
     let totalRows = 0;
+    let mediaDirReady = false;
+    let accumulatedImageBytes = 0;
+    let skippedByCircuitBreaker = 0;
+    let circuitBreakerTripped = false;
 
-    for (const [idx, sheet] of sheets.entries()) {
-      const safeSheet = sheet.name
-        .replace(/[\u0000-\u001f\u007f<>:"/\\|?*]+/g, "_")
-        .trim()
-        .slice(0, 40) || `sheet${idx + 1}`;
+    for (const [idx, sheet] of unpacked.sheets.entries()) {
+      const safeSheet =
+        sheet.name
+          .replace(/[\u0000-\u001f\u007f<>:"/\\|?*]+/g, "_")
+          .trim()
+          .slice(0, 40) || `sheet${idx + 1}`;
       const csvFileName = `${stem}.${safeSheet}.csv`;
       const csvInsideReadable = parentRel ? `${parentRel}/${csvFileName}` : csvFileName;
       const csvAbs = resolveInsideRoot(readableRoot, csvInsideReadable);
       await mkdir(dirname(csvAbs), { recursive: true });
       const csvContent = rowsToCsv(sheet.rows);
       await writeFile(csvAbs, csvContent, "utf8");
-      csvPaths.push(`readable/${csvInsideReadable}`);
+      const csvRel = `readable/${csvInsideReadable}`;
+      csvPaths.push(csvRel);
+      sheet.summary.csvRelPath = csvRel;
       totalRows += sheet.rows.length;
 
+      const imgLines: string[] = [];
+      let sheetFlushedImages = 0;
+      if (sheet.images.length > 0) {
+        for (const [imgIdx, img] of sheet.images.entries()) {
+          const imgBytes = img.buffer.byteLength || img.bytes;
+          if (circuitBreakerTripped || accumulatedImageBytes + imgBytes > maxXlsxImageTotalBytes) {
+            circuitBreakerTripped = true;
+            skippedByCircuitBreaker += 1;
+            // 立即释放跳过图片的缓冲引用，防止大工作簿在循环期间持续占用堆内存
+            img.buffer = Buffer.alloc(0);
+            continue;
+          }
+          if (!mediaDirReady) {
+            await mkdir(mediaAbsDir, { recursive: true });
+            mediaDirReady = true;
+          }
+          const imgName = `${stem}-s${idx + 1}-r${String(img.cellAnchor.startRow).padStart(3, "0")}-${String(imgIdx + 1).padStart(2, "0")}-${img.sha256.slice(0, 6)}${img.ext}`;
+          await writeFile(join(mediaAbsDir, imgName), img.buffer);
+          // 逐图落盘后立即释放 Buffer 引用，避免多图在工作簿处理全程驻留内存
+          img.buffer = Buffer.alloc(0);
+          accumulatedImageBytes += imgBytes;
+          sheetFlushedImages += 1;
+
+          const mediaRelPath = `readable/${mediaRelDir}/${imgName}`;
+          mediaRefs.push({
+            name: imgName,
+            rel_path: mediaRelPath,
+            width: img.width,
+            height: img.height,
+            bytes: img.bytes,
+          });
+          mediaDetails.push({
+            relPath: mediaRelPath,
+            sha256: img.sha256,
+            sourceFile: relPath,
+            cellAnchor: img.cellAnchor,
+            width: img.width,
+            height: img.height,
+            bytes: img.bytes,
+            mime: img.mime,
+            ...(img.convertedFromCmyk ? { convertedFromCmyk: true } : {}),
+            ...(img.rowContext
+              ? {
+                  bindingHint: {
+                    kind: "excel-row-anchor",
+                    ...(img.rowContext.inferredSku ? { sku: img.rowContext.inferredSku } : {}),
+                    ...(img.rowContext.inferredName ? { label: img.rowContext.inferredName } : {}),
+                    sheetName: sheet.name,
+                    rowNumber: img.rowContext.rowNumber,
+                    rowCells: img.rowContext.cells,
+                    confidence: img.rowContext.inferredSku ? 0.96 : 0.8,
+                  },
+                }
+              : {}),
+          });
+          if (!imgLines.length) {
+            imgLines.push(
+              "### 表内嵌图与单元格锚点",
+              "| 图片 | 单元格锚点 | 绑定行号 | 行内候选 SKU | 尺寸 |",
+              "| --- | --- | --- | --- | --- |",
+            );
+          }
+          imgLines.push(
+            `| ![${imgName}](./_media/${encodeURI(imgName)}) | ${img.cellAnchor.a1Range} | 第 ${img.rowContext?.rowNumber ?? img.cellAnchor.startRow} 行 | ${escapeMarkdownCell(img.rowContext?.inferredSku ?? "-")} | ${img.width}×${img.height} |`,
+          );
+        }
+        // 整张工作表的内嵌图处理完毕后清空数组引用，加速 GC 回收
+        sheet.images.length = 0;
+      }
+      sheet.summary.embeddedImageCount = sheetFlushedImages;
+
+      const sheetMetaParts = [`共 ${sheet.rows.length} 行`, `CSV: \`./${csvFileName}\``];
+      if (sheet.mergedCellCount > 0) {
+        sheetMetaParts.push(`已展开 ${sheet.mergedCellCount} 个合并格`);
+      }
+      if (sheetFlushedImages > 0) {
+        sheetMetaParts.push(`内嵌图片 ${sheetFlushedImages} 张`);
+      }
       mdSections.push(
-        `## 工作表 ${idx + 1}：${sheet.name}（共 ${sheet.rows.length} 行，CSV: \`./${csvFileName}\`）`,
-        rowsToMarkdownTable(sheet.rows)
+        `## 工作表 ${idx + 1}：${sheet.name}（${sheetMetaParts.join("，")}）`,
+        rowsToMarkdownTable(sheet.rows),
       );
+      if (imgLines.length) {
+        mdSections.push(imgLines.join("\n"));
+      }
+    }
+    unpacked.images.length = 0;
+
+    if (mediaRefs.length) {
+      onProgress?.({
+        stage: "normalizing",
+        file: relPath,
+        extractedImagesDelta: mediaRefs.length,
+        message: `从 Excel《${fileName}》提取 ${mediaRefs.length} 张带单元格锚点的内嵌图片`,
+      });
+    }
+
+    if (circuitBreakerTripped) {
+      const budgetMb = (maxXlsxImageTotalBytes / (1024 * 1024)).toFixed(1);
+      const breakerMessage = `Excel《${fileName}》内嵌图片总缓冲达到 ${budgetMb} MB 熔断上限，已落盘并保留前 ${mediaRefs.length} 张图，跳过剩余 ${skippedByCircuitBreaker} 张图以防 OOM`;
+      mdSections.push(`> 注意：${breakerMessage}`);
+      onProgress?.({
+        stage: "normalizing",
+        level: "warning",
+        file: relPath,
+        message: breakerMessage,
+      });
     }
 
     const markedBody = markTextLines(mdSections.join("\n\n"));
@@ -999,6 +1439,17 @@ export async function normalizeSingleMaterialFile(params: {
     const mdAbs = resolveInsideRoot(readableRoot, mdInsideReadable);
     await mkdir(dirname(mdAbs), { recursive: true });
     await writeFile(mdAbs, markedBody, "utf8");
+
+    const notes = [`${unpacked.sheets.length} 张数据表（共 ${totalRows} 行）`];
+    if (unpacked.totalMergedCellsExpanded > 0) {
+      notes.push(`展开 ${unpacked.totalMergedCellsExpanded} 合并格`);
+    }
+    if (mediaRefs.length > 0) {
+      notes.push(`提取 ${mediaRefs.length} 张锚定图`);
+    }
+    if (circuitBreakerTripped) {
+      notes.push(`触发缓冲熔断跳过 ${skippedByCircuitBreaker} 张图`);
+    }
 
     return {
       relPath,
@@ -1009,11 +1460,13 @@ export async function normalizeSingleMaterialFile(params: {
       sourceFilePath,
       readablePath: `readable/${mdInsideReadable}`,
       csvPaths,
-      media: [],
+      media: mediaRefs,
+      ...(mediaDetails.length ? { mediaDetails } : {}),
+      tabularSheets: unpacked.tabularRowCounts,
       chars: markedBody.length,
-      sheets: sheets.length,
-      message: `已转译 ${sheets.length} 张数据表（共 ${totalRows} 行）为 Markdown + CSV`,
-      summaryLine: `${sheets.length} 张表 · ${totalRows} 行规格数据`,
+      sheets: unpacked.sheets.length,
+      message: `已转译 ${notes.join(" · ")}`,
+      summaryLine: notes.join(" · "),
     };
   }
 
@@ -1038,18 +1491,44 @@ export async function normalizeSingleMaterialFile(params: {
     const stem = safeStem(fileName);
     const mediaRelDir = parentRel ? `${parentRel}/_media` : "_media";
     const mediaRefs: MaterialIntakeMediaRef[] = [];
+    const mediaDetails: ManifestCandidateSeed[] = [];
     if (parsedPptx.media.length) {
       const mediaAbsDir = resolveInsideRoot(readableRoot, mediaRelDir);
       await mkdir(mediaAbsDir, { recursive: true });
       for (const [idx, img] of parsedPptx.media.entries()) {
+        let outBuf = img.buffer;
+        let outW = img.width;
+        let outH = img.height;
+        let convertedFromCmyk = false;
+        if (img.ext === ".jpg") {
+          const converted = await convertCmykJpegToSrgb(img.buffer);
+          if (converted?.converted) {
+            outBuf = converted.buffer;
+            outW = converted.width;
+            outH = converted.height;
+            convertedFromCmyk = true;
+          }
+        }
+        const sha256 = createHash("sha256").update(outBuf).digest("hex");
         const imgName = `${stem}-slide-img${String(idx + 1).padStart(2, "0")}${img.ext}`;
-        await writeFile(join(mediaAbsDir, imgName), img.buffer);
+        await writeFile(join(mediaAbsDir, imgName), outBuf);
+        const rel = `readable/${mediaRelDir}/${imgName}`;
         mediaRefs.push({
           name: imgName,
-          rel_path: `readable/${mediaRelDir}/${imgName}`,
-          width: img.width,
-          height: img.height,
-          bytes: img.buffer.length,
+          rel_path: rel,
+          width: outW,
+          height: outH,
+          bytes: outBuf.length,
+        });
+        mediaDetails.push({
+          relPath: rel,
+          sha256,
+          sourceFile: relPath,
+          width: outW,
+          height: outH,
+          bytes: outBuf.length,
+          mime: imageExtToMime(img.ext),
+          ...(convertedFromCmyk ? { convertedFromCmyk: true } : {}),
         });
       }
       onProgress?.({
@@ -1084,6 +1563,7 @@ export async function normalizeSingleMaterialFile(params: {
       sourceFilePath,
       readablePath: `readable/${mdInsideReadable}`,
       media: mediaRefs,
+      ...(mediaDetails.length ? { mediaDetails } : {}),
       chars: mdText.length,
       pages: parsedPptx.slides.length,
       message: `已转译 ${parsedPptx.slides.length} 页幻灯片${mediaRefs.length ? ` · 提取 ${mediaRefs.length} 张图` : ""}`,
@@ -1119,18 +1599,45 @@ export async function normalizeSingleMaterialFile(params: {
     const stem = safeStem(fileName);
     const mediaRelDir = parentRel ? `${parentRel}/_media` : "_media";
     const mediaRefs: MaterialIntakeMediaRef[] = [];
+    const mediaDetails: ManifestCandidateSeed[] = [];
     if (extractedImages.length) {
       const mediaAbsDir = resolveInsideRoot(readableRoot, mediaRelDir);
       await mkdir(mediaAbsDir, { recursive: true });
       for (const [idx, img] of extractedImages.entries()) {
-        const imgName = `${stem}-img${String(idx + 1).padStart(2, "0")}-${img.sha256.slice(0, 6)}${img.ext}`;
-        await writeFile(join(mediaAbsDir, imgName), img.buffer);
+        let outBuf = img.buffer;
+        let outW = img.width;
+        let outH = img.height;
+        let sha256 = img.sha256;
+        let convertedFromCmyk = false;
+        if (img.ext === ".jpg") {
+          const converted = await convertCmykJpegToSrgb(img.buffer);
+          if (converted?.converted) {
+            outBuf = converted.buffer;
+            outW = converted.width;
+            outH = converted.height;
+            sha256 = createHash("sha256").update(outBuf).digest("hex");
+            convertedFromCmyk = true;
+          }
+        }
+        const imgName = `${stem}-img${String(idx + 1).padStart(2, "0")}-${sha256.slice(0, 6)}${img.ext}`;
+        await writeFile(join(mediaAbsDir, imgName), outBuf);
+        const rel = `readable/${mediaRelDir}/${imgName}`;
         mediaRefs.push({
           name: imgName,
-          rel_path: `readable/${mediaRelDir}/${imgName}`,
-          width: img.width,
-          height: img.height,
-          bytes: img.buffer.length,
+          rel_path: rel,
+          width: outW,
+          height: outH,
+          bytes: outBuf.length,
+        });
+        mediaDetails.push({
+          relPath: rel,
+          sha256,
+          sourceFile: relPath,
+          width: outW,
+          height: outH,
+          bytes: outBuf.length,
+          mime: imageExtToMime(img.ext),
+          ...(convertedFromCmyk ? { convertedFromCmyk: true } : {}),
         });
       }
       onProgress?.({
@@ -1166,13 +1673,14 @@ export async function normalizeSingleMaterialFile(params: {
       sourceFilePath,
       readablePath: `readable/${mdInsideReadable}`,
       media: mediaRefs,
+      ...(mediaDetails.length ? { mediaDetails } : {}),
       chars: marked.length,
       message: `已转译可读 Markdown（${marked.length.toLocaleString("zh-CN")} 字${mediaRefs.length ? ` · ${mediaRefs.length} 张图` : ""}）`,
       summaryLine: `Word 文档 · ${marked.length.toLocaleString("zh-CN")} 字`,
     };
   }
 
-  // 6. PDF 画册与扫描件（.pdf）——按页抽字 + 提取页内图片 + 纯图片扫描页直接调大模型识图转写
+  // 6. PDF 画册与扫描件（.pdf）——按页抽字 + 无损提取含 /SMask 与 CMYK 图片 + 扫描页与混合页渲染 PNG + 视觉大模型直读
   if (kind === "pdf") {
     let totalPages = 0;
     let pageTexts: string[] = [];
@@ -1199,32 +1707,88 @@ export async function normalizeSingleMaterialFile(params: {
     const stem = safeStem(fileName);
     const mediaRelDir = parentRel ? `${parentRel}/_media` : "_media";
     const mediaAbsDir = resolveInsideRoot(readableRoot, mediaRelDir);
+    const pagesRelDir = parentRel ? `${parentRel}/_pages` : "_pages";
+    const pagesAbsDir = resolveInsideRoot(readableRoot, pagesRelDir);
     const mediaByPage = new Map<number, MaterialIntakeMediaRef[]>();
     const allMediaRefs: MaterialIntakeMediaRef[] = [];
+    const mediaDetails: ManifestCandidateSeed[] = [];
+    const pageRenders: Array<Omit<UnpackedPageRender, "renderId">> = [];
+    const hybridPages: NonNullable<NormalizedFileRecord["hybridPages"]> = [];
     const visionQueue: VisionPageItem[] = [];
     const seenSha = new Set<string>();
 
-    const dctImages = extractImagesFromPdfBuffer(fileName, buffer);
-    if (dctImages.length) {
+    const extractedPdfImages = await extractImagesFromPdfBufferAsync(fileName, buffer);
+    if (extractedPdfImages.length) {
       await mkdir(mediaAbsDir, { recursive: true });
     }
-    const dctBuffersByPage = new Map<number, Array<{ ref: MaterialIntakeMediaRef; buffer: Buffer; ext: ".jpg" | ".png" | ".webp" }>>();
 
-    for (const [idx, img] of dctImages.entries()) {
+    // 尝试按版面空间邻近算法提取文本层候选 SKU 与图片对象的绑定提示
+    const skuCandidatesFromPdf = [
+      ...new Set(
+        pageTexts
+          .join("\n")
+          .match(/\b[A-Z]{1,6}(?:[-_][A-Z0-9]{1,8}){1,3}\b|\b[A-Z]{1,4}\d{3,6}[A-Z0-9-]{0,6}\b/g) ?? [],
+      ),
+    ].slice(0, 120);
+    const layoutBindings = new Map<string, string>();
+    if (skuCandidatesFromPdf.length && extractedPdfImages.length) {
+      try {
+        const placed = await labelPdfImages(buffer, skuCandidatesFromPdf);
+        for (const item of placed) {
+          layoutBindings.set(`${item.page}:${item.objectId}`, item.label);
+        }
+      } catch {
+        // 排版坐标不可读时降级为无版面提示
+      }
+    }
+
+    const dctBuffersByPage = new Map<
+      number,
+      Array<{ ref: MaterialIntakeMediaRef; buffer: Buffer; ext: ".jpg" | ".png" | ".webp" }>
+    >();
+
+    for (const [idx, img] of extractedPdfImages.entries()) {
       if (seenSha.has(img.sha256)) continue;
       seenSha.add(img.sha256);
       const pageTag = img.page ? `p${String(img.page).padStart(2, "0")}` : "p00";
       const imgName = `${stem}-${pageTag}-${String(idx + 1).padStart(2, "0")}-${img.sha256.slice(0, 6)}${img.ext}`;
       await writeFile(join(mediaAbsDir, imgName), img.buffer);
+      const rel = `readable/${mediaRelDir}/${imgName}`;
       const ref: MaterialIntakeMediaRef = {
         name: imgName,
-        rel_path: `readable/${mediaRelDir}/${imgName}`,
+        rel_path: rel,
         width: img.width,
         height: img.height,
         bytes: img.buffer.length,
         ...(img.page ? { page: img.page } : {}),
       };
       allMediaRefs.push(ref);
+      const layoutLabel =
+        img.page !== undefined && img.objectId !== undefined
+          ? layoutBindings.get(`${img.page}:${img.objectId}`)
+          : undefined;
+      mediaDetails.push({
+        relPath: rel,
+        sha256: img.sha256,
+        sourceFile: relPath,
+        ...(img.page !== undefined ? { sourcePage: img.page } : {}),
+        width: img.width,
+        height: img.height,
+        bytes: img.buffer.length,
+        mime: imageExtToMime(img.ext),
+        ...(img.hasAlphaMask ? { hasAlphaMask: true } : {}),
+        ...(img.convertedFromCmyk ? { convertedFromCmyk: true } : {}),
+        ...(layoutLabel
+          ? {
+              bindingHint: {
+                kind: "pdf-layout-proximity",
+                sku: layoutLabel,
+                label: layoutLabel,
+                confidence: 0.88,
+              },
+            }
+          : {}),
+      });
       if (img.page) {
         mediaByPage.set(img.page, [...(mediaByPage.get(img.page) ?? []), ref]);
         dctBuffersByPage.set(img.page, [
@@ -1234,61 +1798,150 @@ export async function normalizeSingleMaterialFile(params: {
       }
     }
 
-    // 逐页检查是否为纯图片/扫描页（文字少于 30 字符）；若无 DCT JPEG 则通过 PDF.js 解码页面位图并编码为 PNG
+    // 逐页识别纯扫描页与“页眉页脚 + 图片内嵌规格表”混合页，并生成整页渲染 PNG 供多模态 Agent 直读
+    const repeatedBoilerplateLines = detectRepeatedPdfBoilerplateLines(pageTexts);
     const scannedPageNumbers: number[] = [];
     if (pdfProxy) {
       const { extractImages } = await import("unpdf");
       for (let pageNo = 1; pageNo <= totalPages; pageNo += 1) {
         signal?.throwIfAborted();
         const rawText = (pageTexts[pageNo - 1] ?? "").trim();
-        if (rawText.length >= 30) continue;
-        scannedPageNumbers.push(pageNo);
+        const existingOnPage = dctBuffersByPage.get(pageNo) ?? [];
+        let pageImageDims: Array<{ width: number; height: number; bytes?: number }> =
+          existingOnPage.map((item) => ({
+            width: item.ref.width,
+            height: item.ref.height,
+            bytes: item.ref.bytes,
+          }));
 
-        const existingOnPage = dctBuffersByPage.get(pageNo);
-        if (existingOnPage?.length) {
-          const largest = [...existingOnPage].sort(
-            (a, b) => b.ref.width * b.ref.height - a.ref.width * a.ref.height
-          )[0];
-          visionQueue.push({
-            pageNumber: pageNo,
-            mediaName: largest.ref.name,
-            mediaRelPath: largest.ref.rel_path,
-            ext: largest.ext,
-            buffer: largest.buffer,
-          });
-          continue;
+        let unpdfRawCandidate:
+          | {
+              data: Uint8ClampedArray | Uint8Array;
+              width: number;
+              height: number;
+              channels: 1 | 3 | 4;
+            }
+          | undefined;
+
+        // 当直接流提取未发现页内位图且页面文字较稀疏时，回退用 PDF.js 探测内嵌位图（如 JPX/JBIG2/索引图）
+        if (!pageImageDims.length && rawText.length < 320) {
+          try {
+            const rawObjs = await extractImages(pdfProxy, pageNo);
+            const sortedRaw = rawObjs
+              .filter((obj) => obj.width >= 180 && obj.height >= 120)
+              .sort((a, b) => b.width * b.height - a.width * a.height);
+            if (sortedRaw.length) {
+              unpdfRawCandidate = sortedRaw[0];
+              pageImageDims = sortedRaw.map((obj) => ({
+                width: obj.width,
+                height: obj.height,
+              }));
+            }
+          } catch {
+            // 单页位图探测异常不阻断整份 PDF 转译
+          }
         }
 
-        try {
-          const rawObjs = await extractImages(pdfProxy, pageNo);
-          const candidate = rawObjs
-            .filter((obj) => obj.width >= 180 && obj.height >= 120)
-            .sort((a, b) => b.width * b.height - a.width * a.height)[0];
-          if (!candidate) continue;
-          const png = encodeBitmapToPng(candidate);
+        const analysis = detectPdfHybridOrScannedPage({
+          pageNumber: pageNo,
+          rawText,
+          repeatedBoilerplateLines,
+          pageImages: pageImageDims,
+        });
+        if (!analysis.needsVisionOcr || analysis.reason === "text-rich") continue;
+
+        scannedPageNumbers.push(pageNo);
+        hybridPages.push({
+          page: pageNo,
+          reason: analysis.reason,
+          textChars: analysis.textChars,
+          bodyTextChars: analysis.bodyTextChars,
+          embeddedImageCount: analysis.embeddedImageCount,
+        });
+
+        const largestExisting = existingOnPage.length
+          ? [...existingOnPage].sort(
+              (a, b) => b.ref.width * b.ref.height - a.ref.width * a.ref.height,
+            )[0]
+          : undefined;
+
+        // 若本页未通过流提取拿到原图，但 PDF.js 解出了扫描位图，则先保存为无损原图候选
+        let primaryFallback = largestExisting;
+        if (!primaryFallback && unpdfRawCandidate) {
+          const png = encodeBitmapToPng(unpdfRawCandidate);
           const sha = createHash("sha256").update(png.buffer).digest("hex");
           const imgName = `${stem}-p${String(pageNo).padStart(2, "0")}-scan-${sha.slice(0, 6)}.png`;
           await mkdir(mediaAbsDir, { recursive: true });
           await writeFile(join(mediaAbsDir, imgName), png.buffer);
+          const rel = `readable/${mediaRelDir}/${imgName}`;
           const ref: MaterialIntakeMediaRef = {
             name: imgName,
-            rel_path: `readable/${mediaRelDir}/${imgName}`,
+            rel_path: rel,
             width: png.width,
             height: png.height,
             bytes: png.buffer.length,
             page: pageNo,
           };
           allMediaRefs.push(ref);
+          mediaDetails.push({
+            relPath: rel,
+            sha256: sha,
+            sourceFile: relPath,
+            sourcePage: pageNo,
+            width: png.width,
+            height: png.height,
+            bytes: png.buffer.length,
+            mime: "image/png",
+          });
           mediaByPage.set(pageNo, [...(mediaByPage.get(pageNo) ?? []), ref]);
+          primaryFallback = { ref, buffer: png.buffer, ext: ".png" };
+        }
+
+        // 生成独立整页渲染 PNG（写入 _pages/ 目录并登记入 _unpack-manifest.json，不污染 record.media 原图列表）
+        const rendered = await renderPdfPageAsPng({
+          pdfPath: sourceFilePath,
+          pageNumber: pageNo,
+          fallbackImageBuffer: primaryFallback?.buffer,
+          fallbackRawBitmap: unpdfRawCandidate,
+          encodeRawFallback: encodeBitmapToPng,
+          signal,
+        });
+
+        if (rendered) {
+          const renderSha = createHash("sha256").update(rendered.buffer).digest("hex");
+          const renderName = `${stem}-p${String(pageNo).padStart(2, "0")}-render-${renderSha.slice(0, 6)}.png`;
+          await mkdir(pagesAbsDir, { recursive: true });
+          await writeFile(join(pagesAbsDir, renderName), rendered.buffer);
+          const renderRel = `readable/${pagesRelDir}/${renderName}`;
+          pageRenders.push({
+            sourceFile: relPath,
+            sourcePage: pageNo,
+            relPath: renderRel,
+            sha256: renderSha,
+            width: rendered.width,
+            height: rendered.height,
+            bytes: rendered.buffer.length,
+            mime: "image/png",
+            reason: analysis.reason,
+            textChars: analysis.textChars,
+            bodyTextChars: analysis.bodyTextChars,
+            embeddedImageCount: analysis.embeddedImageCount,
+          });
           visionQueue.push({
             pageNumber: pageNo,
-            mediaName: imgName,
-            mediaRelPath: ref.rel_path,
+            mediaName: renderName,
+            mediaRelPath: renderRel,
             ext: ".png",
-            buffer: png.buffer,
+            buffer: rendered.buffer,
           });
-        } catch {
-          // 单页位图解码异常不阻断整份 PDF 转译
+        } else if (primaryFallback) {
+          visionQueue.push({
+            pageNumber: pageNo,
+            mediaName: primaryFallback.ref.name,
+            mediaRelPath: primaryFallback.ref.rel_path,
+            ext: primaryFallback.ext,
+            buffer: primaryFallback.buffer,
+          });
         }
       }
     }
@@ -1322,7 +1975,9 @@ export async function normalizeSingleMaterialFile(params: {
         effectiveChars += textLayer.length;
       }
       if (ocrLayer) {
-        lines.push(`> [扫描页视觉大模型识图转写 · p${pageNo}]`, ocrLayer);
+        const hp = hybridPages.find((item) => item.page === pageNo);
+        const tag = hp?.reason === "hybrid" ? "混合页视觉大模型识图补全" : "扫描页视觉大模型识图转写";
+        lines.push(`> [${tag} · p${pageNo}]`, ocrLayer);
         effectiveChars += ocrLayer.length;
       }
       if (!textLayer && !ocrLayer) {
@@ -1355,11 +2010,15 @@ export async function normalizeSingleMaterialFile(params: {
     await mkdir(dirname(mdAbs), { recursive: true });
     await writeFile(mdAbs, finalMd, "utf8");
 
+    const hybridCount = hybridPages.filter((hp) => hp.reason === "hybrid").length;
     const notes: string[] = [`${totalPages} 页`];
     if (visionResult.recognizedCount > 0) {
-      notes.push(`大模型直读 ${visionResult.recognizedCount} 页扫描图`);
+      notes.push(`大模型直读 ${visionResult.recognizedCount} 页扫描/混合图`);
     } else if (scannedPageNumbers.length > 0) {
-      notes.push(`含 ${scannedPageNumbers.length} 页扫描图`);
+      notes.push(`含 ${scannedPageNumbers.length} 页扫描/混合图`);
+    }
+    if (hybridCount > 0) {
+      notes.push(`识别 ${hybridCount} 页图文混合页`);
     }
     if (allMediaRefs.length > 0) {
       notes.push(`提取 ${allMediaRefs.length} 张图`);
@@ -1377,9 +2036,14 @@ export async function normalizeSingleMaterialFile(params: {
       sourceFilePath,
       readablePath: `readable/${mdInsideReadable}`,
       media: allMediaRefs,
+      ...(mediaDetails.length ? { mediaDetails } : {}),
+      ...(pageRenders.length ? { pageRenders } : {}),
+      ...(hybridPages.length ? { hybridPages } : {}),
       chars: effectiveChars,
       pages: totalPages,
-      ...(scannedPageNumbers.length ? { scannedPages: visionResult.recognizedCount || scannedPageNumbers.length } : {}),
+      ...(scannedPageNumbers.length
+        ? { scannedPages: visionResult.recognizedCount || scannedPageNumbers.length }
+        : {}),
       message: notes.join(" · "),
       summaryLine: notes.join(" · "),
     };
@@ -1399,7 +2063,7 @@ export async function normalizeSingleMaterialFile(params: {
 
 /**
  * 为所有包含独立图片的目录生成 `_gallery.md` 图集索引，
- * 并汇总生成前端目录树 `tree.json` 与供 Agent 直接全局检索的 `INDEX.md`。
+ * 并汇总生成前端目录树 `tree.json`、供 Agent 全局检索的 `INDEX.md` 以及 Layer 1 确定性拆包清单 `_unpack-manifest.json`。
  */
 export async function finalizeReadableWorkspaceIndex(params: {
   title: string;
@@ -1410,6 +2074,7 @@ export async function finalizeReadableWorkspaceIndex(params: {
 }): Promise<{
   tree: MaterialIntakeTreeNode[];
   indexMarkdown: string;
+  unpackManifest: UnpackedWorkspaceManifest;
 }> {
   const { title, intakeRoot, readableRoot, records, skipped } = params;
 
@@ -1628,10 +2293,25 @@ export async function finalizeReadableWorkspaceIndex(params: {
       : []),
     "",
   ];
+  const unpackManifest = buildUnpackedWorkspaceManifest({
+    title,
+    records,
+  });
+
+  if (unpackManifest.candidates.length || unpackManifest.tabularRowCounts.length) {
+    indexLines.push(
+      `## 5. Layer 1 无损拆包清单（\`${UNPACK_MANIFEST_FILENAME}\`）`,
+      `- 编号无损候选图：**${unpackManifest.stats.totalCandidates}** 张（\`img_01\`–\`img_${String(unpackManifest.stats.totalCandidates).padStart(2, "0")}\`）`,
+      `- 扫描/混合页整页渲染 PNG：**${unpackManifest.stats.totalPageRenders}** 张`,
+      `- 结构化表格统计：**${unpackManifest.stats.totalTabularSheets}** 张表 / **${unpackManifest.stats.totalTabularDataRows}** 行数据`,
+      "",
+    );
+  }
   const indexMarkdown = indexLines.join("\n");
 
   await writeFile(join(intakeRoot, "tree.json"), JSON.stringify(tree, null, 2), "utf8");
   await writeFile(join(intakeRoot, "INDEX.md"), indexMarkdown, "utf8");
+  await writeUnpackedWorkspaceManifest(intakeRoot, unpackManifest);
 
-  return { tree, indexMarkdown };
+  return { tree, indexMarkdown, unpackManifest };
 }

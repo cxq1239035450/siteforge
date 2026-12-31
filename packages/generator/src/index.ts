@@ -167,6 +167,7 @@ export {
   summarizeDossierForPrompt,
   forgeCustomSite,
   captureForgeSource,
+  type ForgeAgentTelemetryEvent,
   type ForgeSitePlan,
   type ForgeSourceCheckpoint,
   resolveForgeAllowedFiles,
@@ -176,6 +177,9 @@ export {
   type ForgeScopeVerifyResult,
   type ForgeSiteOptions,
 } from "./code-forge";
+export * from "./forge-b2b-pattern-library";
+export * from "./forge-media-art-director";
+export * from "./forge-site-governance";
 import { createLocaleContext, createSiteContext } from "./compile/context";
 import { buildNavigation } from "./compile/navigation";
 import {

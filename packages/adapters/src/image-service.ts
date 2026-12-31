@@ -15,9 +15,69 @@ import {
   renameSync,
   writeFileSync,
 } from "node:fs";
+import * as nodeModule from "node:module";
 import { dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
+import type sharp from "sharp";
 import { z } from "zod";
 import type { MediaDerivation, MediaProvenance, MediaUsage } from "@siteforge/contracts";
+
+type SharpFactory = typeof sharp;
+type RuntimeCreateRequire = (filename: string | URL) => NodeRequire;
+const IMAGE_SERVICE_SHARP_CONCURRENCY = 2;
+let cachedSharpFactory: SharpFactory | null | undefined;
+
+/** 动态获取 Node 原生 createRequire，避免打包器静态解析跨包原生 sharp 依赖产生告警。 */
+function getRuntimeCreateRequire(): RuntimeCreateRequire | null {
+  const proc = process as unknown as {
+    getBuiltinModule?: (id: string) => Record<string, unknown> | undefined;
+  };
+  const builtin =
+    typeof proc.getBuiltinModule === "function" ? proc.getBuiltinModule("node:module") : undefined;
+  const builtinFn = builtin?.["createRequire"];
+  if (typeof builtinFn === "function") {
+    return builtinFn as RuntimeCreateRequire;
+  }
+  const modRecord = nodeModule as unknown as Record<string, unknown>;
+  const fn = modRecord["createRequire"];
+  return typeof fn === "function" ? (fn as RuntimeCreateRequire) : null;
+}
+
+/** 进程内延迟加载 sharp 并施加 `sharp.concurrency(2)` 保护，防止本地展台合成挤占 SSR 线程。 */
+function loadSharpInProcess(): SharpFactory | null {
+  if (cachedSharpFactory !== undefined) return cachedSharpFactory;
+  const makeRequire = getRuntimeCreateRequire();
+  if (!makeRequire) {
+    cachedSharpFactory = null;
+    return null;
+  }
+  const anchors: string[] = [
+    import.meta.url,
+    join(process.cwd(), "apps", "platform", "package.json"),
+    join(process.cwd(), "packages", "generator", "package.json"),
+    join(process.cwd(), "package.json"),
+  ];
+  for (const anchor of anchors) {
+    try {
+      const runtimeReq = makeRequire(anchor);
+      const mod = runtimeReq("sharp") as SharpFactory;
+      if (typeof mod === "function") {
+        if (typeof mod.concurrency === "function") {
+          try {
+            mod.concurrency(IMAGE_SERVICE_SHARP_CONCURRENCY);
+          } catch {
+            // 忽略不支持动态调节并发的受限运行时
+          }
+        }
+        cachedSharpFactory = mod;
+        return cachedSharpFactory;
+      }
+    } catch {
+      // 尝试下一个解析锚点
+    }
+  }
+  cachedSharpFactory = null;
+  return null;
+}
 
 export const DEFAULT_IMAGE_SERVICE_MAX_CALLS_PER_SITE = 8;
 export const DEFAULT_IMAGE_SERVICE_MAX_COST_USD_PER_SITE = 1.5;
@@ -223,6 +283,8 @@ export interface LocalCompositeInput {
   outputPath: string;
   neutralBackgroundColor: string;
   cutoutMetrics?: CutoutQualityMetrics;
+  /** 可选品牌色，用于微调中性展台的柔和环境光渐变。 */
+  brandAccentColor?: string;
 }
 
 export interface LocalCompositeOutput {
@@ -868,13 +930,285 @@ function renderLocalAbstractBackdropSvg(
   return Buffer.from(svg, "utf8");
 }
 
-/** 默认本地前景锁定合成器：保持原图文件只读，将前景锁定结果输出至候选产物目录。 */
-function defaultLocalCompositor(input: LocalCompositeInput): LocalCompositeOutput {
-  atomicWriteFile(input.outputPath, input.foregroundBuffer);
+/** 将 6 位十六进制颜色解析为 RGB 分量，非法输入回退中性浅灰 `#F4F6F9`。 */
+function parseHexRgb(hex: string | undefined, fallback = "#F4F6F9"): [number, number, number] {
+  const candidate = hex && /^#[0-9a-f]{6}$/i.test(hex.trim()) ? hex.trim() : fallback;
+  const normalized = /^#[0-9a-f]{6}$/i.test(candidate) ? candidate : "#F4F6F9";
+  return [
+    Number.parseInt(normalized.slice(1, 3), 16),
+    Number.parseInt(normalized.slice(3, 5), 16),
+    Number.parseInt(normalized.slice(5, 7), 16),
+  ];
+}
+
+/** 按比例混合两个 RGB 十六进制颜色并输出标准 6 位十六进制字符串。 */
+function mixHexColors(hexA: string, hexB: string, ratioB: number): string {
+  const t = Math.min(1, Math.max(0, ratioB));
+  const [r1, g1, b1] = parseHexRgb(hexA);
+  const [r2, g2, b2] = parseHexRgb(hexB);
+  const toHex = (n: number): string =>
+    Math.min(255, Math.max(0, Math.round(n)))
+      .toString(16)
+      .padStart(2, "0");
+  return `#${toHex(r1 * (1 - t) + r2 * t)}${toHex(g1 * (1 - t) + g2 * t)}${toHex(b1 * (1 - t) + b2 * t)}`;
+}
+
+/** 构造中性/品牌工业展台渐变背景与底部柔和椭圆接触阴影 SVG（支持纯底板或透明叠层阴影）。 */
+function buildStudioPedestalSvg(params: {
+  width: number;
+  height: number;
+  neutralBackgroundColor: string;
+  brandAccentColor?: string;
+  shadowCx: number;
+  shadowCy: number;
+  shadowRx: number;
+  shadowRy: number;
+  horizonY: number;
+  shadowOnly?: boolean;
+}): string {
+  const baseHex = /^#[0-9a-f]{6}$/i.test(params.neutralBackgroundColor.trim())
+    ? params.neutralBackgroundColor.trim()
+    : "#F4F6F9";
+  const tintedBase =
+    params.brandAccentColor && /^#[0-9a-f]{6}$/i.test(params.brandAccentColor.trim())
+      ? mixHexColors(baseHex, params.brandAccentColor.trim(), 0.06)
+      : baseHex;
+  const topWall = mixHexColors(tintedBase, "#FFFFFF", 0.42);
+  const midWall = tintedBase;
+  const floorStart = mixHexColors(tintedBase, "#CBD5E1", 0.24);
+  const floorEnd = mixHexColors(tintedBase, "#94A3B8", 0.36);
+  const horizonPct = Math.round((params.horizonY / Math.max(1, params.height)) * 100);
+
+  const backdropLayers = params.shadowOnly
+    ? ""
+    : [
+        `<rect width="${params.width}" height="${params.height}" fill="url(#sf-studio-wall)"/>`,
+        `<rect y="${params.horizonY}" width="${params.width}" height="${Math.max(1, params.height - params.horizonY)}" fill="url(#sf-studio-floor)"/>`,
+        `<line x1="0" y1="${params.horizonY}" x2="${params.width}" y2="${params.horizonY}" stroke="#FFFFFF" stroke-opacity="0.45" stroke-width="1"/>`,
+      ].join("");
+
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${params.width}" height="${params.height}" viewBox="0 0 ${params.width} ${params.height}">`,
+    "<defs>",
+    `<linearGradient id="sf-studio-wall" x1="0" y1="0" x2="0" y2="1">`,
+    `<stop offset="0%" stop-color="${topWall}"/>`,
+    `<stop offset="${Math.max(20, Math.min(85, horizonPct))}%" stop-color="${midWall}"/>`,
+    `<stop offset="100%" stop-color="${floorStart}"/>`,
+    "</linearGradient>",
+    `<linearGradient id="sf-studio-floor" x1="0" y1="0" x2="0" y2="1">`,
+    `<stop offset="0%" stop-color="${floorStart}"/>`,
+    `<stop offset="100%" stop-color="${floorEnd}"/>`,
+    "</linearGradient>",
+    `<radialGradient id="sf-contact-shadow" cx="50%" cy="50%" r="50%">`,
+    `<stop offset="0%" stop-color="#0F172A" stop-opacity="0.28"/>`,
+    `<stop offset="55%" stop-color="#0F172A" stop-opacity="0.12"/>`,
+    `<stop offset="100%" stop-color="#0F172A" stop-opacity="0"/>`,
+    "</radialGradient>",
+    "</defs>",
+    backdropLayers,
+    `<ellipse cx="${params.shadowCx.toFixed(1)}" cy="${params.shadowCy.toFixed(1)}" rx="${params.shadowRx.toFixed(1)}" ry="${params.shadowRy.toFixed(1)}" fill="url(#sf-contact-shadow)"/>`,
+    "</svg>",
+  ].join("");
+}
+
+/**
+ * 默认本地前景锁定展台合成器（异步 sharp）：
+ * - 对含透明通道的 PNG/WebP 前景（如 PDF `/SMask` 提取或抠图透明件），在中性/品牌工业展台渐变底板与柔和椭圆接触阴影上完成本地合成；
+ * - 对全部不透明前景像素（`alpha === 255`）执行严格逐像素锁定拷贝，100% 保证零重绘、零色偏；
+ * - 对无透明通道的不透明原图或不可解码输入直接原样写入输出路径，绝不修改原始素材文件。
+ */
+export async function defaultLocalCompositor(
+  input: LocalCompositeInput
+): Promise<LocalCompositeOutput> {
+  const sharpFactory = loadSharpInProcess();
+  if (!sharpFactory) {
+    atomicWriteFile(input.outputPath, input.foregroundBuffer);
+    return {
+      outputBuffer: input.foregroundBuffer,
+      outputPath: input.outputPath,
+      cutoutMetrics: input.cutoutMetrics,
+    };
+  }
+
+  let fgRaw: { data: Buffer; info: { width: number; height: number; channels: number } };
+  try {
+    fgRaw = await sharpFactory(input.foregroundBuffer, { failOn: "none" })
+      .ensureAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+  } catch {
+    atomicWriteFile(input.outputPath, input.foregroundBuffer);
+    return {
+      outputBuffer: input.foregroundBuffer,
+      outputPath: input.outputPath,
+      cutoutMetrics: input.cutoutMetrics,
+    };
+  }
+
+  const { width, height } = fgRaw.info;
+  const fgData = fgRaw.data;
+  const pixelCount = width * height;
+  if (width <= 0 || height <= 0 || fgData.length < pixelCount * 4) {
+    atomicWriteFile(input.outputPath, input.foregroundBuffer);
+    return {
+      outputBuffer: input.foregroundBuffer,
+      outputPath: input.outputPath,
+      cutoutMetrics: input.cutoutMetrics,
+    };
+  }
+
+  let transparentPixels = 0;
+  let opaquePixels = 0;
+  let minX = width;
+  let maxX = -1;
+  let minY = height;
+  let maxY = -1;
+
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const alpha = fgData[(y * width + x) * 4 + 3] ?? 255;
+      if (alpha <= 16) {
+        transparentPixels += 1;
+      } else {
+        if (alpha === 255) opaquePixels += 1;
+        if (alpha >= 32) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+  }
+
+  // 非透明前景图无需叠加展台底板，直接无损输出原前景像素
+  if (transparentPixels === 0 || maxX < minX || maxY < minY) {
+    atomicWriteFile(input.outputPath, input.foregroundBuffer);
+    return {
+      outputBuffer: input.foregroundBuffer,
+      outputPath: input.outputPath,
+      cutoutMetrics: input.cutoutMetrics,
+    };
+  }
+
+  const fgW = maxX - minX + 1;
+  const fgH = maxY - minY + 1;
+  const shadowCx = minX + fgW / 2;
+  const shadowCy = Math.min(height - 2, maxY + Math.max(1, Math.round(fgH * 0.025)));
+  const shadowRx = Math.max(6, Math.round(fgW * 0.44));
+  const shadowRy = Math.max(3, Math.round(Math.min(fgH * 0.08, height * 0.065)));
+  const horizonY = Math.min(
+    height - 1,
+    Math.max(Math.round(height * 0.56), Math.round(maxY - fgH * 0.1))
+  );
+
+  let useExternalBackdrop = false;
+  if (input.backgroundBuffer.length > 0) {
+    try {
+      const bgMeta = await sharpFactory(input.backgroundBuffer, { failOn: "none" }).metadata();
+      if ((bgMeta.width ?? 0) > 16 && (bgMeta.height ?? 0) > 16) {
+        useExternalBackdrop = true;
+      }
+    } catch {
+      useExternalBackdrop = false;
+    }
+  }
+
+  let bgData: Buffer;
+  if (useExternalBackdrop) {
+    const shadowOverlaySvg = buildStudioPedestalSvg({
+      width,
+      height,
+      neutralBackgroundColor: input.neutralBackgroundColor,
+      brandAccentColor: input.brandAccentColor,
+      shadowCx,
+      shadowCy,
+      shadowRx,
+      shadowRy,
+      horizonY,
+      shadowOnly: true,
+    });
+    const renderedBg = await sharpFactory(input.backgroundBuffer, { failOn: "none" })
+      .resize(width, height, { fit: "cover" })
+      .composite([{ input: Buffer.from(shadowOverlaySvg, "utf8"), top: 0, left: 0 }])
+      .ensureAlpha()
+      .raw()
+      .toBuffer();
+    bgData = renderedBg;
+  } else {
+    const pedestalSvg = buildStudioPedestalSvg({
+      width,
+      height,
+      neutralBackgroundColor: input.neutralBackgroundColor,
+      brandAccentColor: input.brandAccentColor,
+      shadowCx,
+      shadowCy,
+      shadowRx,
+      shadowRy,
+      horizonY,
+      shadowOnly: false,
+    });
+    bgData = await sharpFactory(Buffer.from(pedestalSvg, "utf8"))
+      .resize(width, height, { fit: "fill" })
+      .ensureAlpha()
+      .raw()
+      .toBuffer();
+  }
+
+  // 逐像素前景锁定合成：alpha === 255 的不透明前景像素 100% 原样保留，仅在透明与半透明边缘混合展台底板与接触阴影。
+  const composedRaw = Buffer.allocUnsafe(pixelCount * 4);
+  for (let i = 0; i < pixelCount; i += 1) {
+    const idx = i * 4;
+    const fgA = fgData[idx + 3] ?? 0;
+    if (fgA === 255) {
+      composedRaw[idx] = fgData[idx] ?? 0;
+      composedRaw[idx + 1] = fgData[idx + 1] ?? 0;
+      composedRaw[idx + 2] = fgData[idx + 2] ?? 0;
+      composedRaw[idx + 3] = 255;
+    } else if (fgA === 0) {
+      composedRaw[idx] = bgData[idx] ?? 244;
+      composedRaw[idx + 1] = bgData[idx + 1] ?? 246;
+      composedRaw[idx + 2] = bgData[idx + 2] ?? 249;
+      composedRaw[idx + 3] = 255;
+    } else {
+      const a = fgA / 255;
+      const inv = 1 - a;
+      composedRaw[idx] = Math.round((fgData[idx] ?? 0) * a + (bgData[idx] ?? 244) * inv);
+      composedRaw[idx + 1] = Math.round(
+        (fgData[idx + 1] ?? 0) * a + (bgData[idx + 1] ?? 246) * inv
+      );
+      composedRaw[idx + 2] = Math.round(
+        (fgData[idx + 2] ?? 0) * a + (bgData[idx + 2] ?? 249) * inv
+      );
+      composedRaw[idx + 3] = 255;
+    }
+  }
+
+  const outExt = extname(input.outputPath).toLowerCase();
+  const encoder = sharpFactory(composedRaw, {
+    raw: { width, height, channels: 4 },
+  });
+  let outputBuffer: Buffer;
+  if (outExt === ".webp") {
+    outputBuffer = await encoder.webp({ lossless: true, effort: 2 }).toBuffer();
+  } else if (outExt === ".avif") {
+    outputBuffer = await encoder.avif({ quality: 82, effort: 1 }).toBuffer();
+  } else if (outExt === ".jpg" || outExt === ".jpeg") {
+    outputBuffer = await encoder.jpeg({ quality: 92 }).toBuffer();
+  } else {
+    outputBuffer = await encoder.png({ compressionLevel: 6 }).toBuffer();
+  }
+
+  atomicWriteFile(input.outputPath, outputBuffer);
+  const resolvedMetrics: CutoutQualityMetrics = {
+    transparentRatio: Number((transparentPixels / pixelCount).toFixed(4)),
+    foregroundCoverageRatio: Number((opaquePixels / pixelCount).toFixed(4)),
+    ...(input.cutoutMetrics ?? {}),
+  };
   return {
-    outputBuffer: input.foregroundBuffer,
+    outputBuffer,
     outputPath: input.outputPath,
-    cutoutMetrics: input.cutoutMetrics,
+    cutoutMetrics: resolvedMetrics,
   };
 }
 
@@ -1443,6 +1777,7 @@ export class ImageServiceAdapter {
       backgroundBuffer: providerResp.backgroundBuffer,
       outputPath: outPath,
       neutralBackgroundColor: request.neutralBackgroundColor ?? "#F8FAFC",
+      brandAccentColor: request.brandColors?.[0],
       cutoutMetrics: providerResp.cutoutMetrics,
     });
     const postCheck = composed.cutoutMetrics

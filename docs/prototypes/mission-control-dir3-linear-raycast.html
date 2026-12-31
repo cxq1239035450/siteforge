@@ -1,0 +1,783 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>方向 3 · Linear + Raycast 极简高克制任务流风 — SiteForge AI 运营指挥塔</title>
+  <style>
+    :root {
+      --bg: #fafafa;
+      --surface: #ffffff;
+      --hover: #f4f4f5;
+      --selected: #eff4ff;
+      --border: rgba(15, 23, 42, 0.085);
+      --border-strong: rgba(15, 23, 42, 0.16);
+      --ink: #111113;
+      --ink-2: #52525b;
+      --ink-3: #8a8a93;
+      --accent: #2563eb;
+      --accent-soft: rgba(37, 99, 235, 0.09);
+      --dot-err: #e11d48;
+      --dot-warn: #d97706;
+      --dot-ok: #10b981;
+      --radius: 10px;
+      --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+      line-height: 1.45;
+    }
+    button, input { font-family: inherit; color: inherit; }
+    button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+    /* Prototype Switcher */
+    .proto-banner {
+      background: #141417;
+      color: #d4d4d8;
+      font-size: 12px;
+      padding: 7px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .proto-tag {
+      background: rgba(255,255,255,0.1);
+      color: #fff;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-weight: 600;
+      font-size: 11px;
+      margin-right: 8px;
+    }
+    .proto-links { display: flex; gap: 6px; }
+    .proto-links a {
+      text-decoration: none;
+      color: #a1a1aa;
+      padding: 3px 10px;
+      border-radius: 6px;
+      font-weight: 500;
+    }
+    .proto-links a:hover { color: #fff; background: rgba(255,255,255,0.08); }
+    .proto-links a.active { background: #2563eb; color: #fff; }
+
+    /* Minimal Top Bar */
+    .top-bar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(250, 250, 250, 0.88);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+    .top-inner {
+      max-width: 1360px;
+      margin: 0 auto;
+      padding: 0 24px;
+      height: 52px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .crumb {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      color: var(--ink-2);
+      flex-shrink: 0;
+    }
+    .crumb strong { color: var(--ink); font-weight: 600; }
+    .dot-live { width: 7px; height: 7px; border-radius: 50%; background: var(--dot-ok); }
+
+    .quiet-tabs {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .quiet-tabs::-webkit-scrollbar { display: none; }
+    .q-tab {
+      position: relative;
+      height: 52px;
+      padding: 0 11px;
+      border: none;
+      background: transparent;
+      cursor: pointer;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--ink-3);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      flex: none;
+    }
+    .q-tab:hover { color: var(--ink); }
+    .q-tab[aria-selected="true"] { color: var(--ink); }
+    .q-tab[aria-selected="true"]::after {
+      content: "";
+      position: absolute;
+      inset: auto 10px 0 10px;
+      border-bottom: 2px solid var(--ink);
+    }
+    .key-hint {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--ink-3);
+      border: 1px solid var(--border-strong);
+      border-radius: 4px;
+      padding: 0 4px;
+      line-height: 15px;
+    }
+
+    /* Main Container */
+    .wrap {
+      max-width: 1360px;
+      margin: 0 auto;
+      padding: 18px 24px 120px;
+    }
+
+    /* Quiet Telemetry Strip (Zero Card Bloat) */
+    .telemetry-strip {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      margin-bottom: 16px;
+      overflow: hidden;
+    }
+    @media (max-width: 900px) { .telemetry-strip { grid-template-columns: repeat(2, 1fr); } }
+    .tel-cell {
+      padding: 13px 16px;
+      border-right: 1px solid var(--border);
+      text-align: left;
+      background: transparent;
+      border-top: none;
+      border-bottom: none;
+      border-left: none;
+      cursor: pointer;
+      transition: background 0.12s;
+    }
+    .tel-cell:last-child { border-right: none; }
+    .tel-cell:hover { background: var(--hover); }
+    .tel-label { font-size: 11.5px; color: var(--ink-3); display: flex; align-items: center; gap: 6px; }
+    .tel-val {
+      font-family: var(--font-mono);
+      font-size: 19px;
+      font-weight: 700;
+      margin-top: 4px;
+      letter-spacing: -0.02em;
+      display: flex;
+      align-items: baseline;
+      gap: 7px;
+    }
+    .tel-sub { font-family: var(--font-sans); font-size: 11.5px; font-weight: 500; color: var(--ink-3); }
+
+    /* Master-Detail Linear Workspace */
+    .split-desk {
+      display: grid;
+      grid-template-columns: minmax(0, 1.55fr) minmax(340px, 1fr);
+      gap: 16px;
+      align-items: start;
+      margin-bottom: 18px;
+    }
+    @media (max-width: 980px) { .split-desk { grid-template-columns: 1fr; } }
+
+    .inbox-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+    .inbox-head {
+      padding: 11px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12.5px;
+      color: var(--ink-2);
+    }
+    .group-header {
+      padding: 7px 16px;
+      background: #fafafa;
+      border-bottom: 1px solid var(--border);
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--ink-3);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .status-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+    .status-dot.err { background: var(--dot-err); }
+    .status-dot.warn { background: var(--dot-warn); }
+    .status-dot.ok { background: var(--dot-ok); }
+
+    .task-row {
+      width: 100%;
+      padding: 11px 16px;
+      border: none;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      text-align: left;
+      cursor: pointer;
+      transition: background 0.1s;
+    }
+    .task-row:last-child { border-bottom: none; }
+    .task-row:hover { background: var(--hover); }
+    .task-row.selected { background: var(--selected); }
+    .task-row.done { opacity: 0.5; }
+    .task-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .task-id { font-family: var(--font-mono); font-size: 11.5px; color: var(--ink-3); flex-shrink: 0; }
+    .task-title {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .task-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+    .mod-chip {
+      font-size: 11px;
+      color: var(--ink-2);
+      border: 1px solid var(--border);
+      background: #fafafa;
+      padding: 2px 7px;
+      border-radius: 5px;
+    }
+    .time-muted { font-size: 11.5px; color: var(--ink-3); font-family: var(--font-mono); }
+
+    /* Right Contextual Inspector */
+    .inspector {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+      position: sticky;
+      top: 70px;
+    }
+    .insp-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--ink-3);
+      margin-bottom: 10px;
+    }
+    .insp-title { margin: 0 0 8px; font-size: 15.5px; font-weight: 600; letter-spacing: -0.01em; }
+    .insp-desc { margin: 0 0 14px; font-size: 13px; color: var(--ink-2); }
+    .evidence-box {
+      background: #fafafa;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--ink-2);
+      margin-bottom: 14px;
+      white-space: pre-wrap;
+      line-height: 1.55;
+    }
+    .diff-add { color: #059669; }
+    .diff-del { color: #e11d48; }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 7px 12px;
+      font-size: 12.5px;
+      font-weight: 500;
+      border-radius: 7px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      cursor: pointer;
+      transition: all 0.12s;
+    }
+    .btn:hover { background: var(--hover); }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+    .btn-primary:hover { background: #1d4ed8; }
+    .btn-sm { padding: 4px 10px; font-size: 12px; }
+
+    /* Quiet 6-Module Directory Strip */
+    .dir-title {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--ink-3);
+      margin-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+    }
+    .dir-grid {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 10px;
+    }
+    @media (max-width: 1080px) { .dir-grid { grid-template-columns: repeat(3, 1fr); } }
+    @media (max-width: 640px) { .dir-grid { grid-template-columns: repeat(2, 1fr); } }
+    .dir-tile {
+      padding: 12px 13px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      text-align: left;
+      cursor: pointer;
+      transition: border-color 0.12s, background 0.12s;
+    }
+    .dir-tile:hover { border-color: var(--border-strong); background: #fff; }
+    .dir-top { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; font-weight: 600; }
+    .dir-metric { font-family: var(--font-mono); font-size: 12px; color: var(--ink-2); margin-top: 6px; }
+
+    /* Raycast-style Floating Command Bar */
+    .cmd-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.22);
+      backdrop-filter: blur(2px);
+      z-index: 55;
+      display: none;
+    }
+    .cmd-backdrop.open { display: block; }
+
+    .cmd-dock {
+      position: fixed;
+      left: 50%;
+      bottom: 22px;
+      transform: translateX(-50%);
+      width: min(640px, calc(100vw - 28px));
+      z-index: 60;
+    }
+    .cmd-palette {
+      display: none;
+      margin-bottom: 10px;
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(20px);
+      border: 1px solid var(--border-strong);
+      border-radius: 14px;
+      box-shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.2);
+      overflow: hidden;
+    }
+    .cmd-palette.open { display: block; }
+    .cmd-group-lbl {
+      padding: 8px 14px 4px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--ink-3);
+    }
+    .cmd-item {
+      width: 100%;
+      padding: 9px 14px;
+      border: none;
+      background: transparent;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+      cursor: pointer;
+      text-align: left;
+    }
+    .cmd-item:hover { background: var(--selected); color: var(--accent); }
+    .cmd-capsule {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 12px 9px 16px;
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(18px);
+      border: 1px solid var(--border-strong);
+      border-radius: 999px;
+      box-shadow: 0 14px 36px -8px rgba(15, 23, 42, 0.16);
+    }
+    .cmd-capsule input {
+      flex: 1;
+      border: none;
+      background: transparent;
+      font-size: 13px;
+      outline: none;
+      min-width: 0;
+    }
+    .cmd-capsule input::placeholder { color: var(--ink-3); }
+
+    .toast {
+      position: fixed;
+      top: 102px;
+      right: 24px;
+      background: #141417;
+      color: #fff;
+      padding: 9px 14px;
+      border-radius: 8px;
+      font-size: 12.5px;
+      opacity: 0;
+      transform: translateY(-6px);
+      pointer-events: none;
+      transition: all 0.16s;
+      z-index: 80;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition: none !important; animation: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="proto-banner">
+    <div>
+      <span class="proto-tag">高保真交互原型 3 / 3</span>
+      <strong>Linear + Raycast 极简高克制任务流风</strong> · 静默灰白 + 唯一高优分诊收件箱 + 右侧实时审阅器 + 键盘 ⌘K / J / K 交互
+    </div>
+    <nav class="proto-links" aria-label="切换原型方向">
+      <a href="mission-control-dir1-vercel-cloudflare.html">方向 1 · Vercel+Cloudflare</a>
+      <a href="mission-control-dir2-ahrefs-semrush.html">方向 2 · Ahrefs+Semrush</a>
+      <a class="active" href="mission-control-dir3-linear-raycast.html">方向 3 · Linear+Raycast</a>
+    </nav>
+  </div>
+
+  <header class="top-bar">
+    <div class="top-inner">
+      <div class="crumb">
+        <span class="dot-live"></span>
+        <span>SiteForge</span>
+        <span>/</span>
+        <strong>huanyun-optics.com</strong>
+      </div>
+
+      <div class="quiet-tabs" role="tablist" aria-label="运营视图切换" id="tabs">
+        <button class="q-tab" role="tab" type="button" data-tab="overview" aria-selected="true">总览 <span class="key-hint">0</span></button>
+        <button class="q-tab" role="tab" type="button" data-tab="seo" aria-selected="false">SEO/GEO <span class="key-hint">1</span></button>
+        <button class="q-tab" role="tab" type="button" data-tab="bots" aria-selected="false">AI 爬虫 <span class="key-hint">2</span></button>
+        <button class="q-tab" role="tab" type="button" data-tab="search" aria-selected="false">搜索引擎 <span class="key-hint">3</span></button>
+        <button class="q-tab" role="tab" type="button" data-tab="structure" aria-selected="false">站点结构 <span class="key-hint">4</span></button>
+        <button class="q-tab" role="tab" type="button" data-tab="content" aria-selected="false">内容规划 <span class="key-hint">5</span></button>
+        <button class="q-tab" role="tab" type="button" data-tab="studio" aria-selected="false">页面工作台 <span class="key-hint">6</span></button>
+      </div>
+
+      <button class="btn btn-sm" type="button" id="openCmdTop">命令面板 <span class="key-hint">⌘K</span></button>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <!-- OVERVIEW -->
+    <section id="view-overview">
+      <!-- Quiet Telemetry Strip -->
+      <div class="telemetry-strip">
+        <button class="tel-cell" type="button" data-jump="seo">
+          <div class="tel-label"><span class="status-dot warn"></span>综合健康度</div>
+          <div class="tel-val"><span id="telScore">82</span><span class="tel-sub">+6 vs 上周</span></div>
+        </button>
+        <button class="tel-cell" type="button" data-jump="bots">
+          <div class="tel-label"><span class="status-dot ok"></span>AI 搜索引用抓取</div>
+          <div class="tel-val">1,284<span class="tel-sub">训练已拦截</span></div>
+        </button>
+        <button class="tel-cell" type="button" data-jump="search">
+          <div class="tel-label"><span class="status-dot ok"></span>Google 已收录</div>
+          <div class="tel-val">38 / 44<span class="tel-sub">86.4%</span></div>
+        </button>
+        <button class="tel-cell" type="button" data-jump="structure">
+          <div class="tel-label"><span class="status-dot err"></span>零抓取孤岛页</div>
+          <div class="tel-val" id="telOrphan">3<span class="tel-sub">需补内链</span></div>
+        </button>
+        <button class="tel-cell" type="button" data-jump="studio">
+          <div class="tel-label"><span class="status-dot warn"></span>待人工审批</div>
+          <div class="tel-val" id="telPending">2<span class="tel-sub">1草稿 · 4FAQ</span></div>
+        </button>
+      </div>
+
+      <!-- Linear Master-Detail Operations Desk -->
+      <div class="split-desk">
+        <div class="inbox-panel">
+          <div class="inbox-head">
+            <span><strong>运营收件箱</strong> · 按业务影响排序（支持键盘 <span class="key-hint">J</span> / <span class="key-hint">K</span> 切换）</span>
+            <span id="remainLbl" style="font-family:var(--font-mono);font-size:11.5px;">5 项待办</span>
+          </div>
+          <div id="inboxList"></div>
+        </div>
+
+        <aside class="inspector" id="inspector" aria-label="选中任务详情"></aside>
+      </div>
+
+      <!-- Quiet 6-Module Directory -->
+      <div class="dir-title">
+        <span>六大板块直达（点击原地进入全宽工作区）</span>
+        <span>按数字键 1–6 可瞬间切入</span>
+      </div>
+      <div class="dir-grid">
+        <button class="dir-tile" type="button" data-jump="seo">
+          <div class="dir-top"><span>SEO / GEO</span><span class="status-dot warn"></span></div>
+          <div class="dir-metric">82 分 · L6 偏弱</div>
+        </button>
+        <button class="dir-tile" type="button" data-jump="bots">
+          <div class="dir-top"><span>AI 爬虫</span><span class="status-dot ok"></span></div>
+          <div class="dir-metric">OAI/Perplexity 放行</div>
+        </button>
+        <button class="dir-tile" type="button" data-jump="search">
+          <div class="dir-top"><span>搜索引擎</span><span class="status-dot ok"></span></div>
+          <div class="dir-metric">38/44 收录 · 28 词</div>
+        </button>
+        <button class="dir-tile" type="button" data-jump="structure">
+          <div class="dir-top"><span>站点结构</span><span class="status-dot err"></span></div>
+          <div class="dir-metric">3 个零抓取页</div>
+        </button>
+        <button class="dir-tile" type="button" data-jump="content">
+          <div class="dir-top"><span>内容规划</span><span class="status-dot warn"></span></div>
+          <div class="dir-metric">4 条 FAQ 待审</div>
+        </button>
+        <button class="dir-tile" type="button" data-jump="studio">
+          <div class="dir-top"><span>页面工作台</span><span class="status-dot warn"></span></div>
+          <div class="dir-metric">草稿 #v14 待发布</div>
+        </button>
+      </div>
+    </section>
+
+    <!-- IN-PLACE SUBMODULE VIEW -->
+    <section id="view-sub" hidden>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <button class="btn btn-sm" type="button" id="backOverview">← 总览 (0)</button>
+          <strong id="subName" style="font-size:15px;"></strong>
+        </div>
+        <button class="btn btn-sm btn-primary" type="button" id="subCmdBtn">打开 AI 指令栏 ⌘K</button>
+      </div>
+      <div id="subBody"></div>
+    </section>
+  </main>
+
+  <div class="cmd-backdrop" id="cmdBackdrop"></div>
+  <div class="cmd-dock">
+    <div class="cmd-palette" id="cmdPalette" role="dialog" aria-label="Raycast 风格命令面板">
+      <div class="cmd-group-lbl">AI 快捷执行（回车或点击）</div>
+      <button class="cmd-item" type="button" data-run="OPS-101"><span>修复 L6 AI 信号 · 补齐 specs-catalog.json</span><span class="key-hint">SEO/GEO</span></button>
+      <button class="cmd-item" type="button" data-run="OPS-102"><span>为 3 个零抓取产品页补充分类页内链</span><span class="key-hint">站点结构</span></button>
+      <button class="cmd-item" type="button" data-run="OPS-103"><span>批准并上线页面工作台草稿 #v14</span><span class="key-hint">页面工作台</span></button>
+      <div class="cmd-group-lbl">快速切换六大板块</div>
+      <button class="cmd-item" type="button" data-jump-close="seo"><span>进入 SEO / GEO 8 层体检</span><span class="key-hint">1</span></button>
+      <button class="cmd-item" type="button" data-jump-close="bots"><span>进入 AI 爬虫与引用控制</span><span class="key-hint">2</span></button>
+      <button class="cmd-item" type="button" data-jump-close="studio"><span>进入页面工作台（草稿对比）</span><span class="key-hint">6</span></button>
+    </div>
+
+    <div class="cmd-capsule">
+      <span class="status-dot ok"></span>
+      <input id="cmdInput" type="text" placeholder="输入 AI 运营指令或搜索 6 大模块..." autocomplete="off" />
+      <span class="key-hint">⌘K</span>
+      <button class="btn btn-sm btn-primary" type="button" id="cmdRunBtn" style="border-radius:999px;">执行</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    const TASKS = [
+      {
+        id: 'OPS-101', group: 'urgent', sev: 'err', module: 'seo', modLabel: 'SEO/GEO', time: '38m',
+        title: 'L6 AI 搜索引用信号仅 58 分，缺少 6 款红外镜头结构化规格',
+        desc: 'PerplexityBot 与 OAI-SearchBot 已频繁访问 /specs-catalog.json，但 6 款 MWIR 镜头缺少公差与镀膜波段字段。',
+        evidence: '+ /specs-catalog.json (新增 6 条红外镜头规格对象)\n+ wavelength: "3–5 μm MWIR" | tolerance: "±0.005mm"\n+ 同步刷新 /llms.txt 产品索引摘要\n预计结果：L6 58 → 86，全站综合健康度 82 → 91',
+        cta: '批准并写入补丁', done: false
+      },
+      {
+        id: 'OPS-102', group: 'urgent', sev: 'err', module: 'structure', modLabel: '站点结构', time: '2h',
+        title: '3 个核心产品页 14 天零抓取（点击深度 4 层）',
+        desc: 'mwir-zoom-lens、chalcogenide-lens、semiconductor-wafer-optics 入站内链不足，未被 Googlebot 排入抓取队列。',
+        evidence: '- 当前入站内链：0 ~ 1 条\n+ 在 /en/products 与 /de/products 分类首屏插入推荐内链\n+ 重新触发 Sitemap ping 与抓取验证',
+        cta: 'AI 自动补内链', done: false
+      },
+      {
+        id: 'OPS-103', group: 'review', sev: 'warn', module: 'studio', modLabel: '页面工作台', time: '4h',
+        title: '候选草稿 #v14 已通过双视口验收，待确认发布上线',
+        desc: '新增首页「光学公差速查条」与「索取 CAD 图纸浮窗」，LCP 1.18s，移动端无横向溢出。',
+        evidence: 'Production #v13 → Candidate #v14\n+ Hero Spec Strip (溯源 dossier.json)\n+ Floating CAD Request Drawer\n校验状态：Playwright 桌面/移动双视口 0 报错',
+        cta: '批准上线 #v14', done: false
+      },
+      {
+        id: 'OPS-104', group: 'review', sev: 'warn', module: 'content', modLabel: '内容规划', time: '6h',
+        title: '4 条真实询盘衍生 FAQ 草案等待审批写入 Schema',
+        desc: '汇总近 30 天 7 封关于 CaF2 镜头 MOQ、样品交期与 MIL 镀膜测试的高频问题。',
+        evidence: '+ FAQ #1: Custom CaF2 lens MOQ & 72h sample lead time\n+ FAQ #2: MIL-C-48497A AR coating durability\n+ 自动同步 EN / DE / JA 三语种 FAQPage JSON-LD',
+        cta: '批量批准发布', done: false
+      },
+      {
+        id: 'OPS-105', group: 'done', sev: 'ok', module: 'bots', modLabel: 'AI 爬虫', time: '昨天',
+        title: '已自动拦截 642 次 GPTBot / ClaudeBot 训练爬虫请求',
+        desc: '按租户安全策略放行 OAI-SearchBot 与 PerplexityBot 引用检索，拦截无署名模型训练抓取。',
+        evidence: 'OAI-SearchBot: 682 allowed (200)\nPerplexityBot: 602 allowed (200)\nGPTBot / ClaudeBot: 642 blocked (403)',
+        cta: '进入爬虫策略', done: true
+      }
+    ];
+
+    let selectedId = 'OPS-101';
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.add('show');
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => t.classList.remove('show'), 2500);
+    }
+
+    function renderInbox() {
+      const groups = [
+        ['urgent', '需立即处理', 'err'],
+        ['review', '待人工审批 AI 提案', 'warn'],
+        ['done', '本周自动已完成', 'ok']
+      ];
+      let html = '';
+      for (const [gk, glabel, dot] of groups) {
+        const list = TASKS.filter(t => (t.done ? 'done' : t.group) === gk);
+        if (!list.length) continue;
+        html += `<div class="group-header"><span class="status-dot ${dot}"></span>${glabel} · ${list.length}</div>`;
+        html += list.map(t => `
+          <button class="task-row ${t.id === selectedId ? 'selected' : ''} ${t.done ? 'done' : ''}" type="button" data-select="${t.id}">
+            <div class="task-left">
+              <span class="status-dot ${t.done ? 'ok' : t.sev}"></span>
+              <span class="task-id">${t.id}</span>
+              <span class="task-title">${t.title}</span>
+            </div>
+            <div class="task-right">
+              <span class="mod-chip">${t.modLabel}</span>
+              <span class="time-muted">${t.time}</span>
+            </div>
+          </button>`).join('');
+      }
+      document.getElementById('inboxList').innerHTML = html;
+      const openCount = TASKS.filter(t => !t.done).length;
+      document.getElementById('remainLbl').textContent = openCount ? `${openCount} 项待办` : '已清空收件箱';
+    }
+
+    function renderInspector() {
+      const t = TASKS.find(x => x.id === selectedId) || TASKS[0];
+      const box = document.getElementById('inspector');
+      const lines = t.evidence.split('\n').map(line => {
+        if (line.startsWith('+')) return `<span class="diff-add">${line}</span>`;
+        if (line.startsWith('-')) return `<span class="diff-del">${line}</span>`;
+        return line;
+      }).join('\n');
+      box.innerHTML = `
+        <div class="insp-meta">
+          <span style="font-family:var(--font-mono);">${t.id} · ${t.modLabel}</span>
+          <span>${t.done ? '已完成' : '待处理'}</span>
+        </div>
+        <h2 class="insp-title">${t.title}</h2>
+        <p class="insp-desc">${t.desc}</p>
+        <div class="evidence-box">${lines}</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          ${t.done
+            ? `<button class="btn" type="button" data-jump="${t.module}">打开完整「${t.modLabel}」工作区 ↗</button>`
+            : `<button class="btn btn-primary" type="button" data-exec="${t.id}">${t.cta}</button>
+               <button class="btn" type="button" data-jump="${t.module}">进入「${t.modLabel}」细查 ↗</button>`}
+        </div>`;
+    }
+
+    function executeTask(id) {
+      const t = TASKS.find(x => x.id === id);
+      if (!t) return;
+      if (!t.done) {
+        t.done = true;
+        if (id === 'OPS-101') document.getElementById('telScore').textContent = '91';
+        if (id === 'OPS-102') document.getElementById('telOrphan').innerHTML = '0<span class="tel-sub">已全部修复</span>';
+        const pend = TASKS.filter(x => x.group === 'review' && !x.done).length;
+        document.getElementById('telPending').innerHTML = `${pend}<span class="tel-sub">${pend ? '待审批' : '已清零'}</span>`;
+        showToast(`已执行 ${t.id}：${t.cta}`);
+        renderInbox();
+        renderInspector();
+      }
+      toggleCmd(false);
+    }
+
+    function switchTab(tab) {
+      document.querySelectorAll('#tabs .q-tab').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === tab ? 'true' : 'false'));
+      const ov = document.getElementById('view-overview');
+      const sub = document.getElementById('view-sub');
+      if (tab === 'overview') {
+        ov.hidden = false; sub.hidden = true;
+      } else {
+        ov.hidden = true; sub.hidden = false;
+        const names = { seo: 'SEO / GEO 8 层体检', bots: 'AI 爬虫与引用控制', search: '搜索引擎表现', structure: '站点结构与内链', content: '内容与 FAQ 规划', studio: '页面工作台' };
+        document.getElementById('subName').textContent = names[tab];
+        const related = TASKS.filter(t => t.module === tab);
+        document.getElementById('subBody').innerHTML = `
+          <div class="inbox-panel" style="padding:18px 20px;">
+            <div style="font-size:13px;color:var(--ink-2);margin-bottom:14px;">原地全宽视图 · 极简高密任务流保持同样克制的视觉密度，只呈现当前模块的真实数据与可执行项。</div>
+            ${related.map(r => `
+              <div style="padding:12px 14px;border:1px solid var(--border);border-radius:8px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:12px;">
+                <div>
+                  <div style="font-size:13px;font-weight:600;">${r.id} · ${r.title}</div>
+                  <div style="font-size:12px;color:var(--ink-3);margin-top:2px;">${r.desc}</div>
+                </div>
+                ${r.done ? '<span style="font-size:12px;color:#059669;font-weight:600;">✓ 已完成</span>' : `<button class="btn btn-sm btn-primary" type="button" data-exec="${r.id}">${r.cta}</button>`}
+              </div>`).join('')}
+          </div>`;
+      }
+    }
+
+    function toggleCmd(open) {
+      document.getElementById('cmdPalette').classList.toggle('open', open);
+      document.getElementById('cmdBackdrop').classList.toggle('open', open);
+      if (open) document.getElementById('cmdInput').focus();
+    }
+
+    document.addEventListener('click', e => {
+      const sel = e.target.closest('[data-select]');
+      if (sel) { selectedId = sel.dataset.select; renderInbox(); renderInspector(); return; }
+
+      const exec = e.target.closest('[data-exec], [data-run]');
+      if (exec) { executeTask(exec.dataset.exec || exec.dataset.run); return; }
+
+      const tab = e.target.closest('#tabs .q-tab');
+      if (tab) { switchTab(tab.dataset.tab); return; }
+
+      const jump = e.target.closest('[data-jump]');
+      if (jump) { switchTab(jump.dataset.jump); return; }
+
+      const jc = e.target.closest('[data-jump-close]');
+      if (jc) { toggleCmd(false); switchTab(jc.dataset.jumpClose); return; }
+    });
+
+    document.getElementById('backOverview').addEventListener('click', () => switchTab('overview'));
+    document.getElementById('openCmdTop').addEventListener('click', () => toggleCmd(true));
+    document.getElementById('subCmdBtn').addEventListener('click', () => toggleCmd(true));
+    document.getElementById('cmdBackdrop').addEventListener('click', () => toggleCmd(false));
+    document.getElementById('cmdInput').addEventListener('focus', () => toggleCmd(true));
+    document.getElementById('cmdRunBtn').addEventListener('click', () => executeTask(selectedId));
+
+    document.addEventListener('keydown', e => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault(); toggleCmd(true); return;
+      }
+      if (e.key === 'Escape') { toggleCmd(false); return; }
+      if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+
+      const numMap = { '0': 'overview', '1': 'seo', '2': 'bots', '3': 'search', '4': 'structure', '5': 'content', '6': 'studio' };
+      if (numMap[e.key]) { switchTab(numMap[e.key]); return; }
+
+      if (e.key.toLowerCase() === 'j' || e.key.toLowerCase() === 'k') {
+        const idx = TASKS.findIndex(t => t.id === selectedId);
+        const next = e.key.toLowerCase() === 'j' ? Math.min(TASKS.length - 1, idx + 1) : Math.max(0, idx - 1);
+        selectedId = TASKS[next].id;
+        renderInbox();
+        renderInspector();
+      }
+    });
+
+    renderInbox();
+    renderInspector();
+  </script>
+</body>
+</html>

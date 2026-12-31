@@ -198,6 +198,9 @@ export const MediaAssetSchema = z.object({
   provenance: MediaProvenanceEnum.optional(),
   usage: MediaUsageEnum.optional(),
   derivation: MediaDerivationSchema.optional(),
+  displayFit: z.enum(["contain", "cover"]).optional(),
+  derivedWebpPath: z.string().optional(),
+  derivedAvifPath: z.string().optional(),
 });
 
 const MEDIA_SVG_PATH_RE = /\.svg(?:[?#]|$)/i;
@@ -513,29 +516,57 @@ export const StorefrontSkeletonEnum = z.enum([
 ]);
 export type StorefrontSkeleton = z.infer<typeof StorefrontSkeletonEnum>;
 
-export const HeroVariantEnum = z.enum([
+/** 已完成前台真实 JSX/CSS 实现并对外公开的 12 种首屏 Hero 变体白名单。 */
+export const PUBLIC_HERO_VARIANTS = [
   "split",
   "centered",
   "banner",
   "editorial-fullbleed",
   "bento-showcase",
   "industrial-spec",
-  "industry-pathway",
-  "inline-rfq",
-  "asymmetric-proof",
   "catalog-search",
-  "oem-dual-track",
-  "video-factory-tour",
+  "inline-rfq",
   "tabbed-category",
-  "lookbook-editorial",
-  "product-demo-split",
   "carousel-fullbleed",
   "carousel-thumbs",
+  "oem-dual-track",
+] as const;
+
+export type PublicHeroVariant = (typeof PUBLIC_HERO_VARIANTS)[number];
+
+/** 尚未落地独立前台 JSX 的实验性首屏 Hero 变体（仅用于历史蓝图兼容，不进入公开变体目录）。 */
+export const EXPERIMENTAL_HERO_VARIANTS = [
+  "industry-pathway",
+  "asymmetric-proof",
+  "video-factory-tour",
+  "lookbook-editorial",
+  "product-demo-split",
   "carousel-split-product",
   "carousel-tradeshow-promo",
   "split-video-carousel",
+] as const;
+
+export type ExperimentalHeroVariant = (typeof EXPERIMENTAL_HERO_VARIANTS)[number];
+
+/** 全量 Hero 变体元数据注册表，显式区分公开可用变体与实验性占位变体。 */
+export const HERO_VARIANT_REGISTRY: ReadonlyArray<{
+  id: PublicHeroVariant | ExperimentalHeroVariant;
+  experimental: boolean;
+}> = [
+  ...PUBLIC_HERO_VARIANTS.map((id) => ({ id, experimental: false as const })),
+  ...EXPERIMENTAL_HERO_VARIANTS.map((id) => ({ id, experimental: true as const })),
+];
+
+export const HeroVariantEnum = z.enum([
+  ...PUBLIC_HERO_VARIANTS,
+  ...EXPERIMENTAL_HERO_VARIANTS,
 ]);
 export type HeroVariant = z.infer<typeof HeroVariantEnum>;
+
+/** 判断给定标识是否为已完整实现并公开可用的 Hero 首屏变体。 */
+export function isPublicHeroVariant(value: unknown): value is PublicHeroVariant {
+  return typeof value === "string" && (PUBLIC_HERO_VARIANTS as readonly string[]).includes(value);
+}
 
 /** 整站页头结构原型：从几何布局层面区分工业双层、极简悬浮、居中画册与企业紧凑导航。 */
 export const HeaderLayoutEnum = z.enum([

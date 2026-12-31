@@ -1,0 +1,543 @@
+{
+  "tenantId": "optical-sensor",
+  "industry": "components",
+  "subVertical": "optical-sensor",
+  "brandName": {
+    "en": "LumenSense Photonics",
+    "zh": "光感微电子科技"
+  },
+  "legalName": "LumenSense Precision Photonics Co., Ltd.",
+  "foundedYear": 2018,
+  "locales": [
+    "en",
+    "zh"
+  ],
+  "defaultLocale": "en",
+  "domain": "https://lumensense-bench.example.invalid",
+  "customHostnames": [],
+  "heroMedia": {
+    "id": "ls-hero-optical",
+    "path": "/media/ls-laser-disp-hero.png",
+    "alt": {
+      "en": "LumenSense compact CMOS laser displacement sensor inspecting semiconductor wafer",
+      "zh": "光感紧凑型 CMOS 激光位移传感器检测半导体晶圆实景"
+    },
+    "width": 1200,
+    "height": 800,
+    "isHero": true,
+    "mediaRole": "hero",
+    "provenance": "original",
+    "verifiedSource": "lumensense-datasheet-pack-2026.pdf#p1"
+  },
+  "valueProposition": {
+    "headline": {
+      "en": "Sub-Micron CMOS Laser Displacement & Chromatic Confocal Optical Sensors for Inline Metrology",
+      "zh": "面向在线量测的亚微米级 CMOS 激光位移与光谱共焦光学传感器"
+    },
+    "subheadline": {
+      "en": "High-speed 50 kHz optical metrology heads engineered for specular wafer, glass thickness, and battery electrode inspection with traceable NIST calibration curves.",
+      "zh": "最高 50 kHz 高速采样光学传感头，专攻晶圆镜面、玻璃测厚与锂电极片在线测量，全系附 NIST 溯源校准曲线。"
+    }
+  },
+  "companyProfile": {
+    "summary": {
+      "en": "LumenSense develops proprietary optical ASICs, multi-element glass objectives, and deterministic EtherCAT controllers in Suzhou Industrial Park for OEM automation integrators.",
+      "zh": "光感微电子扎根苏州工业园区，自研光学接收 ASIC、多片式消色差镜头与确定性 EtherCAT 控制器，服务全球自动化装备集成商。"
+    },
+    "verifiedSource": "lumensense-profile-2026.pdf#p2"
+  },
+  "contact": {
+    "verifiedSource": "lumensense-profile-2026.pdf#p8",
+    "email": "engineering@lumensense-bench.example.invalid",
+    "phone": "+86-512-5550-0202",
+    "addresses": [
+      {
+        "label": "Optics R&D Center",
+        "countryCode": "CN",
+        "fullAddress": {
+          "en": "Block C3, Nanopolis Photonics Hub, Suzhou Industrial Park, Jiangsu, China",
+          "zh": "中国江苏省苏州工业园区纳米城光子创新中心 C3 栋"
+        }
+      }
+    ]
+  },
+  "trustSignals": {
+    "certifications": [
+      "ISO 9001:2015",
+      "IEC 60825-1 Laser Class 2",
+      "CE EMC 2014/30/EU",
+      "RoHS 3 (2015/863)"
+    ],
+    "manufacturingMethodology": {
+      "en": "Active 6-DOF lens alignment under interferometer feedback, -10 °C to +55 °C thermal drift compensation tables, and 100% linearity sweep calibration.",
+      "zh": "干涉仪闭环六自由度主动调焦、-10 °C 至 +55 °C 全温区漂移补偿标定及 100% 线性度全量程扫描校验。"
+    },
+    "factoryMetrics": [
+      {
+        "key": "calibration_accuracy",
+        "label": {
+          "en": "Reference Interferometer Accuracy",
+          "zh": "基准干涉仪标定精度"
+        },
+        "value": "±0.05",
+        "unit": "µm",
+        "verifiedSource": "lumensense-profile-2026.pdf#p3"
+      },
+      {
+        "key": "annual_heads",
+        "label": {
+          "en": "Annual Sensor Head Shipments",
+          "zh": "年交付传感头数量"
+        },
+        "value": "85,000",
+        "unit": "pcs/yr",
+        "verifiedSource": "lumensense-profile-2026.pdf#p3"
+      },
+      {
+        "key": "thermal_drift",
+        "label": {
+          "en": "Guaranteed Thermal Stability",
+          "zh": "温度漂移指标"
+        },
+        "value": "0.008",
+        "unit": "% F.S./°C",
+        "verifiedSource": "lumensense-datasheet-pack-2026.pdf#p4"
+      }
+    ],
+    "clientRegions": [
+      "China",
+      "Germany",
+      "Japan",
+      "South Korea",
+      "United States"
+    ]
+  },
+  "highlights": [
+    {
+      "title": {
+        "en": "Blue 405 nm & Red 655 nm Options",
+        "zh": "405 nm 蓝光与 655 nm 红光双波段可选"
+      },
+      "description": {
+        "en": "Short-wavelength 405 nm semiconductor lasers suppress speckle on matte copper, organic films, and translucent glass substrates.",
+        "zh": "405 nm 短波蓝光有效抑制铜箔、有机薄膜与半透明玻璃表面的散斑噪声。"
+      },
+      "verifiedSource": "lumensense-datasheet-pack-2026.pdf#p2"
+    },
+    {
+      "title": {
+        "en": "Native EtherCAT & RS-485 Synchronization",
+        "zh": "原生 EtherCAT 与 RS-485 硬件同步"
+      },
+      "description": {
+        "en": "Distributed clock jitter stays below 1 µs for synchronized dual-head thickness gauging on high-speed roll-to-roll lines.",
+        "zh": "分布式时钟抖动低于 1 µs，支持高速卷对卷产线双传感头同步对射测厚。"
+      },
+      "verifiedSource": "lumensense-datasheet-pack-2026.pdf#p6"
+    }
+  ],
+  "processSteps": [
+    {
+      "title": {
+        "en": "1. Sample Surface Optical Feasibility",
+        "zh": "1. 来样表面光学反射评估"
+      },
+      "description": {
+        "en": "Send coupon samples for free 48-hour dark-field, specular, and multi-layer thickness waveform verification.",
+        "zh": "寄送样件后 48 小时内免费出具暗面、镜面及多层透明膜厚实测波形报告。"
+      },
+      "verifiedSource": "lumensense-profile-2026.pdf#p5"
+    },
+    {
+      "title": {
+        "en": "2. Controller SDK & PLC Integration",
+        "zh": "2. 控制器 SDK 与 PLC 联调"
+      },
+      "description": {
+        "en": "Download C++/C# DLLs, EtherCAT ESI XML descriptors, and TwinCAT function blocks directly with evaluation kits.",
+        "zh": "评估套件随附 C++/C# SDK、EtherCAT ESI 描述文件及 TwinCAT 功能块示例。"
+      },
+      "verifiedSource": "lumensense-profile-2026.pdf#p6"
+    }
+  ],
+  "resources": [
+    {
+      "id": "ls-ethercat-esi-sdk",
+      "title": {
+        "en": "LumenSense EtherCAT ESI File & Optical Head Selection Matrix",
+        "zh": "光感 EtherCAT ESI 配置与光学传感头选型表"
+      },
+      "category": "datasheet",
+      "format": "PDF",
+      "sizeLabel": "2.1 MB",
+      "href": "/en/contact?resource=ls-selection-matrix",
+      "description": {
+        "en": "Spot diameter, standoff distance, measuring range, and mounting hole drawings.",
+        "zh": "含光斑直径、基准工作距离、量程与机械安装孔位尺寸图。"
+      },
+      "verifiedSource": "lumensense-datasheet-pack-2026.pdf#p1"
+    }
+  ],
+  "categories": [
+    {
+      "slug": "laser-displacement-sensors",
+      "names": {
+        "en": "CMOS Laser Displacement Sensors",
+        "zh": "CMOS 激光位移传感器"
+      },
+      "descriptions": {
+        "en": "Triangulation laser heads with 405 nm blue and 655 nm red emitters for micron-level inline height and runout control.",
+        "zh": "405 nm 蓝光与 655 nm 红光三角测距激光传感头，面向微米级在线高度与跳动检测。"
+      }
+    },
+    {
+      "slug": "spectral-confocal-probes",
+      "names": {
+        "en": "Chromatic Confocal Optical Probes",
+        "zh": "光谱共焦光学测头"
+      },
+      "descriptions": {
+        "en": "Passive coaxial fiber-optic probes for transparent multi-layer glass thickness and steep-angle specular surfaces.",
+        "zh": "无源同轴光纤测头，适用于透明多层玻璃测厚及大倾角镜面轮廓量测。"
+      }
+    }
+  ],
+  "products": [
+    {
+      "verifiedSource": "lumensense-datasheet-pack-2026.pdf#p3",
+      "slug": "ls-d30b-blue-laser-head",
+      "sku": "LS-D30B",
+      "categorySlug": "laser-displacement-sensors",
+      "names": {
+        "en": "LS-D30B 405 nm Blue CMOS Laser Displacement Sensor",
+        "zh": "LS-D30B 405 nm 蓝光 CMOS 激光位移传感器"
+      },
+      "summaries": {
+        "en": "30 mm standoff blue-laser triangulation head achieving 0.25 µm repeatability at up to 50 kHz sampling on specular metal and ceramic targets.",
+        "zh": "30 mm 基准工作距离蓝光三角测距传感头，针对镜面金属与陶瓷实现 0.25 µm 重复精度与 50 kHz 采样。"
+      },
+      "specs": [
+        {
+          "key": "wavelength",
+          "label": {
+            "en": "Laser Wavelength",
+            "zh": "激光波段"
+          },
+          "value": "405",
+          "unit": "nm",
+          "verifiedSource": "lumensense-datasheet-pack-2026.pdf#p3"
+        },
+        {
+          "key": "measuring_range",
+          "label": {
+            "en": "Reference Distance & Range",
+            "zh": "基准距离与量程"
+          },
+          "value": "30 ± 5",
+          "unit": "mm",
+          "verifiedSource": "lumensense-datasheet-pack-2026.pdf#p3"
+        },
+        {
+          "key": "repeatability",
+          "label": {
+            "en": "Repeatability (Z-Axis)",
+            "zh": "Z 轴重复精度"
+          },
+          "value": "0.25",
+          "unit": "µm",
+          "verifiedSource": "lumensense-datasheet-pack-2026.pdf#p3"
+        },
+        {
+          "key": "sampling_rate",
+          "label": {
+            "en": "Max Sampling Frequency",
+            "zh": "最高采样频率"
+          },
+          "value": "50",
+          "unit": "kHz",
+          "verifiedSource": "lumensense-datasheet-pack-2026.pdf#p4"
+        },
+        {
+          "key": "ingress_protection",
+          "label": {
+            "en": "Enclosure Protection",
+            "zh": "外壳防护等级"
+          },
+          "value": "IP67",
+          "unit": "IEC 60529",
+          "verifiedSource": "lumensense-datasheet-pack-2026.pdf#p4"
+        }
+      ],
+      "applications": [
+        "Lithium battery electrode calendaring",
+        "PCB BGA coplanarity gauging",
+        "Precision bearing raceway runout"
+      ],
+      "mediaAssets": [
+        {
+          "id": "ls-d30b-photo",
+          "path": "/media/ls-laser-disp-hero.png",
+          "alt": {
+            "en": "LS-D30B 405 nm blue laser displacement head aluminum housing",
+            "zh": "LS-D30B 405 nm 蓝光激光位移传感头铝合金机身"
+          },
+          "width": 1200,
+          "height": 800,
+          "isHero": true,
+          "mediaRole": "scene",
+          "provenance": "original",
+          "verifiedSource": "lumensense-datasheet-pack-2026.pdf#p3"
+        }
+      ],
+      "faqs": [
+        {
+          "question": {
+            "en": "Why select the 405 nm blue laser version over a standard 655 nm red laser?",
+            "zh": "相比 655 nm 红光型号，何时应优先选择 405 nm 蓝光传感器？"
+          },
+          "answer": {
+            "en": "405 nm photons exhibit minimal subsurface penetration into white ceramics, translucent polymers, and glowing heated metals, producing sharper spot edges and tighter linearity.",
+            "zh": "405 nm 短波蓝光在白色陶瓷、半透明高分子及高温红热金属表面几乎无次表面穿透，光斑边缘更锐利且线性度更高。"
+          },
+          "verifiedSource": "lumensense-datasheet-pack-2026.pdf#p4"
+        },
+        {
+          "question": {
+            "en": "What are the key specifications of LS-D30B?",
+            "zh": "LS-D30B 的主要光学与采样参数是什么？"
+          },
+          "answer": {
+            "en": "LS-D30B operates at 405 nm wavelength with a 30 ± 5 mm range, 0.25 µm Z-axis repeatability, 50 kHz maximum sampling frequency, and IP67 housing protection.",
+            "zh": "LS-D30B 采用 405 nm 激光，基准距离与量程 30 ± 5 mm，Z 轴重复精度 0.25 µm，最高采样频率 50 kHz，防护等级 IP67。"
+          },
+          "verifiedSource": "lumensense-datasheet-pack-2026.pdf#p3-4"
+        }
+      ]
+    },
+    {
+      "verifiedSource": "lumensense-datasheet-pack-2026.pdf#p7",
+      "slug": "ls-d120r-long-range-laser",
+      "sku": "LS-D120R",
+      "categorySlug": "laser-displacement-sensors",
+      "names": {
+        "en": "LS-D120R Long-Standoff Red Laser Displacement Head",
+        "zh": "LS-D120R 长工作距离红光激光位移传感头"
+      },
+      "summaries": {
+        "en": "120 ± 40 mm wide-range triangulation sensor with dynamic auto-exposure for dark rubber, brushed aluminum, and stamped automotive panels.",
+        "zh": "120 ± 40 mm 大量程三角测距传感头，内置动态自动曝光算法，稳定识别黑色橡胶与冲压钣金。"
+      },
+      "specs": [
+        {
+          "key": "wavelength",
+          "label": {
+            "en": "Laser Wavelength",
+            "zh": "激光波段"
+          },
+          "value": "655",
+          "unit": "nm",
+          "verifiedSource": "lumensense-datasheet-pack-2026.pdf#p7"
+        },
+        {
+          "key": "measuring_range",
+          "label": {
+            "en": "Reference Distance & Range",
+            "zh": "基准距离与量程"
+          },
+          "value": "120 ± 40",
+          "unit": "mm",
+          "verifiedSource": "lumensense-datasheet-pack-2026.pdf#p7"
+        },
+        {
+          "key": "linearity",
+          "label": {
+            "en": "Linearity Error",
+            "zh": "线性度误差"
+          },
+          "value": "±0.05",
+          "unit": "% F.S.",
+          "verifiedSource": "lumensense-datasheet-pack-2026.pdf#p7"
+        },
+        {
+          "key": "sampling_rate",
+          "label": {
+            "en": "Max Sampling Frequency",
+            "zh": "最高采样频率"
+          },
+          "value": "20",
+          "unit": "kHz",
+          "verifiedSource": "lumensense-datasheet-pack-2026.pdf#p8"
+        }
+      ],
+      "applications": [
+        "Automotive body-in-white gap inspection",
+        "Tire tread profile scanning",
+        "Robotic weld seam tracking"
+      ],
+      "mediaAssets": [],
+      "faqs": [
+        {
+          "question": {
+            "en": "Can LS-D120R measure matte black rubber at 2% reflectivity?",
+            "zh": "LS-D120R 能否稳定测量反射率仅 2% 的哑光黑橡胶？"
+          },
+          "answer": {
+            "en": "Yes. Real-time dynamic exposure adjusts shutter time from 10 µs to 2 ms per frame to maintain full signal-to-noise ratio down to 1.5% diffuse reflectance.",
+            "zh": "可以。实时动态曝光在 10 µs 至 2 ms 间逐帧自适应调节，最低支持 1.5% 漫反射率表面稳定读数。"
+          },
+          "verifiedSource": "lumensense-datasheet-pack-2026.pdf#p8"
+        }
+      ]
+    },
+    {
+      "verifiedSource": "lumensense-datasheet-pack-2026.pdf#p12",
+      "slug": "ls-cf04-confocal-probe",
+      "sku": "LS-CF04",
+      "categorySlug": "spectral-confocal-probes",
+      "names": {
+        "en": "LS-CF04 Coaxial Chromatic Confocal Optical Probe (0.4 mm)",
+        "zh": "LS-CF04 同轴光谱共焦光学测头（0.4 mm 量程）"
+      },
+      "summaries": {
+        "en": "Zero-electrical-heat passive fiber probe delivering 12 nm static resolution and simultaneous 5-layer transparent glass thickness measurement.",
+        "zh": "前端无电发热无源光纤测头，静态分辨率达 12 nm，可单面同步测量多达 5 层透明玻璃厚度。"
+      },
+      "specs": [
+        {
+          "key": "measuring_range",
+          "label": {
+            "en": "Axial Measuring Range",
+            "zh": "轴向测量量程"
+          },
+          "value": "0.4",
+          "unit": "mm",
+          "verifiedSource": "lumensense-datasheet-pack-2026.pdf#p12"
+        },
+        {
+          "key": "resolution",
+          "label": {
+            "en": "Static Z Resolution",
+            "zh": "静态轴向分辨率"
+          },
+          "value": "0.012",
+          "unit": "µm",
+          "verifiedSource": "lumensense-datasheet-pack-2026.pdf#p12"
+        },
+        {
+          "key": "tilt_angle",
+          "label": {
+            "en": "Max Specular Tilt Angle",
+            "zh": "最大镜面倾角"
+          },
+          "value": "±28",
+          "unit": "deg",
+          "verifiedSource": "lumensense-datasheet-pack-2026.pdf#p13"
+        },
+        {
+          "key": "spot_diameter",
+          "label": {
+            "en": "Optical Spot Diameter",
+            "zh": "光斑直径"
+          },
+          "value": "4.5",
+          "unit": "µm",
+          "verifiedSource": "lumensense-datasheet-pack-2026.pdf#p13"
+        }
+      ],
+      "applications": [
+        "Smartphone cover glass thickness",
+        "Micro-lens array curvature profiling",
+        "Silicon wafer warpage inspection"
+      ],
+      "mediaAssets": [],
+      "faqs": [
+        {
+          "question": {
+            "en": "Does the LS-CF04 optical probe require power wiring at the measurement head?",
+            "zh": "LS-CF04 光谱共焦测头前端是否需要接电源线？"
+          },
+          "answer": {
+            "en": "No. The probe connects purely via a single armored FC/APC optical fiber up to 15 m long, eliminating electromagnetic interference and thermal drift near vacuum chucks.",
+            "zh": "不需要。测头仅通过一根最长 15 米的铠装 FC/APC 光纤连接控制器，前端零电磁干扰且零温升。"
+          },
+          "verifiedSource": "lumensense-datasheet-pack-2026.pdf#p13"
+        }
+      ]
+    },
+    {
+      "verifiedSource": "lumensense-datasheet-pack-2026.pdf#p16",
+      "slug": "ls-cf30-wide-confocal-probe",
+      "sku": "LS-CF30",
+      "categorySlug": "spectral-confocal-probes",
+      "names": {
+        "en": "LS-CF30 Wide-Range Chromatic Confocal Probe (3.0 mm)",
+        "zh": "LS-CF30 大量程光谱共焦测头（3.0 mm 量程）"
+      },
+      "summaries": {
+        "en": "3.0 mm axial range coaxial optical probe built for stepped connector pins, optical adhesive heights, and curved camera modules.",
+        "zh": "3.0 mm 轴向大量程同轴共焦测头，专为台阶连接器针脚、光学点胶高度与曲面镜头模组检测打造。"
+      },
+      "specs": [
+        {
+          "key": "measuring_range",
+          "label": {
+            "en": "Axial Measuring Range",
+            "zh": "轴向测量量程"
+          },
+          "value": "3.0",
+          "unit": "mm",
+          "verifiedSource": "lumensense-datasheet-pack-2026.pdf#p16"
+        },
+        {
+          "key": "resolution",
+          "label": {
+            "en": "Static Z Resolution",
+            "zh": "静态轴向分辨率"
+          },
+          "value": "0.08",
+          "unit": "µm",
+          "verifiedSource": "lumensense-datasheet-pack-2026.pdf#p16"
+        },
+        {
+          "key": "standoff",
+          "label": {
+            "en": "Working Standoff Distance",
+            "zh": "工作基准距离"
+          },
+          "value": "22.5",
+          "unit": "mm",
+          "verifiedSource": "lumensense-datasheet-pack-2026.pdf#p17"
+        },
+        {
+          "key": "sampling_rate",
+          "label": {
+            "en": "Controller Sampling Rate",
+            "zh": "控制器采样速率"
+          },
+          "value": "32",
+          "unit": "kHz",
+          "verifiedSource": "lumensense-datasheet-pack-2026.pdf#p17"
+        }
+      ],
+      "applications": [
+        "Optical glue dispensing height verification",
+        "High-density connector pin coplanarity",
+        "Camera VCM module assembly"
+      ],
+      "mediaAssets": [],
+      "faqs": [
+        {
+          "question": {
+            "en": "Can one controller drive multiple LS-CF30 probes simultaneously?",
+            "zh": "单台光谱共焦控制器是否支持同时驱动多支 LS-CF30 测头？"
+          },
+          "answer": {
+            "en": "Yes. The LS-C400 controller supports 2 or 4 synchronous optical channels with shared EtherCAT trigger latency under 2 µs.",
+            "zh": "支持。LS-C400 控制器提供 2 通道或 4 通道同步光学接口，共享 EtherCAT 硬件触发延迟低于 2 µs。"
+          },
+          "verifiedSource": "lumensense-datasheet-pack-2026.pdf#p17"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,572 @@
+{
+  "tenantId": "cleanroom-medical",
+  "industry": "industrial",
+  "subVertical": "cleanroom-medical",
+  "brandName": {
+    "en": "SterilPure BioSystems",
+    "zh": "洁诺医疗洁净装备"
+  },
+  "legalName": "SterilPure Cleanroom & Medical Systems Co., Ltd.",
+  "foundedYear": 2012,
+  "locales": [
+    "en",
+    "zh"
+  ],
+  "defaultLocale": "en",
+  "domain": "https://sterilpure-bench.example.invalid",
+  "customHostnames": [],
+  "heroMedia": {
+    "id": "sp-hero-isolator",
+    "path": "/media/sp-cleanroom-hero.png",
+    "alt": {
+      "en": "SterilPure ISO Class 5 aseptic pharmaceutical isolator inside GMP cleanroom",
+      "zh": "洁诺 ISO 5 级无菌制药隔离器 GMP 洁净室实景"
+    },
+    "width": 1200,
+    "height": 800,
+    "isHero": true,
+    "mediaRole": "hero",
+    "provenance": "original",
+    "verifiedSource": "sterilpure-gmp-dossier-2026.pdf#p1"
+  },
+  "factoryMedia": [
+    {
+      "id": "sp-lab-paotest",
+      "path": "/media/sp-iso5-lab.png",
+      "alt": {
+        "en": "PAO aerosol photometer scanning ULPA filter integrity in FAT room",
+        "zh": "工厂出厂验收（FAT）洁净室 PAO 气溶胶检漏现场"
+      },
+      "width": 1200,
+      "height": 800,
+      "isHero": false,
+      "mediaRole": "scene",
+      "provenance": "original",
+      "verifiedSource": "sterilpure-gmp-dossier-2026.pdf#p4"
+    }
+  ],
+  "valueProposition": {
+    "headline": {
+      "en": "ISO Class 5 Aseptic Isolators, Laminar Flow Hoods & VHP Pass-Through Chambers for GMP Pharma and Medical Devices",
+      "zh": "面向 GMP 制药与医疗器械的 ISO 5 级无菌隔离器、层流罩及 VHP 传递舱"
+    },
+    "subheadline": {
+      "en": "Built to EU GMP Annex 1 and ISO 13485 standards with 21 CFR Part 11 audit trails, 6-log VHP bio-decontamination, and complete IQ/OQ/PQ validation dossiers.",
+      "zh": "遵循 EU GMP 附录 1 与 ISO 13485 标准，集成 21 CFR Part 11 审计追踪、6-Log VHP 生物灭菌及完整 IQ/OQ/PQ 验证文件包。"
+    }
+  },
+  "companyProfile": {
+    "summary": {
+      "en": "SterilPure engineers stainless-steel 316L containment isolators and ULPA cleanroom systems in Shanghai Zhangjiang, delivering turnkey FAT/SAT validated clean air installations to 190+ pharmaceutical and diagnostic facilities.",
+      "zh": "洁诺医疗位于上海张江科学城，专注 316L 不锈钢无菌隔离器与 ULPA 洁净空气系统研发制造，已为 190 余家生物制药与体外诊断工厂交付通过 FAT/SAT 验证的交钥匙洁净装备。"
+    },
+    "verifiedSource": "sterilpure-gmp-dossier-2026.pdf#p2"
+  },
+  "contact": {
+    "verifiedSource": "sterilpure-gmp-dossier-2026.pdf#p14",
+    "email": "clinical@sterilpure-bench.example.invalid",
+    "phone": "+86-21-5550-0404",
+    "addresses": [
+      {
+        "label": "GMP Cleanroom Engineering Center",
+        "countryCode": "CN",
+        "fullAddress": {
+          "en": "No. 210 Cailun Road, Zhangjiang Hi-Tech Park, Pudong, Shanghai, China",
+          "zh": "中国上海市浦东新区张江高科技园区蔡伦路 210 号"
+        }
+      }
+    ]
+  },
+  "trustSignals": {
+    "certifications": [
+      "ISO 13485:2016",
+      "EU GMP Annex 1 Ready",
+      "CE MDR 2017/745",
+      "ISO 14644-1 Class 5 Verified",
+      "21 CFR Part 11 Audit Trail"
+    ],
+    "manufacturingMethodology": {
+      "en": "Electropolished AISI 316L Ra ≤ 0.4 µm interiors, coved seamless TIG corners, 100% PAO filter scan testing, and Geobacillus stearothermophilus 6-log biological indicator validation.",
+      "zh": "AISI 316L 内腔电解抛光 Ra ≤ 0.4 µm、圆弧无缝氩弧焊角、100% PAO 过滤器扫描检漏及嗜热脂肪地芽孢杆菌 6-Log 生物指示剂灭菌验证。"
+    },
+    "factoryMetrics": [
+      {
+        "key": "gmp_installations",
+        "label": {
+          "en": "Validated GMP Installations",
+          "zh": "通过验证的 GMP 装机案例"
+        },
+        "value": "190+",
+        "unit": "facilities",
+        "verifiedSource": "sterilpure-gmp-dossier-2026.pdf#p2"
+      },
+      {
+        "key": "surface_finish",
+        "label": {
+          "en": "316L Interior Roughness",
+          "zh": "316L 内腔表面粗糙度"
+        },
+        "value": "≤ 0.4",
+        "unit": "µm Ra",
+        "verifiedSource": "sterilpure-gmp-dossier-2026.pdf#p3"
+      },
+      {
+        "key": "vhp_reduction",
+        "label": {
+          "en": "VHP Bio-Decontamination",
+          "zh": "VHP 灭菌杀灭对数"
+        },
+        "value": "6-Log",
+        "unit": "spores",
+        "verifiedSource": "sterilpure-gmp-dossier-2026.pdf#p5"
+      }
+    ],
+    "clientRegions": [
+      "Europe",
+      "China",
+      "Singapore",
+      "North America",
+      "Australia"
+    ]
+  },
+  "highlights": [
+    {
+      "title": {
+        "en": "EU GMP Annex 1 Contamination Control",
+        "zh": "全面符合 EU GMP 附录 1 污染控制策略"
+      },
+      "description": {
+        "en": "Automated glove integrity pressure-decay testers and continuous viable/non-viable particle monitoring ports built into every isolator.",
+        "zh": "每台隔离器标配全自动手套压降检漏仪与在线浮游菌/尘埃粒子连续监测取样口。"
+      },
+      "verifiedSource": "sterilpure-gmp-dossier-2026.pdf#p6"
+    },
+    {
+      "title": {
+        "en": "Complete GAMP 5 DQ/IQ/OQ Documentation",
+        "zh": "交付完整 GAMP 5 DQ/IQ/OQ 验证文档包"
+      },
+      "description": {
+        "en": "Includes bilingual material certificates, weld maps, borescope logs, smoke visualization videos, and calibrated sensor certificates.",
+        "zh": "随箱交付中英双语材质证明、焊缝图谱、内窥镜录像、气流流型烟雾视频与计量校准证书。"
+      },
+      "verifiedSource": "sterilpure-gmp-dossier-2026.pdf#p7"
+    }
+  ],
+  "processSteps": [
+    {
+      "title": {
+        "en": "1. URS Review & 3D Ergonomic Mockup",
+        "zh": "1. URS 需求评审与 3D 人机工效模拟"
+      },
+      "description": {
+        "en": "Validate glove port reach, RTP transfer orientation, and cleanroom footprint before metal fabrication.",
+        "zh": "下料前完成手套口操作半径、RTP 传递口方向与洁净室平面布局人机验证。"
+      },
+      "verifiedSource": "sterilpure-validation-guide.pdf#p1"
+    },
+    {
+      "title": {
+        "en": "2. FAT Leak, Airflow & VHP Cycle Qualification",
+        "zh": "2. 工厂 FAT 气密、风速与 VHP 循环测试"
+      },
+      "description": {
+        "en": "ISO 10648-2 Class 2 pressure-decay tightness test, 0.45 m/s unidirectional velocity mapping, and biological indicator kill confirmation.",
+        "zh": "出厂完成 ISO 10648-2 二级气密性测试、0.45 m/s 单向流风速分布及生物指示剂灭菌确认。"
+      },
+      "verifiedSource": "sterilpure-validation-guide.pdf#p3"
+    },
+    {
+      "title": {
+        "en": "3. On-Site SAT & IQ/OQ Handover",
+        "zh": "3. 现场 SAT 验收与 IQ/OQ 移交"
+      },
+      "description": {
+        "en": "Commissioning engineers execute on-site HEPA/ULPA PAO integrity re-scans and operator compliance training.",
+        "zh": "现场验证工程师执行安装后高效过滤器 PAO 复检与操作员 GMP 合规培训。"
+      },
+      "verifiedSource": "sterilpure-validation-guide.pdf#p5"
+    }
+  ],
+  "caseStudies": [
+    {
+      "id": "biologics-fill-finish-isolator",
+      "title": {
+        "en": "Monoclonal Antibody Fill-Finish Suite — 4-Glove Aseptic Sterility Isolator",
+        "zh": "单抗无菌灌装车间 — 四手套无菌检验隔离器交付"
+      },
+      "industry": {
+        "en": "Biopharmaceutical Sterility Testing",
+        "zh": "生物制药无菌检验"
+      },
+      "summary": {
+        "en": "Supplied dual-chamber AISI 316L sterility testing isolators with integrated catalytic VHP aeration for an EMA-inspected biologics plant.",
+        "zh": "为通过 EMA 审计的生物药厂交付双舱 AISI 316L 无菌检验隔离器，集成催化分解快速排残系统。"
+      },
+      "outcome": {
+        "en": "Reduced VHP decontamination-to-aeration cycle time to 72 minutes while achieving < 1 ppm residual H2O2.",
+        "zh": "将 VHP 灭菌加排残全周期缩短至 72 分钟，腔内过氧化氢残留低于 1 ppm。"
+      },
+      "metrics": [
+        {
+          "label": {
+            "en": "Full VHP Cycle",
+            "zh": "VHP 完整周期"
+          },
+          "value": "72 min"
+        },
+        {
+          "label": {
+            "en": "Residual H2O2",
+            "zh": "排残终值"
+          },
+          "value": "< 1 ppm"
+        }
+      ],
+      "relatedProductSlug": "sp-iso5-aseptic-isolator",
+      "verifiedSource": "sterilpure-case-mab-2025.pdf#p2"
+    }
+  ],
+  "resources": [
+    {
+      "id": "gmp-annex1-validation-checklist",
+      "title": {
+        "en": "EU GMP Annex 1 Isolator URS & Validation Dossier Template",
+        "zh": "EU GMP 附录 1 无菌隔离器 URS 与验证文件模板"
+      },
+      "category": "certificate",
+      "format": "PDF",
+      "sizeLabel": "3.8 MB",
+      "href": "/en/contact?resource=gmp-annex1-urs",
+      "description": {
+        "en": "ISO 10648-2 leak criteria, airflow velocity tolerances, and 21 CFR Part 11 data integrity matrix.",
+        "zh": "包含 ISO 10648-2 泄漏率标准、层流风速公差与 21 CFR Part 11 数据完整性对照表。"
+      },
+      "verifiedSource": "sterilpure-validation-guide.pdf#p1"
+    }
+  ],
+  "testimonials": [
+    {
+      "id": "nordbio-qa-director",
+      "quote": {
+        "en": "SterilPure's weld maps, PAO logs, and Part 11 audit trail documentation satisfied our EU QP inspection without a single observation.",
+        "zh": "洁诺随附的焊缝图谱、PAO 检漏记录与 Part 11 审计追踪文档一次性通过了欧盟 QP 现场审计，零缺陷项。"
+      },
+      "author": "Dr. Helena Lindqvist",
+      "role": {
+        "en": "VP of Quality Assurance",
+        "zh": "质量保证副总裁"
+      },
+      "company": "NordBio Therapeutics",
+      "region": "Sweden",
+      "verifiedSource": "sterilpure-client-reviews-2025.pdf#p1"
+    }
+  ],
+  "categories": [
+    {
+      "slug": "aseptic-isolators",
+      "names": {
+        "en": "Aseptic Containment Isolators",
+        "zh": "无菌隔离器与 VHP 传递舱"
+      },
+      "descriptions": {
+        "en": "ISO Class 5 positive and negative pressure stainless-steel isolators with integrated VHP bio-decontamination.",
+        "zh": "集成 VHP 灭菌系统的 ISO 5 级正负压 316L 不锈钢无菌隔离器与生物传递舱。"
+      }
+    },
+    {
+      "slug": "laminar-flow-hoods",
+      "names": {
+        "en": "ULPA Laminar Flow & Biosafety Systems",
+        "zh": "ULPA 单向层流罩与洁净工作台"
+      },
+      "descriptions": {
+        "en": "Low-noise EC-fan unidirectional laminar airflow hoods engineered for sterile medical device assembly and compounding.",
+        "zh": "采用低噪 EC 风机的单向层流洁净单元，适用于无菌医疗器械装配与药剂调配。"
+      }
+    }
+  ],
+  "products": [
+    {
+      "verifiedSource": "sterilpure-gmp-dossier-2026.pdf#p8",
+      "slug": "sp-iso5-aseptic-isolator",
+      "sku": "SP-ISO5-4G",
+      "categorySlug": "aseptic-isolators",
+      "names": {
+        "en": "SP-ISO5-4G 4-Glove Aseptic Sterility Testing Isolator",
+        "zh": "SP-ISO5-4G 四手套无菌检验隔离器"
+      },
+      "summaries": {
+        "en": "AISI 316L ISO Class 5 positive-pressure sterility isolator with ULPA U15 downflow, integrated VHP generator, and Siemens PLC 21 CFR Part 11 audit trail.",
+        "zh": "AISI 316L ISO 5 级正压无菌检验隔离器，配置 U15 超高效下吹过滤、内置 VHP 发生器与符合 21 CFR Part 11 的西门子 PLC 控制。"
+      },
+      "specs": [
+        {
+          "key": "cleanliness_class",
+          "label": {
+            "en": "Cleanliness Classification",
+            "zh": "洁净度等级"
+          },
+          "value": "ISO 14644-1 Class 5",
+          "unit": "EU Grade A",
+          "verifiedSource": "sterilpure-gmp-dossier-2026.pdf#p8"
+        },
+        {
+          "key": "filtration_efficiency",
+          "label": {
+            "en": "ULPA U15 Filtration",
+            "zh": "ULPA U15 过滤效率"
+          },
+          "value": "99.9995%",
+          "unit": "@ 0.12 µm",
+          "verifiedSource": "sterilpure-gmp-dossier-2026.pdf#p8"
+        },
+        {
+          "key": "airflow_velocity",
+          "label": {
+            "en": "Unidirectional Airflow",
+            "zh": "单向层流风速"
+          },
+          "value": "0.45 ± 0.05",
+          "unit": "m/s",
+          "verifiedSource": "sterilpure-gmp-dossier-2026.pdf#p9"
+        },
+        {
+          "key": "leak_tightness",
+          "label": {
+            "en": "Hourly Leak Rate (ISO 10648-2)",
+            "zh": "小时泄漏率（ISO 10648-2）"
+          },
+          "value": "< 0.25",
+          "unit": "% vol/h",
+          "verifiedSource": "sterilpure-gmp-dossier-2026.pdf#p9"
+        }
+      ],
+      "applications": [
+        "Sterility testing of parenteral biologics",
+        "Cell and gene therapy aseptic processing",
+        "Hospital sterile compounding pharmacies"
+      ],
+      "mediaAssets": [
+        {
+          "id": "sp-iso5-main",
+          "path": "/media/sp-isolator-a2.png",
+          "alt": {
+            "en": "SP-ISO5-4G 4-glove stainless steel aseptic sterility testing isolator",
+            "zh": "SP-ISO5-4G 四手套不锈钢无菌检验隔离器整机视图"
+          },
+          "width": 900,
+          "height": 600,
+          "isHero": true,
+          "mediaRole": "cutout",
+          "provenance": "original",
+          "verifiedSource": "sterilpure-gmp-dossier-2026.pdf#p8"
+        }
+      ],
+      "faqs": [
+        {
+          "question": {
+            "en": "Does SP-ISO5-4G include automated glove leak testing?",
+            "zh": "SP-ISO5-4G 是否标配全自动手套完整性检漏功能？"
+          },
+          "answer": {
+            "en": "Yes. Wireless pressure-decay glove testers automatically log pass/fail data into the 21 CFR Part 11 batch record prior to every aseptic campaign.",
+            "zh": "标配。无线压降手套检漏仪在每批次无菌操作前自动测试并写入 21 CFR Part 11 电子批记录。"
+          },
+          "verifiedSource": "sterilpure-gmp-dossier-2026.pdf#p9"
+        },
+        {
+          "question": {
+            "en": "What are the key specifications of SP-ISO5-4G?",
+            "zh": "SP-ISO5-4G 无菌检验隔离器的核心性能参数有哪些？"
+          },
+          "answer": {
+            "en": "SP-ISO5-4G achieves ISO 14644-1 Class 5 (EU Grade A) cleanliness, 99.9995% @ 0.12 µm ULPA filtration, 0.45 ± 0.05 m/s airflow velocity, and < 0.25 % vol/h leak tightness.",
+            "zh": "SP-ISO5-4G 达到 ISO 14644-1 Class 5（欧盟 A 级）洁净度、99.9995% @ 0.12 µm ULPA 过滤、0.45 ± 0.05 m/s 层流风速与 < 0.25 % vol/h 气密性。"
+          },
+          "verifiedSource": "sterilpure-gmp-dossier-2026.pdf#p8-9"
+        }
+      ]
+    },
+    {
+      "verifiedSource": "sterilpure-gmp-dossier-2026.pdf#p11",
+      "slug": "sp-vhp800-pass-through-chamber",
+      "sku": "SP-VHP800",
+      "categorySlug": "aseptic-isolators",
+      "names": {
+        "en": "SP-VHP800 Bio-Decontamination Pass-Through Chamber",
+        "zh": "SP-VHP800 过氧化氢生物灭菌传递舱"
+      },
+      "summaries": {
+        "en": "Inflatable-gasket interlocked pass box achieving validated 6-log spore reduction between Grade C and Grade B cleanroom corridors.",
+        "zh": "充气密封互锁式生物传递舱，实现 C 级至 B 级洁净走廊间经验证的 6-Log 芽孢灭菌。"
+      },
+      "specs": [
+        {
+          "key": "chamber_volume",
+          "label": {
+            "en": "Usable Chamber Volume",
+            "zh": "有效内腔容积"
+          },
+          "value": "800",
+          "unit": "L",
+          "verifiedSource": "sterilpure-gmp-dossier-2026.pdf#p11"
+        },
+        {
+          "key": "vhp_cycle",
+          "label": {
+            "en": "Validated 6-Log Cycle Time",
+            "zh": "6-Log 完整灭菌周期"
+          },
+          "value": "55",
+          "unit": "min",
+          "verifiedSource": "sterilpure-gmp-dossier-2026.pdf#p11"
+        },
+        {
+          "key": "filtration",
+          "label": {
+            "en": "Supply & Exhaust Filtration",
+            "zh": "进排风过滤等级"
+          },
+          "value": "HEPA H14",
+          "unit": "99.995%",
+          "verifiedSource": "sterilpure-gmp-dossier-2026.pdf#p12"
+        },
+        {
+          "key": "aeration_endpoint",
+          "label": {
+            "en": "Post-Cycle Residual H2O2",
+            "zh": "排残后过氧化氢浓度"
+          },
+          "value": "< 1.0",
+          "unit": "ppm",
+          "verifiedSource": "sterilpure-gmp-dossier-2026.pdf#p12"
+        }
+      ],
+      "applications": [
+        "Sterile stopper and vial transfer",
+        "Diagnostic reagent cleanroom airlocks",
+        "Animal facility bio-containment barriers"
+      ],
+      "mediaAssets": [
+        {
+          "id": "sp-vhp800-main",
+          "path": "/media/sp-passbox-vhp.png",
+          "alt": {
+            "en": "SP-VHP800 inflatable-seal stainless steel VHP pass-through chamber",
+            "zh": "SP-VHP800 充气密封不锈钢 VHP 灭菌传递舱"
+          },
+          "width": 900,
+          "height": 600,
+          "isHero": true,
+          "mediaRole": "cutout",
+          "provenance": "original",
+          "verifiedSource": "sterilpure-gmp-dossier-2026.pdf#p11"
+        }
+      ],
+      "faqs": [
+        {
+          "question": {
+            "en": "Are the entry and exit doors fail-safe interlocked during VHP gassing?",
+            "zh": "VHP 灭菌阶段进出双门是否具备失效安全互锁保护？"
+          },
+          "answer": {
+            "en": "Yes. Pneumatic inflatable seals and electromagnetic interlocks remain locked until electrochemical sensors confirm chamber H2O2 concentration below 1.0 ppm.",
+            "zh": "是的。气动充气密封条与电磁互锁在电化学传感器确认腔内过氧化氢低于 1.0 ppm 前始终锁闭。"
+          },
+          "verifiedSource": "sterilpure-gmp-dossier-2026.pdf#p12"
+        }
+      ]
+    },
+    {
+      "verifiedSource": "sterilpure-gmp-dossier-2026.pdf#p13",
+      "slug": "sp-lf1800-ulpa-laminar-hood",
+      "sku": "SP-LF1800",
+      "categorySlug": "laminar-flow-hoods",
+      "names": {
+        "en": "SP-LF1800 Modular ULPA Unidirectional Laminar Flow Hood",
+        "zh": "SP-LF1800 模块化 ULPA 单向层流洁净罩"
+      },
+      "summaries": {
+        "en": "1800 mm stainless-steel vertical laminar flow unit with constant-airflow EC blowers, ≤ 56 dB(A) acoustic rating, and automated differential pressure alarms.",
+        "zh": "1800 mm 不锈钢垂直单向层流罩，配备恒风速 EC 风机、≤ 56 dB(A) 低噪设计与压差自动报警。"
+      },
+      "specs": [
+        {
+          "key": "cleanliness_class",
+          "label": {
+            "en": "Airborne Cleanliness",
+            "zh": "空气洁净等级"
+          },
+          "value": "ISO 14644-1 Class 5",
+          "unit": "≥ 0.3 µm",
+          "verifiedSource": "sterilpure-gmp-dossier-2026.pdf#p13"
+        },
+        {
+          "key": "noise_level",
+          "label": {
+            "en": "Acoustic Noise Level",
+            "zh": "运行噪音指标"
+          },
+          "value": "≤ 56",
+          "unit": "dB(A)",
+          "verifiedSource": "sterilpure-gmp-dossier-2026.pdf#p13"
+        },
+        {
+          "key": "working_width",
+          "label": {
+            "en": "Effective Laminar Width",
+            "zh": "有效层流宽度"
+          },
+          "value": "1800",
+          "unit": "mm",
+          "verifiedSource": "sterilpure-gmp-dossier-2026.pdf#p13"
+        },
+        {
+          "key": "airflow_uniformity",
+          "label": {
+            "en": "Airflow Velocity Uniformity",
+            "zh": "风速均匀度"
+          },
+          "value": "±8",
+          "unit": "%",
+          "verifiedSource": "sterilpure-gmp-dossier-2026.pdf#p13"
+        }
+      ],
+      "applications": [
+        "Catheter and implant sterile packaging",
+        "IVD cartridge filling benches",
+        "Optical medical sensor assembly"
+      ],
+      "mediaAssets": [
+        {
+          "id": "sp-lf1800-main",
+          "path": "/media/sp-laminar-1800.png",
+          "alt": {
+            "en": "SP-LF1800 1800 mm ULPA unidirectional laminar flow hood",
+            "zh": "SP-LF1800 1800 mm ULPA 单向层流洁净罩"
+          },
+          "width": 900,
+          "height": 600,
+          "isHero": true,
+          "mediaRole": "cutout",
+          "provenance": "original",
+          "verifiedSource": "sterilpure-gmp-dossier-2026.pdf#p13"
+        }
+      ],
+      "faqs": [
+        {
+          "question": {
+            "en": "How does SP-LF1800 maintain constant airflow as the ULPA filter loads?",
+            "zh": "SP-LF1800 在高效过滤器阻力升高时如何保持风速恒定？"
+          },
+          "answer": {
+            "en": "A thermal anemometer sensor feeds closed-loop PWM control to the EC blower, maintaining 0.45 m/s automatically across up to 2.5× initial pressure drop.",
+            "zh": "热式风速传感器与 EC 风机形成闭环 PWM 调速，在初阻力升高至 2.5 倍范围内自动维持 0.45 m/s 恒定风速。"
+          },
+          "verifiedSource": "sterilpure-gmp-dossier-2026.pdf#p13"
+        }
+      ]
+    }
+  ]
+}

@@ -4,6 +4,9 @@ import {
   CaseStudyDossierClient,
   ComparisonFilter,
   HeroCarouselClient,
+  HeroCatalogSearchClient,
+  HeroInlineRfqClient,
+  HeroTabbedCategoryClient,
   ProductCompareButton,
   ProductGalleryClient,
   ProductShowcaseFilter,
@@ -11,10 +14,17 @@ import {
   type CaseStudyDossierItem,
   type GalleryImageItem,
   type HeroCarouselSlide,
+  type HeroSearchableProductItem,
+  type HeroTabbedCategoryItem,
   type RfqProductContext,
   type ShowcaseCompareItem,
   type ShowcaseFacetGroup,
 } from "./RfqFormClient";
+import {
+  ParametricFilterClient,
+  type ParametricProductItem,
+  type ParametricSpecEntry,
+} from "./ParametricFilterClient";
 import {
   MotionRevealClient,
   type StorefrontMotionDuration,
@@ -181,6 +191,9 @@ interface ShowcaseProps {
     image?: BlockImage;
     keyFacts: Array<{ label: string; value: string }>;
     tags: string[];
+    specs?: ParametricSpecEntry[];
+    attributes?: Array<{ key?: string; label: string; value: string }>;
+    certifications?: string[];
   }>;
 }
 
@@ -503,6 +516,14 @@ interface BlockUiCopy {
   articleSourcesHeading: string;
   articleBackFallback: string;
   articleLayoutLabels: Record<ArticleLayoutPreset, string>;
+  dualTrackStandardKicker: string;
+  dualTrackStandardTitle: string;
+  dualTrackStandardDesc: string;
+  dualTrackStandardCta: string;
+  dualTrackOemKicker: string;
+  dualTrackOemTitle: string;
+  dualTrackOemDesc: string;
+  dualTrackOemCta: string;
 }
 
 const BLOCK_UI: Record<SupportedLocale, BlockUiCopy> = {
@@ -588,6 +609,14 @@ const BLOCK_UI: Record<SupportedLocale, BlockUiCopy> = {
       "comparison-brief": "Comparison Brief",
       "product-spotlight": "Product Spotlight",
     },
+    dualTrackStandardKicker: "TRACK 01 · STANDARD CATALOG",
+    dualTrackStandardTitle: "Standard Product Selection",
+    dualTrackStandardDesc: "Browse verified models, datasheets, and ready-to-configure standard series.",
+    dualTrackStandardCta: "Browse Standard Models",
+    dualTrackOemKicker: "TRACK 02 · OEM / ODM ENGINEERING",
+    dualTrackOemTitle: "Custom Drawings & OEM / ODM",
+    dualTrackOemDesc: "Submit STEP/PDF drawings, material specs, or custom tolerances for factory quotation.",
+    dualTrackOemCta: "Start Custom OEM Quote",
   },
   zh: {
     verifiedManufacturer: "源头工厂 · 核验档案",
@@ -670,6 +699,14 @@ const BLOCK_UI: Record<SupportedLocale, BlockUiCopy> = {
       "comparison-brief": "方案对比",
       "product-spotlight": "产品专题",
     },
+    dualTrackStandardKicker: "通道 01 · 标准现货选型",
+    dualTrackStandardTitle: "标准产品目录选型",
+    dualTrackStandardDesc: "直接查阅在册核验型号、规格参数表与常规交付系列，快速确认选型。",
+    dualTrackStandardCta: "浏览标准型号目录",
+    dualTrackOemKicker: "通道 02 · OEM / ODM 定制",
+    dualTrackOemTitle: "来图加工与非标定制",
+    dualTrackOemDesc: "上传 STEP/PDF 图纸、材质或特殊工况指标，由工程团队核验评审报价。",
+    dualTrackOemCta: "提交 OEM 图纸定制询盘",
   },
   vi: {
     verifiedManufacturer: "Nhà sản xuất xác minh",
@@ -753,6 +790,14 @@ const BLOCK_UI: Record<SupportedLocale, BlockUiCopy> = {
       "comparison-brief": "So sánh giải pháp",
       "product-spotlight": "Tiêu điểm sản phẩm",
     },
+    dualTrackStandardKicker: "LUỒNG 01 · DANH MỤC TIÊU CHUẨN",
+    dualTrackStandardTitle: "Chọn mẫu tiêu chuẩn sẵn có",
+    dualTrackStandardDesc: "Tra cứu các mã sản phẩm đã xác minh, thông số kỹ thuật và dòng sản phẩm tiêu chuẩn.",
+    dualTrackStandardCta: "Xem danh mục tiêu chuẩn",
+    dualTrackOemKicker: "LUỒNG 02 · GIA CÔNG OEM / ODM",
+    dualTrackOemTitle: "Gia công theo bản vẽ & OEM / ODM",
+    dualTrackOemDesc: "Gửi bản vẽ STEP/PDF, yêu cầu vật liệu hoặc dung sai riêng để nhận báo giá từ nhà máy.",
+    dualTrackOemCta: "Gửi yêu cầu OEM theo bản vẽ",
   },
 };
 
@@ -1752,17 +1797,32 @@ export function BlockRenderer({
                 block.blockId.startsWith("about-"));
             const innerHeroMod = isInnerPageHero ? " sf-hero-inner-page" : "";
 
+            const isExplicitCarouselVariant =
+              effectiveVariant === "carousel-fullbleed" ||
+              effectiveVariant === "carousel-thumbs";
+            const isDedicatedNonCarouselVariant =
+              effectiveVariant === "catalog-search" ||
+              effectiveVariant === "inline-rfq" ||
+              effectiveVariant === "tabbed-category" ||
+              effectiveVariant === "oem-dual-track" ||
+              effectiveVariant === "bento-showcase" ||
+              effectiveVariant === "editorial-fullbleed" ||
+              effectiveVariant === "centered" ||
+              effectiveVariant === "banner";
+
             const allowCarousel =
               p.carouselMode === "off"
                 ? false
-                : p.carouselMode === "on"
+                : isExplicitCarouselVariant || p.carouselMode === "on"
                   ? true
-                  : isHomepageHero
-                    ? heroCarousel === true ||
-                      (heroCarousel !== false &&
-                        (effectiveVariant === "industrial-spec" || effectiveVariant === "carousel"))
-                    : heroCarousel !== false && Array.isArray(p.slides) && p.slides.length >= 2;
-            const carouselSlides = allowCarousel
+                  : isDedicatedNonCarouselVariant
+                    ? false
+                    : isHomepageHero
+                      ? heroCarousel === true ||
+                        (heroCarousel !== false &&
+                          (effectiveVariant === "industrial-spec" || effectiveVariant === "carousel"))
+                      : heroCarousel !== false && Array.isArray(p.slides) && p.slides.length >= 2;
+            const rawCarouselSlides = allowCarousel
               ? buildHomepageCarouselSlides(
                   block,
                   p,
@@ -1773,12 +1833,45 @@ export function BlockRenderer({
                   pageLocale
                 )
               : [];
+            const fallbackSingleSlide: HeroCarouselSlide = {
+              id: `${block.blockId}-slide-1`,
+              slideKey: "slide-hero",
+              eyebrow: p.badge ?? p.eyebrow ?? ui.verifiedManufacturer,
+              headline: p.headline,
+              subheadline: p.subheadline,
+              ctaLabel: p.primaryCtaLabel,
+              ctaHref: resolveHref(p.primaryCtaHref),
+              secondaryCtaLabel: p.secondaryCtaLabel,
+              secondaryCtaHref: p.secondaryCtaHref ? resolveHref(p.secondaryCtaHref) : undefined,
+              ...(isValidBlockImage(p.heroImage)
+                ? { image: { ...p.heroImage, src: resolveMedia(p.heroImage.src) } }
+                : {}),
+            };
+            const carouselSlides =
+              rawCarouselSlides.length >= 2
+                ? rawCarouselSlides
+                : isExplicitCarouselVariant
+                  ? [fallbackSingleSlide]
+                  : [];
 
-            if (carouselSlides.length >= 2) {
+            if (carouselSlides.length >= 2 || (isExplicitCarouselVariant && carouselSlides.length >= 1)) {
+              const carouselModeProp =
+                effectiveVariant === "carousel-fullbleed"
+                  ? "fullbleed"
+                  : effectiveVariant === "carousel-thumbs"
+                    ? "thumbs"
+                    : "default";
+              const carouselSectionCls =
+                effectiveVariant === "carousel-fullbleed"
+                  ? "sf-hero sf-hero-carousel-section sf-hero-carousel-fullbleed"
+                  : effectiveVariant === "carousel-thumbs"
+                    ? "sf-hero sf-hero-carousel-section sf-hero-carousel-thumbs"
+                    : "sf-hero sf-hero-carousel-section";
               return (
                 <section
                   key={block.blockId}
-                  className={withLocalClass("sf-hero sf-hero-carousel-section", block.localStyle)}
+                  className={withLocalClass(carouselSectionCls, block.localStyle)}
+                  data-hero-archetype={effectiveVariant}
                   {...blockStyleProp}
                   {...presAttrs}
                 >
@@ -1793,6 +1886,7 @@ export function BlockRenderer({
                     blockId={blockTargetId}
                     canonicalKey={blockCanonicalKey}
                     carouselIntervalMs={p.carouselIntervalMs}
+                    mode={carouselModeProp}
                   />
                   {visibleMetrics.length > 0 ? (
                     <div className="sf-hero-kpi-wrap">
@@ -1892,6 +1986,7 @@ export function BlockRenderer({
                       : "sf-hero sf-hero-bento-section") + innerHeroMod,
                     block.localStyle
                   )}
+                  data-hero-archetype="bento-showcase"
                   {...blockStyleProp}
                   {...presAttrs}
                 >
@@ -2018,27 +2113,34 @@ export function BlockRenderer({
             }
 
             // 架构 2: 全幅编辑画册首屏（底置排版主视觉 + 右侧竖排系列导航/核验指标）
-            if (!isProductDetailHero && effectiveVariant === "editorial-fullbleed" && hasValidImage && p.heroImage) {
+            if (!isProductDetailHero && effectiveVariant === "editorial-fullbleed") {
               return (
                 <section
                   key={block.blockId}
                   className={withLocalClass(
-                    "sf-hero sf-hero-fullbleed-section has-hero-image" + innerHeroMod,
+                    (hasValidImage
+                      ? "sf-hero sf-hero-fullbleed-section has-hero-image"
+                      : "sf-hero sf-hero-fullbleed-section") + innerHeroMod,
                     block.localStyle
                   )}
+                  data-hero-archetype="editorial-fullbleed"
                   {...blockStyleProp}
                   {...presAttrs}
                 >
-                  <ResponsivePicture
-                    image={p.heroImage}
-                    resolveMedia={resolveMedia}
-                    locale={pageLocale}
-                    className="sf-fullbleed-bg"
-                    pictureClassName="sf-fullbleed-picture"
-                    sizes="100vw"
-                    fetchPriority={index === 0 ? "high" : undefined}
-                    loading={index === 0 ? undefined : "lazy"}
-                  />
+                  {hasValidImage && p.heroImage ? (
+                    <ResponsivePicture
+                      image={p.heroImage}
+                      resolveMedia={resolveMedia}
+                      locale={pageLocale}
+                      className="sf-fullbleed-bg"
+                      pictureClassName="sf-fullbleed-picture"
+                      sizes="100vw"
+                      fetchPriority={index === 0 ? "high" : undefined}
+                      loading={index === 0 ? undefined : "lazy"}
+                    />
+                  ) : (
+                    <div className="sf-carousel-architectural-bg" aria-hidden="true" />
+                  )}
                   <div className="sf-fullbleed-scrim" aria-hidden="true" />
                   <div className="sf-container sf-fullbleed-inner">
                     <div className="sf-fullbleed-copy">
@@ -2129,6 +2231,7 @@ export function BlockRenderer({
                       : "sf-hero sf-hero-centered-section") + innerHeroMod,
                     block.localStyle
                   )}
+                  data-hero-archetype="centered"
                   {...blockStyleProp}
                   {...presAttrs}
                 >
@@ -2213,6 +2316,555 @@ export function BlockRenderer({
               );
             }
 
+            // 架构 4: SKU 与参数直搜首屏（首屏型号/参数直搜框 + 热门分类直达胶囊）
+            if (!isProductDetailHero && effectiveVariant === "catalog-search") {
+              const showcaseBlockProps = blocks.find(
+                (b) => b.blockType === "ProductShowcaseGridBlock"
+              )?.props as unknown as ShowcaseProps | undefined;
+              const categoryBlockProps = blocks.find(
+                (b) => b.blockType === "CategoryMatrixBlock"
+              )?.props as unknown as CategoryProps | undefined;
+              const searchableItems: HeroSearchableProductItem[] = (
+                showcaseBlockProps?.products ?? []
+              ).map((prod) => ({
+                slug: prod.slug,
+                sku: prod.sku,
+                name: prod.name,
+                categoryName: prod.categoryName,
+                summary: prod.summary,
+                specLine: prod.keyFacts
+                  .slice(0, 2)
+                  .map((f) => `${f.label}: ${f.value}`)
+                  .join(" · "),
+                href: resolveHref(prod.href),
+              }));
+              const hotLinks =
+                p.collectionLinks && p.collectionLinks.length > 0
+                  ? p.collectionLinks.map((l) => ({
+                      label: l.label,
+                      href: resolveHref(l.href),
+                      count: l.count,
+                    }))
+                  : (categoryBlockProps?.categories ?? []).slice(0, 5).map((cat) => ({
+                      label: cat.name,
+                      href: resolveHref(cat.href),
+                      count: cat.productCount,
+                    }));
+              const catalogAnchorHref =
+                hotLinks[0]?.href ??
+                (p.secondaryCtaHref ? resolveHref(p.secondaryCtaHref) : "#catalog");
+
+              return (
+                <section
+                  key={block.blockId}
+                  className={withLocalClass(
+                    (hasValidImage
+                      ? "sf-hero sf-hero-catalog-search-section has-hero-image"
+                      : "sf-hero sf-hero-catalog-search-section") + innerHeroMod,
+                    block.localStyle
+                  )}
+                  data-hero-archetype="catalog-search"
+                  {...blockStyleProp}
+                  {...presAttrs}
+                >
+                  <div className="sf-container sf-hero-inner">
+                    <div className={hasValidImage ? "sf-hero-split has-visual" : "sf-hero-split"}>
+                      <div className="sf-hero-copy">
+                        {p.badge ? <p className="sf-badge">{p.badge}</p> : null}
+                        <HeadingTag className="sf-hero-title">{p.headline}</HeadingTag>
+                        {p.subheadline ? (
+                          <p className="sf-hero-lead">{p.subheadline}</p>
+                        ) : null}
+                        <HeroCatalogSearchClient
+                          items={searchableItems}
+                          hotLinks={hotLinks}
+                          catalogHref={catalogAnchorHref}
+                          locale={pageLocale}
+                        />
+                        <div className="sf-cta-row">
+                          <a className="sf-btn" href={resolveHref(p.primaryCtaHref)}>
+                            {p.primaryCtaLabel}
+                          </a>
+                          {p.secondaryCtaLabel && p.secondaryCtaHref ? (
+                            <a
+                              className="sf-btn sf-btn-secondary"
+                              href={resolveHref(p.secondaryCtaHref)}
+                            >
+                              {p.secondaryCtaLabel}
+                            </a>
+                          ) : null}
+                        </div>
+                      </div>
+
+                      {hasValidImage && p.heroImage ? (
+                        <div
+                          className="sf-hero-media"
+                          data-layout-fallback={p.heroImage.layoutFallback}
+                        >
+                          <ResponsivePicture
+                            image={p.heroImage}
+                            resolveMedia={resolveMedia}
+                            locale={pageLocale}
+                            sizes="(max-width: 767px) 100vw, 45vw"
+                            fetchPriority={index === 0 ? "high" : undefined}
+                            loading={index === 0 ? undefined : "lazy"}
+                          />
+                          {p.featuredLink ? (
+                            <a
+                              className="sf-hero-product"
+                              href={resolveHref(p.featuredLink.href)}
+                            >
+                              {p.featuredLink.sku ? <span>{p.featuredLink.sku}</span> : null}
+                              {p.featuredLink.label}
+                              <span aria-hidden="true">→</span>
+                            </a>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </div>
+
+                    {visibleMetrics.length > 0 ? (
+                      <dl
+                        className="sf-metrics-grid sf-metrics-strip"
+                        data-metric-count={String(visibleMetrics.length)}
+                      >
+                        {visibleMetrics.map((m) => {
+                          const unitText = localizeDisplayMetricUnit(m.unit, pageLocale);
+                          return (
+                            <div key={`${m.label}-${m.value}`} className="sf-metric-card">
+                              <dt>{m.label}</dt>
+                              <dd>
+                                {wrapMeasurement(String(m.value))}
+                                {unitText ? <span className="sf-metric-unit"> {unitText}</span> : null}
+                              </dd>
+                            </div>
+                          );
+                        })}
+                      </dl>
+                    ) : null}
+                  </div>
+                </section>
+              );
+            }
+
+            // 架构 5: 首屏嵌入式快速询价（左价值主张与核验背书 + 右侧蜜罐保护快速询盘卡）
+            if (!isProductDetailHero && effectiveVariant === "inline-rfq") {
+              const pageRfqProps = blocks.find((b) => b.blockType === "RfqInquiryFormBlock")
+                ?.props as unknown as RfqProps | undefined;
+              const inlineSubmitEndpoint = linkPrefix.startsWith("/preview/")
+                ? `${linkPrefix}/inquiries`
+                : pageRfqProps?.submitEndpoint || "/api/inquiries";
+              const inlineTenantId = resolvedTenantId || pageRfqProps?.tenantId || "";
+              const proofBullets =
+                spotlightHighlights.length > 0
+                  ? spotlightHighlights
+                  : (
+                      (
+                        blocks.find((b) => b.blockType === "FactoryProofGalleryBlock")?.props as
+                          | FactoryProps
+                          | undefined
+                      )?.certifications ?? []
+                    ).slice(0, 4);
+
+              return (
+                <section
+                  key={block.blockId}
+                  className={withLocalClass(
+                    "sf-hero sf-hero-inline-rfq-section" + innerHeroMod,
+                    block.localStyle
+                  )}
+                  data-hero-archetype="inline-rfq"
+                  {...blockStyleProp}
+                  {...presAttrs}
+                >
+                  <div className="sf-container sf-hero-inner">
+                    <div className="sf-hero-inline-rfq-grid">
+                      <div className="sf-hero-copy sf-hero-inline-rfq-copy">
+                        {p.badge ? <p className="sf-badge">{p.badge}</p> : null}
+                        <HeadingTag className="sf-hero-title">{p.headline}</HeadingTag>
+                        {p.subheadline ? (
+                          <p className="sf-hero-lead">{p.subheadline}</p>
+                        ) : null}
+                        {proofBullets.length > 0 ? (
+                          <ul className="sf-inline-rfq-proof-list">
+                            {proofBullets.slice(0, 4).map((item) => (
+                              <li key={item}>
+                                <span className="sf-cert-check" aria-hidden="true">✓</span>
+                                <span>{item}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
+                        <div className="sf-cta-row">
+                          {p.secondaryCtaLabel && p.secondaryCtaHref ? (
+                            <a
+                              className="sf-btn sf-btn-secondary"
+                              href={resolveHref(p.secondaryCtaHref)}
+                            >
+                              {p.secondaryCtaLabel}
+                            </a>
+                          ) : (
+                            <a className="sf-btn sf-btn-secondary" href={resolveHref(p.primaryCtaHref)}>
+                              {p.primaryCtaLabel}
+                            </a>
+                          )}
+                        </div>
+                        {visibleMetrics.length > 0 ? (
+                          <dl
+                            className="sf-metrics-grid sf-inline-rfq-metrics"
+                            data-metric-count={String(visibleMetrics.length)}
+                          >
+                            {visibleMetrics.slice(0, 4).map((m) => {
+                              const unitText = localizeDisplayMetricUnit(m.unit, pageLocale);
+                              return (
+                                <div key={`${m.label}-${m.value}`} className="sf-metric-card">
+                                  <dt>{m.label}</dt>
+                                  <dd>
+                                    {wrapMeasurement(String(m.value))}
+                                    {unitText ? <span className="sf-metric-unit"> {unitText}</span> : null}
+                                  </dd>
+                                </div>
+                              );
+                            })}
+                          </dl>
+                        ) : null}
+                      </div>
+
+                      <div className="sf-hero-inline-rfq-aside">
+                        <HeroInlineRfqClient
+                          tenantId={inlineTenantId}
+                          locale={pageLocale}
+                          submitEndpoint={inlineSubmitEndpoint}
+                          contactEmail={pageRfqProps?.contactEmail}
+                          title={pageRfqProps?.heading}
+                          subtitle={pageRfqProps?.subheading}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              );
+            }
+
+            // 架构 6: 交互分类切屏首屏（按行业工况/产品系列切换精选产品预览，WAI-ARIA tablist）
+            if (!isProductDetailHero && effectiveVariant === "tabbed-category") {
+              const categoryBlockProps = blocks.find(
+                (b) => b.blockType === "CategoryMatrixBlock"
+              )?.props as unknown as CategoryProps | undefined;
+              const showcaseBlockProps = blocks.find(
+                (b) => b.blockType === "ProductShowcaseGridBlock"
+              )?.props as unknown as ShowcaseProps | undefined;
+              const allProducts = showcaseBlockProps?.products ?? [];
+              const categories = categoryBlockProps?.categories ?? [];
+              const tabItems: HeroTabbedCategoryItem[] = [];
+
+              if (categories.length > 0) {
+                for (const cat of categories.slice(0, 5)) {
+                  const matchingProds = allProducts.filter(
+                    (prod) =>
+                      prod.categoryName?.toLowerCase() === cat.name.toLowerCase() ||
+                      prod.href.includes(cat.slug)
+                  );
+                  const chosenProds = matchingProds.length > 0 ? matchingProds : allProducts;
+                  tabItems.push({
+                    id: cat.slug,
+                    label: cat.name,
+                    description: cat.description,
+                    count: cat.productCount,
+                    href: resolveHref(cat.href),
+                    ...(isValidBlockImage(cat.coverImage)
+                      ? { coverImage: { ...cat.coverImage, src: resolveMedia(cat.coverImage.src) } }
+                      : {}),
+                    products: chosenProds.slice(0, 3).map((prod) => ({
+                      slug: prod.slug,
+                      sku: prod.sku,
+                      name: prod.name,
+                      specLine: prod.keyFacts
+                        .slice(0, 2)
+                        .map((f) => `${f.label}: ${f.value}`)
+                        .join(" · "),
+                      href: resolveHref(prod.href),
+                      ...(isValidBlockImage(prod.image)
+                        ? { image: { ...prod.image, src: resolveMedia(prod.image.src) } }
+                        : {}),
+                    })),
+                  });
+                }
+              } else if (p.collectionLinks && p.collectionLinks.length > 0) {
+                for (const link of p.collectionLinks.slice(0, 5)) {
+                  const slugId =
+                    link.href
+                      .split("/")
+                      .filter(Boolean)
+                      .pop() ?? link.label.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+                  const matchingProds = allProducts.filter(
+                    (prod) => prod.categoryName?.toLowerCase() === link.label.toLowerCase()
+                  );
+                  tabItems.push({
+                    id: slugId,
+                    label: link.label,
+                    count: link.count,
+                    href: resolveHref(link.href),
+                    ...(isValidBlockImage(p.heroImage)
+                      ? { coverImage: { ...p.heroImage, src: resolveMedia(p.heroImage.src) } }
+                      : {}),
+                    products: (matchingProds.length > 0 ? matchingProds : allProducts)
+                      .slice(0, 3)
+                      .map((prod) => ({
+                        slug: prod.slug,
+                        sku: prod.sku,
+                        name: prod.name,
+                        specLine: prod.keyFacts
+                          .slice(0, 2)
+                          .map((f) => `${f.label}: ${f.value}`)
+                          .join(" · "),
+                        href: resolveHref(prod.href),
+                        ...(isValidBlockImage(prod.image)
+                          ? { image: { ...prod.image, src: resolveMedia(prod.image.src) } }
+                          : {}),
+                      })),
+                  });
+                }
+              } else {
+                tabItems.push({
+                  id: "featured",
+                  label: ui.featuredSeries,
+                  description: p.subheadline,
+                  count: allProducts.length || undefined,
+                  href: resolveHref(p.secondaryCtaHref ?? p.primaryCtaHref),
+                  ...(isValidBlockImage(p.heroImage)
+                    ? { coverImage: { ...p.heroImage, src: resolveMedia(p.heroImage.src) } }
+                    : {}),
+                  products: allProducts.slice(0, 3).map((prod) => ({
+                    slug: prod.slug,
+                    sku: prod.sku,
+                    name: prod.name,
+                    specLine: prod.keyFacts
+                      .slice(0, 2)
+                      .map((f) => `${f.label}: ${f.value}`)
+                      .join(" · "),
+                    href: resolveHref(prod.href),
+                    ...(isValidBlockImage(prod.image)
+                      ? { image: { ...prod.image, src: resolveMedia(prod.image.src) } }
+                      : {}),
+                  })),
+                });
+              }
+
+              return (
+                <section
+                  key={block.blockId}
+                  className={withLocalClass(
+                    "sf-hero sf-hero-tabbed-section" + innerHeroMod,
+                    block.localStyle
+                  )}
+                  data-hero-archetype="tabbed-category"
+                  {...blockStyleProp}
+                  {...presAttrs}
+                >
+                  <div className="sf-container sf-hero-inner">
+                    <div className="sf-hero-tabbed-header">
+                      <div className="sf-hero-copy">
+                        {p.badge ? <p className="sf-badge">{p.badge}</p> : null}
+                        <HeadingTag className="sf-hero-title">{p.headline}</HeadingTag>
+                        {p.subheadline ? (
+                          <p className="sf-hero-lead">{p.subheadline}</p>
+                        ) : null}
+                      </div>
+                      <div className="sf-cta-row">
+                        <a className="sf-btn" href={resolveHref(p.primaryCtaHref)}>
+                          {p.primaryCtaLabel}
+                        </a>
+                        {p.secondaryCtaLabel && p.secondaryCtaHref ? (
+                          <a
+                            className="sf-btn sf-btn-secondary"
+                            href={resolveHref(p.secondaryCtaHref)}
+                          >
+                            {p.secondaryCtaLabel}
+                          </a>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    <HeroTabbedCategoryClient tabs={tabItems} locale={pageLocale} />
+
+                    {visibleMetrics.length > 0 ? (
+                      <dl
+                        className="sf-metrics-grid sf-metrics-strip"
+                        data-metric-count={String(visibleMetrics.length)}
+                      >
+                        {visibleMetrics.map((m) => {
+                          const unitText = localizeDisplayMetricUnit(m.unit, pageLocale);
+                          return (
+                            <div key={`${m.label}-${m.value}`} className="sf-metric-card">
+                              <dt>{m.label}</dt>
+                              <dd>
+                                {wrapMeasurement(String(m.value))}
+                                {unitText ? <span className="sf-metric-unit"> {unitText}</span> : null}
+                              </dd>
+                            </div>
+                          );
+                        })}
+                      </dl>
+                    ) : null}
+                  </div>
+                </section>
+              );
+            }
+
+            // 架构 7: OEM / ODM 双轨分流首屏（左标准现货目录选型通道 + 右定制来图 OEM/ODM 通道）
+            if (!isProductDetailHero && effectiveVariant === "oem-dual-track") {
+              const categoryBlockProps = blocks.find(
+                (b) => b.blockType === "CategoryMatrixBlock"
+              )?.props as unknown as CategoryProps | undefined;
+              const factoryBlockProps = blocks.find(
+                (b) => b.blockType === "FactoryProofGalleryBlock"
+              )?.props as unknown as FactoryProps | undefined;
+              const processBlockProps = blocks.find(
+                (b) => b.blockType === "ProcessTimelineBlock"
+              )?.props as unknown as ProcessProps | undefined;
+
+              const standardLinks =
+                p.collectionLinks && p.collectionLinks.length > 0
+                  ? p.collectionLinks.slice(0, 4).map((l) => ({
+                      label: l.label,
+                      href: resolveHref(l.href),
+                      count: l.count,
+                    }))
+                  : (categoryBlockProps?.categories ?? []).slice(0, 4).map((cat) => ({
+                      label: cat.name,
+                      href: resolveHref(cat.href),
+                      count: cat.productCount,
+                    }));
+              const standardHref =
+                standardLinks[0]?.href ??
+                (p.secondaryCtaHref ? resolveHref(p.secondaryCtaHref) : "#catalog");
+              const oemContactRaw = /\/contact(?:$|[?#])/i.test(p.primaryCtaHref)
+                ? appendContactIntentQuery(p.primaryCtaHref, "oem")
+                : `/${pageLocale}/contact?intent=oem#rfq`;
+              const oemPoints = Array.from(
+                new Set(
+                  [
+                    ...(factoryBlockProps?.certifications ?? []).slice(0, 2),
+                    ...(processBlockProps?.steps ?? []).slice(0, 2).map((s) => s.title),
+                    ...(p.highlights ?? []).slice(0, 2),
+                  ].filter(Boolean)
+                )
+              ).slice(0, 3);
+
+              return (
+                <section
+                  key={block.blockId}
+                  className={withLocalClass(
+                    (hasValidImage
+                      ? "sf-hero sf-hero-oem-dual-section has-hero-image"
+                      : "sf-hero sf-hero-oem-dual-section") + innerHeroMod,
+                    block.localStyle
+                  )}
+                  data-hero-archetype="oem-dual-track"
+                  {...blockStyleProp}
+                  {...presAttrs}
+                >
+                  <div className="sf-container sf-hero-inner">
+                    <div className="sf-hero-dual-intro">
+                      <div className="sf-hero-copy">
+                        {p.badge ? <p className="sf-badge">{p.badge}</p> : null}
+                        <HeadingTag className="sf-hero-title">{p.headline}</HeadingTag>
+                        {p.subheadline ? (
+                          <p className="sf-hero-lead">{p.subheadline}</p>
+                        ) : null}
+                      </div>
+                      {hasValidImage && p.heroImage ? (
+                        <div
+                          className="sf-hero-dual-media sf-hero-media"
+                          data-layout-fallback={p.heroImage.layoutFallback}
+                        >
+                          <ResponsivePicture
+                            image={p.heroImage}
+                            resolveMedia={resolveMedia}
+                            locale={pageLocale}
+                            sizes="(max-width: 767px) 100vw, 42vw"
+                            fetchPriority={index === 0 ? "high" : undefined}
+                            loading={index === 0 ? undefined : "lazy"}
+                          />
+                        </div>
+                      ) : null}
+                    </div>
+
+                    <div className="sf-hero-dual-tracks">
+                      <article className="sf-dual-track-card is-standard" data-track="standard">
+                        <span className="sf-dual-track-kicker">
+                          {ui.dualTrackStandardKicker}
+                        </span>
+                        <h2 className="sf-dual-track-title">{ui.dualTrackStandardTitle}</h2>
+                        <p className="sf-dual-track-desc">{ui.dualTrackStandardDesc}</p>
+                        {standardLinks.length > 0 ? (
+                          <nav className="sf-dual-track-links" aria-label={ui.productRange}>
+                            {standardLinks.map((link) => (
+                              <a key={link.href} href={link.href} className="sf-dual-track-chip">
+                                <span>{link.label}</span>
+                                <small>({link.count})</small>
+                              </a>
+                            ))}
+                          </nav>
+                        ) : null}
+                        <div className="sf-dual-track-foot">
+                          <a className="sf-btn sf-btn-secondary" href={standardHref}>
+                            <span>{p.secondaryCtaLabel || ui.dualTrackStandardCta}</span>
+                            <span aria-hidden="true">→</span>
+                          </a>
+                        </div>
+                      </article>
+
+                      <article className="sf-dual-track-card is-oem" data-track="oem">
+                        <span className="sf-dual-track-kicker">{ui.dualTrackOemKicker}</span>
+                        <h2 className="sf-dual-track-title">{ui.dualTrackOemTitle}</h2>
+                        <p className="sf-dual-track-desc">
+                          {factoryBlockProps?.methodology || ui.dualTrackOemDesc}
+                        </p>
+                        {oemPoints.length > 0 ? (
+                          <ul className="sf-dual-track-list">
+                            {oemPoints.map((pt) => (
+                              <li key={pt}>
+                                <span className="sf-cert-check" aria-hidden="true">✓</span>
+                                <span>{pt}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
+                        <div className="sf-dual-track-foot">
+                          <a className="sf-btn" href={resolveHref(oemContactRaw)}>
+                            <span>{p.primaryCtaLabel || ui.dualTrackOemCta}</span>
+                            <span aria-hidden="true">→</span>
+                          </a>
+                        </div>
+                      </article>
+                    </div>
+
+                    {visibleMetrics.length > 0 ? (
+                      <dl
+                        className="sf-metrics-grid sf-metrics-strip"
+                        data-metric-count={String(visibleMetrics.length)}
+                      >
+                        {visibleMetrics.map((m) => {
+                          const unitText = localizeDisplayMetricUnit(m.unit, pageLocale);
+                          return (
+                            <div key={`${m.label}-${m.value}`} className="sf-metric-card">
+                              <dt>{m.label}</dt>
+                              <dd>
+                                {wrapMeasurement(String(m.value))}
+                                {unitText ? <span className="sf-metric-unit"> {unitText}</span> : null}
+                              </dd>
+                            </div>
+                          );
+                        })}
+                      </dl>
+                    ) : null}
+                  </div>
+                </section>
+              );
+            }
+
             const splitClass =
               hasValidImage || hasSpotlight
                 ? "sf-hero-split has-visual"
@@ -2234,13 +2886,22 @@ export function BlockRenderer({
                 !isHomepageHero
             );
 
+            const baseHeroVariantClass =
+              effectiveVariant === "banner"
+                ? "sf-hero sf-hero-banner-section"
+                : effectiveVariant === "industrial-spec"
+                  ? "sf-hero sf-hero-industrial-spec"
+                  : "sf-hero sf-hero-split-section";
+
             return (
               <section
                 key={block.blockId}
                 className={withLocalClass(
-                  (hasValidImage ? "sf-hero has-hero-image" : "sf-hero") + innerHeroMod,
+                  (hasValidImage ? `${baseHeroVariantClass} has-hero-image` : baseHeroVariantClass) +
+                    innerHeroMod,
                   block.localStyle
                 )}
+                data-hero-archetype={effectiveVariant}
                 {...blockStyleProp}
                 {...presAttrs}
               >
@@ -2706,10 +3367,24 @@ export function BlockRenderer({
                   ? heroCollectionFallback
                   : [];
 
-            const showFilterToolbar =
-              pageType === "category-index"
-                ? p.products.length >= 2
-                : p.products.length >= 3;
+            const isCategoryListing =
+              pageType === "category-index" || block.blockId.startsWith("cat-");
+            const showFilterToolbar = isCategoryListing
+              ? p.products.length >= 2
+              : p.products.length >= 3;
+            const parametricProducts: ParametricProductItem[] = isCategoryListing
+              ? p.products.map((prod) => ({
+                  slug: prod.slug,
+                  sku: prod.sku,
+                  name: prod.name,
+                  categoryName: prod.categoryName,
+                  keyFacts: prod.keyFacts,
+                  specs: prod.specs,
+                  attributes: prod.attributes,
+                  tags: prod.tags,
+                  certifications: prod.certifications,
+                }))
+              : [];
 
             const headerNode = (
               <div className="sf-section-header">
@@ -2758,7 +3433,7 @@ export function BlockRenderer({
                       categories={
                         resolvedSiblingCategories.length >= 2 ? [] : filterCategories
                       }
-                      facets={pageType === "category-index" ? derivedFacets : []}
+                      facets={isCategoryListing ? [] : derivedFacets}
                       compareItems={compareItems}
                       totalCount={p.products.length}
                       zh={pageLocale === "zh"}
@@ -2774,6 +3449,16 @@ export function BlockRenderer({
                     </>
                   )}
 
+                  {isCategoryListing && parametricProducts.length >= 2 ? (
+                    <ParametricFilterClient
+                      gridId={gridId}
+                      products={parametricProducts}
+                      contactHref={resolveHref(`/${pageLocale}/contact#rfq`)}
+                      categoryName={p.heading}
+                      locale={pageLocale}
+                    />
+                  ) : null}
+
                   <div id={gridId} className="sf-product-grid">
                     {p.products.map((prod, position) => {
                       const firstCard = index === 0 && position === 0;
@@ -2781,6 +3466,11 @@ export function BlockRenderer({
                       const displayFacts = prod.keyFacts.slice(0, 3);
                       const facetTokens = [
                         ...prod.keyFacts.map((f) => f.value.trim()),
+                        ...(prod.specs ?? []).map((s) =>
+                          s.unit ? `${s.value.trim()} ${s.unit.trim()}` : s.value.trim()
+                        ),
+                        ...(prod.attributes ?? []).map((a) => a.value.trim()),
+                        ...(prod.certifications ?? []).map((c) => c.trim()),
                         ...prod.tags.map((t) => t.trim()),
                       ].filter(Boolean);
                       const facetAttr = facetTokens.length > 0 ? `|${facetTokens.join("|")}|` : "";
@@ -2788,6 +3478,7 @@ export function BlockRenderer({
                       return (
                         <article
                           key={prod.slug}
+                          data-sf-slug={prod.slug}
                           data-sf-category={prod.categoryName ?? ""}
                           data-sf-facets={facetAttr}
                           data-sf-sku={prod.sku ?? ""}

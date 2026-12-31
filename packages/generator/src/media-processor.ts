@@ -2,6 +2,16 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import sharp, { type Sharp } from "sharp";
+
+/** 进程内 sharp 并发线程上限，防止批量派生转码挤占 SSR 渲染线程。 */
+export const MEDIA_PROCESSOR_SHARP_CONCURRENCY = 2;
+if (typeof sharp.concurrency === "function") {
+  try {
+    sharp.concurrency(MEDIA_PROCESSOR_SHARP_CONCURRENCY);
+  } catch {
+    // 忽略受限运行时动态并发设置异常
+  }
+}
 import {
   MediaBindingsSchema,
   buildMediaSlotKey,
@@ -75,7 +85,11 @@ export interface ProcessImageLocallyOptions {
   /** 是否为文字叠加型首屏：主体放不下时回退 `"stack"` 而非 `"fit"`。 */
   isTextOverlayHero?: boolean;
   /** 主输出格式，默认 `"webp"`。 */
-  format?: "webp" | "jpeg" | "png";
+  format?: "webp" | "avif" | "jpeg" | "png";
+  /** 当主格式非 `"avif"` 时是否同时输出高压缩 AVIF 现代格式伴生派生文件，默认 `true`。 */
+  emitAvif?: boolean;
+  /** AVIF 压缩质量（30..90），默认基于主质量自动映射。 */
+  avifQuality?: number;
   /** 当主格式为 `"webp"` 时是否同时输出 JPEG/PNG 兼容文件，默认 `true`。 */
   emitFallbackFormat?: boolean;
   /** 压缩质量（1..100），默认 82。 */
@@ -89,6 +103,9 @@ export interface ProcessedVariantArtifact {
   outputPath: string;
   mode: "crop" | "fit";
   lossRatio: number;
+  /** 伴生 AVIF 现代格式派生变体（与 WebP 同源同步产出）。 */
+  avifVariant?: MediaBindingVariant;
+  avifPath?: string;
   fallbackVariant?: MediaBindingVariant;
   fallbackPath?: string;
   derivation: MediaDerivation;
@@ -320,12 +337,18 @@ export function resolveTargetDimensions(
 
 async function encodeSharpPipeline(
   pipeline: Sharp,
-  format: "webp" | "jpeg" | "png",
+  format: "webp" | "avif" | "jpeg" | "png",
   quality: number
 ): Promise<{ data: Buffer; width: number; height: number; format: string }> {
   let formatted: Sharp;
   if (format === "webp") {
     formatted = pipeline.webp({ quality, effort: 1 });
+  } else if (format === "avif") {
+    formatted = pipeline.avif({
+      quality: clamp(Math.round(quality), 30, 90),
+      effort: 0,
+      chromaSubsampling: "4:2:0",
+    });
   } else if (format === "jpeg") {
     formatted = pipeline.jpeg({ quality });
   } else {
@@ -375,8 +398,10 @@ export async function processImageLocally(
 
   const publicUrlPrefix = normalizeUrlPrefix(options.publicUrlPrefix);
   const primaryFormat = options.format ?? "webp";
+  const emitAvif = options.emitAvif ?? primaryFormat === "webp";
   const emitFallbackFormat = options.emitFallbackFormat ?? primaryFormat === "webp";
   const quality = clamp(Math.round(options.quality ?? 82), 40, 100);
+  const avifQuality = clamp(Math.round(options.avifQuality ?? Math.max(45, quality - 20)), 30, 90);
   const processorVersion = options.processorVersion ?? DEFAULT_MEDIA_PROCESSOR_VERSION;
 
   const targets: Record<"desktop" | "mobile" | "thumbnail", MediaTargetSize> = {
@@ -397,6 +422,7 @@ export async function processImageLocally(
         bboxSig,
         options.isTextOverlayHero ? "overlay" : "plain",
         primaryFormat,
+        emitAvif ? `avif:${avifQuality}` : "noavif",
         emitFallbackFormat ? "fb" : "nofb",
         String(quality),
         processorVersion,
@@ -410,7 +436,14 @@ export async function processImageLocally(
     cachedResult &&
     existsSync(cachedResult.artifacts.desktop.outputPath) &&
     existsSync(cachedResult.artifacts.mobile.outputPath) &&
-    existsSync(cachedResult.artifacts.thumbnail.outputPath)
+    existsSync(cachedResult.artifacts.thumbnail.outputPath) &&
+    (!emitAvif ||
+      (cachedResult.artifacts.desktop.avifPath &&
+        existsSync(cachedResult.artifacts.desktop.avifPath) &&
+        cachedResult.artifacts.mobile.avifPath &&
+        existsSync(cachedResult.artifacts.mobile.avifPath) &&
+        cachedResult.artifacts.thumbnail.avifPath &&
+        existsSync(cachedResult.artifacts.thumbnail.avifPath)))
   ) {
     return cachedResult;
   }
@@ -460,64 +493,121 @@ export async function processImageLocally(
     const primaryExt = primaryFormat === "jpeg" ? "jpg" : primaryFormat;
     const primaryFileName = `${safeStem}-${specDigest}-${kind}.${primaryExt}`;
     const primaryFilePath = join(outputDir, primaryFileName);
-    let primaryVariant: MediaBindingVariant;
-    if (existsSync(primaryFilePath)) {
-      const existingData = readFileSync(primaryFilePath);
-      const existingMeta = await sharp(existingData, { failOn: "none" }).metadata();
-      primaryVariant = {
-        src: `${publicUrlPrefix}/${primaryFileName}`,
-        width: existingMeta.width ?? target.width,
-        height: existingMeta.height ?? target.height,
-        format: primaryFormat,
-        hash: sha256Buffer(existingData),
-      };
-    } else {
-      const primaryEncoded = await encodeSharpPipeline(basePipeline(), primaryFormat, quality);
+
+    const shouldEmitAvif = emitAvif && primaryFormat !== "avif";
+    const avifFileName = `${safeStem}-${specDigest}-${kind}.avif`;
+    const avifFilePath = join(outputDir, avifFileName);
+
+    const shouldEmitFallback = emitFallbackFormat && fallbackFormat !== primaryFormat;
+    const fbExt = fallbackFormat === "jpeg" ? "jpg" : "png";
+    const fbFileName = `${safeStem}-${specDigest}-${kind}.${fbExt}`;
+    const fbFilePath = join(outputDir, fbFileName);
+
+    const needsPrimaryEncode = !existsSync(primaryFilePath);
+    const needsAvifEncode = shouldEmitAvif && !existsSync(avifFilePath);
+    const needsFallbackEncode = shouldEmitFallback && !existsSync(fbFilePath);
+
+    // 单次裁切缩放提取原始像素后并行编码 WebP / AVIF / 兼容格式，避免同尺寸重复 resize。
+    const resizedRaw =
+      needsPrimaryEncode || needsAvifEncode || needsFallbackEncode
+        ? await basePipeline().raw().toBuffer({ resolveWithObject: true })
+        : null;
+    const fromResized = (): Sharp => {
+      if (!resizedRaw) return basePipeline();
+      return sharp(resizedRaw.data, {
+        raw: {
+          width: resizedRaw.info.width,
+          height: resizedRaw.info.height,
+          channels: resizedRaw.info.channels,
+        },
+      });
+    };
+
+    const resolvePrimary = async (): Promise<MediaBindingVariant> => {
+      if (!needsPrimaryEncode) {
+        const existingData = readFileSync(primaryFilePath);
+        const existingMeta = await sharp(existingData, { failOn: "none" }).metadata();
+        return {
+          src: `${publicUrlPrefix}/${primaryFileName}`,
+          width: existingMeta.width ?? target.width,
+          height: existingMeta.height ?? target.height,
+          format: primaryFormat,
+          hash: sha256Buffer(existingData),
+        };
+      }
+      const primaryEncoded = await encodeSharpPipeline(fromResized(), primaryFormat, quality);
       writeDerivedFileSafely(primaryFilePath, absInput, primaryEncoded.data);
-      primaryVariant = {
+      return {
         src: `${publicUrlPrefix}/${primaryFileName}`,
         width: primaryEncoded.width,
         height: primaryEncoded.height,
         format: primaryEncoded.format,
         hash: sha256Buffer(primaryEncoded.data),
       };
-    }
+    };
 
-    let fallbackVariant: MediaBindingVariant | undefined;
-    let fallbackPath: string | undefined;
-    if (emitFallbackFormat && fallbackFormat !== primaryFormat) {
-      const fbExt = fallbackFormat === "jpeg" ? "jpg" : "png";
-      const fbFileName = `${safeStem}-${specDigest}-${kind}.${fbExt}`;
-      const fbFilePath = join(outputDir, fbFileName);
-      fallbackPath = fbFilePath;
-      if (existsSync(fbFilePath)) {
+    const resolveAvif = async (): Promise<MediaBindingVariant | undefined> => {
+      if (!shouldEmitAvif) return undefined;
+      if (!needsAvifEncode) {
+        const existingAvifData = readFileSync(avifFilePath);
+        const existingAvifMeta = await sharp(existingAvifData, { failOn: "none" }).metadata();
+        return {
+          src: `${publicUrlPrefix}/${avifFileName}`,
+          width: existingAvifMeta.width ?? target.width,
+          height: existingAvifMeta.height ?? target.height,
+          format: "avif",
+          hash: sha256Buffer(existingAvifData),
+        };
+      }
+      const encodedAvif = await encodeSharpPipeline(fromResized(), "avif", avifQuality);
+      writeDerivedFileSafely(avifFilePath, absInput, encodedAvif.data);
+      return {
+        src: `${publicUrlPrefix}/${avifFileName}`,
+        width: encodedAvif.width,
+        height: encodedAvif.height,
+        format: "avif",
+        hash: sha256Buffer(encodedAvif.data),
+      };
+    };
+
+    const resolveFallback = async (): Promise<MediaBindingVariant | undefined> => {
+      if (!shouldEmitFallback) return undefined;
+      if (!needsFallbackEncode) {
         const existingFbData = readFileSync(fbFilePath);
         const existingFbMeta = await sharp(existingFbData, { failOn: "none" }).metadata();
-        fallbackVariant = {
+        return {
           src: `${publicUrlPrefix}/${fbFileName}`,
-          width: existingFbMeta.width ?? primaryVariant.width,
-          height: existingFbMeta.height ?? primaryVariant.height,
+          width: existingFbMeta.width ?? target.width,
+          height: existingFbMeta.height ?? target.height,
           format: fallbackFormat,
           hash: sha256Buffer(existingFbData),
         };
-      } else {
-        const encodedFallback = await encodeSharpPipeline(basePipeline(), fallbackFormat, quality);
-        writeDerivedFileSafely(fbFilePath, absInput, encodedFallback.data);
-        fallbackVariant = {
-          src: `${publicUrlPrefix}/${fbFileName}`,
-          width: encodedFallback.width,
-          height: encodedFallback.height,
-          format: encodedFallback.format,
-          hash: sha256Buffer(encodedFallback.data),
-        };
       }
-    }
+      const encodedFallback = await encodeSharpPipeline(fromResized(), fallbackFormat, quality);
+      writeDerivedFileSafely(fbFilePath, absInput, encodedFallback.data);
+      return {
+        src: `${publicUrlPrefix}/${fbFileName}`,
+        width: encodedFallback.width,
+        height: encodedFallback.height,
+        format: encodedFallback.format,
+        hash: sha256Buffer(encodedFallback.data),
+      };
+    };
+
+    const [primaryVariant, avifVariant, fallbackVariant] = await Promise.all([
+      resolvePrimary(),
+      resolveAvif(),
+      resolveFallback(),
+    ]);
+    const avifPath = avifVariant ? avifFilePath : undefined;
+    const fallbackPath = fallbackVariant ? fbFilePath : undefined;
 
     const variantSteps = [
       "exif-orient",
       "strip-exif",
       plan.mode === "crop" ? `subject-crop:${kind}` : `fit-inside:${kind}`,
       `encode:${primaryFormat}`,
+      ...(avifVariant ? ["encode:avif"] : []),
     ];
 
     return {
@@ -525,6 +615,7 @@ export async function processImageLocally(
       outputPath: primaryFilePath,
       mode: plan.mode,
       lossRatio: plan.lossRatio,
+      ...(avifVariant ? { avifVariant, avifPath } : {}),
       ...(fallbackVariant ? { fallbackVariant, fallbackPath } : {}),
       derivation: {
         sourceAssetId,

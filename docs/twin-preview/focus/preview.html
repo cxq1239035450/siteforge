@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SiteForge · AI 运营看板｜数字孪生 11–15</title>
+<!-- LICENSE -->
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--mint:#58ebc9;--line:#294356;--soft:#b1c5d7;--base:#081521}
+body{margin:0;color:#f3f8ff;background:#050e18;font:15px/1.55 "Segoe UI","Microsoft YaHei","PingFang SC",sans-serif}
+button{font:inherit;cursor:pointer;transition:background .15s ease;color:inherit;border:0;background:none;border-radius:7px}
+button:hover{background:#1c3549}
+button:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+nav{z-index:2;position:sticky;top:0;display:flex;align-items:center;justify-content:center;gap:6px;background:#0d2031;border-bottom:1px solid var(--line);height:59px;overflow:auto;white-space:nowrap;padding:0 15px}
+nav button{padding:7px 15px;color:#c1d2e0;font-size:14px;font-weight:550}
+nav button b{margin-right:8px;font:600 12px Consolas,monospace;color:#85a4b9}
+nav button[aria-pressed=true]{color:var(--mint);background:#13373e;box-shadow:inset 0 0 0 1px #30766e}
+nav button[aria-pressed=true] b{color:inherit}
+nav button:last-child{margin-left:10px;background:#193346}
+main{display:flex;justify-content:center;align-items:center;min-height:calc(100dvh - 59px);background:var(--base)}
+main>svg{display:block;width:min(100%,calc((100dvh - 59px)*1.60643));height:auto}
+main.zoom>svg{width:min(100%,calc((100dvh - 59px)*1.14285))}
+body:fullscreen nav,body.cinema nav{display:none}
+body:fullscreen main,body.cinema main{min-height:100dvh}
+body:fullscreen main>svg,body.cinema main>svg{width:min(100%,160.64dvh)}
+body:fullscreen main.zoom>svg,body.cinema main.zoom>svg{width:min(100%,114.28dvh)}
+body:fullscreen #return,body.cinema #return{display:block}
+#return{display:none;position:fixed;right:12px;bottom:10px;color:var(--mint);background:#142d40;padding:5px 10px;border:1px solid var(--line);font-size:13px}
+main.gallery{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;padding:18px;max-width:1960px;margin:auto;align-items:start}
+.gallery button{background:#091b2b;text-align:left;border:1px solid var(--line);padding:14px;border-radius:12px;overflow:hidden}
+.gallery button:hover{border-color:var(--mint)}
+.gallery strong{display:block;font-size:18px;margin:0 0 10px 8px}
+.gallery strong span{color:var(--mint);font-size:14px;margin-right:10px}
+.gallery svg{width:100%;display:block;pointer-events:none}
+dialog{color:inherit;background:#0e2233;border:1px solid #385569;border-radius:16px;width:min(510px,94vw);padding:25px 26px;box-shadow:0 20px 120px #020b16;max-height:94dvh}
+dialog::backdrop{background:#040e1bb8;backdrop-filter:blur(4px)}
+dialog p{color:var(--soft);line-height:1.8}
+dialog .eyebrow{color:var(--mint);font-size:14px;letter-spacing:.04em}
+dialog h2{margin:16px 0 10px;font-size:22px}
+.close{float:right;width:32px;height:32px;font-size:23px;line-height:28px;color:var(--soft)}
+dl{background:#091b2b;border-radius:9px;margin:19px 0;padding:6px 15px}
+dl div,.item{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);gap:12px;padding:12px 0}
+dl div:last-child,.item:last-child{border:0}
+dt{color:#96b3c9;white-space:nowrap}
+dd{margin:0;text-align:right;overflow-wrap:anywhere}
+.item{width:100%;text-align:left;padding:13px 10px;border-radius:0}
+.item small{display:block;font-size:13px;color:var(--soft);margin-top:4px}
+.item b{font-size:13px;white-space:nowrap}
+dialog footer{display:flex;justify-content:flex-end;gap:10px;margin-top:25px}
+dialog footer button{background:#1c3549;padding:9px 16px}
+dialog footer button:last-child{color:#06252a;background:var(--mint);font-weight:600}
+@media(max-width:950px){nav{justify-content:flex-start}nav button{padding:7px 10px}main.gallery{grid-template-columns:1fr}main:not(.gallery){display:block;overflow:auto}main:not(.gallery)>svg{min-width:1090px}main.zoom:not(.gallery)>svg{min-width:740px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<nav aria-label="五个数字孪生方案"></nav>
+<main aria-label="运营看板预览"></main>
+<button id="return">退出全屏</button>
+<dialog aria-labelledby="sheet"></dialog>
+<script>
+/* SCENES */
+const nav=document.querySelector('nav'),stage=document.querySelector('main'),modal=document.querySelector('dialog');
+const scenes=titles.map((_,i)=>archive['./'+['site','factory','globe','flows','scan'][i]+'.cjs']);
+const opts={zoom:false,paused:false,orders:[],product:-1,problems:false};
+const picks=initial.slice();
+const start=Number(location.hash.slice(1))-11;
+let n=Number.isInteger(start)&&start>=0&&start<5?start:0;
+nav.innerHTML=[...titles,'主图对比'].map((s,i)=>'<button data-view="'+i+'">'+(i<5?'<b>'+(11+i)+'</b>':'')+s+'</button>').join('');
+/** 每个方案保留独立的选中板块，派单记录仅驻留当前预览。 */
+function render(){
+  [...nav.children].forEach((el,j)=>el.setAttribute('aria-pressed',j===n));
+  stage.className=n===5?'gallery':opts.zoom?'zoom':'';
+  if(n<5){
+    stage.innerHTML=board(n,picks[n],opts);
+    return;
+  }
+  stage.innerHTML=scenes.map((scene,i)=>{
+    const art=scene(picks[i],i===3?opts.product:opts.problems)
+      .replace(/tabindex="0"/g,'tabindex="-1"').replace(/role="button"/g,'');
+    return '<button data-view="'+i+'"><strong><span>'+(11+i)+'</span>'+headlines[i]+'</strong><svg aria-hidden="true" viewBox="0 0 880 440" class="'+(opts.paused?'paused':'')+'"><style>'+galleryCSS+'</style>'+art+'</svg></button>';
+  }).join('');
+}
+const galleryCSS='@keyframes drift{to{stroke-dashoffset:-90}} .travel,.sweep{animation:drift 5s linear infinite}.paused *{animation-play-state:paused!important}@media(prefers-reduced-motion:reduce){*{animation:none!important}}';
+/** 切换方案并回到预览顶端。 */
+function show(i){
+  n=i;opts.zoom=false;render();window.scrollTo(0,0);stage.scrollLeft=0
+}
+/** 为任务提供证据清单、拟办操作和局部回执。 */
+function sheet(kind){
+  const i=picks[n],m=roles[i],done=opts.orders.includes(i);
+  let content='';
+  if(kind==='queue'){
+    content='<h2 id="sheet">全部任务 · 6 项</h2>'+[2,0,3,4,1,5].map(k=>'<button class="item" data-task="'+k+'"><span>'+roles[k].title+'<small>'+roles[k].agent+'</small></span><b style="color:'+tones[k]+'">'+(opts.orders.includes(k)?'已模拟派单':roles[k].tag)+'　›</b></button>').join('')
+  }else{
+    const evidence='<dl>'+m.evidence.map(([key,value])=>'<div><dt>'+key+'</dt><dd>'+value+'</dd></div>').join('')+'</dl>';
+    content='<h2 id="sheet">'+m.title+'</h2><p>'+m.agent+'　·　'+m.name+'</p>'+
+      (kind==='detail'?evidence:'')+
+      '<strong>'+(done?'模拟派单回执':'拟执行操作')+'</strong><p>'+m.draft+'</p>'+
+      (done?'<p class="eyebrow">已记录在当前演示中，未提交到工作台。</p>':'')+
+      '<footer><button data-cmd="close">关闭</button>'+
+      (done?'<button data-cmd="undo">撤回模拟派单</button>':'<button data-cmd="send">确认模拟派单</button>')+'</footer>'
+  }
+  modal.innerHTML='<button class="close" data-cmd="close" aria-label="关闭">×</button><span class="eyebrow">模拟演示　/　仅本页生效</span>'+content;
+  if(!modal.open)modal.showModal();
+  modal.querySelector('.close').focus()
+}
+modal.addEventListener('click',e=>{
+  const b=e.target.closest('button');
+  if(!b)return;
+  const k=b.dataset.cmd;
+  if(k==='close'){modal.close();return}
+  if(b.dataset.task!=null){picks[n]=Number(b.dataset.task);render();sheet('detail');return}
+  if(k==='send'){
+    if(!opts.orders.includes(picks[n]))opts.orders.push(picks[n]);
+    render();sheet('assign')
+  }
+  if(k==='undo'){
+    opts.orders=opts.orders.filter(i=>i!==picks[n]);
+    modal.close();render()
+  }
+});
+/** 支持受限窗口以隐藏导航方式预览全屏。 */
+async function fullscreen(){
+  if(document.fullscreenElement){await document.exitFullscreen();return}
+  if(document.body.classList.contains('cinema')){document.body.classList.remove('cinema');return}
+  try{await document.body.requestFullscreen()}catch{document.body.classList.add('cinema')}
+}
+document.querySelector('#return').onclick=fullscreen;
+nav.onclick=e=>{const b=e.target.closest('button');if(b)show(Number(b.dataset.view))};
+const selector='[data-node],[data-action],[data-product],[data-filter],[data-view]';
+/** 从图上热点、产品或队列联动处理面板。 */
+function select(target,key=false){
+  const b=target.closest(selector);
+  if(!b)return;
+  const d=b.dataset;
+  if(n===5){show(Number(b.closest('[data-view]').dataset.view));return}
+  const index=[...stage.querySelectorAll(selector)].indexOf(b);
+  if(d.node!=null)picks[n]=Number(d.node);
+  if(d.product!=null){
+    const p=Number(d.product);opts.product=p===opts.product?-1:p;
+  }
+  if(d.filter!=null)opts.problems=!opts.problems;
+  if(d.action==='zoom')opts.zoom=!opts.zoom;
+  if(d.action==='pause')opts.paused=!opts.paused;
+  if(d.action==='full'){fullscreen();return}
+  if(['queue','detail','assign'].includes(d.action)){sheet(d.action);return}
+  render();
+  if(key)stage.querySelectorAll(selector)[index]?.focus({preventScroll:true})
+}
+stage.onclick=e=>select(e.target);
+document.addEventListener('keydown',e=>{
+  if(modal.open)return;
+  if(e.key==='Escape'){
+    if(opts.zoom){opts.zoom=false;render()}
+    document.body.classList.remove('cinema')
+  }
+  if(n<5&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){
+    e.preventDefault();show((n+(e.key==='ArrowLeft'?4:1))%5);return
+  }
+  if((e.key==='Enter'||e.key===' ')&&e.target.closest('svg [role=button]')){
+    e.preventDefault();select(e.target,true)
+  }
+});
+render();
+</script>
+</body>
+</html>

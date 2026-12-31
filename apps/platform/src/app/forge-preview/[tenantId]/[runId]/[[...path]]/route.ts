@@ -27,9 +27,16 @@ const MIME_WHITELIST: Record<string, string> = {
   ".svg": "image/svg+xml",
   ".woff2": "font/woff2",
   ".ico": "image/x-icon",
+  ".pdf": "application/pdf",
   ".txt": "text/plain; charset=utf-8",
   ".xml": "application/xml; charset=utf-8",
 };
+
+/** 判断预览链接是否指向静态媒体或 PDF 下载文件，此类链接不应追加 ?studio=1。 */
+function isPreviewAssetOrDownloadHref(relPath: string): boolean {
+  const clean = relPath.split(/[?#]/, 1)[0].toLowerCase();
+  return clean.startsWith("media/") || clean.endsWith(".pdf");
+}
 
 type RouteContext = {
   params: Promise<{ tenantId: string; runId: string; path?: string[] }>;
@@ -166,7 +173,7 @@ function transformPreviewHtml(
   out = out.replace(
     /(<a\b[^>]*?\bhref=["'])\/(?!forge-preview\/|studio-bridge\/|api\/|\/)([^"']*)(["'])/gi,
     (_full, prefix: string, rest: string, quote: string) => {
-      if (!studioMode) {
+      if (!studioMode || isPreviewAssetOrDownloadHref(rest)) {
         return `${prefix}${previewPrefix}/${rest}${quote}`;
       }
       const hashIdx = rest.indexOf("#");
@@ -185,6 +192,8 @@ function transformPreviewHtml(
     out = out.replace(/(<a\b[^>]*?\bhref=["'])(\/forge-preview\/[^"']+)(["'])/gi,
       (all, start: string, href: string, end: string) => {
         if (!href.startsWith(previewPrefix + "/") || /[?&]studio=1(?:&|#|$)/.test(href)) return all;
+        const relPath = href.slice(previewPrefix.length + 1);
+        if (isPreviewAssetOrDownloadHref(relPath)) return all;
         const [page, ...fragment] = href.split("#");
         return start + page + (page.includes("?") ? "&" : "?") + "studio=1" +
           (fragment.length ? "#" + fragment.join("#") : "") + end;
@@ -253,6 +262,9 @@ export async function GET(req: NextRequest, context: RouteContext) {
   };
   if (ext === ".svg") {
     headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'";
+  }
+  if (ext === ".pdf") {
+    headers["Content-Disposition"] = "inline";
   }
 
   if (ext === ".html") {

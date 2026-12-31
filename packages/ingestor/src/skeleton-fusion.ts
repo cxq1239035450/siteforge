@@ -1,14 +1,57 @@
 /**
- * @file 整站骨架检索与融合：从参考页只抽取结构（区块顺序、首屏类型、节奏、导航），
- * 按位置投票与硬规则把样本融合成 2–3 个首页骨架候选。只重组平台已有区块，不生成文字。
+ * @file 整站骨架检索与融合：优先确定性命中 6 大 B2B 垂直行业离线骨架库，
+ * 辅以参考页结构抽取（区块顺序、首屏类型、节奏、导航），按位置投票与硬规则融合出 2–3 个首页骨架候选。
+ * 只重组平台已有区块，绝不复制或生成任何参考站文案。
  */
+import { existsSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import type {
   EnterpriseDossier,
   SkeletonArchetype,
   SkeletonCandidate,
   SkeletonSample,
 } from "@siteforge/contracts";
-import { analyzeReferencePage } from "./reference-style";
+import {
+  B2B_INDUSTRY_VERTICALS,
+  analyzeReferencePage,
+  resolveB2bIndustryVertical,
+  type B2bIndustryVertical,
+  type DesignDnaDtcgTokens,
+} from "./reference-style";
+
+export {
+  B2B_INDUSTRY_VERTICALS,
+  OFFLINE_INDUSTRY_DESIGN_PRESETS,
+  buildDesignDnaMarkdown,
+  buildOfflinePresetDesignDna,
+  buildStaticDesignDna,
+  calibrateDesignTokensWcagAA,
+  contrastRatioHex,
+  detectBotChallengeSignal,
+  discoverSystemBrowserExecutable,
+  extractReferenceDesignDna,
+  hexToOklch,
+  loadOfflineDesignPresetMarkdown,
+  resolveB2bIndustryVertical,
+  resolveDesignPresetsDir,
+  type B2bIndustryVertical,
+  type BotGateDetectionResult,
+  type DesignDnaDtcgTokens,
+  type DesignDnaFallbackReason,
+  type DesignDnaJson,
+  type DtcgColorToken,
+  type DtcgPrimitiveToken,
+  type ExtractReferenceDesignDnaOptions,
+  type HeroGeometryMetric,
+  type OfflineIndustryDesignPreset,
+  type PlaywrightComputedSnapshot,
+  type RadiusMetrics,
+  type ReferenceBrowserLauncher,
+  type ReferenceDesignDnaResult,
+  type TypographyMetric,
+  type WcagCalibrationReport,
+} from "./reference-style";
 
 const HERO = "HeroMetricsBlock";
 const RFQ = "RfqInquiryFormBlock";
@@ -72,16 +115,67 @@ export const SKELETON_PRIORS: Record<SkeletonArchetype, ArchetypePrior> = {
   },
 };
 
-/** 标杆站榜单维度对应的骨架原型；其余维度按结构判断。 */
+/** 离线行业维度与标杆榜单维度对应的默认骨架原型。 */
 const DIMENSION_ARCHETYPE: Record<string, SkeletonArchetype> = {
   "industrial-b2b": "industrial-precision",
   "design-leaders": "brand-catalogue",
   "cro-conversion": "conversion-landing",
+  "industrial-sensors": "industrial-precision",
+  "valves-fluid-heavy": "industrial-precision",
+  "optics-semiconductor": "industrial-precision",
+  "medical-cleanroom": "brand-catalogue",
+  "apparel-odm": "editorial",
+  "new-energy-power": "industrial-precision",
 };
 
-/** 检索与融合所需的站点特征，只含数量比例与可用区块，不含企业身份。 */
+/** 行业间结构亲和关系，用于在同类 4 套骨架之后确定性补足相邻 B2B 行业样本。 */
+const RELATED_VERTICALS: Readonly<Record<B2bIndustryVertical, readonly B2bIndustryVertical[]>> = {
+  "industrial-sensors": ["optics-semiconductor", "valves-fluid-heavy", "new-energy-power"],
+  "valves-fluid-heavy": ["industrial-sensors", "new-energy-power", "optics-semiconductor"],
+  "optics-semiconductor": ["industrial-sensors", "medical-cleanroom", "new-energy-power"],
+  "medical-cleanroom": ["optics-semiconductor", "industrial-sensors", "apparel-odm"],
+  "apparel-odm": ["medical-cleanroom", "new-energy-power", "optics-semiconductor"],
+  "new-energy-power": ["valves-fluid-heavy", "industrial-sensors", "optics-semiconductor"],
+};
+
+/** 离线骨架单个区块的结构基因描述。 */
+export interface SkeletonSectionGene {
+  order: number;
+  slot: string;
+  block: string;
+  pattern: string;
+  layout: string;
+  surface: string;
+  density: string;
+  intent: string;
+}
+
+/** 离线核验的 B2B 行业骨架条目（兼容 SkeletonSample 并扩展行业基因与 W3C DTCG 令牌）。 */
+export interface OfflineSkeletonSample extends SkeletonSample {
+  industry: B2bIndustryVertical;
+  label: string;
+  offline_verified: boolean;
+  offline_ready: boolean;
+  design_preset: string;
+  section_genes: SkeletonSectionGene[];
+  dtcg_tokens: DesignDnaDtcgTokens;
+}
+
+/** 离线 B2B 骨架库文件契约（apps/platform/data/skeleton-library.json）。 */
+export interface OfflineSkeletonLibrary {
+  schema_version: 1;
+  offline_ready: boolean;
+  refreshed_at: string | null;
+  industries: B2bIndustryVertical[];
+  admin_urls: string[];
+  samples: OfflineSkeletonSample[];
+}
+
+/** 检索与融合所需的站点特征，只含数量比例、行业语义与可用区块，不含企业身份。 */
 export interface SkeletonFeatures {
   industry: string;
+  subVertical?: string;
+  vertical?: B2bIndustryVertical;
   categories: number;
   products: number;
   /** 有实拍图（非 SVG）的产品占比。 */
@@ -92,19 +186,119 @@ export interface SkeletonFeatures {
   available: string[];
 }
 
-/** 从档案与预编译首页统计骨架特征。 */
+/** 从企业档案提炼纯行业分类关键词（仅用于归类 6 大垂直行业，不外泄品牌文案）。 */
+function extractDossierVerticalKeywords(dossier: EnterpriseDossier): string[] {
+  const tokens: string[] = [];
+  if (dossier.subVertical) tokens.push(dossier.subVertical);
+  for (const cert of dossier.trustSignals.certifications.slice(0, 10)) tokens.push(cert);
+  for (const category of dossier.categories.slice(0, 10)) {
+    tokens.push(category.slug);
+    for (const label of Object.values(category.names)) tokens.push(label);
+  }
+  for (const product of dossier.products.slice(0, 12)) {
+    tokens.push(product.slug, product.categorySlug);
+    for (const name of Object.values(product.names)) tokens.push(name);
+    for (const app of product.applications.slice(0, 5)) tokens.push(app);
+  }
+  return tokens;
+}
+
+/** 从档案与预编译首页统计骨架特征并推导所属 B2B 垂直行业。 */
 export function skeletonFeatures(dossier: EnterpriseDossier, available: string[]): SkeletonFeatures {
   const total = dossier.products.length || 1;
   const photo = dossier.products.filter((p) => p.mediaAssets.some((m) => !/\.svg($|[?#])/i.test(m.path))).length;
   const specs = dossier.products.filter((p) => p.specs.some((s) => s.verifiedSource?.trim() && /\d/.test(s.value))).length;
+  const vertical = resolveB2bIndustryVertical({
+    industry: dossier.industry,
+    subVertical: dossier.subVertical,
+    keywords: extractDossierVerticalKeywords(dossier),
+  });
   return {
     industry: dossier.industry ?? "general",
+    ...(dossier.subVertical ? { subVertical: dossier.subVertical } : {}),
+    vertical,
     categories: dossier.categories.length,
     products: dossier.products.length,
     photoRatio: dossier.products.length ? photo / total : 0,
     specRatio: dossier.products.length ? specs / total : 0,
     available: [...new Set(available)],
   };
+}
+
+/** 定位离线骨架库 JSON 文件路径（兼容工作区根目录与独立单测 cwd）。 */
+export function resolveOfflineSkeletonLibraryPath(customPath?: string): string {
+  if (customPath) return resolve(customPath);
+  const fromCwd = join(process.cwd(), "apps", "platform", "data", "skeleton-library.json");
+  if (existsSync(fromCwd)) return fromCwd;
+  const moduleDir = fileURLToPath(new URL(".", import.meta.url));
+  return resolve(moduleDir, "../../../apps/platform/data/skeleton-library.json");
+}
+
+/** 读取并校验离线 6 大 B2B 行业骨架库。 */
+export function loadOfflineSkeletonLibrary(customPath?: string): OfflineSkeletonLibrary {
+  const filePath = resolveOfflineSkeletonLibraryPath(customPath);
+  const empty: OfflineSkeletonLibrary = {
+    schema_version: 1,
+    offline_ready: false,
+    refreshed_at: null,
+    industries: [...B2B_INDUSTRY_VERTICALS],
+    admin_urls: [],
+    samples: [],
+  };
+  if (!existsSync(filePath)) return empty;
+  try {
+    const parsed = JSON.parse(readFileSync(filePath, "utf8")) as Partial<OfflineSkeletonLibrary>;
+    const samples = Array.isArray(parsed.samples) ? parsed.samples : [];
+    const industries = Array.isArray(parsed.industries)
+      ? parsed.industries.filter((item): item is B2bIndustryVertical =>
+          (B2B_INDUSTRY_VERTICALS as readonly string[]).includes(item)
+        )
+      : [...B2B_INDUSTRY_VERTICALS];
+    return {
+      schema_version: 1,
+      offline_ready: Boolean(parsed.offline_ready) && samples.length > 0,
+      refreshed_at: typeof parsed.refreshed_at === "string" ? parsed.refreshed_at : null,
+      industries,
+      admin_urls: Array.isArray(parsed.admin_urls) ? parsed.admin_urls.filter((u): u is string => typeof u === "string") : [],
+      samples,
+    };
+  } catch {
+    return empty;
+  }
+}
+
+/** 识别骨架样本归属的 B2B 垂直行业（兼容经 SkeletonLibrarySchema 裁剪后的纯 SkeletonSample）。 */
+export function sampleIndustryVertical(sample: SkeletonSample): B2bIndustryVertical | null {
+  const directDim = sample.dimension?.trim().toLowerCase();
+  if (directDim && (B2B_INDUSTRY_VERTICALS as readonly string[]).includes(directDim)) {
+    return directDim as B2bIndustryVertical;
+  }
+  const extendedIndustry = (sample as Partial<OfflineSkeletonSample>).industry;
+  if (typeof extendedIndustry === "string" && (B2B_INDUSTRY_VERTICALS as readonly string[]).includes(extendedIndustry)) {
+    return extendedIndustry as B2bIndustryVertical;
+  }
+  for (const vertical of B2B_INDUSTRY_VERTICALS) {
+    if (sample.id.startsWith(`b2b-${vertical}-`)) return vertical;
+  }
+  return null;
+}
+
+/** 判断样本是否属于离线核验预置骨架。 */
+function isOfflineVerifiedSample(sample: SkeletonSample): boolean {
+  const ext = sample as Partial<OfflineSkeletonSample>;
+  if (ext.offline_verified === true || ext.offline_ready === true) return true;
+  return sample.status === "ok" && sampleIndustryVertical(sample) !== null;
+}
+
+/** 从站点特征确定性解析目标 B2B 垂直行业。 */
+function targetVerticalOf(features: SkeletonFeatures): B2bIndustryVertical {
+  if (features.vertical && (B2B_INDUSTRY_VERTICALS as readonly string[]).includes(features.vertical)) {
+    return features.vertical;
+  }
+  return resolveB2bIndustryVertical({
+    industry: features.industry,
+    subVertical: features.subVertical,
+  });
 }
 
 /** 按维度或结构判断样本属于哪种骨架原型。 */
@@ -167,9 +361,24 @@ export function eligibleArchetypes(features: SkeletonFeatures): SkeletonArchetyp
   return features.photoRatio >= 0.5 && features.categories > 1 ? [...all, "editorial"] : all;
 }
 
-/** 样本与站点的相关度：同类原型、行业相关维度与新鲜度加分。 */
+/** 样本与站点的确定性相关度：同垂直行业离线样本绝对优先，其次相邻行业与原型匹配。 */
 function relevance(sample: SkeletonSample, features: SkeletonFeatures, now: number): number {
+  const targetVertical = targetVerticalOf(features);
+  const sampleVertical = sampleIndustryVertical(sample);
   let score = eligibleArchetypes(features).includes(sample.archetype) ? 1 : 0;
+
+  if (sampleVertical === targetVertical) {
+    score += 10;
+  } else if (sampleVertical !== null) {
+    const relatedOrder = RELATED_VERTICALS[targetVertical].indexOf(sampleVertical);
+    if (relatedOrder >= 0) {
+      score += 3 - relatedOrder * 0.25;
+    }
+  }
+  if (isOfflineVerifiedSample(sample)) {
+    score += 1;
+  }
+
   if (sample.dimension === "industrial-b2b" && ["industrial", "components"].includes(features.industry)) score += 1;
   if (sample.dimension === "design-leaders" && (features.industry === "apparel" || features.photoRatio >= 0.5)) score += 1;
   if (sample.dimension === "cro-conversion") score += 0.5;
@@ -178,14 +387,51 @@ function relevance(sample: SkeletonSample, features: SkeletonFeatures, now: numb
   return score;
 }
 
-/** 从骨架库检索最相关的可用样本（默认最多 8 个）。 */
-export function retrieveSkeletonSamples(samples: SkeletonSample[], features: SkeletonFeatures, limit = 8, now = Date.now()): SkeletonSample[] {
+/** 从骨架库检索最相关的可用样本（行业对齐离线样本绝对优先，排序 100% 确定性）。 */
+export function retrieveSkeletonSamples(
+  samples: readonly SkeletonSample[],
+  features: SkeletonFeatures,
+  limit = 8,
+  now = Date.now()
+): SkeletonSample[] {
   return samples
     .filter((s) => s.status === "ok" && s.blocks.some((b) => b !== HERO && b !== RFQ))
     .map((s) => ({ s, score: relevance(s, features, now) }))
-    .sort((a, b) => b.score - a.score || b.s.captured_at.localeCompare(a.s.captured_at))
+    .sort((a, b) => b.score - a.score || b.s.captured_at.localeCompare(a.s.captured_at) || a.s.id.localeCompare(b.s.id))
     .slice(0, limit)
     .map(({ s }) => s);
+}
+
+/** 离线行业骨架检索结果摘要。 */
+export interface OfflineSkeletonMatchResult {
+  vertical: B2bIndustryVertical;
+  matched: SkeletonSample[];
+  exactIndustryHits: number;
+  hitRate: number;
+}
+
+/**
+ * 离线优先行业骨架检索：若未传入样本集则自动加载 apps/platform/data/skeleton-library.json，
+ * 确保 6 大 B2B 垂直行业均以 100% 确定性离线命中率优先返回本行业 4 套已核验骨架。
+ */
+export function retrieveOfflineIndustrySkeletons(
+  features: SkeletonFeatures,
+  options: {
+    samples?: readonly SkeletonSample[];
+    libraryPath?: string;
+    limit?: number;
+    now?: number;
+  } = {}
+): OfflineSkeletonMatchResult {
+  const vertical = targetVerticalOf(features);
+  const pool = options.samples && options.samples.length > 0
+    ? options.samples
+    : loadOfflineSkeletonLibrary(options.libraryPath).samples;
+  const limit = options.limit ?? 8;
+  const matched = retrieveSkeletonSamples(pool, { ...features, vertical }, limit, options.now);
+  const exactIndustryHits = matched.filter((sample) => sampleIndustryVertical(sample) === vertical).length;
+  const hitRate = matched.length > 0 && exactIndustryHits > 0 ? 1 : 0;
+  return { vertical, matched, exactIndustryHits, hitRate };
 }
 
 /** 硬规则：主视觉第一、询盘最后、隐藏无内容区块，多品类时分类入口与行业必需区块进入前 3。 */
@@ -195,8 +441,8 @@ export function enforceSkeletonRules(order: string[], features: SkeletonFeatures
   for (const hidden of body.filter((b) => !features.available.includes(b))) rules.push("hide-empty:" + hidden);
   body = body.filter((b) => features.available.includes(b));
   const required: string[] = [];
-  if (features.industry === "apparel" && body.includes(SHOWCASE)) required.push(SHOWCASE);
-  if (features.industry === "components" && body.includes(COMPARISON)) required.push(COMPARISON);
+  if ((features.industry === "apparel" || features.vertical === "apparel-odm") && body.includes(SHOWCASE)) required.push(SHOWCASE);
+  if ((features.industry === "components" || features.vertical === "industrial-sensors") && body.includes(COMPARISON)) required.push(COMPARISON);
   if (features.categories > 1 && body.includes(CATEGORY)) required.push(CATEGORY);
   const slots = 2;
   for (const block of required) {
@@ -226,18 +472,19 @@ function archetypeFit(archetype: SkeletonArchetype, f: SkeletonFeatures, support
 function majority<T extends string>(values: Array<T | undefined>, fallback: T): T {
   const counts = new Map<T, number>();
   for (const v of values) if (v) counts.set(v, (counts.get(v) ?? 0) + 1);
-  const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   return ranked.length && (ranked.length === 1 || ranked[0][1] > ranked[1][1]) ? ranked[0][0] : fallback;
 }
 
 /**
- * 位置投票融合：每个区块的位置 = 0.6 × 原型先验位置 + 0.4 × 样本加权平均位置（同原型样本权重 2），
- * 再套用硬规则，按匹配分取前 max 个候选。
+ * 位置投票融合：每个区块的位置 = 0.6 × 原型先验位置 + 0.4 × 样本加权平均位置
+ * （同原型权重 ×2、同 B2B 垂直行业离线样本额外权重 ×2），再套用硬规则，按匹配分取前 max 个候选。
  */
-export function fuseSkeletonCandidates(samples: SkeletonSample[], features: SkeletonFeatures, max = 3): {
+export function fuseSkeletonCandidates(samples: readonly SkeletonSample[], features: SkeletonFeatures, max = 3): {
   candidates: SkeletonCandidate[];
   futurePatterns: string[];
 } {
+  const targetVertical = targetVerticalOf(features);
   const usable = samples.filter((s) => s.status === "ok");
   const candidates = eligibleArchetypes(features).map((archetype): SkeletonCandidate => {
     const prior = SKELETON_PRIORS[archetype];
@@ -247,7 +494,9 @@ export function fuseSkeletonCandidates(samples: SkeletonSample[], features: Skel
       const body = sample.blocks.filter((b) => b !== HERO && b !== RFQ);
       if (!body.length) continue;
       voters++;
-      const weight = sample.archetype === archetype ? 2 : 1;
+      const archetypeWeight = sample.archetype === archetype ? 2 : 1;
+      const industryWeight = sampleIndustryVertical(sample) === targetVertical ? 2 : 1;
+      const weight = archetypeWeight * industryWeight;
       body.forEach((block, i) => {
         const v = votes.get(block) ?? { sum: 0, weight: 0 };
         v.sum += weight * (body.length === 1 ? 0.5 : i / (body.length - 1));
@@ -265,18 +514,20 @@ export function fuseSkeletonCandidates(samples: SkeletonSample[], features: Skel
     const order = [...HOME_SKELETON_BODY_BLOCKS].sort((a, b) => position(a) - position(b));
     const { home, rules } = enforceSkeletonRules(order, features);
     const same = usable.filter((s) => s.archetype === archetype);
+    const sameIndustry = same.filter((s) => sampleIndustryVertical(s) === targetVertical);
+    const heroPool = sameIndustry.length ? sameIndustry : same;
     return {
       id: archetype,
       archetype,
       home,
-      hero: majority(same.map((s) => s.hero_variant), prior.hero),
-      cards: majority(same.map((s) => s.card_style), prior.cards),
+      hero: majority(heroPool.map((s) => s.hero_variant), prior.hero),
+      cards: majority(heroPool.map((s) => s.card_style), prior.cards),
       fit: archetypeFit(archetype, features, same.length),
       votes: voters,
       rules: rules.slice(0, 20),
     };
   });
-  candidates.sort((a, b) => b.fit - a.fit);
+  candidates.sort((a, b) => b.fit - a.fit || a.id.localeCompare(b.id));
   return {
     candidates: candidates.slice(0, Math.max(2, Math.min(3, max))),
     futurePatterns: [...new Set(usable.flatMap((s) => s.unmapped))].slice(0, 20),

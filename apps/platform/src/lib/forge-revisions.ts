@@ -199,7 +199,8 @@ export async function executeForgeEdit(task: TaskItem, signal: AbortSignal) {
   return withSiteJobLock(slug, "optimize", actor, async () => {
     const input = editInput(task);
     const initial = currentVersion(slug, input.base_run_id);
-    const files = buildFiles(resolveWorkspaceRoot(), slug, id);
+    const repoRoot = resolveWorkspaceRoot();
+    const files = buildFiles(repoRoot, slug, id);
     const source = files.source;
     const scratch = mkdtempSync(join(tmpdir(), "sf-edit-"));
     const work = resolveTenantWorkspacePaths(scratch, slug);
@@ -214,7 +215,7 @@ export async function executeForgeEdit(task: TaskItem, signal: AbortSignal) {
         if (existsSync(from)) cpSync(from, to, { recursive: true });
       }
       const result = await forgeCustomSite({
-        workspaceRoot: scratch, targetSlug: slug, candidateRunId: id, signal, editInstruction: input.instruction,
+        workspaceRoot: scratch, sharedDepsRoot: repoRoot, skillsRoot: repoRoot, targetSlug: slug, candidateRunId: id, signal, editInstruction: input.instruction,
         targetScope: input.target_scope, allowPageScope: input.allow_page_scope, visualReferenceImages: referenceImages(input),
         vision: true,
         onStage: async (stage, progress) => {

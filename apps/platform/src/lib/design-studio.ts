@@ -1,7 +1,9 @@
 /**
  * @file 可视化设计台服务（方案二）：读取与编辑全局 Design Tokens、区块变体/内容与壳体覆写/顺序/显隐及白名单 CSS 变量覆写，保存始终生成隔离候选。
  */
+import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import * as nodeModule from "node:module";
 import { basename, extname, join, resolve, sep } from "node:path";
 import * as agentAdapter from "@siteforge/adapters/src/agent";
 import {
@@ -70,7 +72,8 @@ import {
 import { AdminHttpError, resolveWorkspaceRoot } from "./admin-auth";
 import { loadTenantDossier, readPendingFacts } from "./admin-service";
 import { buildFiles, candidateRevision, digest, sourceRevision, writeJson } from "./build-files";
-import { LIVE_PREVIEW_RUN_ID, hasLiveRelease } from "./build-preview";
+import { LIVE_PREVIEW_RUN_ID, PREVIEW_COOKIE, hasLiveRelease } from "./build-preview";
+import { loadSharpInProcess } from "./material-media";
 import {
   MEDIA_BINDINGS_ARTIFACT_FILE,
   MEDIA_INVENTORY_ARTIFACT_FILE,
@@ -85,7 +88,7 @@ import {
   evaluateSiteQuality,
 } from "./site-designer-skill";
 import { withSiteJobLock } from "./site-job-lock";
-import { listVerifiedSiteMediaPaths } from "./site-media-pool";
+import { listVerifiedSiteMediaPaths, verifyWebpBuffer } from "./site-media-pool";
 import { currentSelection, isLayoutEditable, readEditorDesign } from "./site-profile";
 import type { DesignPlan } from "./storefront-workflow";
 import { storefrontBrief } from "./storefront-workflow";
@@ -101,7 +104,11 @@ import {
 import { syncHeroVariantOverride } from "./web-designer-agent";
 
 const STUDIO_UNDO_FILE = "design-studio-undo.json";
+const STUDIO_REVISIONS_FILE = "design-studio-revisions.json";
+const MAX_STUDIO_REVISIONS = 50;
 const DARK_TECH_CANVAS = "#0B1120";
+const SAFE_BLOCK_ID_RE = /^[A-Za-z0-9_.:/-]{1,160}$/;
+const SAFE_ROUTE_RE = /^\/[A-Za-z0-9/_-]{0,240}$/;
 const RESETTABLE_PREF_KEYS = [
   "heroCarousel",
   "headerLayout",
@@ -114,6 +121,73 @@ interface StudioUndoSnapshot {
   run_id: string;
   layers: BlueprintLayer[];
   preferences?: TenantPreferencesSnapshot | string | null;
+}
+
+/** 统一追加式多步版本栈中的单条设计台快照记录。 */
+export interface StudioRevisionEntry {
+  id: string;
+  created_at: string;
+  actor: string;
+  action: "baseline" | "save" | "undo" | "redo" | "restore";
+  summary: string;
+  run_id: string | null;
+  revision_hash: string;
+  layers: BlueprintLayer[];
+  blueprint: TemplateBlueprint;
+  preferences?: TenantPreferencesSnapshot | string | null;
+}
+
+/** 持久化至 `design-studio-revisions.json` 的追加式版本历史与活跃撤销/重做指针。 */
+export interface StudioRevisionStack {
+  schema_version: 1;
+  cursor: number;
+  branch_ids: string[];
+  entries: StudioRevisionEntry[];
+}
+
+/** 面向前端版本历史面板与 API 响应的轻量化版本摘要条目（不含大体积完整蓝图）。 */
+export interface StudioRevisionSummaryItem {
+  id: string;
+  index: number;
+  created_at: string;
+  actor: string;
+  action: StudioRevisionEntry["action"];
+  summary: string;
+  run_id: string | null;
+  revision_hash: string;
+  layers: BlueprintLayer[];
+  is_current: boolean;
+  on_active_branch: boolean;
+}
+
+/** 设计台多步撤销/重做状态与版本时间线汇总。 */
+export interface StudioRevisionHistorySummary {
+  cursor: number;
+  total: number;
+  can_undo: boolean;
+  can_redo: boolean;
+  entries: StudioRevisionSummaryItem[];
+}
+
+/** 附带多步撤销/重做元信息的完整设计台状态（100% 向下兼容 DesignStudioState）。 */
+export interface DesignStudioStateWithRevisions extends DesignStudioState {
+  can_redo: boolean;
+  revision_history: StudioRevisionHistorySummary;
+}
+
+/** 服务端 Playwright 真实 DOM 区块截图结果（浏览器不可用时优雅指示客户端回退）。 */
+export interface BlockScreenshotCaptureResult {
+  ok: boolean;
+  block_id: string;
+  route: string;
+  viewport: "desktop" | "tablet" | "mobile";
+  mime_type?: "image/webp";
+  width?: number;
+  height?: number;
+  bytes?: number;
+  data_url?: string;
+  fallback_required?: boolean;
+  reason?: string;
 }
 
 /** 快照租户长期偏好文件（权威路径与历史镜像），用于撤销时完整还原。 */
@@ -1116,16 +1190,243 @@ export function isReadableStudioPreviewRef(slug: string, runId: string): boolean
   }
 }
 
-/** 只为当前候选提供可用的撤销入口，避免恢复过期或旧格式的快照。 */
+/** 只为当前候选提供可用的旧版单步撤销读取，供迁移至统一追加式版本栈时兼容使用。 */
 function matchingUndo(path: string, runId: string | null): StudioUndoSnapshot | undefined {
   if (!runId || !existsSync(path)) return;
   try {
     const snapshot = JSON.parse(readFileSync(path, "utf8")) as StudioUndoSnapshot;
-    if (snapshot.run_id === runId && Array.isArray(snapshot.layers) &&
-        snapshot.layers.every(layer => layer === "design" || layer === "structure")) return snapshot;
+    if (
+      snapshot.run_id === runId &&
+      Array.isArray(snapshot.layers) &&
+      snapshot.layers.every((layer) => layer === "design" || layer === "structure")
+    ) {
+      return snapshot;
+    }
   } catch {
     return;
   }
+}
+
+/** 安全读取统一的追加式设计台版本栈；文件不存在或格式损坏时返回 null。 */
+function readRevisionStack(artifactsDir: string): StudioRevisionStack | null {
+  const file = join(artifactsDir, STUDIO_REVISIONS_FILE);
+  if (!existsSync(file)) return null;
+  try {
+    const raw = JSON.parse(readFileSync(file, "utf8")) as Partial<StudioRevisionStack>;
+    if (
+      raw?.schema_version !== 1 ||
+      typeof raw.cursor !== "number" ||
+      !Array.isArray(raw.branch_ids) ||
+      !Array.isArray(raw.entries) ||
+      raw.branch_ids.length === 0 ||
+      raw.entries.length === 0
+    ) {
+      return null;
+    }
+    const clampedCursor = Math.min(Math.max(0, raw.cursor), raw.branch_ids.length - 1);
+    return {
+      schema_version: 1,
+      cursor: clampedCursor,
+      branch_ids: raw.branch_ids,
+      entries: raw.entries,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** 持久化统一的追加式版本栈（保留完整追加历史与当前活跃分支指针，超上限时裁剪最旧非活跃条目）。 */
+function writeRevisionStack(artifactsDir: string, stack: StudioRevisionStack): void {
+  const trimmed: StudioRevisionStack = structuredClone(stack);
+  if (trimmed.branch_ids.length > MAX_STUDIO_REVISIONS) {
+    const dropCount = trimmed.branch_ids.length - MAX_STUDIO_REVISIONS;
+    trimmed.branch_ids = trimmed.branch_ids.slice(dropCount);
+    trimmed.cursor = Math.max(0, trimmed.cursor - dropCount);
+  }
+  const activeSet = new Set(trimmed.branch_ids);
+  if (trimmed.entries.length > MAX_STUDIO_REVISIONS * 2) {
+    const keepEntries: StudioRevisionEntry[] = [];
+    for (const entry of trimmed.entries) {
+      if (activeSet.has(entry.id)) {
+        keepEntries.push(entry);
+      }
+    }
+    const nonActive = trimmed.entries.filter((entry) => !activeSet.has(entry.id));
+    const budget = Math.max(0, MAX_STUDIO_REVISIONS * 2 - keepEntries.length);
+    const preserved = [...keepEntries, ...nonActive.slice(-budget)];
+    preserved.sort((a, b) => a.created_at.localeCompare(b.created_at));
+    trimmed.entries = preserved;
+  }
+  writeJson(join(artifactsDir, STUDIO_REVISIONS_FILE), trimmed);
+}
+
+/** 根据追加式版本栈构造不含完整蓝图体量的轻量化版本历史摘要。 */
+function summarizeRevisionStack(
+  stack: StudioRevisionStack | null,
+  legacyUndoAvailable: boolean
+): StudioRevisionHistorySummary {
+  if (!stack || stack.branch_ids.length === 0) {
+    return {
+      cursor: -1,
+      total: 0,
+      can_undo: legacyUndoAvailable,
+      can_redo: false,
+      entries: [],
+    };
+  }
+  const byId = new Map(stack.entries.map((entry) => [entry.id, entry]));
+  const activeBranchSet = new Set(stack.branch_ids);
+  const currentId = stack.branch_ids[stack.cursor] ?? "";
+  const summaryEntries: StudioRevisionSummaryItem[] = stack.entries
+    .map((entry, idx) => ({
+      id: entry.id,
+      index: idx,
+      created_at: entry.created_at,
+      actor: entry.actor,
+      action: entry.action,
+      summary: entry.summary,
+      run_id: entry.run_id,
+      revision_hash: entry.revision_hash,
+      layers: entry.layers,
+      is_current: entry.id === currentId,
+      on_active_branch: activeBranchSet.has(entry.id),
+    }))
+    .filter((item) => byId.has(item.id));
+
+  return {
+    cursor: stack.cursor,
+    total: stack.branch_ids.length,
+    can_undo: stack.cursor > 0,
+    can_redo: stack.cursor < stack.branch_ids.length - 1,
+    entries: summaryEntries,
+  };
+}
+
+/** 向追加式版本栈记录一次设计台保存快照，若先前存在撤销回退则在追加保留旧分支的前提下推进新分支。 */
+function appendSaveToRevisionStack(params: {
+  artifactsDir: string;
+  actor: string;
+  summary: string;
+  previousBlueprint: TemplateBlueprint;
+  previousRunId: string | null;
+  previousPreferences: TenantPreferencesSnapshot;
+  nextBlueprint: TemplateBlueprint;
+  nextRunId: string;
+  nextPreferences: TenantPreferencesSnapshot;
+  layers: BlueprintLayer[];
+}): StudioRevisionStack {
+  const now = new Date().toISOString();
+  const prevHash = digest(params.previousBlueprint);
+  const nextHash = digest(params.nextBlueprint);
+  let stack = readRevisionStack(params.artifactsDir);
+
+  if (!stack) {
+    const baselineEntry: StudioRevisionEntry = {
+      id: randomUUID(),
+      created_at: now,
+      actor: params.actor,
+      action: "baseline",
+      summary: "编辑前基线快照",
+      run_id: params.previousRunId,
+      revision_hash: prevHash,
+      layers: [],
+      blueprint: structuredClone(params.previousBlueprint),
+      preferences: params.previousPreferences,
+    };
+    const saveEntry: StudioRevisionEntry = {
+      id: randomUUID(),
+      created_at: now,
+      actor: params.actor,
+      action: "save",
+      summary: params.summary,
+      run_id: params.nextRunId,
+      revision_hash: nextHash,
+      layers: [...params.layers],
+      blueprint: structuredClone(params.nextBlueprint),
+      preferences: params.nextPreferences,
+    };
+    stack = {
+      schema_version: 1,
+      cursor: 1,
+      branch_ids: [baselineEntry.id, saveEntry.id],
+      entries: [baselineEntry, saveEntry],
+    };
+    writeRevisionStack(params.artifactsDir, stack);
+    return stack;
+  }
+
+  const byId = new Map(stack.entries.map((entry) => [entry.id, entry]));
+  const activeHeadId = stack.branch_ids[stack.cursor];
+  const activeHead = activeHeadId ? byId.get(activeHeadId) : undefined;
+  const activePrefix = stack.branch_ids.slice(0, stack.cursor + 1);
+
+  // 若栈外改动导致当前磁盘蓝图与指针基线不一致，先追加外部同步点，消除单步撤销 409 冲突
+  if (!activeHead || activeHead.revision_hash !== prevHash) {
+    const syncEntry: StudioRevisionEntry = {
+      id: randomUUID(),
+      created_at: now,
+      actor: params.actor,
+      action: "baseline",
+      summary: "外部变更同步快照",
+      run_id: params.previousRunId,
+      revision_hash: prevHash,
+      layers: ["design", "structure"],
+      blueprint: structuredClone(params.previousBlueprint),
+      preferences: params.previousPreferences,
+    };
+    stack.entries.push(syncEntry);
+    activePrefix.push(syncEntry.id);
+  }
+
+  const saveEntry: StudioRevisionEntry = {
+    id: randomUUID(),
+    created_at: now,
+    actor: params.actor,
+    action: "save",
+    summary: params.summary,
+    run_id: params.nextRunId,
+    revision_hash: nextHash,
+    layers: [...params.layers],
+    blueprint: structuredClone(params.nextBlueprint),
+    preferences: params.nextPreferences,
+  };
+  stack.entries.push(saveEntry);
+  stack.branch_ids = [...activePrefix, saveEntry.id];
+  stack.cursor = stack.branch_ids.length - 1;
+  writeRevisionStack(params.artifactsDir, stack);
+  return stack;
+}
+
+/** 根据修改的图层与预设摘要生成可读的版本历史说明。 */
+function describeStudioSaveSummary(input: DesignStudioSaveRequest, layers: BlueprintLayer[]): string {
+  if (input.assembly_preset) return `套用智能拼接预设 (${input.assembly_preset})`;
+  if (input.modular_operations?.length) {
+    const ops = [...new Set(input.modular_operations.map((o) => o.op))].join("/");
+    return `模块拼接操作 (${ops})`;
+  }
+  const parts: string[] = [];
+  if (layers.includes("design")) parts.push("样式与覆写");
+  if (layers.includes("structure")) parts.push("页面结构");
+  return parts.length > 0 ? `保存${parts.join("与")}` : "保存设计台草稿";
+}
+
+/** 读取指定站点的统一多步版本历史摘要（支持管理员与授权租户只读查看）。 */
+export function readDesignStudioRevisionHistory(
+  slug: string,
+  session: SessionProfile
+): StudioRevisionHistorySummary {
+  const root = resolveWorkspaceRoot();
+  const paths = resolveTenantWorkspacePaths(root, slug);
+  const stack = readRevisionStack(paths.artifactsDir);
+  const candidateRunId = resolveActiveCandidateRunId(slug);
+  const legacyAvailable =
+    session.role === "admin" &&
+    Boolean(matchingUndo(join(paths.artifactsDir, STUDIO_UNDO_FILE), candidateRunId));
+  const summary = summarizeRevisionStack(stack, legacyAvailable);
+  if (session.role !== "admin") {
+    return { ...summary, can_undo: false, can_redo: false };
+  }
+  return summary;
 }
 
 /** 安全读取指定路径列表中的首个有效 JSON 产物。 */
@@ -1261,7 +1562,7 @@ export async function readDesignStudioState(
   slug: string,
   session: SessionProfile,
   options?: { route?: string }
-): Promise<DesignStudioState> {
+): Promise<DesignStudioStateWithRevisions> {
   const root = resolveWorkspaceRoot();
   const paths = resolveTenantWorkspacePaths(root, slug);
   const dossier = loadTenantDossier(slug);
@@ -1342,6 +1643,16 @@ export async function readDesignStudioState(
   });
 
   const libraryBlocks = buildAvailableLibraryBlocks(dossier);
+  const revisionStack = readRevisionStack(paths.artifactsDir);
+  const legacyUndoAvailable =
+    session.role === "admin" &&
+    Boolean(matchingUndo(join(paths.artifactsDir, STUDIO_UNDO_FILE), candidateRunId));
+  const rawRevisionSummary = summarizeRevisionStack(revisionStack, legacyUndoAvailable);
+  const revisionHistory: StudioRevisionHistorySummary =
+    session.role === "admin"
+      ? rawRevisionSummary
+      : { ...rawRevisionSummary, can_undo: false, can_redo: false };
+
   return {
     slug,
     revision: digest(effectiveBlueprint),
@@ -1380,7 +1691,9 @@ export async function readDesignStudioState(
       tokens: p.tokens,
     })),
     contrast: computeContrastReport(effectiveBlueprint.designTokens),
-    can_undo: session.role === "admin" && Boolean(matchingUndo(join(paths.artifactsDir, STUDIO_UNDO_FILE), candidateRunId)),
+    can_undo: revisionHistory.can_undo,
+    can_redo: revisionHistory.can_redo,
+    revision_history: revisionHistory,
     score: quality.totalScore,
     slot_media: slotMediaCtx.slotMedia,
     locked_slots: slotMediaCtx.lockedSlots,
@@ -2537,7 +2850,23 @@ export async function saveDesignStudioDraft(
       clearResetPreferences(paths.dossierDir, input.design_tokens);
     }
 
-    // 候选封存成功后再更新撤销点（保存编辑前实际生效的 currentBlueprint 与 preferences.json），失败时保留原有记录。
+    // 候选封存成功后再追加统一版本快照栈（以落盘后的规范蓝图为基准，确保相邻保存哈希严格对齐）。
+    const previousRunId = resolveActiveCandidateRunId(slug);
+    const { blueprint: persistedBlueprint } = await readEditorDesign(slug);
+    const preferencesAfter = snapshotPreferences(paths.dossierDir);
+    appendSaveToRevisionStack({
+      artifactsDir: paths.artifactsDir,
+      actor: session.username,
+      summary: describeStudioSaveSummary(input, layers),
+      previousBlueprint: currentBlueprint,
+      previousRunId: previousRunId === run.run_id ? null : previousRunId,
+      previousPreferences: preferencesBefore,
+      nextBlueprint: persistedBlueprint,
+      nextRunId: run.run_id,
+      nextPreferences: preferencesAfter,
+      layers,
+    });
+    // 同步维护旧版单步文件镜像以便旧工具检查（待全部卸载后自然淘汰）
     writeJson(join(paths.artifactsDir, STUDIO_UNDO_FILE), {
       blueprint: currentBlueprint,
       layers,
@@ -2623,51 +2952,118 @@ export async function deleteDesignStudioBlock(
   );
 }
 
-/** 撤销最近一次可视化设计台保存并重新生成隔离候选。 */
+/** 按目标蓝图与指定受影响图层执行隔离候选重建，供多步撤销、重做与历史版本恢复共用。 */
+async function materializeRevisionBlueprint(params: {
+  root: string;
+  slug: string;
+  dossier: EnterpriseDossier;
+  blueprint: TemplateBlueprint;
+  layers: BlueprintLayer[];
+  summary: string;
+  outputSource: string;
+}) {
+  const effectiveLayers: BlueprintLayer[] =
+    params.layers.length > 0 ? params.layers : ["design", "structure"];
+  const plan: DesignPlan = {
+    brief: storefrontBrief(params.dossier),
+    planning: "reused",
+    selection: currentSelection(params.blueprint),
+    layoutEditable: false,
+    applied: ["visual"],
+    reviewStatus: "skipped",
+  };
+  return runSiteBuild({
+    workspaceRoot: params.root,
+    slug: params.slug,
+    mode: "optimize",
+    editedLayers: effectiveLayers,
+    source: "admin",
+    dossier: params.dossier,
+    pendingFacts: readPendingFacts(params.slug),
+    forgeMode: "layout-only",
+    modelReview: false,
+    reworkEnabled: false,
+    collectReference: async () => ({
+      blueprint: params.blueprint,
+      skipped: true,
+      summary: params.summary,
+    }),
+    planner: async () => ({
+      plan,
+      summary: params.summary,
+      outputs: { source: params.outputSource },
+    }),
+  });
+}
+
+/** 撤销设计台多步版本栈中的当前步骤（向前回退 1 步并保留重做指针，避免单步 409 冲突）。 */
 export async function undoDesignStudioChange(slug: string, session: SessionProfile) {
   return withSiteJobLock(slug, "undo", session.username, async () => {
     const root = resolveWorkspaceRoot();
     const paths = resolveTenantWorkspacePaths(root, slug);
     const undoPath = join(paths.artifactsDir, STUDIO_UNDO_FILE);
+    const stack = readRevisionStack(paths.artifactsDir);
+
+    if (stack && stack.cursor > 0) {
+      const byId = new Map(stack.entries.map((entry) => [entry.id, entry]));
+      const currentEntry = byId.get(stack.branch_ids[stack.cursor]);
+      const targetEntry = byId.get(stack.branch_ids[stack.cursor - 1]);
+      if (!targetEntry) {
+        throw new AdminHttpError(409, "版本快照条目缺失，无法回退");
+      }
+      const blueprint = TemplateBlueprintSchema.parse(targetEntry.blueprint);
+      const layers: BlueprintLayer[] =
+        currentEntry && currentEntry.layers.length > 0
+          ? currentEntry.layers
+          : ["design", "structure"];
+      const dossier = loadTenantDossier(slug);
+
+      const { run } = await materializeRevisionBlueprint({
+        root,
+        slug,
+        dossier,
+        blueprint,
+        layers,
+        summary: "可视化设计台多步撤销恢复上一版本",
+        outputSource: "design-studio-undo",
+      });
+
+      restorePreferences(paths.dossierDir, targetEntry.preferences);
+      const { blueprint: persistedBlueprint } = await readEditorDesign(slug);
+      stack.cursor -= 1;
+      targetEntry.run_id = run.run_id;
+      targetEntry.blueprint = structuredClone(persistedBlueprint);
+      targetEntry.revision_hash = digest(persistedBlueprint);
+      writeRevisionStack(paths.artifactsDir, stack);
+      if (stack.cursor === 0) {
+        rmSync(undoPath, { force: true });
+      }
+      const state = await readDesignStudioState(slug, session);
+      return {
+        state,
+        candidate_run_id: run.run_id,
+        preview_ref: state.preview_ref,
+        revision_id: targetEntry.id,
+      };
+    }
+
+    // 向下兼容旧版单步 design-studio-undo.json（尚未建立多步版本栈的旧站点）
     if (!existsSync(undoPath)) {
       throw new AdminHttpError(409, "没有可撤销的设计台改动");
     }
     const snapshot = matchingUndo(undoPath, resolveActiveCandidateRunId(slug));
-    if (!snapshot) throw new AdminHttpError(409, "站点已变化，不能覆盖后续编辑");
+    if (!snapshot) throw new AdminHttpError(409, "没有可撤销的设计台改动");
     const blueprint = TemplateBlueprintSchema.parse(snapshot.blueprint);
-    const layers = snapshot.layers;
     const dossier = loadTenantDossier(slug);
 
-    const plan: DesignPlan = {
-      brief: storefrontBrief(dossier),
-      planning: "reused",
-      selection: currentSelection(blueprint),
-      layoutEditable: false,
-      applied: ["visual"],
-      reviewStatus: "skipped",
-    };
-
-    const { run } = await runSiteBuild({
-      workspaceRoot: root,
+    const { run } = await materializeRevisionBlueprint({
+      root,
       slug,
-      mode: "optimize",
-      editedLayers: layers,
-      source: "admin",
       dossier,
-      pendingFacts: readPendingFacts(slug),
-      forgeMode: "layout-only",
-      modelReview: false,
-      reworkEnabled: false,
-      collectReference: async () => ({
-        blueprint,
-        skipped: true,
-        summary: "可视化设计台撤销恢复上一份蓝图与变量配置",
-      }),
-      planner: async () => ({
-        plan,
-        summary: "可视化设计台撤销恢复",
-        outputs: { source: "design-studio-undo" },
-      }),
+      blueprint,
+      layers: snapshot.layers,
+      summary: "可视化设计台撤销恢复上一份蓝图与变量配置",
+      outputSource: "design-studio-undo",
     });
 
     restorePreferences(paths.dossierDir, snapshot.preferences);
@@ -2679,6 +3075,384 @@ export async function undoDesignStudioChange(slug: string, session: SessionProfi
       preview_ref: state.preview_ref,
     };
   });
+}
+
+/** 重做设计台多步版本栈中已撤销的下一步，并重新编译生成隔离候选。 */
+export async function redoDesignStudioChange(slug: string, session: SessionProfile) {
+  return withSiteJobLock(slug, "undo", session.username, async () => {
+    const root = resolveWorkspaceRoot();
+    const paths = resolveTenantWorkspacePaths(root, slug);
+    const stack = readRevisionStack(paths.artifactsDir);
+    if (!stack || stack.cursor >= stack.branch_ids.length - 1) {
+      throw new AdminHttpError(409, "没有可重做的设计台改动");
+    }
+
+    const byId = new Map(stack.entries.map((entry) => [entry.id, entry]));
+    const targetEntry = byId.get(stack.branch_ids[stack.cursor + 1]);
+    if (!targetEntry) {
+      throw new AdminHttpError(409, "重做目标快照条目缺失");
+    }
+
+    const blueprint = TemplateBlueprintSchema.parse(targetEntry.blueprint);
+    const layers: BlueprintLayer[] =
+      targetEntry.layers.length > 0 ? targetEntry.layers : ["design", "structure"];
+    const dossier = loadTenantDossier(slug);
+
+    const { run } = await materializeRevisionBlueprint({
+      root,
+      slug,
+      dossier,
+      blueprint,
+      layers,
+      summary: "可视化设计台多步重做恢复下一版本",
+      outputSource: "design-studio-redo",
+    });
+
+    restorePreferences(paths.dossierDir, targetEntry.preferences);
+    const { blueprint: persistedBlueprint } = await readEditorDesign(slug);
+    stack.cursor += 1;
+    targetEntry.run_id = run.run_id;
+    targetEntry.blueprint = structuredClone(persistedBlueprint);
+    targetEntry.revision_hash = digest(persistedBlueprint);
+    writeRevisionStack(paths.artifactsDir, stack);
+    const state = await readDesignStudioState(slug, session);
+    return {
+      state,
+      candidate_run_id: run.run_id,
+      preview_ref: state.preview_ref,
+      revision_id: targetEntry.id,
+    };
+  });
+}
+
+/** 将设计台恢复至追加式版本栈中的任意历史快照，并以追加记录方式写入栈顶确保可继续撤销。 */
+export async function restoreDesignStudioRevision(
+  slug: string,
+  revisionId: string,
+  session: SessionProfile
+) {
+  return withSiteJobLock(slug, "undo", session.username, async () => {
+    const root = resolveWorkspaceRoot();
+    const paths = resolveTenantWorkspacePaths(root, slug);
+    const stack = readRevisionStack(paths.artifactsDir);
+    if (!stack) {
+      throw new AdminHttpError(404, "当前站点尚无设计台历史版本记录");
+    }
+    const targetEntry = stack.entries.find((entry) => entry.id === revisionId.trim());
+    if (!targetEntry) {
+      throw new AdminHttpError(404, "未找到指定的设计台历史版本");
+    }
+
+    const blueprint = TemplateBlueprintSchema.parse(targetEntry.blueprint);
+    const dossier = loadTenantDossier(slug);
+    const { run } = await materializeRevisionBlueprint({
+      root,
+      slug,
+      dossier,
+      blueprint,
+      layers: ["design", "structure"],
+      summary: `恢复至设计台历史快照 (${targetEntry.summary})`,
+      outputSource: "design-studio-restore",
+    });
+
+    restorePreferences(paths.dossierDir, targetEntry.preferences);
+    const { blueprint: persistedBlueprint } = await readEditorDesign(slug);
+    const restoredEntry: StudioRevisionEntry = {
+      id: randomUUID(),
+      created_at: new Date().toISOString(),
+      actor: session.username,
+      action: "restore",
+      summary: `恢复至：${targetEntry.summary}`,
+      run_id: run.run_id,
+      revision_hash: digest(persistedBlueprint),
+      layers: ["design", "structure"],
+      blueprint: structuredClone(persistedBlueprint),
+      preferences: targetEntry.preferences,
+    };
+    stack.entries.push(restoredEntry);
+    stack.branch_ids = [...stack.branch_ids.slice(0, stack.cursor + 1), restoredEntry.id];
+    stack.cursor = stack.branch_ids.length - 1;
+    writeRevisionStack(paths.artifactsDir, stack);
+
+    const state = await readDesignStudioState(slug, session);
+    return {
+      state,
+      candidate_run_id: run.run_id,
+      preview_ref: state.preview_ref,
+      revision_id: restoredEntry.id,
+    };
+  });
+}
+
+interface PlaywrightChromiumLike {
+  launch(options?: { headless?: boolean; channel?: string }): Promise<{
+    newContext(options?: { viewport?: { width: number; height: number } }): Promise<{
+      addCookies(
+        cookies: Array<{
+          name: string;
+          value: string;
+          url: string;
+          httpOnly?: boolean;
+          sameSite?: "Strict" | "Lax" | "None";
+        }>
+      ): Promise<void>;
+      newPage(): Promise<{
+        goto(url: string, options?: { waitUntil?: string; timeout?: number }): Promise<unknown>;
+        locator(selector: string): {
+          first(): {
+            count(): Promise<number>;
+            scrollIntoViewIfNeeded(options?: { timeout?: number }): Promise<void>;
+            screenshot(options?: {
+              type?: "png" | "jpeg";
+              animations?: "disabled" | "allow";
+              timeout?: number;
+            }): Promise<Buffer>;
+          };
+        };
+      }>;
+    }>;
+    close(): Promise<void>;
+  }>;
+}
+
+/** 动态按需加载 playwright-core，避免 Next.js 静态打包原生浏览器驱动并在缺失时优雅降级。 */
+function loadPlaywrightChromium(): PlaywrightChromiumLike | null {
+  const proc = process as unknown as {
+    getBuiltinModule?: (id: string) => Record<string, unknown> | undefined;
+  };
+  const builtin =
+    typeof proc.getBuiltinModule === "function" ? proc.getBuiltinModule("node:module") : undefined;
+  const makeRequire =
+    (builtin?.["createRequire"] as ((filename: string | URL) => NodeRequire) | undefined) ??
+    ((nodeModule as unknown as Record<string, unknown>)["createRequire"] as
+      | ((filename: string | URL) => NodeRequire)
+      | undefined);
+  if (typeof makeRequire !== "function") return null;
+
+  const pkgName = "playwright-core";
+  const anchors = [
+    import.meta.url,
+    join(process.cwd(), "package.json"),
+    join(process.cwd(), "apps", "platform", "package.json"),
+    join(process.cwd(), "packages", "generator", "package.json"),
+  ];
+  for (const anchor of anchors) {
+    try {
+      const mod = makeRequire(anchor)(pkgName) as { chromium?: PlaywrightChromiumLike };
+      if (mod?.chromium && typeof mod.chromium.launch === "function") {
+        return mod.chromium;
+      }
+    } catch {
+      // 尝试下一解析路径
+    }
+  }
+  return null;
+}
+
+/** 校验预览来源地址仅限本机回环源，杜绝服务器端截图接口被用于 SSRF 探测外网。 */
+function resolveSafeLoopbackPreviewOrigin(rawOrigin?: string): string | null {
+  if (!rawOrigin) return null;
+  try {
+    const parsed = new URL(rawOrigin);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    const host = parsed.hostname.toLowerCase();
+    if (host !== "127.0.0.1" && host !== "localhost" && host !== "::1" && host !== "[::1]") {
+      return null;
+    }
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 服务端使用 playwright-core 对目标 `[data-sf-block-id="<id>"]` 执行真实 DOM 区块截图并经 sharp 编码为 WebP；
+ * 若运行环境缺少浏览器内核或本地预览服务不可达，返回 `fallback_required: true` 指示前端优雅降级。
+ */
+export async function captureDesignStudioBlockScreenshot(
+  slug: string,
+  input: {
+    block_id: string;
+    route?: string;
+    viewport?: "desktop" | "tablet" | "mobile";
+    preview_origin?: string;
+    preview_cookie?: string;
+  },
+  session: SessionProfile
+): Promise<BlockScreenshotCaptureResult> {
+  const blockId = input.block_id.trim();
+  if (!SAFE_BLOCK_ID_RE.test(blockId)) {
+    throw new AdminHttpError(400, "无效的目标区块标识");
+  }
+  const viewport = input.viewport ?? "desktop";
+  const state = await readDesignStudioState(slug, session, { route: input.route });
+  const targetRoute = normalizeRequestedRoute(input.route) ?? state.active_route ?? `/${state.default_locale}`;
+  if (!SAFE_ROUTE_RE.test(targetRoute)) {
+    throw new AdminHttpError(400, "无效的目标预览路由");
+  }
+  if (!state.preview_ref || !state.preview_base_url) {
+    return {
+      ok: false,
+      block_id: blockId,
+      route: targetRoute,
+      viewport,
+      fallback_required: true,
+      reason: "当前站点暂无可读预览版本",
+    };
+  }
+
+  const loopbackOrigin = resolveSafeLoopbackPreviewOrigin(input.preview_origin);
+  if (!loopbackOrigin) {
+    return {
+      ok: false,
+      block_id: blockId,
+      route: targetRoute,
+      viewport,
+      fallback_required: true,
+      reason: "非本机回环预览地址，已切换至客户端截图回退",
+    };
+  }
+
+  const chromium = loadPlaywrightChromium();
+  if (!chromium) {
+    return {
+      ok: false,
+      block_id: blockId,
+      route: targetRoute,
+      viewport,
+      fallback_required: true,
+      reason: "当前环境未加载 playwright-core，已切换至客户端截图回退",
+    };
+  }
+
+  const viewportSize =
+    viewport === "mobile"
+      ? { width: 390, height: 844 }
+      : viewport === "tablet"
+        ? { width: 768, height: 1024 }
+        : { width: 1440, height: 900 };
+  const targetUrl = `${loopbackOrigin}${state.preview_base_url}${targetRoute}?studio=1`;
+
+  let browser: Awaited<ReturnType<PlaywrightChromiumLike["launch"]>> | null = null;
+  try {
+    const channel = process.env.BROWSER_CHANNEL?.trim() || undefined;
+    try {
+      browser = await chromium.launch({ headless: true, ...(channel ? { channel } : {}) });
+    } catch {
+      browser = await chromium.launch({ headless: true });
+    }
+
+    const context = await browser.newContext({ viewport: viewportSize });
+    if (input.preview_cookie) {
+      await context.addCookies([
+        {
+          name: PREVIEW_COOKIE,
+          value: input.preview_cookie,
+          url: `${loopbackOrigin}${state.preview_base_url}/`,
+          httpOnly: true,
+          sameSite: "Strict",
+        },
+      ]);
+    }
+
+    const page = await context.newPage();
+    await page.goto(targetUrl, { waitUntil: "networkidle", timeout: 12_000 });
+
+    const byBlockId = page.locator(`[data-sf-block-id="${blockId}"]`).first();
+    const byTarget = page.locator(`[data-sf-target="${blockId}"]`).first();
+    const locator = (await byBlockId.count()) > 0 ? byBlockId : (await byTarget.count()) > 0 ? byTarget : null;
+    if (!locator) {
+      return {
+        ok: false,
+        block_id: blockId,
+        route: targetRoute,
+        viewport,
+        fallback_required: true,
+        reason: `页面中未找到区块节点：${blockId}`,
+      };
+    }
+
+    await locator.scrollIntoViewIfNeeded({ timeout: 4_000 }).catch(() => undefined);
+    const pngBuffer = await locator.screenshot({
+      type: "png",
+      animations: "disabled",
+      timeout: 12_000,
+    });
+
+    const sharpFactory = loadSharpInProcess();
+    if (!sharpFactory) {
+      return {
+        ok: false,
+        block_id: blockId,
+        route: targetRoute,
+        viewport,
+        fallback_required: true,
+        reason: "当前环境缺少 sharp WebP 编码器，已切换至客户端截图回退",
+      };
+    }
+
+    const webpPipeline = sharpFactory(pngBuffer)
+      .resize({ width: 960, height: 960, fit: "inside", withoutEnlargement: true })
+      .webp({ quality: 80 });
+    const { data: webpBuffer, info } = await webpPipeline.toBuffer({ resolveWithObject: true });
+    const dataUrl = `data:image/webp;base64,${webpBuffer.toString("base64")}`;
+    const verified = verifyWebpBuffer(dataUrl, 400 * 1024);
+    if (!verified.ok) {
+      // 超出 400KB 上限时进一步压低质量至 62%
+      const compact = await sharpFactory(pngBuffer)
+        .resize({ width: 760, height: 760, fit: "inside", withoutEnlargement: true })
+        .webp({ quality: 62 })
+        .toBuffer({ resolveWithObject: true });
+      const compactUrl = `data:image/webp;base64,${compact.data.toString("base64")}`;
+      const rechecked = verifyWebpBuffer(compactUrl, 400 * 1024);
+      if (!rechecked.ok) {
+        return {
+          ok: false,
+          block_id: blockId,
+          route: targetRoute,
+          viewport,
+          fallback_required: true,
+          reason: rechecked.error,
+        };
+      }
+      return {
+        ok: true,
+        block_id: blockId,
+        route: targetRoute,
+        viewport,
+        mime_type: "image/webp",
+        width: compact.info.width,
+        height: compact.info.height,
+        bytes: compact.data.length,
+        data_url: compactUrl,
+      };
+    }
+
+    return {
+      ok: true,
+      block_id: blockId,
+      route: targetRoute,
+      viewport,
+      mime_type: "image/webp",
+      width: info.width,
+      height: info.height,
+      bytes: webpBuffer.length,
+      data_url: dataUrl,
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      block_id: blockId,
+      route: targetRoute,
+      viewport,
+      fallback_required: true,
+      reason: error instanceof Error ? error.message.slice(0, 200) : "Playwright 截图执行失败",
+    };
+  } finally {
+    if (browser) {
+      await browser.close().catch(() => undefined);
+    }
+  }
 }
 
 /** 补拍清单单条导出项（供运营直接发给客户按尺寸与角度补拍）。 */

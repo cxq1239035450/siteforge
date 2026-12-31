@@ -1,0 +1,646 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>运营大屏 · 原型 · 寰宇感知传感</title>
+<style>
+  :root {
+    --bg: #040a18;
+    --panel: rgba(12, 28, 58, 0.72);
+    --border: rgba(80, 160, 255, 0.22);
+    --border-hi: rgba(80, 190, 255, 0.6);
+    --text: #e6f0ff;
+    --sub: #8ea6c9;
+    --muted: #5d7397;
+    --cyan: #3be8ff;
+    --blue: #4f8cff;
+    --green: #2ee59d;
+    --orange: #ffb020;
+    --red: #ff4d5e;
+    --num: "Bahnschrift", "DIN Alternate", "Roboto Condensed", "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  [hidden] { display: none !important; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #000; }
+  body { color: var(--text); font: 18px/1.5 "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif; }
+  button { font: inherit; color: inherit; cursor: pointer; background: none; border: 0; }
+
+  .screen {
+    position: absolute; left: 50%; top: 50%;
+    width: 1920px; height: 1080px; transform-origin: center;
+    background:
+      radial-gradient(1200px 600px at 50% -10%, rgba(40, 110, 255, 0.28), transparent 60%),
+      radial-gradient(800px 500px at 100% 100%, rgba(0, 200, 255, 0.10), transparent 60%),
+      linear-gradient(rgba(80,160,255,.045) 1px, transparent 1px) 0 0 / 40px 40px,
+      linear-gradient(90deg, rgba(80,160,255,.045) 1px, transparent 1px) 0 0 / 40px 40px,
+      var(--bg);
+    display: grid;
+    grid-template-rows: 88px 72px 1fr 156px;
+    gap: 18px;
+    padding: 0 28px 24px;
+  }
+
+  /* 顶栏：站点 | 模块导航 | 时间 */
+  .hd { display: grid; grid-template-columns: auto 1fr auto; gap: 24px; align-items: center; position: relative; }
+  .hd::after {
+    content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px;
+    background: linear-gradient(90deg, transparent, var(--cyan) 30%, var(--blue) 70%, transparent);
+    opacity: .55;
+  }
+  .site { display: flex; align-items: center; gap: 14px; }
+  .site-name { font-size: 28px; font-weight: 700; letter-spacing: 1px; background: linear-gradient(180deg, #fff, #9fd4ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .status {
+    display: inline-flex; align-items: center; gap: 8px; padding: 3px 12px; border-radius: 999px;
+    background: rgba(46, 229, 157, .12); color: var(--green); border: 1px solid rgba(46,229,157,.35); font-size: 15px;
+  }
+  .status i { width: 9px; height: 9px; border-radius: 50%; background: var(--green); box-shadow: 0 0 10px var(--green); animation: pulse 2s infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  .hd-meta { color: var(--muted); font-size: 14px; margin-top: 2px; }
+
+  .nav { display: flex; justify-content: center; align-self: stretch; gap: 4px; }
+  .nav button {
+    position: relative; padding: 0 16px; font-size: 19px; color: var(--sub);
+    display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+    transition: color .2s, background .2s;
+  }
+  .nav button:hover { color: #fff; }
+  .nav button.on {
+    color: #fff; font-weight: 600;
+    background: linear-gradient(180deg, transparent 20%, rgba(59,232,255,.16));
+  }
+  .nav button.on::after {
+    content: ""; position: absolute; left: 12px; right: 12px; bottom: 0; height: 3px; border-radius: 2px;
+    background: var(--cyan); box-shadow: 0 0 12px var(--cyan); z-index: 1;
+  }
+  .nb { font-size: 12px; line-height: 18px; padding: 0 7px; border-radius: 999px; font-weight: 600; }
+  .nb.red { background: var(--red); color: #fff; }
+  .nb.orange { background: rgba(255,176,32,.2); color: var(--orange); border: 1px solid rgba(255,176,32,.5); }
+
+  .hd-right { display: flex; justify-content: flex-end; align-items: center; gap: 16px; }
+  .clock { font-family: var(--num); font-size: 34px; color: var(--cyan); letter-spacing: 2px; text-shadow: 0 0 12px rgba(59,232,255,.5); }
+  .date { color: var(--sub); font-size: 14px; line-height: 1.3; text-align: right; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .seg button { padding: 5px 12px; color: var(--sub); font-size: 15px; }
+  .seg button.on { background: rgba(79,140,255,.25); color: #fff; }
+  .icon-btn { border: 1px solid var(--border); border-radius: 8px; padding: 5px 12px; color: var(--sub); font-size: 15px; }
+  .icon-btn:hover { color: #fff; border-color: var(--border-hi); }
+
+  /* 一句话结论 */
+  .verdict {
+    display: flex; align-items: center; gap: 22px; padding: 0 28px;
+    border: 1px solid rgba(255,176,32,.45); border-radius: 12px;
+    background: linear-gradient(90deg, rgba(255,176,32,.16), rgba(255,176,32,.03) 60%, transparent);
+  }
+  .tag { flex: none; font-size: 18px; font-weight: 700; padding: 4px 14px; border-radius: 6px; }
+  .tag.orange { color: #1a1200; background: var(--orange); }
+  .tag.red { color: #fff; background: var(--red); }
+  .tag.green { color: #00140c; background: var(--green); }
+  .tag.gray { color: #fff; background: #4a5d7d; }
+  .verdict .main { font-size: 28px; font-weight: 700; white-space: nowrap; }
+  .verdict .main em { font-style: normal; color: var(--orange); }
+  .verdict .next { color: var(--sub); font-size: 19px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .verdict .next b { color: var(--text); font-weight: 600; }
+
+  /* 主体三栏 */
+  .body { display: grid; grid-template-columns: 460px 1fr 620px; gap: 18px; min-height: 0; }
+  .col { display: grid; gap: 18px; min-height: 0; }
+  .col.left { grid-template-rows: repeat(4, 1fr); }
+  .col.mid { grid-template-rows: 1.55fr 1fr; }
+  .col.right { grid-template-rows: 2fr 1fr; }
+
+  .panel {
+    position: relative; background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+    padding: 16px 20px; min-height: 0; overflow: hidden;
+    box-shadow: inset 0 0 40px rgba(40, 110, 255, .08);
+  }
+  .panel::before, .panel::after {
+    content: ""; position: absolute; width: 14px; height: 14px; border: 2px solid var(--cyan); opacity: .8;
+  }
+  .panel::before { left: 0; top: 0; border-right: 0; border-bottom: 0; border-top-left-radius: 10px; }
+  .panel::after { right: 0; bottom: 0; border-left: 0; border-top: 0; border-bottom-right-radius: 10px; }
+  .ph { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .ph h2 { font-size: 20px; font-weight: 600; padding-left: 12px; border-left: 4px solid var(--cyan); line-height: 1.1; }
+  .ph .hint { color: var(--muted); font-size: 14px; }
+  .spacer { flex: 1; }
+
+  /* 核心数字 */
+  .kpi { display: grid; grid-template-columns: 1fr auto; align-items: center; padding: 14px 22px; }
+  .kpi .lbl { font-size: 19px; color: var(--sub); }
+  .kpi .note { font-size: 15px; color: var(--muted); margin-top: 6px; }
+  .kpi .note b { color: var(--text); font-weight: 600; }
+  .kpi .val { font-family: var(--num); font-size: 76px; line-height: 1; font-weight: 600; text-align: right; color: #fff; text-shadow: 0 0 22px rgba(79,140,255,.55); white-space: nowrap; }
+  .kpi .val small { font-size: 20px; color: var(--sub); margin-left: 6px; font-family: inherit; text-shadow: none; }
+  .kpi .val.text { font-family: inherit; font-size: 44px; }
+  .kpi.red .val { color: var(--red); text-shadow: 0 0 24px rgba(255,77,94,.6); }
+  .kpi.cyan .val { color: var(--cyan); text-shadow: 0 0 24px rgba(59,232,255,.5); }
+  .kpi.green .val { color: var(--green); text-shadow: 0 0 24px rgba(46,229,157,.5); }
+  .kpi.orange .val { color: var(--orange); text-shadow: 0 0 24px rgba(255,176,32,.45); }
+  .kpi.red { border-color: rgba(255,77,94,.45); background: linear-gradient(90deg, rgba(255,77,94,.12), var(--panel) 55%); }
+  .ring { position: relative; width: 116px; height: 116px; }
+  .ring svg { transform: rotate(-90deg); }
+  .ring .rv { position: absolute; inset: 0; display: grid; place-items: center; font-family: var(--num); font-size: 40px; color: var(--green); text-shadow: 0 0 16px rgba(46,229,157,.55); }
+
+  /* 走势 */
+  .chart-box { position: relative; height: calc(100% - 92px); }
+  #chart { width: 100%; height: 100%; display: block; }
+  .legend { display: flex; gap: 18px; color: var(--sub); font-size: 14px; }
+  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+  .chart-sum { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 10px; }
+  .chart-sum div { border: 1px solid var(--border); border-radius: 8px; padding: 6px 14px; display: flex; align-items: baseline; justify-content: space-between; }
+  .chart-sum span { color: var(--sub); font-size: 15px; }
+  .chart-sum b { font-family: var(--num); font-size: 26px; font-weight: 600; }
+
+  /* 获客链路 */
+  .flow { display: grid; grid-template-columns: 1fr 70px 1fr 70px 1fr; align-items: center; height: calc(100% - 40px); }
+  .node { text-align: center; border: 1px solid var(--border); border-radius: 12px; padding: 18px 10px; background: rgba(79,140,255,.08); }
+  .node .k { color: var(--sub); font-size: 17px; }
+  .node .v { font-family: var(--num); font-size: 58px; line-height: 1.1; font-weight: 600; color: #fff; }
+  .node .s { font-size: 15px; color: var(--muted); }
+  .node.ok .v { color: var(--cyan); }
+  .node.bad { border-color: rgba(255,77,94,.6); background: rgba(255,77,94,.10); box-shadow: 0 0 24px rgba(255,77,94,.18); }
+  .node.bad .v { color: var(--red); }
+  .arrow { position: relative; height: 2px; background: linear-gradient(90deg, var(--blue), var(--cyan)); margin: 0 8px; }
+  .arrow::after { content: ""; position: absolute; right: -2px; top: -6px; border: 7px solid transparent; border-left-color: var(--cyan); }
+  .arrow.broken { background: repeating-linear-gradient(90deg, var(--red) 0 8px, transparent 8px 14px); }
+  .arrow.broken::after { border-left-color: var(--red); }
+  .arrow .why { position: absolute; left: 50%; top: -30px; transform: translateX(-50%); font-size: 13px; color: var(--red); white-space: nowrap; }
+
+  /* 待办 */
+  .todo { list-style: none; display: grid; gap: 8px; }
+  .todo li {
+    display: grid; grid-template-columns: 30px auto 1fr auto; gap: 12px; align-items: center;
+    padding: 7px 12px; border-radius: 8px; background: rgba(79,140,255,.06); border: 1px solid transparent;
+    transition: opacity .3s;
+  }
+  .todo li.lv-must { border-color: rgba(255,77,94,.5); background: rgba(255,77,94,.10); }
+  .todo .n { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-family: var(--num); font-size: 17px; background: rgba(142,166,201,.15); color: var(--sub); }
+  .todo li.lv-must .n { background: var(--red); color: #fff; box-shadow: 0 0 12px rgba(255,77,94,.6); }
+  .todo .t { font-size: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .todo .m { font-size: 13px; color: var(--muted); margin-left: 8px; }
+  .todo .go { font-size: 14px; color: var(--cyan); border: 1px solid rgba(59,232,255,.35); border-radius: 6px; padding: 2px 10px; white-space: nowrap; }
+  .todo .go:hover { background: rgba(59,232,255,.12); }
+  .todo li.done { opacity: .35; }
+  .todo li.done .t { text-decoration: line-through; }
+  .todo-empty { color: var(--muted); font-size: 17px; padding: 30px 0; text-align: center; }
+  .lv { font-size: 13px; padding: 1px 8px; border-radius: 4px; white-space: nowrap; }
+  .lv.red { color: var(--red); border: 1px solid rgba(255,77,94,.6); }
+  .lv.orange { color: var(--orange); border: 1px solid rgba(255,176,32,.55); }
+  .lv.blue { color: var(--blue); border: 1px solid rgba(79,140,255,.55); }
+  .todo-count { display: flex; gap: 14px; font-size: 14px; color: var(--sub); }
+  .todo-count b { font-family: var(--num); font-size: 18px; margin-left: 4px; }
+
+  /* 模块状态 */
+  .mods { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(2, 1fr); gap: 10px; height: calc(100% - 40px); }
+  .mod {
+    text-align: left; border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px;
+    background: rgba(79,140,255,.05); display: flex; flex-direction: column; justify-content: space-between;
+  }
+  .mod:hover { border-color: var(--border-hi); background: rgba(79,140,255,.12); }
+  .mod .mh { display: flex; align-items: center; gap: 8px; font-size: 15px; color: var(--sub); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+  .dot.green { background: var(--green); box-shadow: 0 0 8px var(--green); }
+  .dot.orange { background: var(--orange); box-shadow: 0 0 8px var(--orange); }
+  .dot.red { background: var(--red); box-shadow: 0 0 8px var(--red); }
+  .dot.gray { background: var(--muted); }
+  .mod .mv { font-size: 22px; font-weight: 600; }
+  .mod .mv small { font-size: 14px; color: var(--muted); font-weight: 400; margin-left: 4px; }
+
+  /* 底栏 */
+  .ft { display: grid; grid-template-columns: 1fr 560px; gap: 18px; }
+  .assets { display: grid; grid-template-columns: repeat(7, 1fr); align-items: center; height: calc(100% - 38px); }
+  .asset { text-align: center; border-left: 1px solid var(--border); }
+  .asset:first-child { border-left: 0; }
+  .asset b { display: block; font-family: var(--num); font-size: 44px; line-height: 1.15; font-weight: 600; }
+  .asset span { color: var(--sub); font-size: 15px; }
+  .asset.bad b { color: var(--red); }
+  .asset.warn b { color: var(--orange); }
+  .feed { list-style: none; height: calc(100% - 38px); overflow: hidden; position: relative;
+    -webkit-mask-image: linear-gradient(transparent, #000 18%, #000 82%, transparent); mask-image: linear-gradient(transparent, #000 18%, #000 82%, transparent); }
+  .feed-inner { animation: scroll 16s linear infinite; }
+  .feed li { display: flex; gap: 12px; font-size: 16px; padding: 5px 0; color: var(--sub); border-bottom: 1px dashed rgba(80,160,255,.12); }
+  .feed li time { color: var(--cyan); font-family: var(--num); flex: none; }
+  @keyframes scroll { to { transform: translateY(-50%); } }
+
+  /* 单模块视图 */
+  .module-view { grid-row: 2 / 5; display: grid; grid-template-rows: 72px 190px 1fr; gap: 18px; min-height: 0; animation: fadein .35s ease; }
+  @keyframes fadein { from { opacity: 0; transform: translateY(8px); } }
+  .mv-head {
+    display: flex; align-items: center; gap: 20px; padding: 0 28px; border-radius: 12px;
+    border: 1px solid var(--border-hi); background: linear-gradient(90deg, rgba(59,232,255,.14), rgba(59,232,255,.02) 60%, transparent);
+  }
+  .mv-head h2 { font-size: 30px; }
+  .mv-head .sum { font-size: 22px; color: var(--sub); }
+  .mv-kpis { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 18px; }
+  .mv-main { display: grid; grid-template-columns: 1fr 620px; gap: 18px; min-height: 0; }
+  .facts { list-style: none; display: grid; gap: 12px; margin-bottom: 18px; }
+  .facts li { font-size: 20px; padding-left: 22px; position: relative; }
+  .facts li::before { content: ""; position: absolute; left: 4px; top: 12px; width: 8px; height: 8px; border-radius: 50%; background: var(--cyan); box-shadow: 0 0 8px var(--cyan); }
+  .workspace {
+    height: calc(100% - 210px); min-height: 180px; border: 1px dashed var(--border-hi); border-radius: 10px;
+    display: grid; place-items: center; text-align: center; color: var(--muted); font-size: 18px;
+    background: repeating-linear-gradient(135deg, rgba(79,140,255,.04) 0 12px, transparent 12px 24px);
+  }
+  .workspace b { display: block; color: var(--sub); font-size: 22px; margin-bottom: 6px; }
+  .workspace button { margin-top: 14px; color: var(--cyan); border: 1px solid rgba(59,232,255,.45); border-radius: 8px; padding: 6px 18px; }
+
+  .proto-badge {
+    position: fixed; left: 8px; bottom: 8px; z-index: 9; font: 12px/1.4 "Microsoft YaHei", sans-serif;
+    color: #9fb3d1; background: rgba(0,0,0,.6); border: 1px solid #334; border-radius: 6px; padding: 3px 8px;
+  }
+</style>
+</head>
+<body>
+<div class="proto-badge">原型 · 数据取自 huanyu-sensing 2026-12-31 实际页面；走势按天分布与动态时间为示意</div>
+
+<div class="screen" id="screen">
+  <header class="hd">
+    <div>
+      <div class="site"><span class="site-name">寰宇感知传感</span><span class="status"><i></i>已上线 · 68 页</span></div>
+      <div class="hd-meta">数据更新于 10:52 · 每 5 分钟自动刷新</div>
+    </div>
+    <nav class="nav" id="nav">
+      <button data-mod="overview" class="on">运营总览</button>
+      <button data-mod="data">数据看板</button>
+      <button data-mod="design">选区改版<span class="nb orange">待发布</span></button>
+      <button data-mod="seo">SEO/GEO<span class="nb red">1</span></button>
+      <button data-mod="structure">网站结构</button>
+      <button data-mod="articles">文章发布</button>
+      <button data-mod="patrol">巡检与 FAQ</button>
+    </nav>
+    <div class="hd-right">
+      <div class="seg" id="periodSeg">
+        <button data-days="7">近 7 天</button>
+        <button data-days="30" class="on">近 30 天</button>
+      </div>
+      <button class="icon-btn" id="fsBtn" title="全屏 (F)">全屏</button>
+      <div class="date" id="date">2026-12-31<br />星期四</div>
+      <div class="clock" id="clock">10:52:00</div>
+    </div>
+  </header>
+
+  <!-- 总览 -->
+  <section class="verdict ov">
+    <span class="tag orange">需关注</span>
+    <span class="main">网站运行正常，<span id="vPeriod">近 30 天</span><em> 0 条询盘</em>，问题是来的人太少</span>
+    <span class="next">今天先做：<b>① 核对产品参数</b>　<b>② 确认新改版上线</b>　<b>③ 发第 1 篇文章</b></span>
+  </section>
+
+  <section class="body ov">
+    <div class="col left">
+      <div class="panel kpi red">
+        <div><div class="lbl">客户询盘</div><div class="note">AI 推荐来的 <b>0</b> 条 · 表单/邮箱/电话正常</div></div>
+        <div class="val"><span data-k="inq">0</span><small>条</small></div>
+      </div>
+      <div class="panel kpi">
+        <div><div class="lbl">真人访问</div><div class="note">日均 <b data-k="avg">1.8</b> 人次 · 上一周期暂无数据</div></div>
+        <div class="val"><span data-k="visits">53</span><small>人次</small></div>
+      </div>
+      <div class="panel kpi cyan">
+        <div><div class="lbl">谷歌 / AI 抓取</div><div class="note">谷歌搜索后台 <b>未连接</b></div></div>
+        <div class="val"><span data-k="crawls">12</span><small>次</small></div>
+      </div>
+      <div class="panel kpi">
+        <div><div class="lbl">网站健康分</div><div class="note">等级 <b>优秀</b> · 还有 <b style="color:var(--red)">1</b> 个必改</div></div>
+        <div class="ring">
+          <svg width="116" height="116" viewBox="0 0 116 116">
+            <circle cx="58" cy="58" r="50" fill="none" stroke="rgba(46,229,157,.15)" stroke-width="10" />
+            <circle id="ringArc" cx="58" cy="58" r="50" fill="none" stroke="#2ee59d" stroke-width="10" stroke-linecap="round"
+              stroke-dasharray="314.16" stroke-dashoffset="314.16" style="transition: stroke-dashoffset 1.2s ease; filter: drop-shadow(0 0 6px #2ee59d);" />
+          </svg>
+          <div class="rv">95</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="col mid">
+      <div class="panel">
+        <div class="ph">
+          <h2>每天的访问和询盘</h2>
+          <span class="hint">按天分布为示意，合计为真实值</span>
+          <span class="spacer"></span>
+          <div class="legend"><span><i style="background:#4f8cff"></i>真人访问</span><span><i style="background:#3be8ff"></i>谷歌/AI 抓取</span><span><i style="background:#ff4d5e"></i>询盘</span></div>
+        </div>
+        <div class="chart-box"><svg id="chart"></svg></div>
+        <div class="chart-sum">
+          <div><span>访问</span><b data-k="visits">53</b></div>
+          <div><span>抓取</span><b data-k="crawls">12</b></div>
+          <div><span>询盘</span><b data-k="inq" style="color:var(--red)">0</b></div>
+          <div><span>访问→询盘</span><b>0%</b></div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="ph"><h2>获客链路</h2><span class="hint">红色处就是卡住的地方</span></div>
+        <div class="flow">
+          <div class="node ok"><div class="k">被谷歌 / AI 看到</div><div class="v" data-k="crawls">12</div><div class="s">次抓取</div></div>
+          <div class="arrow"></div>
+          <div class="node"><div class="k">有买家来看</div><div class="v" data-k="visits">53</div><div class="s">人次访问</div></div>
+          <div class="arrow broken"><span class="why">没人留言</span></div>
+          <div class="node bad"><div class="k">留下询盘</div><div class="v" data-k="inq">0</div><div class="s">条询盘</div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="col right">
+      <div class="panel">
+        <div class="ph">
+          <h2>今天要做的事</h2>
+          <span class="spacer"></span>
+          <div class="todo-count" id="todoCount"></div>
+        </div>
+        <ul class="todo" id="todoList"></ul>
+      </div>
+      <div class="panel">
+        <div class="ph"><h2>六个模块状态</h2><span class="hint">点击进入</span></div>
+        <div class="mods">
+          <button class="mod" data-mod="data"><span class="mh"><i class="dot orange"></i>数据看板</span><span class="mv">53<small>次访问 · 0 询盘</small></span></button>
+          <button class="mod" data-mod="design"><span class="mh"><i class="dot orange"></i>选区改版</span><span class="mv">待发布<small>8 项阻断</small></span></button>
+          <button class="mod" data-mod="seo"><span class="mh"><i class="dot red"></i>SEO/GEO</span><span class="mv">95 分<small>1 必改</small></span></button>
+          <button class="mod" data-mod="structure"><span class="mh"><i class="dot orange"></i>网站结构</span><span class="mv">62<small>页没人看</small></span></button>
+          <button class="mod" data-mod="articles"><span class="mh"><i class="dot red"></i>文章发布</span><span class="mv">0<small>篇已发</small></span></button>
+          <button class="mod" data-mod="patrol"><span class="mh"><i class="dot gray"></i>巡检与 FAQ</span><span class="mv">未配置<small>待绑域名</small></span></button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="ft ov">
+    <div class="panel">
+      <div class="ph"><h2>站点家底</h2></div>
+      <div class="assets">
+        <div class="asset"><b>68</b><span>上线页面</span></div>
+        <div class="asset"><b>23</b><span>产品</span></div>
+        <div class="asset bad"><b>0</b><span>已发文章</span></div>
+        <div class="asset"><b>2</b><span>语言</span></div>
+        <div class="asset warn"><b>62</b><span>页面没人看过</span></div>
+        <div class="asset warn"><b>0/46</b><span>产品页问答达标</span></div>
+        <div class="asset"><b>66/68</b><span>有搜索摘要</span></div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="ph"><h2>最近动态</h2></div>
+      <div class="feed"><ul class="feed-inner" id="feed"></ul></div>
+    </div>
+  </section>
+
+  <!-- 单模块 -->
+  <section class="module-view" id="moduleView" hidden>
+    <div class="mv-head">
+      <span class="tag" id="mvTag"></span>
+      <h2 id="mvTitle"></h2>
+      <span class="sum" id="mvSum"></span>
+      <span class="spacer"></span>
+      <button class="icon-btn" data-mod="overview">返回总览</button>
+    </div>
+    <div class="mv-kpis" id="mvKpis"></div>
+    <div class="mv-main">
+      <div class="panel">
+        <div class="ph"><h2>现在的情况</h2></div>
+        <ul class="facts" id="mvFacts"></ul>
+        <div class="workspace">
+          <div><b id="mvWsName"></b>正式版在这里嵌入现有的模块工作区，操作方式不变<br /><button>打开完整工作区</button></div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="ph"><h2>这个模块要做的事</h2><span class="spacer"></span><span class="hint" id="mvTodoHint"></span></div>
+        <ul class="todo" id="mvTodos"></ul>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+  /** 把 1920×1080 画布等比缩放到当前窗口 */
+  function fit() {
+    const s = Math.min(innerWidth / 1920, innerHeight / 1080);
+    document.getElementById('screen').style.transform = `translate(-50%, -50%) scale(${s})`;
+  }
+  addEventListener('resize', fit);
+  fit();
+
+  const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
+  /** 刷新右上角时钟与日期 */
+  function tick() {
+    const d = new Date();
+    const p = (n) => String(n).padStart(2, '0');
+    document.getElementById('clock').textContent = `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+    document.getElementById('date').innerHTML = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}<br />星期${WEEK[d.getDay()]}`;
+  }
+  setInterval(tick, 1000);
+  tick();
+
+  /** 切换浏览器全屏 */
+  function toggleFullscreen() {
+    document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+  }
+  document.getElementById('fsBtn').addEventListener('click', toggleFullscreen);
+
+  // 每日数据为示意分布，合计与真实 30 天数据一致（访问 53、抓取 12、询盘 0）
+  const VISITS = [0,1,0,2,1,0,3,1,2,1,0,2,4,1,2,3,1,0,2,3,2,1,3,2,4,1,3,2,3,3];
+  const CRAWLS = [1,0,1,0,0,1,0,0,1,0,0,0,1,0,0,1,0,0,1,0,1,0,0,1,0,1,0,1,0,1];
+  const INQ = new Array(30).fill(0);
+  let days = 30;
+
+  /** 数字从 0 滚动到目标值 */
+  function countTo(el, target, decimals = 0) {
+    const start = performance.now();
+    const step = (t) => {
+      const k = Math.min(1, (t - start) / 900);
+      el.textContent = (target * (1 - Math.pow(1 - k, 3))).toFixed(decimals);
+      if (k < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+
+  /** 绘制每日访问柱、抓取柱与询盘折线 */
+  function renderChart() {
+    const svg = document.getElementById('chart');
+    const W = svg.clientWidth, H = svg.clientHeight, pad = { l: 36, r: 10, t: 14, b: 28 };
+    if (!W || !H) return;
+    const v = VISITS.slice(-days), c = CRAWLS.slice(-days), q = INQ.slice(-days);
+    const max = Math.max(4, ...v);
+    const bw = (W - pad.l - pad.r) / v.length;
+    const y = (n) => pad.t + (H - pad.t - pad.b) * (1 - n / max);
+    const cx = (i) => pad.l + i * bw + bw / 2;
+    const end = new Date('2026-12-31');
+    const label = (i) => { const d = new Date(end); d.setDate(end.getDate() - (v.length - 1 - i)); return `${d.getMonth() + 1}/${d.getDate()}`; };
+    let s = `<defs><linearGradient id="gb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4f8cff"/><stop offset="1" stop-color="#4f8cff" stop-opacity=".15"/></linearGradient></defs>`;
+    for (let g = 0; g <= max; g += Math.ceil(max / 4)) {
+      s += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y(g)}" y2="${y(g)}" stroke="rgba(80,160,255,.12)" stroke-dasharray="4 4"/>`;
+      s += `<text x="${pad.l - 10}" y="${y(g) + 5}" font-size="14" fill="#5d7397" text-anchor="end">${g}</text>`;
+    }
+    /** 画一根从底部升起的柱子 */
+    const bar = (x, w, n, fill, delay) => {
+      const h = Math.max(0, y(0) - y(n));
+      return `<rect x="${x}" y="${y(0)}" width="${w}" height="0" rx="2" fill="${fill}">
+        <animate attributeName="y" from="${y(0)}" to="${y(n)}" dur=".8s" begin="${delay}s" fill="freeze"/>
+        <animate attributeName="height" from="0" to="${h}" dur=".8s" begin="${delay}s" fill="freeze"/>
+      </rect>`;
+    };
+    v.forEach((n, i) => {
+      const x0 = pad.l + i * bw;
+      s += bar(x0 + bw * 0.14, bw * 0.42, n, 'url(#gb)', i * 0.02);
+      s += bar(x0 + bw * 0.6, bw * 0.24, c[i], '#3be8ff', i * 0.02);
+    });
+    s += `<polyline points="${q.map((n, i) => `${cx(i)},${y(n)}`).join(' ')}" fill="none" stroke="#ff4d5e" stroke-width="3"/>`;
+    const step = days === 7 ? 1 : 5;
+    v.forEach((_, i) => { if ((v.length - 1 - i) % step === 0) s += `<text x="${cx(i)}" y="${H - 6}" font-size="14" fill="#5d7397" text-anchor="middle">${label(i)}</text>`; });
+    svg.innerHTML = s;
+  }
+
+  /** 按所选周期刷新结论、数字和走势 */
+  function renderPeriod() {
+    const sum = (a) => a.slice(-days).reduce((x, y) => x + y, 0);
+    const vals = { visits: sum(VISITS), crawls: sum(CRAWLS), inq: sum(INQ) };
+    document.querySelectorAll('.ov [data-k]').forEach((el) => {
+      if (el.dataset.k === 'avg') countTo(el, vals.visits / days, 1);
+      else countTo(el, vals[el.dataset.k]);
+    });
+    document.getElementById('vPeriod').textContent = `近 ${days} 天`;
+    document.querySelectorAll('#periodSeg button').forEach((b) => b.classList.toggle('on', +b.dataset.days === days));
+    renderChart();
+  }
+  document.getElementById('periodSeg').addEventListener('click', (e) => {
+    const d = e.target.closest('button')?.dataset.days;
+    if (d) { days = +d; renderPeriod(); }
+  });
+
+  const TODOS = [
+    { lv: 'must', tag: '必改', cls: 'red', t: '产品页参数和规格书对不上', m: 'seo', go: 'AI 修正' },
+    { lv: 'confirm', tag: '待确认', cls: 'orange', t: '新改版草稿待上线（8 项阻断）', m: 'design', go: '去预览' },
+    { lv: 'confirm', tag: '待确认', cls: 'orange', t: '62 个页面没人点进去，补入口链接', m: 'structure', go: '看方案' },
+    { lv: 'suggest', tag: '建议', cls: 'blue', t: '发第 1 篇选型指南', m: 'articles', go: 'AI 写稿' },
+    { lv: 'suggest', tag: '建议', cls: 'blue', t: '补产品页买家问答（0/46 达标）', m: 'seo', go: '去处理' },
+    { lv: 'suggest', tag: '建议', cls: 'blue', t: '2 个页面缺搜索摘要', m: 'seo', go: '去处理' },
+    { lv: 'suggest', tag: '建议', cls: 'blue', t: '补 LinkedIn / YouTube 官方链接', m: 'seo', go: '去处理' },
+  ];
+  const done = new Set();
+
+  const MODULES = {
+    data: {
+      name: '数据看板', tag: ['需关注', 'orange'], sum: '有人来，但还没人留询盘',
+      kpis: [['真人访问', '53', '人次', ''], ['谷歌 / AI 抓取', '12', '次', 'cyan'], ['客户询盘', '0', '条', 'red'], ['访问→询盘', '0', '%', 'red']],
+      facts: ['产品页询盘表单、邮箱、电话都正常，问题不在留言入口', '谷歌搜索后台还没连接，看不到买家搜了哪些词', '询盘为 0，AI 推荐来的询盘也为 0'],
+    },
+    design: {
+      name: '选区改版', tag: ['待发布', 'orange'], sum: '新改版还是草稿，买家看到的仍是旧页面',
+      kpis: [['必须处理', '8', '项', 'red'], ['上线页面', '68', '页', ''], ['产品', '23', '款', ''], ['语言', '2', '种', '']],
+      facts: ['最新改版草稿还有 8 个必须处理的问题', '修完后确认发布，新页面才会上线', '发布前可以先预览新旧对比'],
+    },
+    seo: {
+      name: 'SEO/GEO', tag: ['1 必改', 'red'], sum: '健康分 95，还有 1 个必须先修的问题',
+      kpis: [['健康分', '95', '分', 'green'], ['必改', '1', '项', 'red'], ['建议优化', '4', '项', 'orange'], ['有搜索摘要', '66/68', '', '']],
+      facts: ['产品页参数和规格书对不上，会影响客户和 AI 的信任', '产品页买家问答达标 0/46', '还没配置 LinkedIn / YouTube 等官方链接'],
+    },
+    structure: {
+      name: '网站结构', tag: ['需关注', 'orange'], sum: '大部分页面没人点进去',
+      kpis: [['页面总数', '68', '页', ''], ['没人看过', '62', '页', 'orange'], ['产品', '23', '款', ''], ['语言', '2', '种', '']],
+      facts: ['62 个页面近期没有访问，入口藏得太深', '建议在首页和分类页补推荐入口'],
+    },
+    articles: {
+      name: '文章发布', tag: ['未开始', 'red'], sum: '还没发过文章，谷歌和 AI 很少主动推荐',
+      kpis: [['已发文章', '0', '篇', 'red'], ['主推产品', '23', '款', ''], ['语言', '2', '种', '']],
+      facts: ['目前没有任何文章发布记录', '建议围绕 23 款主推产品先发 1 篇选型指南'],
+    },
+    patrol: {
+      name: '巡检与 FAQ', tag: ['未配置', 'gray'], sum: '绑定正式域名后可以开启每天自动巡检',
+      kpis: [['自动巡检', '未配置', '', 'orange'], ['体检覆盖', '68', '页', ''], ['产品页问答达标', '0/46', '', 'orange']],
+      facts: ['当前只做了站内 68 页体检', '绑定正式域名后，每天自动检查死链和多语言标签'],
+    },
+  };
+
+  /** 生成一行待办 */
+  function todoItem(x, i, n) {
+    return `
+      <li class="lv-${x.lv} ${done.has(i) ? 'done' : ''}">
+        <span class="n">${n}</span>
+        <span class="lv ${x.cls}">${x.tag}</span>
+        <span class="t">${x.t}<span class="m">${MODULES[x.m].name}</span></span>
+        <button class="go" data-i="${i}">${done.has(i) ? '撤销' : x.go}</button>
+      </li>`;
+  }
+
+  /** 渲染总览待办与分级计数 */
+  function renderTodos() {
+    document.getElementById('todoList').innerHTML = TODOS.map((x, i) => todoItem(x, i, i + 1)).join('');
+    const left = (lv) => TODOS.filter((x, i) => x.lv === lv && !done.has(i)).length;
+    document.getElementById('todoCount').innerHTML =
+      `<span style="color:var(--red)">必改<b>${left('must')}</b></span><span style="color:var(--orange)">待确认<b>${left('confirm')}</b></span><span style="color:var(--blue)">建议<b>${left('suggest')}</b></span><span>已完成<b>${done.size}</b></span>`;
+  }
+
+  let current = 'overview';
+
+  /** 渲染单个模块的大屏视图 */
+  function renderModule(key) {
+    const m = MODULES[key];
+    const tag = document.getElementById('mvTag');
+    tag.textContent = m.tag[0];
+    tag.className = `tag ${m.tag[1]}`;
+    document.getElementById('mvTitle').textContent = m.name;
+    document.getElementById('mvSum').textContent = m.sum;
+    document.getElementById('mvWsName').textContent = `「${m.name}」工作区`;
+    document.getElementById('mvKpis').innerHTML = m.kpis.map(([lbl, val, unit, tone]) => `
+      <div class="panel kpi ${tone}">
+        <div class="lbl">${lbl}</div>
+        <div class="val ${/^[\d/.]+$/.test(val) ? '' : 'text'}">${val}<small>${unit}</small></div>
+      </div>`).join('');
+    document.getElementById('mvFacts').innerHTML = m.facts.map((f) => `<li>${f}</li>`).join('');
+    const mine = TODOS.map((x, i) => [x, i]).filter(([x]) => x.m === key);
+    const open = mine.filter(([, i]) => !done.has(i)).length;
+    document.getElementById('mvTodoHint').textContent = mine.length ? `还剩 ${open} 件` : '';
+    document.getElementById('mvTodos').innerHTML = mine.length
+      ? mine.map(([x, i], n) => todoItem(x, i, n + 1)).join('')
+      : '<div class="todo-empty">这个模块暂时没有要做的事</div>';
+  }
+
+  /** 切换顶栏导航到指定模块 */
+  function switchTo(key) {
+    if (!(key === 'overview' || MODULES[key])) key = 'overview';
+    current = key;
+    document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('on', b.dataset.mod === key));
+    const isOverview = key === 'overview';
+    document.querySelectorAll('.ov').forEach((el) => { el.hidden = !isOverview; });
+    document.getElementById('moduleView').hidden = isOverview;
+    document.getElementById('periodSeg').style.visibility = isOverview || key === 'data' ? 'visible' : 'hidden';
+    if (isOverview) renderPeriod(); else renderModule(key);
+    if (location.hash.slice(1) !== key) history.replaceState(null, '', `#${key}`);
+  }
+
+  document.addEventListener('click', (e) => {
+    const go = e.target.closest('.todo [data-i]');
+    if (go) {
+      const i = +go.dataset.i;
+      done.has(i) ? done.delete(i) : done.add(i);
+      renderTodos();
+      if (current !== 'overview') renderModule(current);
+      return;
+    }
+    const target = e.target.closest('[data-mod]');
+    if (target) switchTo(target.dataset.mod);
+  });
+
+  const ORDER = ['overview', ...Object.keys(MODULES)];
+  addEventListener('keydown', (e) => {
+    if (e.key === 'f' || e.key === 'F') toggleFullscreen();
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      const i = ORDER.indexOf(current) + (e.key === 'ArrowRight' ? 1 : -1);
+      switchTo(ORDER[(i + ORDER.length) % ORDER.length]);
+    }
+  });
+
+  const FEED = [
+    ['10:52', '完成 8 层 SEO/GEO 体检，综合 95 分（S 级）'],
+    ['10:40', '检查 68 页搜索摘要，66 页合格'],
+    ['10:31', '新改版草稿已生成，等待确认上线'],
+    ['10:20', '询盘表单、邮箱、电话可用性检查通过'],
+    ['09:58', '5 位 AI 助手待命'],
+  ];
+  const feedHtml = FEED.map(([t, s]) => `<li><time>${t}</time><span>${s}</span></li>`).join('');
+  document.getElementById('feed').innerHTML = feedHtml + feedHtml;
+
+  renderTodos();
+  switchTo(location.hash.slice(1) || 'overview');
+  setTimeout(() => { document.getElementById('ringArc').style.strokeDashoffset = String(314.16 * (1 - 0.95)); }, 200);
+</script>
+</body>
+</html>

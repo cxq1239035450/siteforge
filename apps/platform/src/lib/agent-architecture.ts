@@ -35,44 +35,57 @@ export interface AgentReadinessDiagnostics {
   probe?: AgentReadinessProbeResult;
 }
 
-/** 精简 6-Agent 单写入者媒体感知并行 DAG 的 5 个编排阶段。 */
+/** 统一「数据拆封汇集知识库 → 1 确定性总控主管 + 6 Agent 协同源码锻造 + B2B 组件模板库赋能」5 阶段流水线。 */
 export const AGENT_PIPELINE_STAGES: AgentPipelineStage[] = [
   {
     key: "orchestration",
     order: 0,
-    title: "确定性编排总控",
-    subtitle: "状态机调度、单写入者隔离、Stage 1.5 媒体探测交接、Zod 门禁、质量棘轮与 2 轮返工熔断",
+    title: "确定性总控主管（1 Supervisor）",
+    subtitle: "统一编排知识库交接、单写入者隔离、B2B 模板注入、沙箱锁校验、质量棘轮与 2 轮视觉返工熔断",
     parallel: false,
   },
   {
     key: "intake",
     order: 1,
-    title: "阶段 1 · 事实与证据解析",
-    subtitle: "独占 dossier.facts，从多源文档抽取参数、案例、文档、证言与故事并做原文落地校验",
+    title: "阶段 1 · 数据拆封知识库与事实解析",
+    subtitle: "流式拆封压缩包/文档汇集 1:1 可读目录知识库，AGT-01 抽取可溯源产品规格、案例与联系事实",
     parallel: false,
   },
   {
     key: "planning",
     order: 2,
-    title: "阶段 1.5 媒体探测 → 阶段 2 并行创作",
-    subtitle: "AGT-03 先行毫秒级探测 MediaProfile，再由 Promise.all 真并行驱动 AGT-02 品牌文案与 AGT-04 可组合设计语法架构",
+    title: "阶段 1.5 美工优化 → 阶段 2 并行文案与 B2B 选型",
+    subtitle: "AGT-03 先行文档首图降级、WebP/AVIF 派生与防裁切标注，随后 Promise.all 并行驱动 AGT-02 多语文案与 AGT-04 UI 架构及 B2B 模板选型",
     parallel: true,
   },
   {
     key: "forge",
     order: 3,
-    title: "阶段 3 · 双态编译与预览暂存",
-    subtitle: "独占 site.json + site/，编译零后台污染 SSR 独立站并落盘 preview-ready.json 解锁闭环内实测",
+    title: "阶段 3 · Coding Agent 源码锻造",
+    subtitle: "AGT-05 消费知识库、DESIGN.md 与 B2B 组件模板库手写并编译独立 Next.js + Tailwind v4 源码站",
     parallel: false,
   },
   {
     key: "verification",
     order: 4,
-    title: "阶段 4 · 并行验收与多模态审稿返工",
-    subtitle: "静态 6 层 SEO/GEO + Content Guard 与闭环内 Playwright/多模态视觉审稿并行执行，最多 2 轮定向派单返工",
+    title: "阶段 4 · 独立站点评审与视觉返工",
+    subtitle: "AGT-06 并行执行 6 层 SEO/GEO、Playwright 1440px/375px 产品防裁切与小组件避让实测及 VLM 评分，最多 2 轮定向返工",
     parallel: true,
   },
 ];
+
+/** 精简架构规格摘要（供前端视图与单测直接核对 1 主管 + 6 Agent 源码锻造拓扑）。 */
+export interface AgentArchitectureSpec {
+  architecture_name: string;
+  pipeline_summary: string;
+  build_track: "forge";
+  supervisor_count: 1;
+  agent_count: 6;
+  b2b_template_library_enabled: boolean;
+  stages: AgentPipelineStage[];
+  agents: AgentRoleSpec[];
+  runtime: AgentRuntimeSummary;
+}
 
 /** 安全探测当前解析 Agent 是否开启多模态读图，兼容仅声明部分导出的测试替身。 */
 function safeAgentSupportsImages(): boolean {
@@ -140,7 +153,7 @@ function formatAgentEngineLabel(
   return parts.length ? `${providerLabel} (${parts.join(" · ")})` : providerLabel;
 }
 
-/** 读取服务端脱敏配置状态并组装精简 6-Agent 并行架构清单，建站统计只覆盖传入的可见站点。 */
+/** 读取服务端脱敏配置状态并组装「1 确定性总控主管 + 6 Agent 协同源码锻造」架构清单，建站统计只覆盖传入的可见站点。 */
 export function getAgentArchitectureSnapshot(visibleSlugs: string[] = []): AgentArchitecturePayload {
   const agent = agentAdapter.getAgentStatus();
   const visionReady = safeAgentSupportsImages();
@@ -172,80 +185,79 @@ export function getAgentArchitectureSnapshot(visibleSlugs: string[] = []): Agent
     {
       id: "orchestrator-control",
       code: "ORCH-00",
-      name: "确定性编排总控（DAG 状态机）",
-      english_name: "Deterministic DAG Orchestrator",
+      name: "确定性总控主管（1 Supervisor）",
+      english_name: "Deterministic Forge Supervisor",
       stage: "orchestration",
       stage_label: "总控底座",
       execution_mode: "deterministic",
       runtime_state: queueConfigured ? "online" : "builtin",
-      runtime_label: queueConfigured ? "队列已配置" : "本地真并行 DAG 就绪",
+      runtime_label: queueConfigured ? "源码锻造队列就绪" : "本地真并行总控就绪",
       engine_summary: queueConfigured
-        ? "BullMQ + Redis + PostgreSQL + Promise.all 并行 DAG + 质量棘轮"
-        : "本地进程 Promise.all 真并行 DAG + Zod 契约校验 + 质量棘轮",
+        ? "BullMQ + Redis + PostgreSQL + 6-Agent 源码锻造编排 + forge-locks 沙箱护栏"
+        : "确定性 DAG 状态机 + 单写入者隔离 + forge-locks 完整性校验 + 质量棘轮",
       mission:
-        "以确定性代码编排精简 6-Agent 单写入者并行 DAG，保障权限边界、无冲突合并、100% 诚实遥测与最多 2 轮定向返工熔断。",
+        "以 1 个确定性总控主管统一调度「数据拆封知识库 → 6 Agent 协同源码锻造 + B2B 组件模板库赋能」全链路，严守租户权限、沙箱锁与最多 2 轮视觉返工熔断。",
       responsibilities: [
-        "按请求实时校验管理员与租户站点授权边界，防止越权触发建站或外站采集",
-        "Stage 2 并行调度文案与架构，Stage 4 并行处理静态检查和已启用的视觉验收",
-        "强制单写入者所有权边界：各 Agent 仅写自有切片，确定性无冲突合并后再做检查点落盘",
-        "100% 诚实上报 execution_mode_used、llm_calls、parallel_groups、active_agent_count 与全链路 engines",
+        "按请求实时核验管理员与租户站点授权边界，统一以 AI Agent 源码锻造为唯一建站主路径",
+        "按序衔接 Stage 1 知识库解析、Stage 1.5 美工图片二次优化、Stage 2 文案∥架构并行、Stage 3 Coding Agent 源码锻造与 Stage 4 独立评审",
+        "强制单写入者所有权边界与 forge-locks.json SHA-256 沙箱防篡改门禁，并将真实遥测写入 6 角色 build-run.json",
+        "在 VLM 视觉评分不达标或检出产品裁切/事实验收问题时，执行最多 2 轮定向视觉返工并受质量棘轮防退步保护",
       ],
-      inputs: ["建站/复核/重建请求", "会话权限档案", "6 个 Agent 契约产出"],
-      outputs: ["build-run.json 诚实遥测", "6 阶段检查点与隔离候选", "quality-ratchet.json 质量底线"],
+      inputs: ["可读目录树知识库", "设计要求与 B2B 模板标记", "6 Agent 契约产出"],
+      outputs: ["6 角色 build-run.json 遥测", "隔离预览候选与版本历史", "quality-ratchet.json 底线"],
       guardrails: [
-        "严禁虚报 ai_refined 或把短路空转步骤伪报为有效执行",
-        "返工触发任何维度退步或契约失败时自动触发质量棘轮回滚",
+        "严禁虚报执行模式或绕过 forge-locks.json 锁文件校验，返工退步自动触发回滚",
+        "独立站前台源码严禁混入后台 antd / @siteforge/* 依赖或外部未核验图床 URL",
       ],
       current_capabilities: [
-        "已上线精简 6-Agent 单写入者并行 DAG，支持从任意角色检查点安全续跑",
-        "4 个创作与锻造角色可接收定向返工，按质量棘轮复核",
-        "BullMQ 支持多个共享工作区的 Worker，按租户互斥执行定时巡检",
-        "源码建站、选区改版和区块锻造接入同一任务中心",
+        "已全面收敛为「1 确定性总控主管 + 6 Agent 协同源码锻造」统一架构（彻底退役旧版模板拼装路径）",
+        "支持 BullMQ + Redis 多 Worker 隔离执行、断点续跑与任务中心实时进度追踪",
+        "源码建站、选区 0-Token AST 改版与可视化微调共用同一版本发布与审批门禁",
       ],
       next_upgrades: [
-        "增加按页面粒度的增量编译与视觉 Diff 历史回放",
+        "增加跨版本视觉截图 Diff 对比与分阶段耗时火焰图回放",
       ],
       code_refs: [
+        "apps/platform/src/lib/forge-build.ts",
         "apps/platform/src/lib/site-build-orchestrator.ts",
-        "apps/platform/src/lib/build-journal.ts",
         "apps/platform/src/lib/build-versions.ts",
-        "apps/platform/src/lib/quality-ratchet.ts",
+        "packages/adapters/src/forge-sandbox-runner.ts",
       ],
       related_view: "tasks",
     },
     {
       id: "fact-dossier-agent",
       code: "AGT-01",
-      name: "事实与证据解析 Agent",
-      english_name: "Fact & Evidence Dossier Agent",
+      name: "知识库与事实解析 Agent",
+      english_name: "Knowledge Base & Fact Dossier Agent",
       stage: "intake",
-      stage_label: "阶段 1 · 事实基座",
+      stage_label: "阶段 1 · 知识库解析",
       execution_mode: "hybrid",
       runtime_state: agent.configured ? "online" : "partial",
-      runtime_label: agent.configured ? "全量事实抽取就绪" : "结构化校验就绪 · AI 抽取待配置",
+      runtime_label: agent.configured ? "知识库抽取就绪" : "结构化解析就绪 · AI 抽取待配置",
       engine_summary: agent.configured
-        ? `本地结构化解析 + ${agentEngineLabel}（含案例/文档/证言/故事抽取）`
-        : "本地 MD/CSV/JSON/ZIP 解析与就绪度门禁就绪（PDF/DOCX AI 抽取待配置）",
+        ? `流式拆封目录树知识库 + ${agentEngineLabel}（全量事实原文落地校验）`
+        : "流式拆封 ZIP/MD/CSV/JSON 知识库与三档就绪度预检就绪（PDF/DOCX AI 抽取待配置）",
       mission:
-        "独占 `dossier.facts` 写入权，将企业文档转化为可回溯原文锚点的单一事实源，覆盖产品规格、工程案例、技术文档、客户评价与制造故事。",
+        "独占 `dossier.facts` 写入权，将企业压缩包与多源文档拆封汇集为 1:1 可读目录树知识库，抽取零编造、可回溯页行锚点的单一事实源（SSOT）。",
       responsibilities: [
-        "解析 ZIP / PDF / DOCX / MD / CSV / JSON 多源企业文档并标注页码或行号锚点",
-        "扩展抽取 caseStudies（工程案例）、resources（技术型录）、testimonials（实名评价）与 stories（制造故事），逐条做原文落地校验",
-        "执行建站前三档就绪度预检（full-detail / inquiry-detail / series-only）与事实缺口清单输出",
-        "严守零编造红线：未在引用页行落地的数值、评价人或证书一律拦截丢弃",
+        "非阻塞流式拆封大型 ZIP / PDF（含纯图扫描件视觉识图）/ DOCX / XLSX / PPTX / MD / CSV，生成可读目录树知识库",
+        "抽取产品规格矩阵、工程案例、技术型录、客户证言与企业资质，每条数值绑定原文页码/行号 `verifiedSource`",
+        "执行建站前三档就绪度评估（full-detail / inquiry-detail / series-only）并输出结构化补料清单",
+        "严守零编造红线：未在原件落地的回复时限、认证编号、公差或联系方式一律拦截清理",
       ],
-      inputs: ["企业资料 ZIP / PDF / DOCX / MD / CSV", "人工核验补录事实"],
-      outputs: ["dossier.facts (SSOT)", "supplement.md 待补充清单", "就绪度预检结论"],
+      inputs: ["企业资料 ZIP / PDF / DOCX / 表格 / 实拍目录", "人工核验补录事实"],
+      outputs: ["1:1 可读目录知识库", "dossier.facts (SSOT)", "就绪度评估与 supplement.md"],
       guardrails: [
-        "所有参数、案例指标与实名评价必须绑定 verifiedSource 并在引用页行逐字落地",
-        "只管业务事实与证据，严禁干预配色、版式或文案润色",
+        "所有参数、认证与实名证言必须可在知识库原文逐字溯源，严禁凭空补全",
+        "只维护业务事实基座，严禁干预视觉配色、B2B 模板选型或页面源码",
       ],
       current_capabilities: [
-        "已升级支持 caseStudies / resources / testimonials / stories 原文落地抽取与多段合并",
-        "已上线三档就绪度分层与待补充 Markdown 清单生成",
+        "已上线非阻塞后台拆封与目录树可视化核验工作台（支持 ~200 MB 资料包与扫描件识图）",
+        "已上线三档就绪度分层、结构化补料清单导出与 Layer 3 确定性事实验证门禁",
       ],
       next_upgrades: [
-        "支持多语言 PDF 表格复杂跨页自动拼接与 CAD 尺寸图 OCR 校对",
+        "增强多语种跨页复杂技术规格表自动拼接与 CAD 尺寸标注识别",
       ],
       code_refs: [
         "apps/platform/src/lib/material-extract.ts",
@@ -259,36 +271,36 @@ export function getAgentArchitectureSnapshot(visibleSlugs: string[] = []): Agent
     {
       id: "brand-copywriter-agent",
       code: "AGT-02",
-      name: "品牌文案与双语创译 Agent",
-      english_name: "Brand Copywriter & Bilingual Editor",
+      name: "品牌多语文案 Agent",
+      english_name: "Brand Multilingual Copywriter Agent",
       stage: "planning",
       stage_label: "阶段 2 · 并行文案",
       execution_mode: "hybrid",
       runtime_state: agent.configured ? "online" : "builtin",
-      runtime_label: agent.configured ? "AI 创译 + Proof Guard 就绪" : "确定性精修引擎就绪",
+      runtime_label: agent.configured ? "多语创译 + Proof Guard 就绪" : "确定性精修引擎就绪",
       engine_summary: agent.configured
         ? `${agentEngineLabel} + Proof Guard 防编造守卫 + 全仓统一 AI 腔清洗`
-        : "确定性差异化文案精修 + Proof Guard + 目标语种纯净度清理（零 .vi 脏键）",
+        : "确定性细分行业文案精修 + Proof Guard + 目标语种纯净度清理",
       mission:
-        "独占 `dossier.copy` 写入权，消除模板套话与 AI 腔，为首屏主张、企业简介、分类摘要与每款产品撰写具细分行业差异度的纯净双语文案。",
+        "独占 `dossier.copy` 写入权，在 Stage 2 与 AGT-04 真并行执行，消除 AI 套话，产出贴合真实采购决策语境的多语种首屏主张、品类价值与产品卖点。",
       responsibilities: [
-        "在 LLM 模式下基于脱敏事实清单撰写地道中英文品牌主张与每款产品的差异化买家摘要",
-        "内置 Proof Guard：逐字拦截模型输出中任何未在 dossier.facts 登记的虚构数字、年份或认证编号",
-        "使用全仓共享的 AI_FLUFF_PATTERNS / stripAiFluffText 彻底清除所有夸大词与典型 AI 句式",
-        "严格按 dossier.locales 写入与修剪语种键，彻底杜绝非目标语种（如 .vi）脏数据污染",
+        "基于脱敏 `dossier.facts` 撰写原生中/英/越 B2B 品牌主张、工艺卖点与每款产品差异化采购摘要",
+        "内置 Proof Guard：逐字校验模型文案，拦截所有未在事实库登记的虚构响应时效、产能数字或认证号",
+        "通过共享 `AI_FLUFF_PATTERNS` 彻底清除空泛营销词与中英混杂脏句",
+        "严格按站点启用语种列表输出与裁剪文案键，杜绝非目标语种串语污染",
       ],
-      inputs: ["dossier.facts 只读事实切片", "目标语种列表 dossier.locales"],
-      outputs: ["dossier.copy（主张/简介/分类/产品差异化摘要）", "诚实 LLM 调用与清理遥测"],
+      inputs: ["dossier.facts 只读事实切片", "Stage 1.5 MediaProfile", "目标语种列表 dossier.locales"],
+      outputs: ["dossier.copy（多语品牌主张与产品卖点）", "Proof Guard 校验与 LLM 调用遥测"],
       guardrails: [
-        "只写文案字段，绝不触碰媒体资产或页面布局蓝图",
-        "无法通过 Proof Guard 的模型句自动回退至确定性核验事实文案",
+        "只写文案切片，绝不触碰媒体资产、B2B 模板选型或前端源码文件",
+        "任何未通过 Proof Guard 的句段自动回退至确定性核验事实表达",
       ],
       current_capabilities: [
-        "已上线双轨模式（LLM 创译 / 确定性精修）与全档案 AI 腔清洗",
-        "已接入 Stage 2 Promise.all 并行执行与定向返工 copywriterFixer",
+        "已上线双轨模式（LLM 原生创译 / 确定性精修）、AI 腔全量清洗与目标语种纯净度过滤",
+        "已接入 Stage 2 Promise.all 并行分支与定向返工修复",
       ],
       next_upgrades: [
-        "按目标市场区域（北美/欧洲/东南亚）提供细分行业语气词库与采购术语表",
+        "按目标出口市场（北美/欧洲/中东/东南亚）提供细分行业采购术语与 RFQ 引导语气库",
       ],
       code_refs: [
         "apps/platform/src/lib/brand-copywriter-agent.ts",
@@ -300,164 +312,167 @@ export function getAgentArchitectureSnapshot(visibleSlugs: string[] = []): Agent
     {
       id: "media-art-director-agent",
       code: "AGT-03",
-      name: "视觉素材与艺术指导 Agent",
-      english_name: "Media Art Director Agent",
+      name: "美工图片二次优化 Agent",
+      english_name: "Media Art Director & Asset Optimizer",
       stage: "planning",
-      stage_label: "阶段 2 · 并行媒体",
+      stage_label: "阶段 1.5 · 图片二次优化",
       execution_mode: "deterministic",
       runtime_state: "builtin",
-      runtime_label: "媒体艺术指导就绪",
-      engine_summary: "位图头解析（PNG/JPEG/WebP）+ 跨槽位撞图消解 + 智能焦点/抠图角色标注",
+      runtime_label: "美工优化与防裁切就绪",
+      engine_summary: "Sharp 本地二次优化（WebP/AVIF 派生）+ PDF 文档首图降级 + 产品防裁切 contain 指令",
       mission:
-        "独占 `dossier.media` 写入权，解析本地位图真实宽高比例、自动标注 `mediaRole` 与防裁头 `focalPoint`，并统一全链路跨槽位撞图与实拍图去重统计口径。",
+        "独占 `dossier.media` 与派生优化素材写入权，在 Stage 1.5 执行 PDF 文档首图自动降级、无损原件保护下的 WebP/AVIF 派生与每款产品的 `contain` 防裁切 framing 契约。",
       responsibilities: [
-        "提取资料包高清实拍图并与产品款号逐一校验绑定，检测原件图款冲突",
-        "直接解析本地 PNG/JPEG/WebP 二进制头获取真实像素与通道数，标注 cutout / scene / hero 角色及 focalPoint（竖幅服饰自动上移至 50% 22% 防裁头）",
-        "自动检测并消解 factoryMedia 与产品主图跨槽位撞图，优先提拔未占用实拍或场景主图替代",
-        "提供全仓唯一去重实拍图统计口径（countUniqueRealPhotos），彻底消除 AGT-03/05/06 数量打架",
+        "识别并自动降级 PDF 画册整页白底扫描图，禁止其充当首页 Hero，优先提拔真实工厂产线/实景宽图作为首图",
+        "利用 `sharp` 在严格保护 `raw/media` 原件零篡改的前提下，生成高压缩率 WebP/AVIF 派生图与纯净棚拍留白图",
+        "为工业探头/法兰/抠图/竖幅产品自动标注 `displayFit: \"contain\"` 防裁切指令与防裁头 `focalPoint`",
+        "执行 64-bit dHash 去重、跨槽位撞图消解并产出只读 `media-plan.json` 与站内 `/media/*` 实拍白名单",
       ],
-      inputs: ["上传原件 PDF/DOCX/图片", "dossier/raw/media 本地素材"],
-      outputs: ["dossier.media（含 mediaRole / focalPoint）", "撞图消解与实拍覆盖报告"],
+      inputs: ["dossier/raw/media 原件素材", "dossier.facts 产品款号绑定"],
+      outputs: ["优化派生 WebP/AVIF 资产", "MediaProfile 与防裁切指令摘要", "只读 media-plan.json"],
       guardrails: [
-        "绝不篡改真实产品外观细节，绝不拿同款或别款照片冒充无图商品",
-        "独占媒体字段写入，与文案/架构分支零锁竞争",
+        "绝不篡改原始产品外观细节，绝不伪造产品实拍或引入外部不可信图床链接",
+        "所有派生图仅写入独立派生目录，保持原始素材 SHA-256 指纹 100% 不变",
       ],
       current_capabilities: [
-        "已上线跨槽位撞图自动消解、本地位图尺寸校准、mediaRole/focalPoint 推导与 mediaFixer 返工",
+        "已上线文档页首图识别降级、像素级防裁切 `contain`/`cover` 分类与双格式 WebP/AVIF 本地优化",
+        "已统一去重实拍统计口径、跨槽位撞图自动消解与实拍白名单注入",
       ],
       next_upgrades: [
-        "在多模态模型就绪时引入实图构图主体识别与缺图品牌色温场景图受控生成",
+        "针对高反光精密金属/透明器件支持可选白底阴影归一化与色温一致性增强",
       ],
       code_refs: [
+        "packages/generator/src/forge-media-art-director.ts",
+        "packages/generator/src/media-processor.ts",
         "apps/platform/src/lib/material-media.ts",
-        "apps/platform/src/lib/build-gates.ts",
-        "apps/platform/src/lib/storefront-score.ts",
+        "apps/platform/src/lib/media-inventory.ts",
       ],
       related_view: "sites",
     },
     {
       id: "site-architect-agent",
       code: "AGT-04",
-      name: "全站视觉与信息架构师 Agent",
-      english_name: "Full-Site Visual & IA Architect",
+      name: "UI 架构与 B2B 模板选型 Agent",
+      english_name: "UI Architect & B2B Pattern Selector",
       stage: "planning",
-      stage_label: "阶段 2 · 并行架构",
+      stage_label: "阶段 2 · 并行架构与模板选型",
       execution_mode: "hybrid",
       runtime_state: agent.configured ? "online" : "builtin",
-      runtime_label: agent.configured ? "AI 架构师已接入（含轮换）" : "6 大全站建筑引擎就绪",
+      runtime_label: agent.configured ? "AI 架构师 + B2B 模板库就绪" : "B2B 模板选型引擎就绪",
       engine_summary: agent.configured
-        ? `${agentEngineLabel} + 6 大异构建筑原型 + 可执行内页版式 + 行业专题页规划`
-        : "内置 6 大异构建筑引擎（页头/首屏/页脚/首页容器 + 可执行 innerPageLayouts + 专题页）",
+        ? `${agentEngineLabel} + B2B 组件模板库（10+ 首屏 Banner · 5 大高转化小组件 · L1 动效）+ DESIGN.md`
+        : "内置 B2B 组件模板库选型引擎 + DTCG 色板/字体配方 + DESIGN.md 蓝图生成",
       mission:
-        "合并原 AGT-02/04/05 为单一蓝图写入者（独占 `design.json + structure.json`），统筹全站视觉令牌、精简导航、首页容器编排与可执行内页版式。",
+        "在 Stage 2 与 AGT-02 并行执行，融合企业行业信号、`MediaProfile`、用户设计简报与 **B2B 组件模板库**，输出可执行 `DESIGN.md` 与 `ForgeSitePlan` 源码规划。",
       responsibilities: [
-        "消除三家争抢蓝图的短路空转：统一决策视觉令牌、行业专题页、首页容器（Split/Bento）与可执行 `innerPageLayouts`",
-        "支持页面作用域 `blockVariants`（如 `home:RfqInquiryFormBlock`）隔离首页与内页节奏，且不再写入冗余 `HeroMetricsBlock.variant` 遮蔽全局首屏切换",
-        "放开 `variation_index > 0` 轮换时的 LLM 创意构思，并在 `replan` 重建时保真读取 `web-designer-brief.json` 防止架构被拆毁",
-        "在参考站模式下严守授权边界，不把未生效的架构污染至 `activeArchitecture`",
+        "解析新建站步骤 2 注入的 `[B2B Banner: ...]` 与 `[B2B Widgets: ...]` 偏好标记，或按行业自动从 B2B 模板库选定最佳首屏与小组件组合",
+        "组合高转化 B2B 首屏模式（如型号快搜、首屏嵌入询价、工业规格总览、OEM/ODM 双轨、暗夜 Bento、品牌画册、全屏轮播）与核心小组件（悬浮咨询球、询盘篮、Ctrl+K 快搜、认证徽章带、移动端底栏）",
+        "输出融合 WCAG AA 对比度色板、L1 纯 CSS 零负担动效守则与产品图防裁切契约的 `DESIGN.md` 视觉规格书",
+        "规划全站路由、导航精炼结构、多语种切换与各区块内容编排，确保每个区块均锚定知识库真实事实",
       ],
-      inputs: ["企业结构信号", "创意简报 (design_brief)", "参考站蓝图（可选）"],
-      outputs: ["design.json + structure.json（含 innerPageLayouts）", "web-designer-brief.json"],
+      inputs: ["企业结构信号与 MediaProfile", "用户设计要求与 B2B 模板标记", "B2B 组件模板库"],
+      outputs: ["DESIGN.md 视觉与组件规格书", "ForgeSitePlan（含 B2B Banner/Widgets 选型）"],
       guardrails: [
-        "全站仅此一位架构与蓝图写入者；所有专题页均须经最终媒体与事实清单二次核验",
-        "返工恢复行业必备区块时同步清理 hiddenBlocks，杜绝返工死锁",
+        "只输出经过核验的 B2B 组件模式与配色/结构规格，绝不虚构不存在的业务指标或客服响应承诺",
+        "所有选定组件与动效须严格遵守 `prefers-reduced-motion` 与零首屏隐藏原则",
       ],
       current_capabilities: [
-        "已合并视觉设计、行业专题页与骨架规划为单一写入者，输出可执行 innerPageLayouts",
-        "已修复 replan 覆盖、heroVariant 遮蔽、blockVariants 跨页泄露与参考站半应用冲突",
+        "已打通 B2B 组件模板库至 `DESIGN.md` 与 `ForgeSitePlan` 的结构化选型与提示词注入",
+        "支持新建向导显式点选首屏 Banner 与核心高转化小组件，或由 UI Agent 按行业自动匹配",
       ],
       next_upgrades: [
-        "从 6 大建筑原型演进为可自由组合的设计系统 Token 与多页叙事图谱",
+        "引入行业细分内页版式变体库（参数对比矩阵、OEM 流程时间轴、下载中心高定版式）",
       ],
       code_refs: [
+        "packages/generator/src/forge-b2b-pattern-library.ts",
+        "packages/generator/src/forge-design-recipes.ts",
         "apps/platform/src/lib/web-designer-agent.ts",
-        "apps/platform/src/lib/site-profile.ts",
-        "apps/platform/src/lib/industry-planning.ts",
-        "packages/adapters/src/agent.ts",
+        "apps/platform/src/admin/views/modular/B2bComponentTemplates.ts",
       ],
       related_view: "studio",
     },
     {
       id: "ui-forge-agent",
       code: "AGT-05",
-      name: "双态编译与前端锻造引擎",
-      english_name: "UI Forge & Dual-Mode Compiler",
+      name: "Coding Agent 源码锻造引擎",
+      english_name: "Coding Agent Source Forge Engine",
       stage: "forge",
-      stage_label: "阶段 3 · 站点编译",
-      execution_mode: "hybrid",
-      runtime_state: "builtin",
-      runtime_label: "双态锻造引擎就绪",
-      engine_summary: "siteforge-site-designer Skill + @siteforge/generator 双态 SSR 编译器",
+      stage_label: "阶段 3 · 源码锻造",
+      execution_mode: "llm-agent",
+      runtime_state: agent.configured ? "online" : "needs_config",
+      runtime_label: agent.configured ? "Coding Agent 源码锻造就绪" : "待配置 Codex / AGY CLI",
+      engine_summary: agent.configured
+        ? `${agentEngineLabel} + Next.js + Tailwind v4 源码锻造 + 沙箱增量编译`
+        : "需配置本机 Codex CLI 或 AGY CLI 启动全站源码手写与构建",
       mission:
-        "独占 `site.json + site/` 编译与物化写入权，把事实、文案、媒体与全站架构编译为零后台 UI 污染的纯净多语言 SSR 独立站与可剥离工程。",
+        "作为平台唯一生产建站轨，直接消费知识库、`DESIGN.md`、防裁切媒体指令与 B2B 组件模板蓝图，手写高质量独立 Next.js + Tailwind v4 源码站并完成生产编译导出。",
       responsibilities: [
-        "在设计师架构生效时完整保留其原型标识与配色字体，不再被旧主题预设覆盖",
-        "同步编译页面级作用域变体、可执行内页版式、细分行业询盘话术与双向 Hreflang / JSON-LD",
-        "对 dark-tech 与 warm-editorial 按实际渲染画布与文字色板精准校准 WCAG 对比度",
-        "诚实记录 ai_refined 状态（零虚报），并按 SHA-256 指纹保护人工定制组件",
+        "按 `ForgeSitePlan` 与 `DESIGN.md` 手写多语种独立站源码、选定 B2B 首屏 Banner 与悬浮咨询球/询盘篮等高转化小组件",
+        "严格遵循 AGT-03 防裁切指令（独立产品/探头图采用 `object-fit: contain` 完整留白展示）与 `/media/*` 实拍白名单",
+        "复用共享 `.cache/forge-base-deps/` 依赖池加速编译，并在隔离沙箱内完成静态导出与类型零错校验",
+        "支持可视化设计台后续 0-Token TypeScript AST 极速微调，改动失败自动回滚保护在役候选",
       ],
-      inputs: ["合并后的 dossier.json", "design.json + structure.json"],
-      outputs: ["site.json 编译清单", "workspaces/<slug>/site/ 双态工程", "skill-quality.json"],
+      inputs: ["dossier.ts 核验事实", "DESIGN.md 与 B2B 模板蓝图", "防裁切媒体指令与派生素材"],
+      outputs: ["独立 Next.js + Tailwind v4 源码工程", "静态导出预览产物 out/", "编译与自愈遥测"],
       guardrails: [
-        "独立站前台零 antd 与 @siteforge/* 内部依赖，保障 LCP 性能与爬虫可见性",
-        "严禁向未启用语种写入脏键（零 .vi 污染）",
+        "严禁修改 `forge-locks.json` 锁定底座文件、引入外部图床 URL 或泄露任何后台/服务端依赖",
+        "所有联系渠道、认证标识、型号规格必须直接读取 `src/lib/dossier.ts`，零硬编码假数据",
       ],
       current_capabilities: [
-        "已修复预设撞车、脏 .vi 写入、dark-tech 对比度口径与 ai_refined 遥测虚报",
-        "已上线双态同步与 forgeFixer 对比度/AI 腔定向返工",
+        "已全面升级为唯一源码锻造建站轨，支持 Codex CLI / AGY CLI 双引擎与自动编译自愈",
+        "已接入 B2B 组件模板落地规范、共享依赖池与 0-Token AST 选区局部改版",
       ],
       next_upgrades: [
-        "支持局部高定组件受控锻造与增量构建缓存",
+        "支持按组件模块粒度并行生成与更细粒度的增量重编缓存",
       ],
       code_refs: [
-        "apps/platform/src/lib/site-designer-skill.ts",
-        "packages/generator/src/compile/presentation.ts",
-        "packages/storefront-ui/src/BlockRenderer.tsx",
+        "packages/generator/src/code-forge.ts",
+        "apps/platform/src/lib/forge-build.ts",
+        "apps/platform/src/lib/forge-ast-fastpath.ts",
       ],
       related_view: "sites",
     },
     {
       id: "critic-qa-agent",
       code: "AGT-06",
-      name: "多模态视觉与质量审稿官",
-      english_name: "Multimodal Visual & SEO/GEO Critic",
+      name: "独立站点评审与视觉返工官",
+      english_name: "Independent Site Critic & Visual QA",
       stage: "verification",
-      stage_label: "阶段 4 · 并行验收",
+      stage_label: "阶段 4 · 评审与视觉返工",
       execution_mode: "hybrid",
       runtime_state: visionReady || rakazo.configured ? "online" : "partial",
       runtime_label: visionReady
-        ? "静态门禁 + 多模态看图就绪"
+        ? "DOM 防裁切 + VLM 多模态评审就绪"
         : rakazo.configured
           ? "静态门禁 + Bot 复核就绪"
-          : "静态 6 层 + DOM 验收就绪 · 看图待配置",
+          : "Playwright DOM 实测就绪 · VLM 看图待配置",
       engine_summary: visionReady
-        ? `6 层 SEO/GEO + Content Guard + Playwright DOM + ${agentEngineLabel} 视觉审稿`
-        : "6 层 SEO/GEO + Content Guard + Playwright 全行业裁切实测（配置视觉模型即启用看图审稿）",
+        ? `Playwright 1440/375 防裁切与遮挡实测 + 6 层 SEO/GEO + ${agentEngineLabel} VLM 评分（≥85 放行）`
+        : "Playwright 1440/375 产品图防裁切与移动端浮球避让实测 + 6 层 SEO/GEO + 事实一致性校验",
       mission:
-        "以独立只读视角并行执行静态清单门禁与 Playwright 1440px/375px 实测/多模态视觉审稿，精准派发定向返工单并保证全套产物遥测 100% 一致。",
+        "以独立只读评审官视角验收源码站构建产物，并行执行 6 层 SEO/GEO、事实零编造、Playwright 双视口产品图防裁切与小组件遮挡检测及 VLM 视觉评分，驱动最多 2 轮定向视觉返工。",
       responsibilities: [
-        "并行执行 6 层 SEO/GEO、Content Guard、PageManifest 对账与 7 项建站技能检查（正确识别 Hero collectionLinks / BentoGrid / 页头分类入口）",
-        "运行全行业 Playwright 双视口 DOM 与图片裁切验收（不再仅限 apparel），并将异常或视觉模型发现精准派回对应责任 Agent",
-        "在候选通过浏览器复验晋升 deliverable 时，同步刷新 build-run.json 末尾步骤、skill-quality.json 与 quality-ratchet.json 底线",
-        "接入多模态视觉能力（本机 AGY CLI、Codex CLI 或 MASTRA_VISION=1），在建站闭环内直接审阅 1440px/375px 截图",
+        "在 1440px 桌面端与 375px 移动端实测每张产品图的自然宽高比与渲染比例，拦截 `object-fit: cover` 造成的探头/接头裁切",
+        "核查悬浮咨询球与移动端底部操作栏等 B2B 小组件在 375px 下不遮挡主 CTA 按钮、无横向溢出",
+        "校验 6 层 SEO/GEO（SSR 参数可读性、Hreflang、JSON-LD）、全站事实验收（邮箱/电话/SKU/认证 100% 匹配档案）与询盘表单端到端可用性",
+        "调用 VLM 多模态视觉审稿（≥85 分门禁），输出结构化问题单驱动 Coding Agent 定向视觉返工并同步刷新 `build-run.json`",
       ],
-      inputs: ["compiled site.json", "Playwright DOM 报告与 1440px/375px 截图", "WorkspaceSnapshot"],
-      outputs: ["五维质量评估与结构化返工单", "build-run.json / skill-quality.json / quality-ratchet.json"],
+      inputs: ["源码站静态导出产物 out/", "1440px/375px 双视口截图与 DOM 指标", "dossier.json 核验档案"],
+      outputs: ["VLM 视觉评分与防裁切实测报告", "定向视觉返工指令（≤2 轮）", "最终放行/拦截裁决"],
       guardrails: [
-        "只读审稿不直接改写站点，返工严格限定最多 2 轮并受质量棘轮保护",
-        "浏览器验收与静态清单版本哈希强绑定，资料变动即强制失效重验",
+        "独立只读评审不直接改写页面源码，未达 85 分视觉门禁或存在产品裁切/事实不符一律禁止放行上线",
+        "预览验收结果与候选内容哈希强绑定，任何资料或源码变动均强制失效重验",
       ],
       current_capabilities: [
-        "已上线 visual-critic.ts 并行视觉审稿引擎、全行业裁切检测与 verifyCandidate 遥测同步",
-        "源码候选支持双视口检查和两轮视觉返工，区块审核绑定截图与布局摘要",
-        "可按授权域名检查发布版本，并在运维面板分别查看 Lighthouse 与真实访客 LCP、CLS、INP 预算",
+        "已上线产品图自然比例 vs 渲染比例防裁切实测、375px 浮球防遮挡检测与双视口 VLM 视觉返工闭环",
+        "已集成 6 层 SEO/GEO、事实零编造核验、模拟询盘提交验收与发布后真实访客 CWV 监测",
       ],
       next_upgrades: [
-        "增加多版本截图回归比对与按设备分组的体验趋势",
+        "增加跨版本视觉回归对比视图与多语言排版溢出细粒度定位",
       ],
       code_refs: [
+        "packages/generator/src/forge-critic.ts",
         "apps/platform/src/lib/visual-critic.ts",
-        "apps/platform/src/lib/storefront-skills.ts",
         "apps/platform/src/lib/build-versions.ts",
         agent.provider === "codex-cli" ? "packages/adapters/src/codex-cli.ts" : "packages/adapters/src/agy-cli.ts",
         "tools/verify-storefront.mjs",
@@ -478,7 +493,24 @@ export function getAgentArchitectureSnapshot(visibleSlugs: string[] = []): Agent
   };
 }
 
-/** 组装脱敏的 LLM / 视觉自检清单、本地回退队列运行摘要与 6-Agent「确定性 vs LLM」能力对照矩阵。 */
+/** 返回统一的「1 确定性总控主管 + 6 Agent 协同源码锻造 + B2B 组件模板库」完整架构规格。 */
+export function getAgentArchitectureSpec(visibleSlugs: string[] = []): AgentArchitectureSpec {
+  const snapshot = getAgentArchitectureSnapshot(visibleSlugs);
+  return {
+    architecture_name: "数据拆封汇集知识库 → 1 确定性总控主管 + 6 Agent 协同源码锻造 + B2B 组件模板库赋能",
+    pipeline_summary:
+      "ORCH-00 确定性总控主管统筹 AGT-01 知识库与事实解析 → AGT-03 美工图片二次优化 → (AGT-02 品牌多语文案 ∥ AGT-04 UI 架构与 B2B 模板选型) → AGT-05 Coding Agent 源码锻造 → AGT-06 独立站点评审与视觉返工",
+    build_track: "forge",
+    supervisor_count: 1,
+    agent_count: 6,
+    b2b_template_library_enabled: true,
+    stages: snapshot.stages,
+    agents: snapshot.agents,
+    runtime: snapshot.runtime,
+  };
+}
+
+/** 组装脱敏的 LLM / 视觉自检清单、本地回退队列运行摘要与 6-Agent「确定性基线 vs LLM 增效」能力对照矩阵。 */
 export function getAgentReadinessDiagnostics(
   visibleSlugs: string[] = [],
   probe?: AgentReadinessProbeResult
@@ -495,54 +527,54 @@ export function getAgentReadinessDiagnostics(
     {
       code: "AGT-01",
       role: "fact-dossier-agent",
-      name: "事实与证据解析",
-      deterministic_capability: "本地 MD/CSV/JSON/ZIP 解析、参数表格提取、三档就绪度预检与原文锚点校验",
-      llm_upgrade: "接入 AGY CLI / Codex CLI / Mastra 执行 PDF/DOCX 长文档非结构化抽取（含案例、型录、实名证言与品牌故事，严格落地校验）",
+      name: "知识库与事实解析",
+      deterministic_capability: "流式拆封 ZIP/MD/CSV/JSON 为 1:1 可读目录树知识库、参数表格提取、三档就绪度预检与原文锚点校验",
+      llm_upgrade: "接入 AGY CLI / Codex CLI / Mastra 执行 PDF/DOCX/扫描件长文档视觉识图与非结构化事实抽取（严格原文落地）",
       current_mode: llm.configured ? "llm+deterministic" : "deterministic-only",
       recent_llm_calls: callsFor("fact-dossier-agent"),
     },
     {
-      code: "AGT-02",
-      role: "brand-copywriter-agent",
-      name: "品牌文案与多语创译",
-      deterministic_capability: "13 类细分行业专属 Eyebrow/RFQ 文案、中/英/越差异化摘要、全字段 AI 腔清洗与多语纯净度过滤",
-      llm_upgrade: "按企业脱敏事实清单撰写原生 B2B 品牌主张与产品差异化卖点（经数值归一化 Proof Guard 护栏）",
-      current_mode: llm.configured ? "llm+deterministic" : "deterministic-only",
-      recent_llm_calls: callsFor("brand-copywriter-agent"),
-    },
-    {
       code: "AGT-03",
       role: "media-art-director-agent",
-      name: "视觉素材与艺术指导（Stage 1.5）",
-      deterministic_capability: "毫秒级位图头尺寸校准、MediaProfile 朝向探测、防裁头焦点标注与跨槽位撞图消解（保留 hero 元数据）",
-      llm_upgrade: "保持确定性零延迟探测，确保 Stage 2 架构与文案始终感知真实实拍数与画幅比例",
+      name: "美工图片二次优化（Stage 1.5）",
+      deterministic_capability: "PDF 画册文档页首图自动降级替换、Sharp 无损派生 WebP/AVIF、产品防裁切 contain 指令标注与 dHash 去重",
+      llm_upgrade: "保持确定性零延迟图像处理与像素级防裁切判定，稳定向 Stage 2 与 Coding Agent 输送核验实拍白名单",
       current_mode: "deterministic-only",
       recent_llm_calls: callsFor("media-art-director-agent"),
     },
     {
+      code: "AGT-02",
+      role: "brand-copywriter-agent",
+      name: "品牌多语文案",
+      deterministic_capability: "细分行业 B2B 语境精修、中/英/越差异化摘要、全字段 AI 腔清洗与多语纯净度过滤",
+      llm_upgrade: "按知识库事实清单撰写地道多语种 B2B 品牌主张与产品卖点（经 Proof Guard 防编造护栏）",
+      current_mode: llm.configured ? "llm+deterministic" : "deterministic-only",
+      recent_llm_calls: callsFor("brand-copywriter-agent"),
+    },
+    {
       code: "AGT-04",
       role: "site-architect-agent",
-      name: "全站视觉与信息架构师",
-      deterministic_capability: "可组合设计语法（14 套 WCAG 色板 × 12 组 Google Fonts × 内容驱动区块编排 × 媒体画幅感知）",
-      llm_upgrade: "AI 创意总监按企业信号与 MediaProfile 自由组合正交色板、字体、壳层、首屏与多轮方案轮换",
+      name: "UI 架构与 B2B 模板选型",
+      deterministic_capability: "B2B 组件模板库智能选型（10+ 首屏 Banner · 5 大高转化小组件 · L1 动效）、DTCG 色板配方与 DESIGN.md 生成",
+      llm_upgrade: "结合企业信号、MediaProfile 与用户设计要求定制全站信息架构与差异化页面视觉编排",
       current_mode: llm.configured ? "llm+deterministic" : "deterministic-only",
       recent_llm_calls: callsFor("site-architect-agent"),
     },
     {
       code: "AGT-05",
       role: "ui-forge-agent",
-      name: "双态编译与前端锻造",
-      deterministic_capability: "零后台污染 SSR 编译、双态独立工程物化、Stage 3.5 预览暂存与多语种纯净度护栏",
-      llm_upgrade: "按需启用原文语义精修与定制区块视觉微调（100% 诚实上报 ai_refined）",
+      name: "Coding Agent 源码锻造",
+      deterministic_capability: "共享依赖池挂载、forge-locks.json 完整性护栏、隔离沙箱编译与 0-Token TypeScript AST 选区快改",
+      llm_upgrade: "通过 Codex CLI / AGY CLI 手写全站 Next.js + Tailwind v4 源码，原生落地所选 B2B 首屏与高转化小组件",
       current_mode: llm.configured ? "llm+deterministic" : "deterministic-only",
       recent_llm_calls: callsFor("ui-forge-agent"),
     },
     {
       code: "AGT-06",
       role: "critic-qa-agent",
-      name: "多模态视觉与质量审稿官",
-      deterministic_capability: "6 层 SEO/GEO、Content Guard、全语种串语审计、闭环内 Playwright 计算对比度/页头重叠/裁切检测",
-      llm_upgrade: "通过 AGY CLI 或 Codex CLI 多模态读图（或 MASTRA_VISION=1）提交 1440px/375px 实测截图执行审美评审，并向 4 位责任 Agent 定向派单返工",
+      name: "独立站点评审与视觉返工",
+      deterministic_capability: "6 层 SEO/GEO、事实零编造对账、Playwright 1440/375 产品图防裁切比例检测与 375px 浮球避让检查",
+      llm_upgrade: "通过 AGY CLI 或 Codex CLI 多模态 VLM 审阅 1440px/375px 实机截图（≥85 放行），驱动最多 2 轮定向视觉返工",
       current_mode: llm.vision_supported ? "vision+deterministic" : "deterministic-only",
       recent_llm_calls: callsFor("critic-qa-agent"),
     },

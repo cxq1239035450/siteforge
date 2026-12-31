@@ -1,0 +1,908 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SiteForge · AI 运营看板｜数字孪生 11–15</title>
+<!-- ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+---
+
+The following Lucide icons are derived from the Feather project:
+
+airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out
+
+The MIT License (MIT) (for the icons listed above)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+ -->
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--mint:#58ebc9;--line:#294356;--soft:#b1c5d7;--base:#081521}
+body{margin:0;color:#f3f8ff;background:#050e18;font:15px/1.55 "Segoe UI","Microsoft YaHei","PingFang SC",sans-serif}
+button{font:inherit;cursor:pointer;transition:background .15s ease;color:inherit;border:0;background:none;border-radius:7px}
+button:hover{background:#1c3549}
+button:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+nav{z-index:2;position:sticky;top:0;display:flex;align-items:center;justify-content:center;gap:6px;background:#0d2031;border-bottom:1px solid var(--line);height:59px;overflow:auto;white-space:nowrap;padding:0 15px}
+nav button{padding:7px 15px;color:#c1d2e0;font-size:14px;font-weight:550}
+nav button b{margin-right:8px;font:600 12px Consolas,monospace;color:#85a4b9}
+nav button[aria-pressed=true]{color:var(--mint);background:#13373e;box-shadow:inset 0 0 0 1px #30766e}
+nav button[aria-pressed=true] b{color:inherit}
+nav button:last-child{margin-left:10px;background:#193346}
+main{display:flex;justify-content:center;align-items:center;min-height:calc(100dvh - 59px);background:var(--base)}
+main>svg{display:block;width:min(100%,calc((100dvh - 59px)*1.60643));height:auto}
+main.zoom>svg{width:min(100%,calc((100dvh - 59px)*1.14285))}
+body:fullscreen nav,body.cinema nav{display:none}
+body:fullscreen main,body.cinema main{min-height:100dvh}
+body:fullscreen main>svg,body.cinema main>svg{width:min(100%,160.64dvh)}
+body:fullscreen main.zoom>svg,body.cinema main.zoom>svg{width:min(100%,114.28dvh)}
+body:fullscreen #return,body.cinema #return{display:block}
+#return{display:none;position:fixed;right:12px;bottom:10px;color:var(--mint);background:#142d40;padding:5px 10px;border:1px solid var(--line);font-size:13px}
+main.gallery{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;padding:18px;max-width:1960px;margin:auto;align-items:start}
+.gallery button{background:#091b2b;text-align:left;border:1px solid var(--line);padding:14px;border-radius:12px;overflow:hidden}
+.gallery button:hover{border-color:var(--mint)}
+.gallery strong{display:block;font-size:18px;margin:0 0 10px 8px}
+.gallery strong span{color:var(--mint);font-size:14px;margin-right:10px}
+.gallery svg{width:100%;display:block;pointer-events:none}
+dialog{color:inherit;background:#0e2233;border:1px solid #385569;border-radius:16px;width:min(510px,94vw);padding:25px 26px;box-shadow:0 20px 120px #020b16;max-height:94dvh}
+dialog::backdrop{background:#040e1bb8;backdrop-filter:blur(4px)}
+dialog p{color:var(--soft);line-height:1.8}
+dialog .eyebrow{color:var(--mint);font-size:14px;letter-spacing:.04em}
+dialog h2{margin:16px 0 10px;font-size:22px}
+.close{float:right;width:32px;height:32px;font-size:23px;line-height:28px;color:var(--soft)}
+dl{background:#091b2b;border-radius:9px;margin:19px 0;padding:6px 15px}
+dl div,.item{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);gap:12px;padding:12px 0}
+dl div:last-child,.item:last-child{border:0}
+dt{color:#96b3c9;white-space:nowrap}
+dd{margin:0;text-align:right;overflow-wrap:anywhere}
+.item{width:100%;text-align:left;padding:13px 10px;border-radius:0}
+.item small{display:block;font-size:13px;color:var(--soft);margin-top:4px}
+.item b{font-size:13px;white-space:nowrap}
+dialog footer{display:flex;justify-content:flex-end;gap:10px;margin-top:25px}
+dialog footer button{background:#1c3549;padding:9px 16px}
+dialog footer button:last-child{color:#06252a;background:var(--mint);font-weight:600}
+@media(max-width:950px){nav{justify-content:flex-start}nav button{padding:7px 10px}main.gallery{grid-template-columns:1fr}main:not(.gallery){display:block;overflow:auto}main:not(.gallery)>svg{min-width:1090px}main.zoom:not(.gallery)>svg{min-width:740px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<nav aria-label="五个数字孪生方案"></nav>
+<main aria-label="运营看板预览"></main>
+<button id="return">退出全屏</button>
+<dialog aria-labelledby="sheet"></dialog>
+<script>
+const icons={"chart-column":"<path d=\"M3 3v16a2 2 0 0 0 2 2h16\"/><path d=\"M18 17V9\"/><path d=\"M13 17V5\"/><path d=\"M8 17v-3\"/>","palette":"<path d=\"M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z\"/><circle cx=\"13.5\" cy=\"6.5\" r=\".5\" fill=\"currentColor\"/><circle cx=\"17.5\" cy=\"10.5\" r=\".5\" fill=\"currentColor\"/><circle cx=\"6.5\" cy=\"12.5\" r=\".5\" fill=\"currentColor\"/><circle cx=\"8.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\"/>","scan-search":"<path d=\"M3 7V5a2 2 0 0 1 2-2h2\"/><path d=\"M17 3h2a2 2 0 0 1 2 2v2\"/><path d=\"M21 17v2a2 2 0 0 1-2 2h-2\"/><path d=\"M7 21H5a2 2 0 0 1-2-2v-2\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/><path d=\"m16 16-1.9-1.9\"/>","git-fork":"<circle cx=\"12\" cy=\"18\" r=\"3\"/><circle cx=\"6\" cy=\"6\" r=\"3\"/><circle cx=\"18\" cy=\"6\" r=\"3\"/><path d=\"M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9\"/><path d=\"M12 12v3\"/>","file-text":"<path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\"/><path d=\"M14 2v5a1 1 0 0 0 1 1h5\"/><path d=\"M10 9H8\"/><path d=\"M16 13H8\"/><path d=\"M16 17H8\"/>","refresh-cw":"<path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\"/><path d=\"M21 3v5h-5\"/><path d=\"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\"/><path d=\"M8 16H3v5\"/>","panels-top-left":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M3 9h18\"/><path d=\"M9 21V9\"/>","factory":"<path d=\"M12 16h.01\"/><path d=\"M16 16h.01\"/><path d=\"M3 19a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.5a.5.5 0 0 0-.769-.422l-4.462 2.844A.5.5 0 0 1 15 10.5v-2a.5.5 0 0 0-.769-.422L9.77 10.922A.5.5 0 0 1 9 10.5V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2z\"/><path d=\"M8 16h.01\"/>","globe":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20\"/><path d=\"M2 12h20\"/>","route":"<path d=\"M9 5h8.5a1 1 0 0 1 0 7h-11a1 1 0 0 0 0 7H15\"/><circle cx=\"18\" cy=\"19\" r=\"3\"/><circle cx=\"6\" cy=\"5\" r=\"3\"/>","radar":"<path d=\"M19.07 4.93A10 10 0 0 0 6.99 3.34\"/><path d=\"M4 6h.01\"/><path d=\"M2.29 9.62a10 10 0 1 0 19.02-1.27\"/><path d=\"M16.24 7.76a6 6 0 1 0-8.01 8.91\"/><path d=\"M12 18h.01\"/><path d=\"M17.99 11.66a6 6 0 0 1-2.22 5.01\"/><circle cx=\"12\" cy=\"12\" r=\"2\"/><path d=\"m13.41 10.59 5.66-5.66\"/>","mouse-pointer-2":"<path d=\"M13.97 15.76a3 3 0 0 1 1.8-1.8l5.71-2.08a1 1 0 0 0-.1-1.8l-17-7a1 1 0 0 0-1.3 1.3l7 17a1 1 0 0 0 1.86-.04z\"/>","box":"<path d=\"M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z\"/><path d=\"m3.3 7 8.7 5 8.7-5\"/><path d=\"M12 22V12\"/>","network":"<rect x=\"16\" y=\"16\" width=\"6\" height=\"6\" rx=\"1\"/><rect x=\"2\" y=\"16\" width=\"6\" height=\"6\" rx=\"1\"/><rect x=\"9\" y=\"2\" width=\"6\" height=\"6\" rx=\"1\"/><path d=\"M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3\"/><path d=\"M12 12V8\"/>","badge-check":"<path d=\"M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76\"/><path d=\"m16 9-5.5 5.5L8 12\"/>","search":"<path d=\"m21 21-4.34-4.34\"/><circle cx=\"11\" cy=\"11\" r=\"8\"/>","sparkles":"<path d=\"M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z\"/><path d=\"M20 2v4\"/><path d=\"M22 4h-4\"/><circle cx=\"4\" cy=\"20\" r=\"2\"/>","arrow-up-right":"<path d=\"M7 7h10v10\"/><path d=\"M7 17 17 7\"/>","timer":"<line x1=\"10\" x2=\"14\" y1=\"2\" y2=\"2\"/><line x1=\"12\" x2=\"15\" y1=\"14\" y2=\"11\"/><circle cx=\"12\" cy=\"14\" r=\"8\"/>","circle-check":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m16 9-5.5 5.5L8 12\"/>","pause":"<rect x=\"14\" y=\"3\" width=\"5\" height=\"18\" rx=\"1\"/><rect x=\"5\" y=\"3\" width=\"5\" height=\"18\" rx=\"1\"/>","play":"<path d=\"M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z\"/>","maximize-2":"<path d=\"M15 3h6v6\"/><path d=\"m21 3-7 7\"/><path d=\"m3 21 7-7\"/><path d=\"M9 21H3v-6\"/>","chevron-right":"<path d=\"m9 18 6-6-6-6\"/>","send":"<path d=\"M10.03 15.76a3 3 0 0 0-1.8-1.8l-5.71-2.08a1 1 0 0 1 .1-1.8l17-7a1 1 0 0 1 1.3 1.3l-7 17a1 1 0 0 1-1.86-.04z\"/><path d=\"M20.7 3.3 9.34 14.66\"/>"};
+const archive={};
+archive["./shared.cjs"]=((module,require)=>{
+const mint = '#58ebc9', blue = '#83bcff', amber = '#ffcc78', red = '#ff9d8f', purple = '#b3a4ff', cyan = '#70d5fa';
+const ink = '#f3f8ff', soft = '#b1c5d7', dim = '#92abbe', line = '#294356';
+const tones = [blue,purple,red,cyan,amber,mint];
+const roles = [
+  {
+    name:'站点数据看板', agent:'数据与转化监测员', icon:'chart-column', kpi:'4', unit:'条待跟进',
+    facts:[['近 7 天新增','8 条'],['已联系 / 已报价','9 / 8 条']],
+    work:'跟进超时的询盘', title:'1 条询盘已等待 26 小时', tag:'待跟进',
+    why:'买家询问压力传感器的量程和交期。', action:'核对规格，起草回复并交给销售确认。',
+    evidence:[['询盘编号','HY-1026'],['入口页面','/en/products/pressure'],['来源渠道','AI 推荐'],['等待时长','26 小时']],
+    draft:'汇总量程、接口和交付要求，生成回复草稿。不会向买家发送消息。'
+  },
+  {
+    name:'长期对话与选区改版', agent:'网页视觉设计师', icon:'palette', kpi:'1', unit:'份候选稿',
+    facts:[['候选稿评分','96 分'],['移动端首屏加载','2.1 秒']],
+    work:'对比首页候选稿', title:'复核移动端首屏的询价入口', tag:'待验收',
+    why:'375 px 预览中，原版按钮落在首屏下方。', action:'核对新版按钮位置和表单跳转目标。',
+    evidence:[['页面','/en/'],['对比版本','v2.6 → v2.7'],['按钮纵坐标','724 px → 556 px'],['预览视口','375 × 667 px']],
+    draft:'生成手机端与桌面端的改版对照清单，复核询价入口和表单跳转。不会发布新版本。'
+  },
+  {
+    name:'SEO/GEO 优化', agent:'SEO/GEO 巡检员', icon:'scan-search', kpi:'3', unit:'条失效链接',
+    facts:[['技术评分','88 → 92 分'],['通过检查','7 / 8 层']],
+    work:'定位产品页失效链接', title:'3 条产品资料链接返回 404', tag:'必改',
+    why:'压力、温度和液位产品页的资料无法下载。', action:'核对替代文件，生成修复清单并安排复测。',
+    evidence:[['压力传感器','/docs/pt-100-v1.pdf'],['温度变送器','/docs/tt-20-v1.pdf'],['液位变送器','/docs/lt-80-v1.pdf'],['检测结果','3 × HTTP 404']],
+    draft:'匹配资料库中的同型号文件，建议替换为 /docs/pt-100-v2.pdf、/docs/tt-20-v2.pdf 和 /docs/lt-80-v2.pdf。逐条验证返回状态和型号，提交人工确认。'
+  },
+  {
+    name:'网站结构优化', agent:'站内结构架构师', icon:'git-fork', kpi:'4', unit:'个孤立页',
+    facts:[['站点页面','186 页'],['可达页面','182 页']],
+    work:'补充分类页入口', title:'4 个页面缺少站内入口', tag:'待优化',
+    why:'2 个产品页和 2 篇指南没有站内链接指向。', action:'从产品分类页和选型专题添加相关链接。',
+    evidence:[['压力产品','/en/products/pt-200'],['液位产品','/en/products/lt-90'],['防护等级','/en/guides/ip68'],['接口选择','/en/guides/thread']],
+    draft:'为 4 个页面选择同语言的上级目录并建议锚文本。添加后从首页重新爬取，检查可达性。'
+  },
+  {
+    name:'文章发布', agent:'内容与 FAQ 主笔', icon:'file-text', kpi:'2', unit:'篇待审',
+    facts:[['已发布文章','36 篇'],['本月新增','5 篇']],
+    work:'审核传感器选型指南', title:'2 篇英文指南等待审核', tag:'待审核',
+    why:'选型指南引用了产品量程和防护等级。', action:'将引用的参数逐项对照规格表。',
+    evidence:[['选型指南','Pressure sensor selection'],['应用指南','Level sensing in tanks'],['待核对','量程、介质、防护等级'],['发布语言','English']],
+    draft:'标记草稿中涉及规格的句子，并附上相应产品档案的出处。没有出处的数字保留待核对标记。'
+  },
+  {
+    name:'巡检与 FAQ 飞轮', agent:'流量与爬虫守门员', icon:'refresh-cw', kpi:'1', unit:'条 FAQ 待审',
+    facts:[['近 30 天抓取','418 次'],['服务端错误','0 次']],
+    work:'核对买家问答草稿', title:'买家询问如何选择量程', tag:'待审核',
+    why:'问答草稿来自 3 条相似的询盘。', action:'确认适用型号，并为答案附上规格表。',
+    evidence:[['候选问题','压力传感器如何选量程？'],['关联合并','3 条相似询盘'],['产品系列','PT 系列'],['当前状态','尚未发布']],
+    draft:'对照 PT 系列档案检查答案中的量程限制，去除买家身份信息，生成供审核的问答草稿。'
+  }
+];
+/** 按绘图顺序生成同类元素。 */
+function repeat(n,render){return Array.from({length:n},(_,i)=>render(i)).join('')}
+/** 放置相对坐标下的图层。 */
+function at(x,y,s){return `<g transform="translate(${x} ${y})">${s}</g>`}
+/** 生成可缩放面板。 */
+function rect(x,y,w,h,fill,border='none',radius=8,extra=''){return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${radius}" fill="${fill}" stroke="${border}" ${extra}/>`}
+/** 绘制带文字层级的仪表标注。 */
+function text(x,y,value,size=15,color=ink,weight=400,anchor='start',extra=''){return `<text x="${x}" y="${y}" fill="${color}" text-anchor="${anchor}" font-size="${size}" font-weight="${weight}" ${extra}>${value}</text>`}
+/** 绘制连线和造型。 */
+function path(d,stroke=line,width=1,fill='none',extra=''){return `<path d="${d}" fill="${fill}" stroke="${stroke}" stroke-width="${width}" ${extra}/>`}
+/** 绘制状态点和环形标记。 */
+function dot(x,y,r,fill,extra=''){return `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" ${extra}/>`}
+/** 复用后台图标库的线性图标。 */
+function icon(name,x,y,color=soft,size=20){
+  return `<g transform="translate(${x} ${y}) scale(${size/24})" fill="none" stroke="${color}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">${icons[name]}</g>`
+}
+/** 定义可由鼠标和键盘访问的热点。 */
+function hit(key,val,label,content){return `<g data-${key}="${val}" role="button" tabindex="0" aria-label="${label}">${content}</g>`}
+module.exports={mint,blue,amber,red,purple,cyan,ink,soft,dim,line,tones,roles,repeat,at,rect,text,path,dot,icon,hit};
+
+return module.exports})({},name=>archive[name]);
+archive["./site.cjs"]=((module,require)=>{
+/** 将金属反光、网页光影与透视基座限定在当前场景中。 */
+function materials() {
+  const paints = {
+    Metal: ['#415768','#c0d8e5','#ffffff','#d2dfeb','#849bae','#475b73','#29394f','#4d6175','#bdcfda','#607791'],
+    Collar: ['#223a50','#9bb6c9','#eaf6fc','#a9bed1','#698498','#1b2e43','#667d91','#31465a'],
+    Black: ['#101e2c','#394d60','#0d2033','#031121','#213c50','#030d1d'],
+    Hero: ['#092748','#0a3458','#0c4772','#092b50'],
+    Edge: ['#123253','#56d8f1','#acfbfa','#4a9adc','#193b5a'],
+    Haze: ['#0a304b','#1f8fb4','#0a304b'],
+  };
+  return `<defs>
+    ${Object.entries(paints).map(([name, colors]) => `<linearGradient id="site${name}">${colors.map((color,i)=>`<stop offset="${i/(colors.length-1)}" stop-color="${color}"/>`).join('')}</linearGradient>`).join('')}
+    <radialGradient id="siteAura"><stop stop-color="#46ccfb" stop-opacity=".56"/><stop offset="1" stop-color="#2381d5" stop-opacity="0"/></radialGradient>
+    <linearGradient id="siteProjection" x2="0" y2="100%"><stop stop-color="#2dccff" stop-opacity="0"/><stop offset="1" stop-color="#44e6ff" stop-opacity=".36"/></linearGradient>
+    <pattern id="siteGrid" width="16" height="16" patternUnits="userSpaceOnUse"><path d="M0 16V0H16" fill="none" stroke="#7fe7fc" stroke-opacity=".16"/></pattern>
+    <clipPath id="siteHeroCrop"><rect x="183" y="94" width="514" height="158"/></clipPath>
+  </defs>`;
+}
+
+/** 用不同表面、六棱扳手位和螺纹表现压力变送器的各段。 */
+function transducer() {
+  return `<g stroke-linejoin="round" stroke-width=".6" stroke="#182d40">
+    <rect x="-14" y="-108" width="28" height="25" rx="2" fill="url(#siteCollar)"/>
+    ${Array.from({length:7},(_,i)=>`<path d="M-14 ${-105+i*3}l28 -1" stroke="#1c3244" stroke-width="1.2"/>`).join('')}
+    <ellipse cy="-107" rx="13" ry="3.5" fill="#10263a" stroke="#b0c9d5" stroke-width="2"/>
+    <path d="M-16 -87h32v10l7 6v14h-46v-14l7-6Z" fill="url(#siteBlack)"/>
+    <rect x="-22" y="-73" width="44" height="6" rx="1" fill="url(#siteCollar)"/>
+    <rect x="-27" y="-64" width="54" height="11" rx="3" fill="url(#siteMetal)"/>
+    <rect x="-28" y="-57" width="56" height="8" rx="2" fill="#1674a6"/>
+    <path d="M-26 -55h50" stroke="#5dc9e6"/>
+    <rect x="-31" y="-51" width="62" height="90" rx="5" fill="url(#siteMetal)"/>
+    <path d="M-29 -46h58M-29 33h58" stroke="#38556a"/>
+    <path d="M-29 -45h57M-29 34h57" stroke="#edfbff"/>
+    <rect x="-25" y="-34" width="44" height="53" rx="2" fill="#eef6fa" opacity=".87"/>
+    <path d="M-22 -29h38v8h-38Z" fill="#134f75" stroke="none"/>
+    <path d="M-19 -25h21m3 0h7" stroke="#ebfaff" stroke-width="2"/>
+    <path d="M-20 -17h25m-25 4h31m-31 4h19m-19 4h24" stroke-width="1"/>
+    ${Array.from({length:17},(_,i)=>`<path d="M${-19+i*1.9} 1v12" stroke-width="${i%3===0?1.5:.7}"/>`).join('')}
+    <rect x="-28" y="38" width="56" height="7" rx="2" fill="url(#siteCollar)"/>
+    <path d="M-33 48l8-4h50l8 4v17l-9 4h-48l-9-4Z" fill="url(#siteMetal)"/>
+    <path d="M-32 49l13-2v18l-13-1Z" fill="#a3b3be"/><path d="M-19 47h31v18h-31Z" fill="#eef4f5"/>
+    <path d="M12 47l20 2v15l-20 1Z" fill="#516a80"/>
+    <rect x="-19" y="69" width="38" height="39" rx="3" fill="url(#siteMetal)"/>
+    <rect x="-20" y="72" width="40" height="5" rx="2" fill="#0e2234"/>
+    ${Array.from({length:9},(_,i)=>`<path d="M-20 ${82+i*3}l40-2" stroke="#22374e" stroke-width="1.5"/><path d="M-19 ${83+i*3}l38-2" stroke="#dce4eb"/>`).join('')}
+  </g>`;
+}
+
+/** 绘制数字底座和从底座投射的网站窗口。 */
+function dock() {
+  return `<ellipse cx="440" cy="373" rx="364" ry="59" fill="url(#siteAura)" opacity=".57"/>
+    <path d="M139 395l57-36H684l57 36v7l-11 5H150l-11-5Z" fill="#0b2035" stroke="#285775"/>
+    <path d="M139 395l57-36H684l57 36-10 4H149Z" fill="#0d3351" stroke="url(#siteEdge)"/>
+    <path d="M159 392l47-28H674l47 28Z" fill="url(#siteHaze)" stroke="#5edcfc" stroke-opacity=".56"/>
+    <path d="M201 376H679M181 386H699" stroke="#b7faff" stroke-opacity=".31"/>
+    ${Array.from({length:17},(_,i)=>`<path d="M${206+i*29.25} 364L${159+i*35.125} 392" stroke="#c8ffff" stroke-opacity=".23"/>`).join('')}
+    <path d="M179 296H701V381H179Z" fill="url(#siteProjection)"/>
+    <path d="M187 382H693M361 401H519" fill="none" stroke="url(#siteEdge)" stroke-width="3"/>
+    <path d="M184 25h512q8 0 8 8v326q0 7-8 7H184q-8 0-8-7V33q0-8 8-8Z" fill="#1f506b" stroke="url(#siteEdge)"/>
+    <rect x="182" y="29" width="516" height="332" rx="5" stroke="#4181a0" fill="#112f47"/>
+    <g fill="#81a8bf"><circle cx="198" cy="42" r="3"/><circle cx="209" cy="42" r="3"/><circle cx="220" cy="42" r="3"/></g>
+    <path d="M673 38h10v8h-10Z" fill="none" stroke="#90c1d8"/>
+    <text x="440" y="46" text-anchor="middle" font-size="12" fill="#a0c3d5">huanyu-sensing　/　首页</text>`;
+}
+
+/** 官网首屏用同一套产品绘制代码呈现主图与产品卡片。 */
+function homepage() {
+  const cards = [
+    ['产品中心','压力变送器',`<g transform="translate(325 310) rotate(23) scale(.31)">${transducer()}</g>`],
+    ['选型指南','如何选择量程',`<g transform="translate(466 283) rotate(8 20 23)"><rect x="6" y="-4" width="37" height="49" rx="3" fill="#b0c9e1"/><rect width="36" height="49" rx="2" fill="white" stroke="#81aac7"/><path d="M5 6h26v12H5Z" fill="#1e5f8d"/><path d="M6 26h23M6 31h21M6 36h15" stroke="#7394b6" stroke-width="2"/></g>`],
+    ['常见问题','安装与调试',`<g transform="translate(628 289)"><path d="M2 8h37v28H21l-9 8v-8H2Z" fill="#b0cce1"/><path d="M-4 0H31V26H8l-8 7v-7h-4Z" fill="#236d9d"/><path d="M3 9h21M3 15h15" stroke="#d6faff" stroke-width="2"/></g>`],
+  ];
+  return `<rect x="183" y="55" width="514" height="300" rx="3" fill="#e8f0f6"/>
+    <rect x="183" y="55" width="514" height="39" fill="#f9fcfe"/>
+    <path d="M201 82V66h5v6h9v-6h5v16h-5v-6h-9v6Z" fill="#107ba3"/>
+    <text x="227" y="80" font-size="15" font-weight="800" fill="#0d3a5a">环宇传感</text>
+    ${['首页','产品中心','解决方案','技术支持','关于我们'].map((s,i)=>`<text x="${355+i*67}" y="79" fill="${i?'#274960':'#00749c'}" font-size="12">${s}</text>`).join('')}
+    <path d="M355 89h25" stroke="#137ca1" stroke-width="2"/>
+    <g clip-path="url(#siteHeroCrop)">
+      <rect x="183" y="94" width="514" height="158" fill="url(#siteHero)"/>
+      <ellipse cx="559" cy="173" rx="162" ry="160" fill="url(#siteAura)"/>
+      <path d="M400 94h300v158H400Z" fill="url(#siteGrid)"/>
+      <g fill="none" stroke="#92ddff" stroke-opacity=".43">
+        <circle cx="557" cy="172" r="85"/><circle cx="557" cy="172" r="76" stroke-dasharray="1 5" stroke-width="4"/>
+        <circle cx="557" cy="172" r="54" stroke-dasharray="32 5 2 5"/>
+        <path d="M423 172h270M557 94v158M472 159v26m170-26v26"/>
+      </g>
+      <g transform="translate(557 173) rotate(36) scale(.79)">${transducer()}</g>
+      <text x="223" y="126" font-size="12" fill="#74e2fa" letter-spacing="2">工业自动化系列</text>
+      <text x="221" y="162" font-size="27" fill="#f1fbff" font-weight="700">工业压力变送器</text>
+      <text x="223" y="185" font-size="13" fill="#bad7e7">适用于管道、储罐与过程控制</text>
+      <rect x="223" y="203" width="106" height="31" rx="4" fill="#68e8db"/>
+      <text x="276" y="224" font-size="13" text-anchor="middle" font-weight="650" fill="#12364c">获取报价　→</text>
+    </g>
+    ${cards.map(([title,sub,art],i)=>`<rect x="${194+i*167}" y="263" width="158" height="82" rx="5" fill="#fff"/>
+      <text x="${207+i*167}" y="291" font-weight="650" font-size="14" fill="#133959">${title}</text>
+      <text x="${207+i*167}" y="311" font-size="12" fill="#46677f">${sub}</text>
+      <path d="M${207+i*167} 328h16l-5-4m5 4-5 4" fill="none" stroke="#1976a3" stroke-width="1.5"/>${art}`).join('')}`;
+}
+
+/** 引线避开正文，热点与两侧的工作区按固定顺序联动。 */
+function pins(active) {
+  const points = [
+    ['报价入口','24 条询盘','#91c7ff',193,223,218,'M142 193H160L184 218H223'],
+    ['首屏改版','1 份候选','#bcaeff',72,208,121,'M142 72H158V105L175 121H208'],
+    ['产品链接','3 条失效','#ff9386',322,224,328,'M142 322H168L182 328H224'],
+    ['站内导航','4 页孤岛','#72dbee',72,683,75,'M738 72H709L699 75H683'],
+    ['选型指南','2 篇待审','#ffce7c',193,504,271,'M738 193H720V233L697 257H518L504 271'],
+    ['FAQ 草案','1 条待审','#58ebc9',322,672,329,'M738 322H705L694 329H672'],
+  ];
+  return points.map(([title,metric,color,y,x0,y0,d],i)=>{
+    const current = active===i, x = i<3 ? 7 : 738;
+    return `<g data-node="${i}" role="button" tabindex="0" aria-label="${title}，${metric}" style="cursor:pointer">
+      <path d="${d}" stroke="#061b2e" stroke-width="4" fill="none" opacity=".46"/>
+      <path d="${d}" stroke="${color}" stroke-width="${current?2:1.4}" fill="none" opacity="${current?1:.82}"/>
+      <circle cx="${x0}" cy="${y0}" r="${current?13:8}" fill="${color}" fill-opacity=".23" stroke="${color}" stroke-width="1"/>
+      <circle cx="${x0}" cy="${y0}" r="${current?6:4.5}" fill="${color}" stroke="#123146" stroke-width="2"/>
+      <rect x="${x}" y="${y-32}" width="135" height="64" rx="8" fill="#0e2539" stroke="${current?color:'#2c4a62'}"/>
+      ${current?`<rect x="${x+1}" y="${y-31}" width="133" height="62" rx="7" fill="${color}" opacity=".09"/>`:''}
+      <circle cx="${x+16}" cy="${y-13}" r="3" fill="${color}"/>
+      <text x="${x+26}" y="${y-8}" font-size="13" fill="#c4d9e7">${title}</text>
+      <text x="${x+13}" y="${y+18}" font-size="19" fill="${color}" font-weight="650">${metric}</text>
+    </g>`;
+  }).join('');
+}
+
+/** 返回工业站点数字孪生场景，默认定位 SEO 巡检发现的失效链接。 */
+module.exports = function site(active=2) {
+  return materials()+dock()+homepage()+pins(active);
+};
+
+return module.exports})({},name=>archive[name]);
+archive["./factory.cjs"]=((module,require)=>{
+/** 将六个运营板块映射到调度塔周边的独立厂区。 */
+module.exports = function factory(active = 2) {
+  const nodes = [
+    [304, 138, '#87ceff', '数据', '24 条询盘', 55],
+    [183, 240, '#adbdff', '改版', '1 份候选', 133],
+    [304, 342, '#ff9086', 'SEO', '3 条失效', 345],
+    [576, 138, '#7fddf7', '结构', '4 页孤岛', 55],
+    [697, 240, '#ffcd77', '文章', '2 篇待审', 133],
+    [576, 342, '#63efcb', '巡检', '1 条 FAQ', 345],
+  ]
+  const mint = '#69ffdb', glass = 'url(#facGlass)', sky = '#69b4e3'
+  const rep = (n, fn) => Array.from({length:n}, (_,i) => fn(i)).join('')
+  const group = (x,y,s) => `<g transform="translate(${x} ${y})">${s}</g>`
+  const rect = (x,y,w,h,f,r=0) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${f}"/>`
+  const ellipse = (x,y,w,h,fill,c='none',sw=1) => `<ellipse cx="${x}" cy="${y}" rx="${w}" ry="${h}" fill="${fill}" stroke="${c}" stroke-width="${sw}"/>`
+  const line = (d,c,w=1,rest='') => `<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" ${rest}/>`
+  const txt = (x,y,v,c,s=14) => `<text x="${x}" y="${y}" fill="${c}" font-size="${s}" font-weight="600">${v}</text>`
+  const defs = `<defs>
+    <linearGradient id="facGlass" x1="0" x2="1" y1="0" y2=".7"><stop stop-color="#2f7897"/><stop offset=".29" stop-color="#26607f"/><stop offset=".31" stop-color="#163953"/><stop offset="1" stop-color="#0c273c"/></linearGradient>
+    <linearGradient id="facRoof" x1="0" x2="1" y1="1" y2="0"><stop stop-color="#66a9c3"/><stop offset="1" stop-color="#214264"/></linearGradient>
+    <linearGradient id="facSteel"><stop stop-color="#5988a4"/><stop offset=".25" stop-color="#bedfea"/><stop offset=".45" stop-color="#57849a"/><stop offset=".85" stop-color="#17354a"/><stop offset="1" stop-color="#416c88"/></linearGradient>
+    <radialGradient id="facGlow"><stop stop-color="#22809c" stop-opacity=".5"/><stop offset="1" stop-color="#22809c" stop-opacity="0"/></radialGradient>
+    <pattern id="facGrid" width="56" height="26" patternUnits="userSpaceOnUse"><path d="M0 13 28 0 56 13 28 26Z" stroke="#255570" stroke-width=".65" fill="none"/></pattern>
+    <style>@keyframes facMove {to {stroke-dashoffset:-56}}.fac-flow {animation:facMove 2s infinite linear} @media(prefers-reduced-motion:reduce){.fac-flow{animation:none}}</style>
+  </defs>`
+
+  /** 在建筑两个朝向绘制玻璃幕墙、窗格和挑檐。 */
+  function block(x,y,w,d,h,c,roof='url(#facRoof)',floors=0,metal=false) {
+    const a=(w+d)/2,b=(w-d)/2
+    const side=(l,rev)=>rect(0,0,l,h,metal?(rev?'#24475c':'#80a9b7'):rev?'#132e45':glass)
+      +rep(floors,j=>group(0,2+(h-3)*j/floors,
+        rect(1,0,l-2,(h-3)/floors*.72,'#091f33')+
+        line('M3 2H'+(l-3),j%3===1?'#4c8aab':c,2,'stroke-dasharray="4 2 2 2 7 2"')))
+      +rect(0,0,l,1.15,c)+rect(.3,0,.9,h,'#81b5ca')
+    return group(x,y-h,`<g transform="matrix(1 .46 0 1 ${-a} ${-b*.46})">${side(w,false)}</g>
+        <g transform="matrix(1 -.46 0 1 ${b} ${a*.46})">${side(d,true)}</g>
+        <path d="M${-a} ${-b*.46}L${-b} ${-a*.46} ${a} ${b*.46} ${b} ${a*.46}Z" fill="${roof}" stroke="${c}" stroke-width=".75"/>`)
+  }
+
+  /** 制作有金属反光和环形指示灯的圆筒设备。 */
+  function drum(x,y,r,h,c) {
+    return group(x,y-h,ellipse(0,h,r,r*.42,'url(#facSteel)')+rect(-r,0,r*2,h,'url(#facSteel)')+
+      line(`M-${r} ${h*.65} a${r} ${r*.42} 0 0 0 ${r*2} 0`,'#132d40',3)+
+      line(`M-${r} ${h*.65} a${r} ${r*.42} 0 0 0 ${r*2} 0`,c,1)+
+      ellipse(0,0,r,r*.42,'#577c90','#c9efff')+ellipse(0,0,r*.76,r*.31,'#193346',c))
+  }
+
+  /** 让生产、巡检、分析设施具有可辨识的外形。 */
+  function facility(i,c) {
+    switch (i) {
+      case 0: return block(-25,-2,38,30,52,c,undefined,6)+block(-25,-54,22,15,5,sky)+
+        block(21,-4,29,37,70,c,undefined,8)+block(21,-74,19,23,3,sky)+
+        block(5,14,40,16,24,c,undefined,3)+rep(4,k=>block(40+k*6,8-3*k,3,4,8+k*3,c))
+      case 1: return block(0,0,74,65,31,c,undefined,3,true)+
+        rep(3,k=>block(-21+21*k,-41+9.66*k,16,57,8,c,'#31527f',1))+
+        block(-37,9,23,14,17,sky,undefined,2)+drum(32,11,9,27,c)+drum(48,3,9,27,c)
+      case 2: return block(-30,-4,42,32,26,c,undefined,3)+drum(-32,-31,13,8,c)+
+        drum(5,6,28,22,c)+drum(5,-16,22,17,c)+drum(5,-33,15,17,c)+
+        line('M5 -50v-28M-2 -63H12M-4 -58H14','#b9e0fa',2)+ellipse(5,-78,3,3,c)+
+        ellipse(5,-74,27,11,'none',c,1.5)+ellipse(5,-74,40,16,'none',c,.65)+
+        rep(3,k=>drum(40+k*8,11-5*k,6,22,c))
+      case 3: return block(0,-14,65,24,31,c,undefined,3)+
+        block(-33,3,22,35,47,c,undefined,5)+block(33,3,35,22,47,c,undefined,5)+
+        block(0,2,34,10,12,sky,undefined,1)+
+        line('M-32 -35L0 -20 32 -35 M-32 -30L0 -15 32 -30','#17283a',4)+
+        line('M-32 -35L0 -20 32 -35 M-32 -30L0 -15 32 -30',c,2)+
+        block(0,18,19,19,19,c,undefined,2)
+      case 4: return block(26,-9,34,34,52,c,undefined,5)+block(26,-61,18,18,6,c)+
+        block(-12,2,66,53,27,c,undefined,2,true)+rep(4,k=>block(-32+13*k,-35+6*k,9,44,3,'#83cded','#24466a'))+
+        rep(3,k=>block(48-11*k,3+5*k,11,8,11,c,'#906735',1))
+      default: return rep(3,k=>drum(-24+24*k,-8,13,27,c))+
+        block(-23,6,26,32,24,c,undefined,2)+block(19,8,28,30,32,c,undefined,3)+
+        drum(19,-24,10,13,c)+line('M19 -37L14 -59','#acd2e8',4)+
+        `<g transform="translate(14 -58) rotate(23)"><path d="M-28 0Q0 40 28 0Z" fill="url(#facSteel)"/>${ellipse(0,0,28,9,'#225269',c,2)+line('M-21 0L0 -19 21 0M0 6V-19',c)+ellipse(0,-19,3,3,c)}</g>`
+    }
+  }
+
+  /** 组合分层机房、玻璃主塔和顶部调度天线。 */
+  function hub() {
+    return group(440,240,ellipse(0,0,179,94,'url(#facGlow)')+
+      ellipse(0,0,98,46,'#163b4d',mint)+ellipse(0,0,91,42,'#0e2939','#429fbc',2)+
+      block(0,0,76,76,12,mint,undefined,1)+block(0,-12,64,64,19,sky,undefined,2)+
+      rep(5,k=>block(0,-31-14*k,52,52,3,mint,'#276778')+
+        block(0,-34-14*k,47,47,11,mint,'#224e5c',1))+
+      block(0,-101,67,67,5,mint,'#336077')+block(0,-106,60,60,15,mint,undefined,2)+
+      block(0,-121,44,44,6,mint,'#135369')+
+      drum(0,-127,14,6,mint)+line('M0 -133V-169','#c4ffff',2)+
+      ellipse(0,-169,22,9,'none','#5dcdbd')+ellipse(0,-169,12,5,'none',mint)+ellipse(0,-169,4,4,mint)+
+      ellipse(0,-169,2,2,'white')+rect(-37,24,74,24,'#133b45',6)+txt(-25,41,'AI 调度',mint,14))
+  }
+
+  /** 为每座厂房设置道路、流动信号与选中标注。 */
+  function lot(i) {
+    const [x,y,c,label,value,ly]=nodes[i], selected=i===active, left=i<3
+    const lx=left?14:711, tx=left?lx+155:lx, endX=x+(left?-49:49)
+    const lead=i%3===1?`M${tx} ${ly}H${x}V${y-60}`:`M${tx} ${ly}H${endX+(left?-33:33)}L${endX} ${y-32}`
+    return `<g data-node="${i}">`+
+      group(x,y,ellipse(0,0,120,58,'url(#facGlow)')+
+        block(0,7,101,101,8,selected?c:'#3c6e8b','#15374b')+
+        block(0,-1,91,91,3,c,'#20445a')+
+        (selected?line('M-109 2 0 -48 109 2 0 52Z',c,2,'stroke-dasharray="16 4"'):'')+
+        facility(i,c)+rep(3,j=>block(-24+j*10,21+j*4.6,6,5,4,sky,'#204d62')))+
+      line(lead,c,1.15)+ellipse(i%3===1?x:endX,y-(i%3===1?60:32),3,3,c)+
+      group(lx,ly,`<rect y="-19" width="155" height="38" rx="7" fill="${selected?'#263341':'#102639'}" stroke="${selected?c:'#37536a'}" stroke-width="${selected?1.8:1}"/>`+
+        ellipse(15,0,4,4,c)+txt(27,5,label,'#eef7ff',15)+line('M66 -8V8','#476074')+txt(76,5,value,c))+'</g>'
+  }
+
+  const route='M183 240 304 138H576L697 240 576 342H304Z'
+  const signals=nodes.map(([x,y,c],i)=>{
+    const d=`M${x} ${y}L440 240`
+    return line(d,'#041625',15)+line(d,'#285268',10)+line(d,c,1)+line(d,c,i===active?5:3,'class="fac-flow" stroke-dasharray="12 44"')
+  }).join('')
+  return defs+rect(0,0,880,440,'url(#facGrid)')+ellipse(440,224,436,221,'url(#facGlow)')+
+    line(route,'#18354a',42,'stroke-linejoin="round"')+line(route,'#0e2233',39,'stroke-linejoin="round"')+
+    line(route,'#497288',1.3,'stroke-dasharray="7 7"')+signals+
+    lot(0)+lot(3)+lot(1)+lot(4)+hub()+lot(2)+lot(5)
+}
+
+return module.exports})({},name=>archive[name]);
+archive["./globe.cjs"]=((module,require)=>{
+// 陆地点阵取自 Natural Earth 1:50m 陆地轮廓（公有领域），正射投影中心为东经 110°、北纬 24°。
+// https://www.naturalearthdata.com/downloads/50m-physical-vectors/50m-land/
+const land = 'M0 -78h0.1M-12 -77h6.1M4 -77h0.1M6 -77h2.1M10 -77h2.1M-17 -76h15.1M2 -76h2.1M6 -76h0.1M8 -76h1.1M11 -76h1.1M15 -76h0.1M17 -76h0.1M-18 -75h21.1M5 -75h0.1M8 -75h0.1M14 -75h0.1M16 -75h2.1M20 -75h1.1M-23 -74h0.1M-11 -74h6.1M14 -74h0.1M17 -74h2.1M22 -74h2.1M-26 -73h1.1M23 -73h4.1M24 -72h5.1M26 -71h6.1M-17 -70h1.1M-14 -70h1.1M26 -70h8.1M26 -69h10.1M25 -68h13.1M-39 -67h0.1M-29 -67h2.1M26 -67h10.1M38 -67h1.1M-41 -66h0.1M-37 -66h11.1M28 -66h8.1M-42 -65h0.1M-38 -65h11.1M-3 -65h0.1M29 -65h1.1M32 -65h4.1M38 -65h0.1M-44 -64h0.1M-40 -64h4.1M-34 -64h0.1M-31 -64h4.1M-16 -64h2.1M-12 -64h0.1M-4 -64h2.1M24 -64h0.1M32 -64h7.1M-45 -63h0.1M-42 -63h0.1M-40 -63h2.1M-35 -63h8.1M-19 -63h1.1M-2 -63h1.1M30 -63h0.1M33 -63h0.1M35 -63h4.1M-47 -62h0.1M-43 -62h3.1M-37 -62h9.1M-20 -62h0.1M-2 -62h0.1M0 -62h0.1M9 -62h1.1M25 -62h6.1M36 -62h5.1M-48 -61h3.1M-43 -61h0.1M-38 -61h5.1M-29 -61h0.1M-27 -61h0.1M-24 -61h0.1M-8 -61h8.1M23 -61h0.1M25 -61h4.1M31 -61h0.1M38 -61h0.1M40 -61h0.1M42 -61h0.1M-49 -60h3.1M-39 -60h0.1M-37 -60h5.1M-30 -60h2.1M-26 -60h0.1M-24 -60h0.1M-21 -60h0.1M-17 -60h2.1M-12 -60h12.1M15 -60h0.1M19 -60h1.1M22 -60h8.1M43 -60h0.1M-50 -59h4.1M-43 -59h0.1M-41 -59h18.1M-21 -59h1.1M-18 -59h4.1M-12 -59h16.1M6 -59h1.1M13 -59h17.1M-52 -58h35.1M-15 -58h23.1M10 -58h23.1M-53 -57h35.1M-16 -57h48.1M45 -57h0.1M-54 -56h33.1M-19 -56h0.1M-17 -56h50.1M-55 -55h88.1M-54 -54h86.1M-54 -53h83.1M31 -53h1.1M-57 -52h0.1M-55 -52h82.1M31 -52h0.1M-58 -51h85.1M31 -51h0.1M-59 -50h1.1M-56 -50h84.1M31 -50h2.1M-57 -49h81.1M27 -49h0.1M31 -49h3.1M-61 -48h0.1M-59 -48h81.1M31 -48h3.1M-62 -47h2.1M-58 -47h3.1M-52 -47h72.1M32 -47h3.1M-59 -46h3.1M-52 -46h72.1M32 -46h2.1M-60 -45h3.1M-53 -45h0.1M-50 -45h71.1M33 -45h2.1M-64 -44h0.1M-59 -44h1.1M-52 -44h72.1M34 -44h1.1M-65 -43h0.1M-61 -43h0.1M-52 -43h71.1M35 -43h1.1M-62 -42h0.1M-60 -42h3.1M-53 -42h72.1M21 -42h0.1M-66 -41h0.1M-61 -41h5.1M-53 -41h6.1M-45 -41h65.1M23 -41h2.1M-66 -40h0.1M-61 -40h4.1M-53 -40h3.1M-44 -40h70.1M-67 -39h0.1M-61 -39h5.1M-53 -39h3.1M-47 -39h0.1M-45 -39h69.1M26 -39h0.1M-68 -38h1.1M-61 -38h10.1M-47 -38h71.1M27 -38h0.1M-68 -37h0.1M-66 -37h0.1M-61 -37h10.1M-48 -37h73.1M27 -37h1.1M-69 -36h2.1M-60 -36h9.1M-48 -36h73.1M-69 -35h3.1M-62 -35h0.1M-60 -35h8.1M-48 -35h74.1M28 -35h0.1M-70 -34h3.1M-61 -34h9.1M-48 -34h73.1M29 -34h0.1M35 -34h0.1M-70 -33h3.1M-62 -33h8.1M-50 -33h75.1M-71 -32h5.1M-63 -32h9.1M-50 -32h75.1M-71 -31h5.1M-63 -31h8.1M-50 -31h75.1M31 -31h0.1M-71 -30h17.1M-51 -30h75.1M30 -30h3.1M-72 -29h18.1M-51 -29h75.1M29 -29h2.1M-72 -28h95.1M29 -28h0.1M31 -28h0.1M-73 -27h95.1M30 -27h0.1M-73 -26h5.1M-66 -26h86.1M30 -26h0.1M-73 -25h5.1M-66 -25h85.1M30 -25h1.1M-74 -24h5.1M-67 -24h86.1M31 -24h0.1M-74 -23h5.1M-67 -23h77.1M13 -23h6.1M31 -23h0.1M-74 -22h5.1M-67 -22h7.1M-58 -22h71.1M16 -22h2.1M30 -22h1.1M-75 -21h6.1M-67 -21h6.1M-58 -21h67.1M12 -21h1.1M17 -21h2.1M30 -21h1.1M-75 -20h5.1M-67 -20h6.1M-58 -20h66.1M18 -20h1.1M29 -20h3.1M-75 -19h5.1M-67 -19h6.1M-58 -19h67.1M19 -19h1.1M28 -19h3.1M-75 -18h5.1M-67 -18h6.1M-58 -18h70.1M18 -18h3.1M27 -18h5.1M-76 -17h6.1M-68 -17h7.1M-57 -17h68.1M19 -17h1.1M25 -17h3.1M-76 -16h6.1M-68 -16h7.1M-57 -16h0.1M-55 -16h65.1M18 -16h2.1M23 -16h1.1M26 -16h0.1M28 -16h0.1M-76 -15h5.1M-68 -15h7.1M-55 -15h65.1M25 -15h0.1M-76 -14h5.1M-68 -14h7.1M-57 -14h0.1M-55 -14h66.1M22 -14h2.1M-76 -13h5.1M-68 -13h8.1M-58 -13h1.1M-54 -13h66.1M24 -13h0.1M-77 -12h6.1M-68 -12h11.1M-53 -12h65.1M24 -12h0.1M-77 -11h6.1M-68 -11h11.1M-53 -11h0.1M-50 -11h63.1M24 -11h0.1M-77 -10h6.1M-68 -10h12.1M-48 -10h60.1M-77 -9h6.1M-69 -9h13.1M-48 -9h60.1M-77 -8h6.1M-69 -8h13.1M-48 -8h61.1M-77 -7h6.1M-69 -7h12.1M-47 -7h60.1M-77 -6h6.1M-69 -6h11.1M-47 -6h59.1M-77 -5h6.1M-69 -5h10.1M-46 -5h58.1M-77 -4h13.1M-62 -4h2.1M-46 -4h58.1M-77 -3h6.1M-68 -3h1.1M-65 -3h0.1M-46 -3h1.1M-43 -3h54.1M-77 -2h6.1M-43 -2h54.1M14 -2h0.1M-77 -1h6.1M-44 -1h19.1M-23 -1h32.1M13 -1h1.1M17 -1h0.1M-78 0h9.1M-44 0h20.1M-22 0h30.1M13 0h1.1M-77 1h9.1M-44 1h16.1M-23 1h31.1M13 1h0.1M-77 2h11.1M-63 2h0.1M-44 2h15.1M-22 2h26.1M-77 3h11.1M-44 3h14.1M-22 3h19.1M-1 3h3.1M-77 4h11.1M-44 4h12.1M-20 4h15.1M0 4h0.1M-77 5h10.1M-44 5h10.1M-20 5h15.1M0 5h0.1M-77 6h10.1M-44 6h9.1M-20 6h14.1M-1 6h2.1M-77 7h9.1M-43 7h6.1M-19 7h13.1M-1 7h1.1M15 7h0.1M-77 8h8.1M-43 8h5.1M-19 8h14.1M14 8h1.1M-77 9h8.1M-43 9h5.1M-20 9h16.1M14 9h2.1M-77 10h7.1M-43 10h5.1M-19 10h0.1M-16 10h13.1M13 10h2.1M-77 11h7.1M-43 11h5.1M-15 11h12.1M14 11h0.1M-77 12h5.1M-42 12h3.1M-15 12h13.1M15 12h0.1M-76 13h3.1M-42 13h3.1M-15 13h13.1M15 13h0.1M-76 14h2.1M-42 14h3.1M-15 14h14.1M14 14h0.1M18 14h0.1M-76 15h2.1M-42 15h2.1M-14 15h0.1M-10 15h8.1M15 15h1.1M18 15h0.1M20 15h0.1M-76 16h2.1M-38 16h0.1M-23 16h0.1M-14 16h0.1M-9 16h7.1M16 16h0.1M20 16h0.1M-76 17h2.1M-38 17h1.1M-15 17h0.1M-8 17h6.1M16 17h0.1M-75 18h1.1M-38 18h1.1M-15 18h0.1M-8 18h5.1M17 18h2.1M-75 19h1.1M-38 19h1.1M-15 19h0.1M-6 19h1.1M21 19h0.1M-75 20h2.1M-38 20h0.1M-15 20h1.1M18 20h3.1M-75 21h2.1M-15 21h2.1M17 21h3.1M22 21h0.1M-74 22h1.1M-14 22h1.1M16 22h0.1M19 22h1.1M-74 23h1.1M-13 23h2.1M9 23h1.1M19 23h1.1M-74 24h2.1M-19 24h0.1M-12 24h1.1M9 24h3.1M-73 25h1.1M-19 25h3.1M-12 25h2.1M8 25h4.1M-73 26h1.1M-17 26h1.1M-12 26h3.1M6 26h5.1M-73 27h1.1M-19 27h0.1M-16 27h1.1M-12 27h3.1M5 27h4.1M51 27h0.1M-72 28h1.1M-16 28h2.1M-11 28h2.1M3 28h7.1M24 28h0.1M-72 29h1.1M-15 29h3.1M-9 29h1.1M2 29h8.1M52 29h1.1M-71 30h0.1M-14 30h4.1M-8 30h0.1M2 30h8.1M12 30h0.1M14 30h5.1M30 30h1.1M34 30h0.1M36 30h1.1M51 30h1.1M-71 31h0.1M-13 31h4.1M-1 31h11.1M29 31h2.1M35 31h8.1M45 31h0.1M50 31h1.1M57 31h0.1M-71 32h0.1M-66 32h0.1M-13 32h4.1M-1 32h11.1M13 32h0.1M17 32h1.1M27 32h0.1M30 32h2.1M35 32h10.1M-67 33h1.1M-12 33h3.1M0 33h9.1M13 33h2.1M20 33h0.1M31 33h16.1M69 33h0.1M-70 34h0.1M-67 34h2.1M-12 34h4.1M-6 34h0.1M0 34h8.1M13 34h3.1M31 34h0.1M34 34h12.1M-67 35h1.1M-11 35h6.1M-3 35h0.1M1 35h7.1M12 35h4.1M22 35h1.1M37 35h10.1M-67 36h2.1M-10 36h4.1M7 36h1.1M13 36h3.1M37 36h5.1M47 36h0.1M49 36h0.1M-66 37h1.1M-9 37h3.1M13 37h1.1M16 37h0.1M32 37h0.1M38 37h4.1M47 37h1.1M-66 38h1.1M-8 38h2.1M13 38h1.1M17 38h0.1M36 38h1.1M40 38h1.1M-66 39h1.1M-5 39h2.1M-65 40h1.1M-4 40h7.1M-65 41h1.1M1 41h4.1M7 41h0.1M20 41h1.1M41 41h0.1M-64 42h0.1M10 42h0.1M41 42h1.1M-63 43h0.1M14 43h0.1M19 43h0.1M30 43h0.1M33 43h1.1M40 43h2.1M60 43h0.1M17 44h0.1M27 44h6.1M40 44h3.1M27 45h5.1M40 45h3.1M26 46h7.1M39 46h4.1M21 47h2.1M26 47h8.1M39 47h4.1M20 48h24.1M19 49h27.1M18 50h28.1M16 51h31.1M16 52h31.1M14 53h33.1M13 54h34.1M9 55h37.1M7 56h38.1M5 57h40.1M5 58h39.1M52 58h0.1M5 59h38.1M6 60h36.1M5 61h36.1M6 62h34.1M6 63h16.1M28 63h10.1M7 64h10.1M29 64h0.1M32 64h4.1M7 65h8.1M31 65h2.1M6 66h4.1M35 66h1.1M34 67h0.1'
+const mint = '#58ebc9', ice = '#91c7ff', alarm = '#ff9386', warn = '#ffce7c', white = '#eff9ff', gray = '#99b8cf'
+const stops = [
+  ['东京', 515,174, 561,161, 518,128, 318, '询盘表单', '24 条询盘', mint],
+  ['新德里', 351,194, 350,221, 399,121, 265, '首页首屏', '1 份候选稿', ice],
+  ['新加坡', 420,291, 377,310, 500,271, 227, '产品详情', '3 条失效链接', alarm],
+  ['迪拜', 302,187, 282,170, 333,113, 190, '产品目录', '4 个孤立页', warn],
+  ['悉尼', 542,363, 576,349, 603,250, 156, '选型指南', '2 篇待审', warn],
+  ['莫斯科', 340,92, 376,80, 457,42, 128, '常见问题', '1 条 FAQ 待审', ice],
+]
+/** 用通用文本坐标对齐访问量与落地页信息。 */
+function txt(x, y, value, size=14, color=white, weight=500, anchor='start') {
+  return `<text x="${x}" y="${y}" font-size="${size}" font-weight="${weight}" text-anchor="${anchor}" fill="${color}">${value}</text>`
+}
+/** 用正射投影绘制球面上的经纬线。 */
+function mesh(){
+  const rad = Math.PI / 180, tilt = 24 * rad
+  return Array.from({length:23}, (_, k) => {
+    let path = '', pen = 'M'
+    for (let v = -180; v <= 180; v += 6) {
+      const a = rad * (k < 11 ? v : (k-11) * 30)
+      const b = rad * (k < 11 ? (k-5)*15 : v/2)
+      const x = Math.cos(b)*Math.sin(a), z = Math.cos(b)*Math.cos(a)
+      if (z * Math.cos(tilt) + Math.sin(b) * Math.sin(tilt) < 0) { pen='M'; continue }
+      const y = Math.sin(b)*Math.cos(tilt) - z * Math.sin(tilt)
+      path += pen + Math.round(440 + 187*x) + ' ' + Math.round(220 - 187*y)
+      pen = 'L'
+    }
+    return path
+  }).join('')
+}
+/** 沿访问路线绘制朝主站移动的高亮流光。 */
+function route(i, active) {
+  const [name,x,y,tx,ty,cx,cy,,,,tone] = stops[i]
+  const current = i === active, color = current ? tone : ice
+  const d = `M${x} ${y}Q${cx} ${cy} 472 195`
+  return `<g fill="none" stroke="${color}" stroke-linecap="round">
+    <path d="${d}" stroke-width="${current?9:5}" opacity=".09"/>
+    <path d="${d}" stroke-width="${current?2:1.2}" opacity="${current?1:.7}"/>
+    <path d="${d}" class="geo-trail" pathLength="100" stroke="#e1fffa" stroke-width="2.5" stroke-dasharray="4 96" style="animation-delay:-${i*.37}s"/>
+  </g>`
+}
+/** 标出六个主要来源城市与对应访问量。 */
+function pin(i, active){
+  const [name,x,y,tx,ty,,,,,,tone] = stops[i]
+  const current = i === active, color = current ? tone : '#b5e1ff'
+  return `<g>
+    <path d="M${x} ${y}L${tx} ${ty}" stroke="${color}" opacity=".65"/>
+    <circle cx="${x}" cy="${y}" r="${current?16:10}" fill="${color}" opacity=".18"/>
+    <circle cx="${x}" cy="${y}" r="${current?10:6}" fill="none" stroke="${color}" opacity=".85"/>
+    <circle cx="${x}" cy="${y}" r="${current?5:3}" fill="${color}" stroke="#0c334b"/>
+    <rect x="${tx-28}" y="${ty-12}" width="56" height="24" rx="5" fill="#091f32" stroke="${color}" stroke-opacity="${current?1:.3}"/>
+    ${txt(tx,ty+5,name,13,current?tone:white,600,'middle')}
+  </g>`
+}
+/** 显示访问来源排名及询盘归因。 */
+function origins(active){
+  return `<g transform="translate(15 26)">
+    ${txt(0,18,'近 30 天访问',15,gray,600)}
+    ${txt(0,62,'1,284',35,white,650)}${txt(101,62,'次',14,gray)}
+    <path d="M0 81H182" stroke="#28465c"/>
+    ${stops.map(([name,,,,,,,count,,,tone],i)=>{
+      const y=109+i*37,color=i===active?tone:ice
+      return txt(0,y,name,14,i===active?color:white)+txt(181,y,count,14,i===active?color:white,600,'end')+
+        `<rect x="54" y="${y-9}" width="88" height="6" fill="#173a50" rx="3"/>
+        <rect x="54" y="${y-9}" width="${(88*count/318).toFixed(1)}" height="6" fill="${color}" rx="3" opacity="${i===active ? 1 : .68}"/>`
+    }).join('')}
+    <path d="M0 315H182" stroke="#28465c"/>
+    <circle cx="26" cy="357" r="22" fill="none" stroke="#193f55" stroke-width="6"/>
+    <path d="M26 335A22 22 0 0 1 48 357" fill="none" stroke="${mint}" stroke-width="6" stroke-linecap="round"/>
+    ${txt(26,362,'25%',12,mint,650,'middle')}
+    ${txt(65,352,'AI 来源询盘',13,gray)}${txt(65,377,'6 条 / 共 24 条',15,white,600)}
+  </g>`
+}
+/** 将落地页与六个运营板块逐一对应。 */
+function pages(active){
+  return `<g transform="translate(679 26)">
+    ${txt(8,18,'各地关注页面',15,gray,600)}
+    ${stops.map(([city,,,,,,,,page,state,tone],i)=>{
+      const selected = i===active
+      return `<g transform="translate(0 ${32+i*60})" data-node="${i}" role="button" tabindex="0" aria-label="${city} ${page}，${state}">
+        <rect width="186" height="54" rx="7" fill="${selected?tone:'#122e42'}" fill-opacity="${selected ? .11 : .43}" stroke="${selected?tone:'#244459'}" stroke-opacity="${selected ? .85 : .48}"/>
+        ${txt(12,22,page,15,white,600)}${txt(171,21,city,12,gray,500,'end')}
+        ${txt(12,43,state,13,tone)}${txt(171,44,'›',19,selected?tone:gray,400,'end')}
+      </g>`
+    }).join('')}
+  </g>`
+}
+/** 让来源市场、访问路线、落地页和处理建议随选中板块联动。 */
+module.exports = function globe(active=0) {
+  return `<defs>
+    <style>
+      @keyframes geoTravel{to{stroke-dashoffset:-100}}
+      .geo-trail{animation:geoTravel 2.8s linear infinite}
+      @media(prefers-reduced-motion:reduce){.geo-trail{animation:none}}
+    </style>
+    <radialGradient id="geoOcean" cx=".38" cy=".32" r=".7">
+      <stop stop-color="#194a68"/><stop offset=".52" stop-color="#0b2942"/>
+      <stop offset=".93" stop-color="#071629"/><stop offset="1" stop-color="#174863"/>
+    </radialGradient>
+    <radialGradient id="geoHaze">
+      <stop offset=".77" stop-color="#559edf" stop-opacity=".1"/>
+      <stop offset=".846" stop-color="#1dd6ff" stop-opacity=".28"/>
+      <stop offset=".92" stop-color="#2285c4" stop-opacity=".09"/>
+      <stop offset="1" stop-color="#2480c4" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="geoLand" gradientUnits="userSpaceOnUse" cx="-20" cy="-30" r="100">
+      <stop stop-color="#76dff9"/><stop offset=".5" stop-color="#42a4de"/><stop offset="1" stop-color="#245e86"/>
+    </radialGradient>
+  </defs>
+  <circle cx="440" cy="220" r="220" fill="url(#geoHaze)"/>
+  <circle cx="440" cy="220" r="208" stroke="#4c95be" stroke-opacity=".56" stroke-width="4" fill="none" stroke-dasharray="1 6.26"/>
+  <circle cx="440" cy="220" r="199" stroke="#417296" stroke-opacity=".61" fill="none"/>
+  <path d="M241 220A199 199 0 0 1 307 72M639 220A199 199 0 0 1 573 368" fill="none" stroke="${mint}" stroke-width="1.6"/>
+  <circle cx="440" cy="220" r="187" stroke="#77d8ff" stroke-width="1.4" fill="url(#geoOcean)"/>
+  <path d="${mesh()}" fill="none" stroke="#6acbff" stroke-width=".65" opacity=".3"/>
+  <path d="${land}" transform="translate(440 220) scale(2.39)" stroke="url(#geoLand)" stroke-width=".65" fill="none" stroke-linecap="round" stroke-dasharray=".01 .99"/>
+  ${stops.map((_,i)=>route(i,active)).join('')}
+  ${stops.map((_,i)=>pin(i,active)).join('')}
+  <path d="M472 195l44 29" stroke="${mint}"/>
+  <circle cx="472" cy="195" r="22" fill="${mint}" opacity=".22"/>
+  <circle cx="472" cy="195" r="13" fill="#0e463d" stroke="${mint}"/>
+  <circle cx="472" cy="195" r="6" fill="${mint}" stroke="#d0fff5" stroke-width="2"/>
+  <rect x="506" y="210" width="89" height="28" fill="#103d43" stroke="${mint}" rx="6"/>
+  ${txt(550,229,'上海 · 主站',14,mint,600,'middle')}
+  ${origins(active)}${pages(active)}`
+}
+
+
+return module.exports})({},name=>archive[name]);
+archive["./flows.cjs"]=((module,require)=>{
+const {mint,blue,amber,purple,cyan,ink,soft,dim,line,repeat,at,rect,text,path,dot,icon,hit}=require('./shared.cjs');
+const inbound=[[6,3,1,2],[4,1,2,0],[0,2,2,1]];
+const outbound=[[2,4,4,2],[1,3,2,1],[1,2,2,0]];
+const products=['压力传感器','温度变送器','液位变送器'];
+const hues=[mint,blue,purple];
+const totals=[12,7,5], leftY=[89,190,286,367], midY=[111,236,344], rightY=[87,180,288,380];
+/** 在两端端口分别累计宽度，保证每条流线反映真实样本数。 */
+function ribbons(matrix,right,filter){
+  const gap=6.8;
+  const left=(right?midY:leftY).map((y,i)=>y-gap/2*(right?totals[i]:[10,6,5,3][i]));
+  const end=(right?rightY:midY).map((y,i)=>y-gap/2*(right?[4,9,8,3][i]:totals[i]));
+  const x=right?532:181, dx=167;
+  return matrix.map((row,i)=>row.map((v,j)=>{
+    if(!v)return '';
+    const a=right?i:j,b=right?j:i,h=v*gap;
+    const y=left[a],z=end[b],c=hues[i];
+    left[a]+=h;end[b]+=h;
+    const d=`M${x} ${y}c78 0 89 ${z-y} ${dx} ${z-y}v${h}c-78 0 -89 ${y-z} -${dx} ${y-z}Z`;
+    return `<g opacity="${filter<0||filter===i?1:.09}">`+
+      path(d,c,.65,'url(#band'+i+')','stroke-opacity=".6"')+
+      path(`M${x} ${y+h/2}c78 0 89 ${z-y} ${dx} ${z-y}`,c,1.7,'none','class="travel" stroke-dasharray="4 41"')+'</g>'
+  }).join('')).join('')
+}
+/** 为三个产品系列分别画出接口、探杆和外壳。 */
+function sensor(i){
+  const g='url(#flowMetal)';
+  return '<g transform="rotate(28)">'+rect(-7,-24,14,16,'#071726','#7b98ae',2)+
+    rect(-10,-13,20,6,g,'none',1)+rect(-12,-8,24,22,g,'none',3)+
+    rect(-11,-3,22,10,['#176e76','#2366a0','#5953a2'][i],'none',0)+
+    path('M-7 0h11m-11 3h6','#dae9ed',1)+
+    rect(-8,14,16,5,g,'none',1)+rect(i===1?-2:-5,19,i===1?4:10,i===1?16:8,g,'none',1)+
+    (i===0?repeat(4,j=>path('M-6 '+(20+j*2)+'h12','#526879')):'')+'</g>'
+}
+/** 以产品为交叉维度查看渠道和跟进状态，不推断单条询盘的完整路径。 */
+module.exports=function flows(active,filter=-1){
+  const defs='<defs><linearGradient id="flowMetal"><stop stop-color="#4d637b"/><stop offset=".33" stop-color="#edf6ff"/><stop offset="1" stop-color="#5e7f94"/></linearGradient>'+
+    hues.map((c,i)=>`<linearGradient id="band${i}"><stop stop-color="${c}" stop-opacity=".54"/><stop offset=".5" stop-color="${c}" stop-opacity=".2"/><stop offset="1" stop-color="${c}" stop-opacity=".52"/></linearGradient>`).join('')+'</defs>';
+  const left=['自然搜索','AI 推荐','直接访问','外部引荐'],right=['待跟进','已联系','已报价','已成交'];
+  const sources=['search','sparkles','mouse-pointer-2','arrow-up-right'], states=['timer','circle-check','file-text','badge-check'];
+  const summary=filter<0?'24 条询盘':products[filter]+' · '+totals[filter]+' 条';
+  return defs+text(22,28,'获客来源',15,soft,600)+text(440,28,summary,15,ink,600,'middle')+text(858,28,'销售进度',15,soft,600,'end')+
+    path('M112 23h204l-5 -4m5 4l-5 4 M564 23h204l-5 -4m5 4l-5 4','#44647a')+
+    ribbons(inbound,false,filter)+ribbons(outbound,true,filter)+
+    repeat(2,s=>repeat(4,i=>{
+      const y=(s?rightY:leftY)[i],mat=s?outbound:inbound;
+      const num=filter<0?mat.reduce((sum,row)=>sum+row[i],0):mat[filter][i];
+      const c=s?[amber,cyan,blue,mint][i]:[cyan,purple,blue,amber][i];
+      const h=[...[10,6,5,3],4,9,8,3][s*4+i]*6.8;
+      return at(s?699:19,y,rect(0,-36,162,72,'#10283b',line,8)+
+        rect(s?0:158,-h/2,4,h,c,'none',2)+
+        icon((s?states:sources)[i],15,-11,c,22)+text(46,6,(s?right:left)[i],16,ink,500)+
+        text(142,8,num,23,c,650,'end'))
+    }))+repeat(3,i=>{
+      const c=hues[i],h=totals[i]*6.8;
+      return hit('product',i,products[i],at(348,midY[i],
+        rect(0,-46,184,92,filter===i?'#1a414e':'#112c40',filter===i?ink:c,10)+
+        rect(0,-h/2,4,h,c,'none',2)+rect(180,-h/2,4,h,c,'none',2)+at(34,0,sensor(i))+
+        text(65,-10,products[i],16,ink,600)+text(65,23,totals[i]+' 条',20,c,650)+text(163,23,Math.round(totals[i]/24*100)+'%',14,soft,500,'end')))
+    })+text(440,427,filter<0?'点击中间产品，查看该系列的询盘来源与销售进度':'再次点击所选产品，恢复全部询盘',13,dim,400,'middle')
+}
+
+return module.exports})({},name=>archive[name]);
+archive["./scan.cjs"]=((module,require)=>{
+const {mint,blue,amber,red,purple,cyan,ink,soft,dim,line,repeat,at,rect,text,path,dot,icon,hit}=require('./shared.cjs');
+const groups=[
+  ['核心入口',6,0,blue,'询盘入口 4 页'],
+  ['多语种页面',16,1,purple,'首页改版 1 份'],
+  ['产品中心',96,2,cyan,'失效 3 页 · 孤立 2 页'],
+  ['行业应用',20,3,'#68e6bb','需增设 4 个链接'],
+  ['技术文章',36,4,amber,'2 篇缺少入口'],
+  ['服务支持',12,5,mint,'1 条 FAQ 待审']
+];
+const order=[3,4,5,2,1,0];
+/** 由角度和半径定位页面刻度。 */
+function polar(r,a){return [440+Math.cos(a*Math.PI/180)*r,220+Math.sin(a*Math.PI/180)*r].map(v=>+v.toFixed(2))}
+/** 串起同一栏目对应的环形扇区。 */
+function arc(r,a,b){return 'M'+polar(r,a)+'A'+r+' '+r+' 0 '+(b-a>180?1:0)+' 1 '+polar(r,b)}
+/** 每个外圈刻度代表一个页面，按栏目着色，并突出链接异常。 */
+module.exports=function scan(active,problems=false){
+  let s='<defs><radialGradient id="scAura"><stop stop-color="#214e66"/><stop offset=".64" stop-color="#0c283c"/><stop offset="1" stop-color="#0a1d2d"/></radialGradient></defs>'+
+    dot(440,220,211,'url(#scAura)')+repeat(5,i=>dot(440,220,89+i*29,'none','stroke="#29475e"'))+
+    repeat(24,i=>path('M'+polar(89,i*15)+'L'+polar(204,i*15),'#1a3a4f'))+
+    repeat(120,i=>path('M'+polar(202,i*3)+'L'+polar(i%5?206:211,i*3),i%5?'#456477':'#97b9cd',1.2));
+  let angle=-90;
+  for(const i of order){
+    const [name,count,id,c,desc]=groups[i];
+    const a=angle+1.4, b=angle+60-1.4,selected=active===id;
+    angle+=60;
+    const left=i<3, y=78+(i%3)*135, x=left?12:670;
+    const anchor=polar(197,(a+b)/2);
+    const h=selected?c:'#335168';
+    let g=path(arc(106,a,b),c,selected?23:16,'none','opacity="'+(selected?'.8':'.32')+'"')+
+      path(arc(94,a,b),h,2)+path(arc(191,a,b),h,2);
+    const rows=Math.ceil(count/24);
+    g+=repeat(count,j=>{
+      const row=Math.floor(j/24),col=j%24, columns=Math.min(24,count-row*24);
+      const r=183-row*16, gap=(b-a)/columns;
+      const start=a+col*gap+.28;
+      const err=i===2&&[5,33,63].includes(j),orphan=((i===2||i===4)&&[4,16].includes(j));
+      const color=err?red:orphan?amber:c;
+      return path(arc(r,start,start+gap-.53),color,err||orphan?14:11,'none','opacity="'+(err||orphan?1:problems?.12:selected?.96:.6)+'"')+
+        ((err||orphan)?dot(...polar(r,start+gap/2),2.1,ink):'')
+    });
+    const [u,v]=polar(106,(a+b)/2);
+    g+=text(u,v+5,count,16,selected?'#071c2b':ink,700,'middle')+
+      path('M'+anchor+'H'+(left?220:660)+'V'+y+'H'+(left?210:670),h,1.2)+dot(...anchor,3,c)+
+      at(x,y,rect(0,-49,198,98,selected?'#16354a':'#0e2436',h,9)+icon(['mouse-pointer-2','globe','box','network','file-text','badge-check'][i],14,-32,c,19)+
+        text(40,-16,name,16,ink,600)+text(182,-16,count+' 页',14,c,600,'end')+
+        rect(15,0,168,4,line,'none',2)+rect(15,0,168*count/96,4,c,'none',2)+
+        text(15,30,desc,14,i===2?red:i===4?amber:soft));
+    s+=hit('node',id,name,g)
+  }
+  return s+dot(440,220,84,'#0a2032','stroke="#32536a"')+
+    path(arc(79,-88,170),mint,1.6,'none','class="sweep" stroke-dasharray="2 5"')+
+    text(440,193,problems?'异常页面':'全站页面',15,soft,500,'middle')+
+    text(440,241,problems?'7':'186',46,problems?red:ink,650,'middle')+
+    text(440,267,problems?'失效 3  ·  孤立 4':'可达率 97.8%',14,problems?amber:mint,500,'middle')+
+    hit('filter',1,'切换异常页面',rect(18,408,186,28,problems?'#583635':'#122e40',problems?red:line,6)+
+      text(111,427,problems?'查看所有页面':'仅突出 7 个异常页面',14,problems?red:mint,500,'middle'))+
+    dot(689,423,4,red)+text(700,428,'失效链接',13,soft)+dot(778,423,4,amber)+text(789,428,'孤立页',13,soft)
+}
+
+return module.exports})({},name=>archive[name]);
+archive["./board.cjs"]=((module,require)=>{
+const {mint,blue,amber,red,purple,cyan,ink,soft,dim,line,tones,roles,repeat,at,rect,text,path,dot,icon,hit}=require('./shared.cjs');
+const scenes=[require('./site.cjs'),require('./factory.cjs'),require('./globe.cjs'),require('./flows.cjs'),require('./scan.cjs')];
+const titles=['官网现场','运营园区','全球触达','询盘流向','页面扫描'];
+const headlines=['官网区块与问题定位','AI 运营园区','全球访问与落地页','询盘来源与销售进度','全站页面巡检'];
+const tips=['选择热点，定位页面任务','选择设施，查看岗位任务','近 30 天  /  选择落地页','近 30 天  /  流带越宽，询盘越多','每格代表 1 页  /  按栏目分区'];
+const badges=['panels-top-left','factory','globe','route','radar'];
+const initial=[2,1,0,0,3];
+const css=`@keyframes drift { to{stroke-dashoffset:-90} }
+@keyframes breathe {50% {opacity:.36}}
+.travel{animation:drift 4.5s linear infinite}
+.sweep{animation:drift 8s linear infinite}
+.signal,[data-node] > circle[fill-opacity=".23"]{animation:breathe 2.1s ease-in-out infinite}
+[role=button]{cursor:pointer;outline:none}
+[role=button]:hover,[role=button]:focus-visible{filter:brightness(1.24)}
+[role=button]:focus-visible{outline:2px solid #58ebc9;outline-offset:2px}
+.paused *{animation-play-state:paused!important}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}`;
+/** 柔和渐变区分仪表层次和六个岗位。 */
+function defs(){
+  return '<defs><style>'+css+'</style><radialGradient id="bgGlow"><stop stop-color="#13334a"/><stop offset="1" stop-color="#091b2b"/></radialGradient>'+
+    '<pattern id="wallGrid" width="23" height="23" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".8" fill="#42738f" opacity=".32"/></pattern>'+
+    tones.map((c,i)=>`<linearGradient id="tint${i}" x2="90%" y2="90%"><stop stop-color="${c}" stop-opacity=".075"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></linearGradient>`).join('')+'</defs>'
+}
+/** 绘制窗口期内的趋势，不将折线当作单次事件。 */
+function spark(x,y,w,h,c,values){
+  const pts=values.map((v,i)=>[x+w*i/(values.length-1),y+h-h*v/10]);
+  const d='M'+pts.join('L');
+  return path(d+'V'+(y+h)+'H'+x+'Z','none',0,c,'opacity=".09"')+path(d,c,1.8,'none','stroke-linejoin="round"')+dot(...pts.at(-1),2.8,c)
+}
+/** 沿用原看板五项指标顺序，分别绘制占比、走势和八层检查。 */
+function header(paused){
+  const amounts=['24','6','1,284','418','92'];
+  const accents=[mint,blue,cyan,purple,mint];
+  const trends=[
+    [1,3,2,2,4,2,6,5,2,3,5,3,6,4,5,8,6,6,8,7,9],[],
+    [3,2,5,4,6,2,3,4,7,9,6,7,4,5,4,3,4,6,5,8,6,7,9,7],
+    [1,3,2,4,5,3,2,5,8,4,5,2,3,7,8,6,4,3,5,6,9,7],[]];
+  return at(25,16,path('M1 13l16 9-16 9ZM33 13l-16 9 16 9ZM17 21V4M9 4h16M11 1V9M23 1V9',mint,2.1)+dot(17,22,4,'#081521','stroke="'+mint+'" stroke-width="2"'))+
+    text(75,46,'环宇传感',26,ink,650)+path('M202 23v26')+text(223,43,'站点运营中心',18,soft,500)+
+    rect(1114,18,93,34,amber,'none',6)+text(1160,41,'模拟演示',15,'#302615',650,'middle')+text(1234,42,'14:32:08',17,soft,500)+
+    hit('action','pause','切换动画',rect(1332,18,112,34,'#122b3e',line,6)+icon(paused?'play':'pause',1345,27,soft,16)+text(1371,41,paused?'继续动效':'暂停动效',15,soft))+
+    hit('action','full','全屏展示',rect(1457,18,119,34,'#143346','none',6)+icon('maximize-2',1472,26,mint,18)+text(1500,41,'全屏展示',15,mint))+
+    path('M24 69H1576M24 181H1576')+
+    repeat(5,i=>{
+      const c=accents[i];
+      const u=[60,40,111,75,58][i];
+      return at(44+i*312,80,(i?path('M-31 6V87'):'')+
+        text(0,21,['近 30 天询盘','其中 AI 来源','近 30 天访问','近 30 天抓取','技术体检'][i],16,soft,500)+
+        text(-1,66,amounts[i],38,i===0?mint:ink,650)+text(u-7,64,['条','条','次','次','分'][i],16,soft)+
+        text(131,24,['较上期 +20%','占询盘 25%','较上期 +12%','较上期 +8%','7 / 8 层通过'][i],14,i===4?soft:c,500)+
+        (i===1?rect(131,48,126,8,line)+rect(131,48,31.5,8,blue):
+        i===4?repeat(8,j=>rect(131+j*16,47,12,10,j===3?red:mint,'none',2)):spark(131,38,126,33,c,trends[i])))
+    })
+}
+/** 以各岗位熟悉的图形表达它的工作对象。 */
+function mini(i){
+  const c=tones[i];
+  if(i===0)return repeat(14,j=>{const h=[8,16,13,25,16,15,23,31,19,29,40,27,34,45][j];return rect(j*7,45-h,4,h,c,'none',1,'opacity="'+(.27+j*.055)+'"')});
+  if(i===1)return rect(12,0,78,46,'#102439',c,4)+path('M12 10H90',c)+dot(18,5,1,c)+dot(22,5,1,c)+rect(18,16,65,16,'#373b61',c,1,'stroke-dasharray="3 2"')+repeat(3,j=>rect(18+j*22,36,19,6,'#415076','none',1))+path('M66 23l6 23 4-7 7 7 5-5-8-7 8-3Z','#17243e',1.3,c);
+  if(i===2)return at(52,23,repeat(3,k=>path('M'+repeat(8,j=>(j?'L':'')+Math.cos(j*.7854)*(k+1)*11+' '+Math.sin(j*.7854)*(k+1)*8.6)+'Z','#3d5268'))+
+    path('M-33 0H33M0 -26V26M-23 -18L23 18M23 -18L-23 18','#3d5268')+path('M-32 0L-18 -14L0 -22L23 -18L28 0L10 8L0 22L-22 17Z',c,1.6,c,'fill-opacity=".26"')+dot(10,8,3,c));
+  if(i===3)return path('M52 4V16M20 25V16H84V25M52 16V25M20 24V40M52 24V40',c,1.3)+path('M84 27V43',amber,1.3,'none','stroke-dasharray="2 3"')+rect(43,0,18,8,c,'none',2)+repeat(3,j=>rect(13+j*32,22,14,7,'#1e475d',c,2)+dot(20+j*32,43,3.7,j===2?amber:c));
+  if(i===4)return repeat(3,j=>at(26+j*12,10-j*5,rect(0,0,33,37,'#193145',c,3)+repeat(4,k=>rect(6,8+k*6,k===3?12:21,2,k===0?c:'#667381','none',1))))+dot(81,36,10,'#614f35')+icon('timer',73,28,c,16);
+  return path('M0 24H96','#325a62')+path('M0 24H9L14 14L20 33L25 22H32L37 25L43 2L50 44L57 18L61 24H72L77 14L82 26L87 22H96',c,2)+dot(96,22,6,c,'opacity=".2"')+dot(96,22,3,c)
+}
+/** 保留六个板块各自的主指标、次指标和待办入口。 */
+function card(i,active){
+  const m=roles[i],c=tones[i],selected=active===i;
+  return at(i<3?24:1260,198+i%3*263,hit('node',i,m.name,
+    rect(0,0,316,249,'#0e2233',selected?c:'#253f53',11,selected?'stroke-width="1.6"':'')+
+    rect(0,0,316,249,'url(#tint'+i+')','none',11)+
+    rect(18,18,39,39,c,'none',9,'opacity=".12"')+icon(m.icon,26,26,c,23)+
+    text(69,33,m.name,18,ink,650)+text(69,55,m.agent,14,dim)+icon('arrow-up-right',279,22,selected?c:dim,18)+
+    text(18,113,m.kpi,39,c,650)+text(51,110,m.unit,17,soft,500)+at(193,75,mini(i))+
+    repeat(2,j=>text(19,150+j*29,m.facts[j][0],15,soft)+text(296,150+j*29,m.facts[j][1],15,ink,550,'end'))+
+    path('M18 197H298')+dot(24,222,4,c)+text(39,228,m.work,15,c,550)+icon('chevron-right',282,214,c,17)))
+}
+/** 让所有视图共享相同的证据入口和待办队列。 */
+function tasks(active,orders){
+  const m=roles[active], c=tones[active],queued=orders.includes(active);
+  const others=[2,0,3,4,1,5].filter(i=>i!==active).slice(0,3);
+  return at(356,739,rect(0,0,472,234,'#0e2233',line,10)+
+    dot(25,28,4,c)+text(38,34,m.agent,15,c,550)+text(450,34,queued?'已模拟派单':m.tag,14,c,550,'end')+
+    text(20,76,m.title,22,ink,650)+text(20,110,m.why,16,soft)+text(20,139,m.action,16,soft)+
+    hit('action','detail','查看详情',rect(20,169,130,43,'#172f43','#39586d',7)+text(85,197,'查看详情',16,ink,550,'middle'))+
+    hit('action','assign','AI 派单',rect(164,169,151,43,mint,'none',7)+icon(queued?'circle-check':'send',185,181,'#092d2a',20)+text(216,197,queued?'派单回执':'AI 派单',16,'#092d2a',650))+
+    at(486,0,rect(0,0,402,234,'#0e2233',line,10)+text(20,36,'待办队列',18,ink,650)+
+      hit('action','queue','全部任务',rect(282,10,107,38,'#122c3e')+text(302,35,'全部 6 项',15,mint,500)+icon('chevron-right',366,22,mint,16))+
+      others.map((id,j)=>at(0,57+j*56,hit('node',id,roles[id].work,
+        rect(12,0,378,55,'#0e2233')+path('M19 0H383')+
+        text(20,34,orders.includes(id)?'已派单':roles[id].tag,14,tones[id],600)+text(92,34,roles[id].work,16,ink,500)+icon('chevron-right',365,20,dim,17)))).join('')))
+}
+/** 生成一屏内容，放大时只展示中间工作区。 */
+function board(n,active=initial[n],opts={}){
+  const {paused=false,zoom=false,orders=[],product=-1,problems=false}=opts;
+  const art=scenes[n](active,n===3?product:problems).replace(/<g data-node="(\d)">/g,(_,id)=>'<g role="button" tabindex="0" aria-label="'+roles[id].name+'" data-node="'+id+'">');
+  const crop=zoom?'348 190 904 791':'0 0 1600 996';
+  return `<svg xmlns="http://www.w3.org/2000/svg" class="${paused?'paused':''}" viewBox="${crop}" font-family="Segoe UI, Microsoft YaHei, PingFang SC, sans-serif" aria-label="${headlines[n]}">`+
+    defs()+rect(0,0,1600,996,'#081521','none',0)+(zoom?'':header(paused)+repeat(6,i=>card(i,active)))+
+    at(356,198,rect(0,0,888,525,'url(#bgGlow)',line,11)+rect(2,58,884,465,'url(#wallGrid)')+
+      icon(badges[n],21,19,mint,23)+text(56,39,headlines[n],20,ink,650)+text(696,38,tips[n],14,soft,400,'end')+
+      hit('action','zoom','切换主图大小',rect(720,12,150,36,'#173248',line,6)+icon('maximize-2',736,21,mint,18)+text(767,36,zoom?'还原看板':'放大内容区',15,mint,500))+
+      path('M18 60H870')+at(4,71,art))+tasks(active,orders)+'</svg>';
+}
+module.exports={board,titles,headlines,initial};
+
+
+return module.exports})({},name=>archive[name]);
+const {board,titles,headlines,initial}=archive["./board.cjs"];const {roles,tones}=archive["./shared.cjs"];
+const nav=document.querySelector('nav'),stage=document.querySelector('main'),modal=document.querySelector('dialog');
+const scenes=titles.map((_,i)=>archive['./'+['site','factory','globe','flows','scan'][i]+'.cjs']);
+const opts={zoom:false,paused:false,orders:[],product:-1,problems:false};
+const picks=initial.slice();
+const start=Number(location.hash.slice(1))-11;
+let n=Number.isInteger(start)&&start>=0&&start<5?start:0;
+nav.innerHTML=[...titles,'主图对比'].map((s,i)=>'<button data-view="'+i+'">'+(i<5?'<b>'+(11+i)+'</b>':'')+s+'</button>').join('');
+/** 每个方案保留独立的选中板块，派单记录仅驻留当前预览。 */
+function render(){
+  [...nav.children].forEach((el,j)=>el.setAttribute('aria-pressed',j===n));
+  stage.className=n===5?'gallery':opts.zoom?'zoom':'';
+  if(n<5){
+    stage.innerHTML=board(n,picks[n],opts);
+    return;
+  }
+  stage.innerHTML=scenes.map((scene,i)=>{
+    const art=scene(picks[i],i===3?opts.product:opts.problems)
+      .replace(/tabindex="0"/g,'tabindex="-1"').replace(/role="button"/g,'');
+    return '<button data-view="'+i+'"><strong><span>'+(11+i)+'</span>'+headlines[i]+'</strong><svg aria-hidden="true" viewBox="0 0 880 440" class="'+(opts.paused?'paused':'')+'"><style>'+galleryCSS+'</style>'+art+'</svg></button>';
+  }).join('');
+}
+const galleryCSS='@keyframes drift{to{stroke-dashoffset:-90}} .travel,.sweep{animation:drift 5s linear infinite}.paused *{animation-play-state:paused!important}@media(prefers-reduced-motion:reduce){*{animation:none!important}}';
+/** 切换方案并回到预览顶端。 */
+function show(i){
+  n=i;opts.zoom=false;render();window.scrollTo(0,0);stage.scrollLeft=0
+}
+/** 为任务提供证据清单、拟办操作和局部回执。 */
+function sheet(kind){
+  const i=picks[n],m=roles[i],done=opts.orders.includes(i);
+  let content='';
+  if(kind==='queue'){
+    content='<h2 id="sheet">全部任务 · 6 项</h2>'+[2,0,3,4,1,5].map(k=>'<button class="item" data-task="'+k+'"><span>'+roles[k].title+'<small>'+roles[k].agent+'</small></span><b style="color:'+tones[k]+'">'+(opts.orders.includes(k)?'已模拟派单':roles[k].tag)+'　›</b></button>').join('')
+  }else{
+    const evidence='<dl>'+m.evidence.map(([key,value])=>'<div><dt>'+key+'</dt><dd>'+value+'</dd></div>').join('')+'</dl>';
+    content='<h2 id="sheet">'+m.title+'</h2><p>'+m.agent+'　·　'+m.name+'</p>'+
+      (kind==='detail'?evidence:'')+
+      '<strong>'+(done?'模拟派单回执':'拟执行操作')+'</strong><p>'+m.draft+'</p>'+
+      (done?'<p class="eyebrow">已记录在当前演示中，未提交到工作台。</p>':'')+
+      '<footer><button data-cmd="close">关闭</button>'+
+      (done?'<button data-cmd="undo">撤回模拟派单</button>':'<button data-cmd="send">确认模拟派单</button>')+'</footer>'
+  }
+  modal.innerHTML='<button class="close" data-cmd="close" aria-label="关闭">×</button><span class="eyebrow">模拟演示　/　仅本页生效</span>'+content;
+  if(!modal.open)modal.showModal();
+  modal.querySelector('.close').focus()
+}
+modal.addEventListener('click',e=>{
+  const b=e.target.closest('button');
+  if(!b)return;
+  const k=b.dataset.cmd;
+  if(k==='close'){modal.close();return}
+  if(b.dataset.task!=null){picks[n]=Number(b.dataset.task);render();sheet('detail');return}
+  if(k==='send'){
+    if(!opts.orders.includes(picks[n]))opts.orders.push(picks[n]);
+    render();sheet('assign')
+  }
+  if(k==='undo'){
+    opts.orders=opts.orders.filter(i=>i!==picks[n]);
+    modal.close();render()
+  }
+});
+/** 支持受限窗口以隐藏导航方式预览全屏。 */
+async function fullscreen(){
+  if(document.fullscreenElement){await document.exitFullscreen();return}
+  if(document.body.classList.contains('cinema')){document.body.classList.remove('cinema');return}
+  try{await document.body.requestFullscreen()}catch{document.body.classList.add('cinema')}
+}
+document.querySelector('#return').onclick=fullscreen;
+nav.onclick=e=>{const b=e.target.closest('button');if(b)show(Number(b.dataset.view))};
+const selector='[data-node],[data-action],[data-product],[data-filter],[data-view]';
+/** 从图上热点、产品或队列联动处理面板。 */
+function select(target,key=false){
+  const b=target.closest(selector);
+  if(!b)return;
+  const d=b.dataset;
+  if(n===5){show(Number(b.closest('[data-view]').dataset.view));return}
+  const index=[...stage.querySelectorAll(selector)].indexOf(b);
+  if(d.node!=null)picks[n]=Number(d.node);
+  if(d.product!=null){
+    const p=Number(d.product);opts.product=p===opts.product?-1:p;
+  }
+  if(d.filter!=null)opts.problems=!opts.problems;
+  if(d.action==='zoom')opts.zoom=!opts.zoom;
+  if(d.action==='pause')opts.paused=!opts.paused;
+  if(d.action==='full'){fullscreen();return}
+  if(['queue','detail','assign'].includes(d.action)){sheet(d.action);return}
+  render();
+  if(key)stage.querySelectorAll(selector)[index]?.focus({preventScroll:true})
+}
+stage.onclick=e=>select(e.target);
+document.addEventListener('keydown',e=>{
+  if(modal.open)return;
+  if(e.key==='Escape'){
+    if(opts.zoom){opts.zoom=false;render()}
+    document.body.classList.remove('cinema')
+  }
+  if(n<5&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){
+    e.preventDefault();show((n+(e.key==='ArrowLeft'?4:1))%5);return
+  }
+  if((e.key==='Enter'||e.key===' ')&&e.target.closest('svg [role=button]')){
+    e.preventDefault();select(e.target,true)
+  }
+});
+render();
+</script>
+</body>
+</html>

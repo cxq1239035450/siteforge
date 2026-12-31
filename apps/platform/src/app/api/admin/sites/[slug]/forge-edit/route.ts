@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { NextRequest } from "next/server";
 import { agentSupportsImages, type AgentImageInput } from "@siteforge/adapters/src/agent";
 import { ForgeDeliverySchema, ForgeEditRequestSchema, ForgeUndoSchema, QueueForgeEditSchema, type ForgeEditResponse } from "@siteforge/contracts";
@@ -9,15 +9,23 @@ import {
   resolveForgeAllowedFiles,
   resolveTenantWorkspacePaths,
 } from "@siteforge/generator";
+import { runForgeSandboxedBuild } from "../../../../../../../../../packages/adapters/src/forge-sandbox-runner";
 import {
   AdminHttpError,
   handleAdminApiError,
   okJson,
   requireAdminSession,
+  requireSiteAccess,
   resolveWorkspaceRoot,
   signPreview,
 } from "../../../../../../lib/admin-auth";
 import { PREVIEW_COOKIE } from "../../../../../../lib/build-preview";
+import {
+  applyForgeAstFastpathEdit,
+  ForgeFastpathEditRequestSchema,
+  ForgeFastpathError,
+  type ForgeFastpathEditResponse,
+} from "../../../../../../lib/forge-ast-fastpath";
 import { assertSiteSlug, withSiteJobLock } from "../../../../../../lib/site-job-lock";
 import { verifyWebpBuffer } from "../../../../../../lib/site-media-pool";
 import { decideForgeDelivery, forgeWorkspace, queueForgeEdit, undoForgeEdit } from "../../../../../../lib/forge-revisions";
@@ -28,8 +36,10 @@ type Context = { params: Promise<{ slug: string }> };
 /** 查询当前可预览版本与正在进行的源码改版。 */
 export async function GET(req: NextRequest, context: Context) {
   try {
-    requireAdminSession(req);
     const { slug } = await context.params;
+    assertSiteSlug(slug);
+    requireAdminSession(req);
+    requireSiteAccess(req, slug);
     const response = okJson(await forgeWorkspace(slug));
     response.headers.set("Cache-Control", "private, no-store");
     return response;
@@ -49,14 +59,153 @@ function readSiteDefaultLocale(dossierFile: string): string {
   return "en";
 }
 
-/** 管理员触发 Track B 自由源码站选区局部改码：硬作用域白名单锁定、隔离候选构建并签发预览 Cookie。 */
+/** 管理员触发 Track B 自由源码站选区局部改码：支持 0-Token 原生 TS AST 秒级直改与硬白名单 AI 改码。 */
 export async function POST(req: NextRequest, context: Context) {
   try {
     const { slug } = await context.params;
-    const admin = requireAdminSession(req);
     assertSiteSlug(slug);
+    const admin = requireAdminSession(req);
+    requireSiteAccess(req, slug);
 
     const body: unknown = await req.json().catch(() => null);
+    if (body && typeof body === "object" && !Array.isArray(body) && (body as Record<string, unknown>).mode === "fastpath") {
+      const fastpath = ForgeFastpathEditRequestSchema.safeParse(body);
+      if (!fastpath.success) {
+        throw new AdminHttpError(400, fastpath.error.issues[0]?.message ?? "AST 秒级直改请求参数无效");
+      }
+
+      const root = resolveWorkspaceRoot();
+      const paths = resolveTenantWorkspacePaths(root, slug);
+      if (!existsSync(join(paths.siteDir, "src"))) {
+        throw new AdminHttpError(400, "该站点尚未初始化 Track B 自由源码工程，无法执行 AST 直改");
+      }
+      if (!existsSync(join(paths.siteDir, "forge-locks.json"))) {
+        throw new AdminHttpError(400, "该站点不是源码锻造工程");
+      }
+
+      const startedAt = Date.now();
+      let previewUrl: string | undefined;
+      let previewRunId: string | undefined;
+      let previewBasePath: string | undefined;
+      let rebuilt = false;
+
+      const result = await withSiteJobLock(slug, "optimize", admin.username, async () => {
+        let editResult;
+        try {
+          editResult = applyForgeAstFastpathEdit({
+            siteDir: paths.siteDir,
+            sourceLocator: fastpath.data.source_locator,
+            filePath: fastpath.data.file_path,
+            line: fastpath.data.line,
+            column: fastpath.data.column,
+            operation: fastpath.data.operation,
+            dryRun: fastpath.data.dry_run,
+          });
+        } catch (err) {
+          if (err instanceof ForgeFastpathError) {
+            throw new AdminHttpError(err.status, err.message);
+          }
+          throw err;
+        }
+
+        if (fastpath.data.rebuild === true && !fastpath.data.dry_run) {
+          // 每次增量重编生成独立预览编号，并暂存 live site/out 避免预览产物污染正式输出。
+          previewRunId = randomUUID();
+          previewBasePath = `/forge-preview/${slug}/${previewRunId}`;
+          const defaultLocale = readSiteDefaultLocale(paths.dossierFile);
+          const siteOutDir = join(paths.siteDir, "out");
+          const stashOutDir = join(paths.siteDir, `.live-out-stash-${previewRunId}`);
+          let stashedLiveOut = false;
+
+          try {
+            if (existsSync(siteOutDir)) {
+              rmSync(stashOutDir, { recursive: true, force: true });
+              renameSync(siteOutDir, stashOutDir);
+              stashedLiveOut = true;
+            }
+            const buildRes = await runForgeSandboxedBuild({
+              siteDir: paths.siteDir,
+              command: process.execPath,
+              args: ["scripts/build-target.mjs", "static"],
+              preserveNextCache: true,
+              verifyLocks: true,
+              extraEnv: {
+                SITEFORGE_FORGE_PREVIEW: "1",
+                SITEFORGE_PREVIEW_BASE_PATH: previewBasePath,
+              },
+            });
+            if (!buildRes.ok) {
+              if (editResult.written) {
+                writeFileSync(
+                  join(paths.siteDir, ...editResult.filePath.split("/")),
+                  editResult.beforeContent,
+                  "utf8"
+                );
+              }
+              throw new AdminHttpError(
+                422,
+                buildRes.error ?? "AST 直改后的增量沙箱构建未通过，已自动回滚该文件"
+              );
+            }
+            rebuilt = true;
+            if (existsSync(siteOutDir)) {
+              const candidateOutDir = join(
+                paths.artifactsDir,
+                "builds",
+                previewRunId,
+                "candidate",
+                "site",
+                "out"
+              );
+              mkdirSync(dirname(candidateOutDir), { recursive: true });
+              rmSync(candidateOutDir, { recursive: true, force: true });
+              cpSync(siteOutDir, candidateOutDir, { recursive: true });
+              rmSync(siteOutDir, { recursive: true, force: true });
+              previewUrl = `${previewBasePath}/${defaultLocale}/?studio=1`;
+            }
+          } finally {
+            if (stashedLiveOut && existsSync(stashOutDir)) {
+              rmSync(siteOutDir, { recursive: true, force: true });
+              renameSync(stashOutDir, siteOutDir);
+            }
+          }
+        }
+
+        return editResult;
+      });
+
+      const payload: ForgeFastpathEditResponse = {
+        mode: "fastpath",
+        tokens_used: 0,
+        file_path: result.filePath,
+        line: result.line,
+        column: result.column,
+        tag_name: result.tagName,
+        operation: result.operation,
+        before: result.before,
+        after: result.after,
+        written: result.written,
+        syntax_diagnostics: result.syntaxDiagnosticsCount,
+        next_cache_preserved: result.nextCachePreserved,
+        rebuilt,
+        duration_ms: Date.now() - startedAt,
+        ...(previewUrl ? { preview_url: previewUrl } : {}),
+      };
+
+      const response = okJson(payload);
+      response.headers.set("Cache-Control", "private, no-store");
+      if (previewRunId && previewBasePath) {
+        response.cookies.set(PREVIEW_COOKIE, signPreview(req, slug, previewRunId), {
+          path: previewBasePath,
+          httpOnly: true,
+          sameSite: "strict",
+          secure: new URL(req.url).protocol === "https:",
+          maxAge: 900,
+        });
+      }
+      return response;
+    }
+
     const delivery = ForgeDeliverySchema.safeParse(body);
     if (delivery.success) {
       await decideForgeDelivery(slug, admin.username, delivery.data);

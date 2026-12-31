@@ -23,7 +23,7 @@ import { basename, dirname, extname, join, posix } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream as WebReadableStream } from "node:stream/web";
-import { AgentError, agentSupportsImages, getAgentStatus } from "@siteforge/adapters/src/agent";
+import { agentSupportsImages, getAgentStatus } from "@siteforge/adapters/src/agent";
 import type {
   CreateMaterialIntakeInput,
   MaterialFileReport,
@@ -33,18 +33,30 @@ import type {
   MaterialIntakePreviewPayload,
   MaterialIntakeStage,
   MaterialIntakeTreeNode,
+  MaterialIntakeVerificationSummary,
   MaterialSkippedFile,
-  MaterialsDraft,
 } from "@siteforge/contracts";
-import {
-  categoryFromName,
-  createEmptyMaterialsDraft,
-  mergeMaterialDrafts,
-  parseStructuredMaterial,
-  slugifyMaterialKey,
-} from "@siteforge/ingestor";
+import { parseStructuredMaterial } from "@siteforge/ingestor";
 import { AdminHttpError, requireTaskAdmin, resolveWorkspaceRoot } from "./admin-auth";
-import { extractMaterialsWithAi } from "./material-extract";
+import { markTextLines } from "./material-extract";
+import {
+  runAgenticMaterialIngestion,
+  type AgenticDocumentInput,
+  type AgenticMediaCandidateRef,
+  type AgenticPageRenderRef,
+  type AgenticSheetSummary,
+} from "./agentic-ingestion";
+import {
+  buildTabularGroundTruthFromCsv,
+  verifyAgenticIngestionOutput,
+  type CandidateImageBindingInput,
+  type TabularSheetGroundTruth,
+  type VerificationFactConflict,
+  type VerificationGateReport,
+  type VerificationManifestCandidate,
+  type VerificationSourceDocument,
+  type VerifiedImageBinding,
+} from "./ingestion-verification-gate";
 import {
   classifyMaterialFileKind,
   finalizeReadableWorkspaceIndex,
@@ -54,6 +66,12 @@ import {
   sanitizeArchiveRelativePath,
   type NormalizedFileRecord,
 } from "./material-normalizer";
+import {
+  UNPACK_MANIFEST_FILENAME,
+  buildUnpackedWorkspaceManifest,
+  readUnpackedWorkspaceManifest,
+  writeUnpackedWorkspaceManifest,
+} from "./material-unpacker";
 import {
   INTAKE_ACCEPTED_EXTENSIONS,
   INTAKE_BATCH_BYTES,
@@ -82,7 +100,36 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-
 const MAX_PREVIEW_CHARS = 120_000;
 const MAX_CSV_PREVIEW_ROWS = 60;
 const MAX_STAGED_MEDIA_COUNT = 220;
-const EXTRACTION_CONCURRENCY = 2;
+
+/** 持久化至资料工作区根目录的 Layer 3 确定性核验报告文件名。 */
+export const VERIFICATION_REPORT_FILENAME = "verification-report.json";
+
+/** 落盘留存的完整 Agentic 摄入核验追溯报告（不含原始文档长正文与敏感凭据）。 */
+export interface PersistedIntakeVerificationReport {
+  version: 1;
+  intakeId: string;
+  verifiedAt: string;
+  passed: boolean;
+  mode: "agentic" | "deterministic-fallback";
+  engine: string;
+  summary: VerificationGateReport["summary"];
+  verifiedImageBindings: Array<VerifiedImageBinding & { stagedMediaName?: string }>;
+  rejectedBindings: VerificationGateReport["rejectedBindings"];
+  rejectedFacts: VerificationGateReport["rejectedFacts"];
+  droppedSkus: VerificationGateReport["droppedSkus"];
+  recoveredSkus: VerificationGateReport["recoveredSkus"];
+  conflicts: VerificationGateReport["conflicts"];
+  hygieneFindings: VerificationGateReport["hygieneFindings"];
+  tabularReconciliation: VerificationGateReport["tabularReconciliation"];
+  warnings: VerificationGateReport["warnings"];
+  telemetry: {
+    chunksProcessed: number;
+    visualBindingsAttempted: number;
+    deterministicBindingsCount: number;
+    truncated: boolean;
+    droppedSectionsCount: number;
+  };
+}
 const GENERIC_FOLDER_NAMES = new Set([
   "资料",
   "建站资料",
@@ -930,17 +977,20 @@ async function executeNormalizationPipeline(
       }
     }
 
-    // 3. 生成图片目录 _gallery.md、tree.json 与总索引 INDEX.md，并停在“可读目录树预览”阶段等待用户确认
+    // 3. 生成图片目录 _gallery.md、tree.json、总索引 INDEX.md 与 Layer 1 拆包清单 _unpack-manifest.json，并停在“可读目录树预览”阶段等待用户确认
     signal.throwIfAborted();
     writeJsonAtomic(join(dir, "records.json"), { records, skipped } satisfies StoredWorkspaceRecords);
 
-    await finalizeReadableWorkspaceIndex({
+    const { unpackManifest } = await finalizeReadableWorkspaceIndex({
       title: job.title,
       intakeRoot: dir,
       readableRoot,
       records,
       skipped,
     });
+    if (!existsSync(join(dir, UNPACK_MANIFEST_FILENAME))) {
+      await writeUnpackedWorkspaceManifest(dir, unpackManifest);
+    }
 
     const finalJob = readJobOrNull(dir);
     if (!finalJob || finalJob.stage === "cancelled") return;
@@ -953,7 +1003,7 @@ async function executeNormalizationPipeline(
     appendEvent(dir, {
       stage: "ready_for_review",
       level: "success",
-      message: `可读目录树构建完成（${finalJob.progress.ready_files} 个可读文件，提取 ${finalJob.progress.extracted_images} 张图片${
+      message: `可读目录树与无损拆包清单构建完成（${finalJob.progress.ready_files} 个可读文件，提取 ${finalJob.progress.extracted_images} 张图片，白名单候选图 ${unpackManifest.stats.totalCandidates} 张${
         finalJob.progress.scanned_pages_recognized
           ? `，大模型直读 ${finalJob.progress.scanned_pages_recognized} 页扫描件`
           : ""
@@ -1249,7 +1299,7 @@ export function confirmMaterialIntakeSelection(
   return getMaterialIntakeDetail(id, actor);
 }
 
-/** 后台读取管理员确认的 readable/ 文件树，提取并落地校验建站草稿。 */
+/** 后台按 Layer 1（拆包清单）→ Layer 2（多模态 Agent 抽取与视觉绑定）→ Layer 3（确定性核验门禁）流水线提取并验证建站草稿。 */
 async function executeConfirmedDraftExtraction(
   intakeId: string,
   confirmedRecords: NormalizedFileRecord[],
@@ -1267,13 +1317,34 @@ async function executeConfirmedDraftExtraction(
     const usedDocNames = new Set<string>();
     const usedMediaNames = new Set<string>();
 
+    // 读取或重建 Layer 1 确定性拆包清单，并严格按管理员勾选的 confirmedRecords 裁剪作用域
+    let unpackManifest = await readUnpackedWorkspaceManifest(dir);
+    if (!unpackManifest) {
+      unpackManifest = buildUnpackedWorkspaceManifest({
+        title: job.title,
+        records: allRecords,
+      });
+      await writeUnpackedWorkspaceManifest(dir, unpackManifest);
+    }
+
+    const confirmedRelSet = new Set(confirmedRecords.map((r) => r.relPath));
+    const scopedCandidates = unpackManifest.candidates.filter((c) =>
+      confirmedRelSet.has(c.sourceFile),
+    );
+    const scopedPageRenders = unpackManifest.pageRenders.filter((p) =>
+      confirmedRelSet.has(p.sourceFile),
+    );
+    const scopedTabularSheets = unpackManifest.tabularRowCounts.filter((s) =>
+      confirmedRelSet.has(s.sourceFile),
+    );
+
     const docsToStage: Array<{ name: string; sourcePath: string; rec: NormalizedFileRecord }> = [];
     for (const rec of confirmedRecords) {
       if (!rec.readablePath) continue;
       // 保留原文件（如 PDF/DOCX）供下游 build-gates 校对页面图片坐标；Excel/PPT/识图图片同步暂存可读 Markdown/CSV
       const readableAbs = resolveInsideRoot(
         readableRoot,
-        rec.readablePath.replace(/^readable\//, "")
+        rec.readablePath.replace(/^readable\//, ""),
       );
       const preferOriginal =
         (rec.kind === "pdf" ||
@@ -1291,19 +1362,13 @@ async function executeConfirmedDraftExtraction(
       docsToStage.push({ name: stagedName, sourcePath, rec });
     }
 
-    const draftsByIndex: Array<MaterialsDraft | null> = Array.from(
-      { length: docsToStage.length },
-      () => null
-    );
-    const reportsByIndex: Array<MaterialFileReport | null> = Array.from(
-      { length: docsToStage.length },
-      () => null
-    );
-    let completedDocs = 0;
-    let nextDocIdx = 0;
+    const agenticDocuments: AgenticDocumentInput[] = [];
+    const agenticSheetSummaries: AgenticSheetSummary[] = [];
+    const sourceDocuments: VerificationSourceDocument[] = [];
+    const tabularGroundTruth: TabularSheetGroundTruth[] = [];
+    const reportByOrigin = new Map<string, MaterialFileReport>();
 
-    const processDocAt = async (idx: number): Promise<void> => {
-      const item = docsToStage[idx];
+    for (const [idx, item] of docsToStage.entries()) {
       signal.throwIfAborted();
       await new Promise<void>((r) => setImmediate(r));
 
@@ -1311,8 +1376,8 @@ async function executeConfirmedDraftExtraction(
       if (!live || live.stage === "cancelled") return;
       live.progress.current_file = item.rec.relPath;
       live.progress.percent = Math.min(
-        92,
-        10 + Math.round((completedDocs / Math.max(1, docsToStage.length)) * 78)
+        45,
+        10 + Math.round((idx / Math.max(1, docsToStage.length)) * 32),
       );
       saveJob(dir, live);
 
@@ -1320,185 +1385,380 @@ async function executeConfirmedDraftExtraction(
         stage: "extracting_draft",
         level: "info",
         file: item.rec.relPath,
-        message: `[${idx + 1}/${docsToStage.length}] 正在读取可读文件 ${item.rec.readablePath}...`,
+        message: `[${idx + 1}/${docsToStage.length}] 正在装载可读文件 ${item.rec.readablePath}...`,
       });
 
       const readableAbs = resolveInsideRoot(
         readableRoot,
-        item.rec.readablePath!.replace(/^readable\//, "")
+        item.rec.readablePath!.replace(/^readable\//, ""),
       );
       const readableText = await readFile(readableAbs, "utf8");
       const sha = sha256Hex(await readFile(item.sourcePath));
 
-      // 优先尝试确定性模板解析（标准资料模板 Markdown / JSON / 标准参数 CSV 或同名 Excel CSV）
-      if (
-        item.rec.kind === "markdown" ||
-        item.rec.kind === "text" ||
-        item.rec.kind === "csv" ||
-        item.rec.kind === "json"
-      ) {
-        const parsed = parseStructuredMaterial(item.name, readableText);
-        const isPureStructured = item.rec.kind === "csv" || item.rec.kind === "json";
-        if (parsed.recognized) {
-          const d: MaterialsDraft = {
-            ...parsed.draft,
-            warnings: parsed.warnings,
-            sources: [{ name: item.name, kind: "structured", sha256: sha, chars: readableText.length }],
-          };
-          enrichDraftCategoriesFromFolder(d, item.rec.relPath);
-          draftsByIndex[idx] = d;
-          reportsByIndex[idx] = {
-            name: item.name,
-            origin: item.rec.relPath,
-            kind: "structured",
-            status: "parsed",
-            chars: readableText.length,
-          };
-          completedDocs += 1;
-          return;
-        }
-        if (isPureStructured) {
-          reportsByIndex[idx] = {
-            name: item.name,
-            origin: item.rec.relPath,
-            kind: "structured",
-            status: "failed",
-            chars: readableText.length,
-            message: parsed.warnings.slice(0, 2).join("；") || "非标准产品参数表格式，已跳过结构化导入",
-          };
-          completedDocs += 1;
-          return;
-        }
-      } else if (item.rec.kind === "xlsx" && item.rec.csvPaths?.length) {
-        const sheetDrafts: MaterialsDraft[] = [];
-        for (const csvRel of item.rec.csvPaths) {
-          const csvAbs = resolveInsideRoot(readableRoot, csvRel.replace(/^readable\//, ""));
-          if (!existsSync(csvAbs)) continue;
-          const csvText = await readFile(csvAbs, "utf8");
-          const csvAlias = `${item.name}.csv`;
-          const parsedCsv = parseStructuredMaterial(csvAlias, csvText);
-          if (parsedCsv.recognized) {
-            const remapped = JSON.parse(
-              JSON.stringify(parsedCsv.draft).split(`${csvAlias}#`).join(`${item.name}#`)
-            ) as MaterialsDraft;
-            sheetDrafts.push({ ...remapped, warnings: parsedCsv.warnings });
-          }
-        }
-        if (sheetDrafts.length) {
-          const mergedSheets = mergeMaterialDrafts(sheetDrafts);
-          mergedSheets.sources = [
-            { name: item.name, kind: "structured", sha256: sha, chars: readableText.length },
-          ];
-          enrichDraftCategoriesFromFolder(mergedSheets, item.rec.relPath);
-          draftsByIndex[idx] = mergedSheets;
-          reportsByIndex[idx] = {
-            name: item.name,
-            origin: item.rec.relPath,
-            kind: "structured",
-            status: "parsed",
-            chars: readableText.length,
-            message: "已按标准参数表直接解析",
-          };
-          completedDocs += 1;
-          return;
-        }
-      }
-
-      if (
+      const isBlankReadable =
         !readableText.trim() ||
         (readableText.includes("（本页无可用文字层）") &&
           readableText
             .replace(/\[\[p\d+\]\]|（本页无可用文字层）|!\[[^\]]*\]\([^)]+\)/g, "")
-            .trim().length === 0)
-      ) {
-        reportsByIndex[idx] = {
+            .trim().length === 0);
+
+      if (isBlankReadable) {
+        reportByOrigin.set(item.rec.relPath, {
           name: item.name,
           origin: item.rec.relPath,
           kind: "ai-extracted",
           status: "empty",
           chars: 0,
-          pages: item.rec.pages,
+          ...(item.rec.pages ? { pages: item.rec.pages } : {}),
           message: "可读文本为空（若为纯图片扫描件，请启用本机 AGY CLI 或 Codex CLI 视觉识图）",
-        };
-        completedDocs += 1;
-        return;
+        });
+        continue;
       }
 
-      if (!agent.configured) {
-        reportsByIndex[idx] = {
-          name: item.name,
-          origin: item.rec.relPath,
-          kind: "ai-extracted",
-          status: "failed",
-          chars: readableText.length,
-          pages: item.rec.pages,
-          message: "需配置解析 Agent（本机 AGY CLI、Codex CLI 或 Mastra）才能从自由排版可读文件中抽取建站事实",
-        };
-        completedDocs += 1;
-        return;
+      const needsLineAnchors =
+        (item.rec.kind === "text" || item.rec.kind === "markdown") &&
+        !/^\[\[(?:p|L)\d+\]\]/m.test(readableText) &&
+        !parseStructuredMaterial(item.name, readableText).recognized;
+      const effectiveDocText = needsLineAnchors ? markTextLines(readableText) : readableText;
+
+      sourceDocuments.push({
+        name: item.name,
+        relPath: item.rec.relPath,
+        text: effectiveDocText,
+      });
+
+      // 装载结构化表格摘要与确定性行数基准（Excel / CSV）
+      const matchingManifestSheets = scopedTabularSheets.filter(
+        (sheet) => sheet.sourceFile === item.rec.relPath,
+      );
+      if (matchingManifestSheets.length) {
+        for (const sheet of matchingManifestSheets) {
+          let csvText: string | undefined;
+          if (sheet.csvRelPath) {
+            try {
+              const csvAbs = resolveInsideRoot(dir, sheet.csvRelPath);
+              if (existsSync(csvAbs)) {
+                csvText = await readFile(csvAbs, "utf8");
+                sourceDocuments.push({
+                  name: posix.basename(sheet.csvRelPath),
+                  relPath: sheet.csvRelPath,
+                  text: csvText,
+                  parentSourceFile: item.name,
+                });
+              }
+            } catch {
+              // 越界或不可读路径跳过
+            }
+          }
+
+          const anchoredByRow = new Map<number, string>();
+          const anchoredBySku = new Map<string, string>();
+          for (const row of sheet.rows) {
+            if (row.anchoredCandidateIds.length) {
+              anchoredByRow.set(row.rowNumber, row.anchoredCandidateIds[0]);
+              if (row.inferredSku?.trim()) {
+                anchoredBySku.set(row.inferredSku.trim().toLowerCase(), row.anchoredCandidateIds[0]);
+              }
+            }
+          }
+
+          if (csvText) {
+            const truth = buildTabularGroundTruthFromCsv({
+              sourceFile: item.name,
+              sheetName: sheet.sheetName,
+              csvText,
+              anchoredCandidatesByRow: anchoredByRow,
+              anchoredCandidatesBySku: anchoredBySku,
+            });
+            if (truth) tabularGroundTruth.push(truth);
+          }
+
+          agenticSheetSummaries.push({
+            sourceFile: sheet.sourceFile,
+            sheetName: sheet.sheetName,
+            headers: sheet.headers,
+            rowCount: sheet.dataRowCount,
+            rows: sheet.rows.map((row) => {
+              const cells: Record<string, string> = {};
+              sheet.headers.forEach((header, colIdx) => {
+                const key = header.trim();
+                const val = row.cells[colIdx]?.trim() ?? "";
+                if (key && val) cells[key] = val;
+              });
+              return {
+                rowNumber: row.rowNumber,
+                ...(row.inferredSku ? { sku: row.inferredSku } : {}),
+                cells,
+              };
+            }),
+            ...(csvText ? { csvText } : {}),
+          });
+        }
+      } else if (item.rec.kind === "xlsx" && item.rec.csvPaths?.length) {
+        for (const [csvIdx, csvRel] of item.rec.csvPaths.entries()) {
+          const csvAbs = resolveInsideRoot(readableRoot, csvRel.replace(/^readable\//, ""));
+          if (!existsSync(csvAbs)) continue;
+          const csvText = await readFile(csvAbs, "utf8");
+          const sheetName = posix.basename(csvRel, ".csv") || `Sheet${csvIdx + 1}`;
+          sourceDocuments.push({
+            name: posix.basename(csvRel),
+            relPath: csvRel,
+            text: csvText,
+            parentSourceFile: item.name,
+          });
+          const truth = buildTabularGroundTruthFromCsv({
+            sourceFile: item.name,
+            sheetName,
+            csvText,
+          });
+          if (truth) tabularGroundTruth.push(truth);
+          agenticSheetSummaries.push({
+            sourceFile: item.rec.relPath,
+            sheetName,
+            headers: (csvText.split(/\r?\n/, 1)[0] ?? "").split(",").map((c) => c.trim()),
+            rowCount: Math.max(0, csvText.split(/\r?\n/).filter((l) => l.trim()).length - 1),
+            csvText,
+          });
+        }
+      } else if (item.rec.kind === "csv") {
+        const truth = buildTabularGroundTruthFromCsv({
+          sourceFile: item.name,
+          sheetName: basename(item.name, extname(item.name)),
+          csvText: readableText,
+        });
+        if (truth) tabularGroundTruth.push(truth);
       }
 
+      const folderCategoryHint = inferFolderCategoryHint(item.rec.relPath) ?? undefined;
+      const docKind: AgenticDocumentInput["kind"] =
+        item.rec.kind === "directory" ? "other" : item.rec.kind;
+      agenticDocuments.push({
+        name: item.name,
+        relPath: item.rec.relPath,
+        kind: docKind,
+        text: effectiveDocText,
+        sha256: sha,
+        ...(item.rec.pages ? { pages: item.rec.pages } : {}),
+        ...(item.rec.hybridPages?.length ? { ocrPages: item.rec.hybridPages.map((h) => h.page) } : {}),
+        ...(folderCategoryHint ? { folderCategoryHint } : {}),
+      });
+    }
+
+    const agenticMediaCandidates: AgenticMediaCandidateRef[] = scopedCandidates.map((c) => {
+      let absPath: string | undefined;
       try {
-        const aiDraft = await extractMaterialsWithAi(item.name, readableText, signal);
-        aiDraft.sources = [
-          {
-            name: item.name,
-            kind: "ai-extracted",
-            sha256: sha,
-            chars: readableText.length,
-            ...(item.rec.pages ? { pages: item.rec.pages } : {}),
-          },
-        ];
-        enrichDraftCategoriesFromFolder(aiDraft, item.rec.relPath);
-        draftsByIndex[idx] = aiDraft;
-        reportsByIndex[idx] = {
+        absPath = resolveInsideRoot(dir, c.relPath);
+      } catch {
+        absPath = undefined;
+      }
+      return {
+        candidateId: c.candidateId,
+        relPath: c.relPath,
+        ...(absPath ? { absPath } : {}),
+        fileName: posix.basename(c.relPath),
+        sourceFile: c.sourceFile,
+        ...(c.sourcePage !== undefined ? { sourcePage: c.sourcePage } : {}),
+        ...(c.cellAnchor ? { cellAnchor: c.cellAnchor } : {}),
+        width: c.width,
+        height: c.height,
+        mime: c.mime,
+        sha256: c.sha256,
+        ...(c.bindingHint?.sku || c.bindingHint?.label
+          ? { nearbyLabel: c.bindingHint.sku ?? c.bindingHint.label }
+          : {}),
+      };
+    });
+
+    const agenticPageRenders: AgenticPageRenderRef[] = scopedPageRenders.map((r) => {
+      let absPath: string | undefined;
+      try {
+        absPath = resolveInsideRoot(dir, r.relPath);
+      } catch {
+        absPath = undefined;
+      }
+      return {
+        sourceFile: r.sourceFile,
+        sourcePage: r.sourcePage,
+        relPath: r.relPath,
+        ...(absPath ? { absPath } : {}),
+        ext: ".png",
+        width: r.width,
+        height: r.height,
+      };
+    });
+
+    const indexPath = join(dir, "INDEX.md");
+    const indexMarkdown = existsSync(indexPath) ? readFileSync(indexPath, "utf8") : undefined;
+
+    const midJob = readJobOrNull(dir);
+    if (!midJob || midJob.stage === "cancelled") return;
+    midJob.progress.percent = 52;
+    saveJob(dir, midJob);
+    appendEvent(dir, {
+      stage: "extracting_draft",
+      level: "info",
+      message: agent.configured
+        ? `启动 Layer 2 多模态 Agent 语义解析与视觉 SKU 绑定（${agenticDocuments.length} 份可读文档，${agenticMediaCandidates.length} 张候选原图）...`
+        : `未检测到可用解析 Agent，自动切换至 Layer 2 确定性降级解析（${agenticDocuments.length} 份可读文档）...`,
+    });
+
+    // Layer 2: 多模态 Agent 语义解析、跨文件冲突检测与选择题式视觉 SKU 绑定（未配置 Agent 时自动降级）
+    const agenticResult = await runAgenticMaterialIngestion({
+      input: {
+        indexMarkdown,
+        documents: agenticDocuments,
+        sheetSummaries: agenticSheetSummaries,
+        mediaCandidates: agenticMediaCandidates,
+        pageRenders: agenticPageRenders,
+      },
+      signal,
+      allowedMediaRoot: dir,
+    });
+
+    signal.throwIfAborted();
+    const preGateJob = readJobOrNull(dir);
+    if (!preGateJob || preGateJob.stage === "cancelled") return;
+    preGateJob.progress.percent = 82;
+    saveJob(dir, preGateJob);
+
+    // Layer 3: 确定性核验门禁（原图白名单/SHA-256/符号链接防逃逸 + 事实落地反幻觉 + 表格漏行对账回填 + 提示词注入清洗）
+    const manifestForGate: VerificationManifestCandidate[] = scopedCandidates.map((c) => ({
+      candidateId: c.candidateId,
+      sha256: c.sha256,
+      relPath: c.relPath,
+      sourceFile: c.sourceFile,
+      ...(c.sourcePage !== undefined ? { sourcePage: c.sourcePage } : {}),
+      ...(c.cellAnchor ? { cellAnchor: c.cellAnchor } : {}),
+      width: c.width,
+      height: c.height,
+      mime: c.mime,
+    }));
+
+    const bindingsForGate: CandidateImageBindingInput[] = agenticResult.imageBindings.map((b) => ({
+      productKey: b.productKey,
+      ...(b.sku ? { sku: b.sku } : {}),
+      candidateId: b.candidateId,
+      confidence: b.confidence,
+      reason: b.reason,
+      ...(b.sourcePage !== undefined ? { sourcePage: b.sourcePage } : {}),
+      bindingSource:
+        b.method === "cell-anchor"
+          ? "deterministic-cell"
+          : b.method === "exact-sku-filename"
+            ? "deterministic-filename"
+            : "agent-vision",
+    }));
+
+    const conflictsForGate: VerificationFactConflict[] = agenticResult.crossFileConflicts.map((c) => ({
+      entity: c.productKey ?? c.category,
+      field: c.field,
+      values: [
+        { value: c.primaryValue, source: c.primarySource },
+        { value: c.conflictingValue, source: c.conflictingSource },
+      ],
+      resolution: "needs-review",
+      reason: c.note || c.label,
+    }));
+
+    const verificationReport = verifyAgenticIngestionOutput({
+      draft: agenticResult.draft,
+      manifestCandidates: manifestForGate,
+      imageBindings: bindingsForGate,
+      sourceDocuments,
+      tabularGroundTruth,
+      agentConflicts: conflictsForGate,
+      intakeRoot: dir,
+      allowTabularBackfill: true,
+    });
+
+    const verifiedDraft = verificationReport.verifiedDraft;
+
+    // 汇总每个文档的处理报告，保持与既有 MaterialFileReport 契约 100% 兼容
+    const extractedSourceByName = new Map(verifiedDraft.sources.map((s) => [s.name, s]));
+    const reports: MaterialFileReport[] = docsToStage.map((item) => {
+      const preset = reportByOrigin.get(item.rec.relPath);
+      if (preset) return preset;
+      const hitSource = extractedSourceByName.get(item.name);
+      if (hitSource) {
+        return {
           name: item.name,
           origin: item.rec.relPath,
-          kind: "ai-extracted",
+          kind: hitSource.kind,
           status: "parsed",
-          chars: readableText.length,
+          chars: hitSource.chars,
           ...(item.rec.pages ? { pages: item.rec.pages } : {}),
           ...(item.rec.scannedPages
             ? { message: `含大模型直读 ${item.rec.scannedPages} 页扫描图` }
-            : {}),
+            : item.rec.kind === "xlsx"
+              ? { message: "已按标准参数表直接解析" }
+              : !agent.configured && item.rec.kind !== "markdown" && item.rec.kind !== "csv" && item.rec.kind !== "json"
+                ? { message: "未配置解析 Agent，已使用确定性降级抽取" }
+                : {}),
         };
-      } catch (error) {
-        if (signal.aborted) throw error;
-        reportsByIndex[idx] = {
-          name: item.name,
-          origin: item.rec.relPath,
-          kind: "ai-extracted",
-          status: "failed",
-          chars: readableText.length,
-          ...(item.rec.pages ? { pages: item.rec.pages } : {}),
-          message: error instanceof AgentError ? error.message : "Agent 抽取失败",
-        };
-      } finally {
-        completedDocs += 1;
       }
-    };
+      const isPureStructured = item.rec.kind === "csv" || item.rec.kind === "json";
+      return {
+        name: item.name,
+        origin: item.rec.relPath,
+        kind: isPureStructured ? "structured" : "ai-extracted",
+        status: "failed",
+        chars: item.rec.chars ?? 0,
+        ...(item.rec.pages ? { pages: item.rec.pages } : {}),
+        message: isPureStructured
+          ? "非标准产品参数表格式，已跳过结构化导入"
+          : "未能从该文件抽取有效事实",
+      };
+    });
 
-    const workerCount = Math.min(EXTRACTION_CONCURRENCY, Math.max(1, docsToStage.length));
-    await Promise.all(
-      Array.from({ length: workerCount }, async () => {
-        while (nextDocIdx < docsToStage.length) {
-          const currentIdx = nextDocIdx;
-          nextDocIdx += 1;
-          await processDocAt(currentIdx);
-        }
-      })
+    // 优先应用 Layer 3 已通过白名单与 SHA-256 核验的 SKU-图片绑定，其次按 SKU 同名与工厂/高清原图补齐
+    const selectedMedia: Array<{ name: string; sourcePath: string }> = [];
+    const chosenSourcePaths = new Set<string>();
+    const boundProductSlugs = new Set<string>();
+    const stagedMediaByBindingKey = new Map<string, string>();
+
+    const bindingPriority = (src: VerifiedImageBinding["bindingSource"]): number => {
+      if (src === "deterministic-cell" || src === "tabular-backfill") return 3;
+      if (src === "deterministic-filename") return 2;
+      return 1;
+    };
+    const sortedVerifiedBindings = [...verificationReport.verifiedImageBindings].sort(
+      (a, b) =>
+        bindingPriority(b.bindingSource) - bindingPriority(a.bindingSource) ||
+        b.confidence - a.confidence,
     );
 
-    const drafts = draftsByIndex.filter((d): d is MaterialsDraft => d !== null);
-    const reports = reportsByIndex.filter((r): r is MaterialFileReport => r !== null);
-    const mergedDraft = drafts.length ? mergeMaterialDrafts(drafts) : createEmptyMaterialsDraft();
+    for (const binding of sortedVerifiedBindings) {
+      if (selectedMedia.length >= MAX_STAGED_MEDIA_COUNT) break;
+      if (boundProductSlugs.has(binding.productSlug)) continue;
+      let absPath: string;
+      try {
+        absPath = resolveInsideRoot(dir, binding.relPath);
+      } catch {
+        continue;
+      }
+      if (!existsSync(absPath) || chosenSourcePaths.has(absPath)) continue;
 
-    // 根据已识别出的产品 SKU 优先挑选精确同名产品原图（跨目录重复款号保留最高分辨率单张，确保唯一绑定），再选工厂原图与高分展示图
+      const ext =
+        extname(binding.relPath).toLowerCase() ||
+        (binding.mime === "image/png" ? ".png" : binding.mime === "image/webp" ? ".webp" : ".jpg");
+      const preferredStem =
+        binding.sku && /^[A-Za-z0-9._-]+$/.test(binding.sku)
+          ? binding.sku
+          : binding.productSlug;
+      const stagedName = sanitizeMaterialFileName(`${preferredStem}${ext}`, usedMediaNames);
+      chosenSourcePaths.add(absPath);
+      boundProductSlugs.add(binding.productSlug);
+      stagedMediaByBindingKey.set(`${binding.productSlug}::${binding.candidateId}`, stagedName);
+      selectedMedia.push({ name: stagedName, sourcePath: absPath });
+    }
+
+    // 补充未通过显式绑定覆盖的同名 SKU 原图、工厂图与高分实拍图
     const skuTokens = new Set(
-      mergedDraft.products
+      verifiedDraft.products
+        .filter((p) => !boundProductSlugs.has(p.slug))
         .flatMap((p) => [p.sku, p.slug])
         .map((s) => s?.trim().toLowerCase())
-        .filter((s): s is string => Boolean(s))
+        .filter((s): s is string => Boolean(s)),
     );
 
     interface RawMediaPoolItem {
@@ -1531,15 +1791,12 @@ async function executeConfirmedDraftExtraction(
 
     const bestSkuPhoto = new Map<string, RawMediaPoolItem>();
     for (const item of rawPool) {
-      if (!skuTokens.has(item.stemLower)) continue;
+      if (chosenSourcePaths.has(item.sourcePath) || !skuTokens.has(item.stemLower)) continue;
       const prev = bestSkuPhoto.get(item.stemLower);
       if (!prev || item.area > prev.area) {
         bestSkuPhoto.set(item.stemLower, item);
       }
     }
-
-    const selectedMedia: Array<{ name: string; sourcePath: string }> = [];
-    const chosenSourcePaths = new Set<string>();
 
     for (const item of bestSkuPhoto.values()) {
       if (selectedMedia.length >= MAX_STAGED_MEDIA_COUNT) break;
@@ -1556,7 +1813,7 @@ async function executeConfirmedDraftExtraction(
         (p) =>
           !chosenSourcePaths.has(p.sourcePath) &&
           !bestSkuPhoto.has(p.stemLower) &&
-          (!hasRealPhotos || !p.isSlideScreenshot)
+          (!hasRealPhotos || !p.isSlideScreenshot),
       )
       .sort((a, b) => Number(b.isFactory) - Number(a.isFactory) || b.area - a.area);
 
@@ -1568,6 +1825,37 @@ async function executeConfirmedDraftExtraction(
         sourcePath: item.sourcePath,
       });
     }
+
+    // 持久化完整的 Layer 3 核验报告至工作区目录，提供全链路可审计追溯
+    const persistedReport: PersistedIntakeVerificationReport = {
+      version: 1,
+      intakeId,
+      verifiedAt: verificationReport.verifiedAt,
+      passed: verificationReport.passed,
+      mode: agenticResult.telemetry.mode,
+      engine: agenticResult.telemetry.engine,
+      summary: verificationReport.summary,
+      verifiedImageBindings: verificationReport.verifiedImageBindings.map((b) => {
+        const stagedMediaName = stagedMediaByBindingKey.get(`${b.productSlug}::${b.candidateId}`);
+        return stagedMediaName ? { ...b, stagedMediaName } : b;
+      }),
+      rejectedBindings: verificationReport.rejectedBindings,
+      rejectedFacts: verificationReport.rejectedFacts,
+      droppedSkus: verificationReport.droppedSkus,
+      recoveredSkus: verificationReport.recoveredSkus,
+      conflicts: verificationReport.conflicts,
+      hygieneFindings: verificationReport.hygieneFindings,
+      tabularReconciliation: verificationReport.tabularReconciliation,
+      warnings: verificationReport.warnings,
+      telemetry: {
+        chunksProcessed: agenticResult.telemetry.chunksProcessed,
+        visualBindingsAttempted: agenticResult.telemetry.visualBindingsAttempted,
+        deterministicBindingsCount: agenticResult.telemetry.deterministicBindingsCount,
+        truncated: agenticResult.telemetry.truncated,
+        droppedSectionsCount: agenticResult.telemetry.droppedSections.length,
+      },
+    };
+    writeJsonAtomic(join(dir, VERIFICATION_REPORT_FILENAME), persistedReport);
 
     const staged = await stageMaterialUploadFromPaths(
       job.actor,
@@ -1584,10 +1872,27 @@ async function executeConfirmedDraftExtraction(
         .filter(
           (r) =>
             (r.status === "ready" || r.status === "vision_ocr") &&
-            !confirmedRecords.some((c) => c.relPath === r.relPath)
+            !confirmedRecords.some((c) => c.relPath === r.relPath),
         )
         .map((r) => ({ path: r.relPath, reason: "管理员在目录树预览中未勾选" })),
     ];
+
+    const verificationSummary: MaterialIntakeVerificationSummary = {
+      passed: verificationReport.passed,
+      mode: agenticResult.telemetry.mode,
+      verified_products: verificationReport.summary.verifiedProducts,
+      verified_bindings: verificationReport.summary.verifiedBindings,
+      rejected_bindings: verificationReport.summary.rejectedBindings,
+      rejected_facts: verificationReport.summary.rejectedFacts,
+      dropped_skus: verificationReport.summary.droppedSkus,
+      recovered_skus: verificationReport.summary.recoveredSkus,
+      unrecovered_skus: verificationReport.summary.unrecoveredSkus,
+      conflicts: verificationReport.summary.conflicts,
+      hygiene_findings: verificationReport.summary.hygieneFindings,
+      warnings_count: verificationReport.summary.warnings,
+      disk_hash_verified: verificationReport.summary.diskHashVerified,
+      report_path: VERIFICATION_REPORT_FILENAME,
+    };
 
     const finalJob = readJobOrNull(dir);
     if (!finalJob || finalJob.stage === "cancelled") return;
@@ -1597,17 +1902,18 @@ async function executeConfirmedDraftExtraction(
     finalJob.parse_result = {
       upload_id: staged.upload_id,
       expires_at: staged.expires_at,
-      draft: mergedDraft,
+      draft: verifiedDraft,
       files: reports,
       skipped: unselectedSkipped,
       ai: { configured: agent.configured, engine: agent.engine },
+      verification: verificationSummary,
     };
     saveJob(dir, finalJob);
 
     appendEvent(dir, {
       stage: "draft_ready",
-      level: "success",
-      message: `建站事实提取完成：共识别 ${mergedDraft.products.length} 款产品、${mergedDraft.categories.length} 个分类、${selectedMedia.length} 张配图素材，可立即生成站点。`,
+      level: verificationReport.passed ? "success" : "warning",
+      message: `建站事实提取与 Layer 3 核验完成（${agenticResult.telemetry.mode}）：共核验 ${verifiedDraft.products.length} 款产品、${verifiedDraft.categories.length} 个分类、${selectedMedia.length} 张配图素材（已核验 SKU 绑定 ${verificationReport.summary.verifiedBindings} 项，拦截未落地事实 ${verificationReport.summary.rejectedFacts} 项，回填漏行 ${verificationReport.summary.recoveredSkus} 项）。`,
     });
   } catch (error) {
     const latest = readJobOrNull(dir);
@@ -1631,27 +1937,22 @@ async function executeConfirmedDraftExtraction(
   }
 }
 
-/** 利用原始压缩包目录层级语义（如 02-袋式过滤器/样本.pdf）自动细分未显式标注品类的产品分类。 */
-function enrichDraftCategoriesFromFolder(draft: MaterialsDraft, relPath: string): void {
-  const folderHint = inferFolderCategoryHint(relPath);
-  if (!folderHint) return;
-  const catEntry = categoryFromName(folderHint);
-  const slug = slugifyMaterialKey(catEntry.names.en ?? "") || catEntry.slug;
-  if (!slug || slug === "core-equipment") return;
-
-  let usedHint = false;
-  for (const product of draft.products) {
-    if (!product.categorySlug || product.categorySlug === "core-equipment") {
-      product.categorySlug = slug;
-      usedHint = true;
-    }
-  }
-  if (usedHint && !draft.categories.some((c) => c.slug === slug)) {
-    draft.categories.push({ slug, names: catEntry.names });
+/** 读取指定资料工作区落盘的 Layer 3 确定性核验报告，严格校验管理员归属与有效期。 */
+export function readMaterialIntakeVerificationReport(
+  intakeId: string,
+  actor: string,
+): PersistedIntakeVerificationReport | null {
+  const { dir } = requireOwnedJob(intakeId, actor);
+  const file = join(dir, VERIFICATION_REPORT_FILENAME);
+  if (!existsSync(file)) return null;
+  try {
+    return JSON.parse(readFileSync(file, "utf8")) as PersistedIntakeVerificationReport;
+  } catch {
+    return null;
   }
 }
 
-/** 在站点正式开通后，将工作区完整的可读文件目录树（INDEX.md + tree.json + readable/）归档至站点 dossier/raw/normalized/。 */
+/** 在站点正式开通后，将工作区完整的可读文件目录树与 Layer 1/3 审计产物归档至站点 dossier/raw/normalized/。 */
 export function archiveMaterialIntakeToWorkspace(
   intakeId: string,
   actor: string,
@@ -1659,7 +1960,13 @@ export function archiveMaterialIntakeToWorkspace(
 ): void {
   const { dir } = requireOwnedJob(intakeId, actor);
   mkdirSync(destNormalizedDir, { recursive: true });
-  for (const item of ["INDEX.md", "tree.json", "readable"]) {
+  for (const item of [
+    "INDEX.md",
+    "tree.json",
+    UNPACK_MANIFEST_FILENAME,
+    VERIFICATION_REPORT_FILENAME,
+    "readable",
+  ]) {
     const src = join(dir, item);
     if (!existsSync(src)) continue;
     cpSync(src, join(destNormalizedDir, item), { recursive: true, force: true });

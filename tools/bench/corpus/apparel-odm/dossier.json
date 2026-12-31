@@ -1,0 +1,718 @@
+{
+  "tenantId": "apparel-odm",
+  "industry": "apparel",
+  "subVertical": "performance-apparel",
+  "brandName": {
+    "en": "Velaire Technical Atelier",
+    "zh": "蔚莱机能服饰智造"
+  },
+  "legalName": "Velaire Garment Manufacturing Ltd.",
+  "foundedYear": 2014,
+  "locales": [
+    "en",
+    "zh"
+  ],
+  "defaultLocale": "en",
+  "domain": "https://velaire-bench.example.invalid",
+  "customHostnames": [],
+  "heroMedia": {
+    "id": "vl-hero-lookbook",
+    "path": "/media/velaire-lookbook-hero.png",
+    "alt": {
+      "en": "Velaire 3-layer seam-sealed technical outerwear editorial studio presentation",
+      "zh": "蔚莱三层压胶机能户外外套棚拍画册主图"
+    },
+    "width": 1200,
+    "height": 800,
+    "isHero": true,
+    "mediaRole": "hero",
+    "provenance": "original",
+    "verifiedSource": "velaire-lookbook-aw26.pdf#p1"
+  },
+  "factoryMedia": [
+    {
+      "id": "vl-atelier-line",
+      "path": "/media/velaire-atelier.png",
+      "alt": {
+        "en": "Ultrasonic bonding and laser-cut pattern room at Velaire atelier",
+        "zh": "蔚莱超声波无痕贴合与激光裁片打样车间"
+      },
+      "width": 1200,
+      "height": 800,
+      "isHero": false,
+      "mediaRole": "scene",
+      "provenance": "original",
+      "verifiedSource": "velaire-factory-audit-2026.pdf#p3"
+    }
+  ],
+  "valueProposition": {
+    "headline": {
+      "en": "Small-Batch Technical Outerwear & Seamless Knitwear ODM Partner for Performance Apparel Brands",
+      "zh": "面向运动与机能服饰品牌的柔单户外压胶外套及无缝针织 ODM 工厂"
+    },
+    "subheadline": {
+      "en": "From CLO 3D pattern grading and OEKO-TEX certified recycled textiles to 7-day proto sampling and 300-piece MOQ bulk runs.",
+      "zh": "集 CLO 3D 立体打版、OEKO-TEX 认证环保功能面料、7 天头版打样与 300 件柔单起订于一体。"
+    }
+  },
+  "companyProfile": {
+    "summary": {
+      "en": "Operating 14 specialized seam-taping and Santoni seamless knitting lines in Quanzhou, Velaire partners with outdoor, cycling, and athleisure labels across Europe, North America, and Japan.",
+      "zh": "蔚莱在泉州运营 14 条热压贴胶与圣东尼无缝针织专精产线，长期服务欧美及日本户外、骑行与运动休闲品牌。"
+    },
+    "verifiedSource": "velaire-factory-audit-2026.pdf#p2"
+  },
+  "contact": {
+    "verifiedSource": "velaire-factory-audit-2026.pdf#p10",
+    "email": "sourcing@velaire-bench.example.invalid",
+    "phone": "+86-595-5550-0303",
+    "whatsapp": "+8613800000303",
+    "addresses": [
+      {
+        "label": "Design & Production Atelier",
+        "countryCode": "CN",
+        "fullAddress": {
+          "en": "No. 42 Jiangnan Apparel Innovation Park, Licheng, Quanzhou, Fujian, China",
+          "zh": "中国福建省泉州市鲤城区江南服饰创新园 42 号"
+        }
+      }
+    ]
+  },
+  "trustSignals": {
+    "certifications": [
+      "OEKO-TEX Standard 100 Class II",
+      "GRS 4.0 Recycled Textile",
+      "amfori BSCI Grade B",
+      "WRAP Gold Certified"
+    ],
+    "manufacturingMethodology": {
+      "en": "4-point fabric inspection on 100% incoming rolls, automated Gerber laser cutting, 13 mm micro-seam waterproof taping, and AQL 2.5 final garment audits.",
+      "zh": "进料面料 100% 美标四分制检验、格柏自动激光裁片、13 mm 超窄防水热压胶条工艺及 AQL 2.5 成衣终检。"
+    },
+    "factoryMetrics": [
+      {
+        "key": "monthly_capacity",
+        "label": {
+          "en": "Monthly Garment Capacity",
+          "zh": "月成衣交付产能"
+        },
+        "value": "120,000",
+        "unit": "pcs/mo",
+        "verifiedSource": "velaire-factory-audit-2026.pdf#p2"
+      },
+      {
+        "key": "proto_turnaround",
+        "label": {
+          "en": "Proto Sample Lead Time",
+          "zh": "头版样衣周期"
+        },
+        "value": "7",
+        "unit": "days",
+        "verifiedSource": "velaire-factory-audit-2026.pdf#p4"
+      },
+      {
+        "key": "standard_moq",
+        "label": {
+          "en": "Minimum Order per Colorway",
+          "zh": "单色最低起订量"
+        },
+        "value": "300",
+        "unit": "pcs",
+        "verifiedSource": "velaire-factory-audit-2026.pdf#p5"
+      }
+    ],
+    "clientRegions": [
+      "Scandinavia",
+      "Western Europe",
+      "North America",
+      "Japan"
+    ]
+  },
+  "highlights": [
+    {
+      "title": {
+        "en": "CLO 3D Fit Approval Before Cutting",
+        "zh": "裁剪前 CLO 3D 虚拟试穿确认"
+      },
+      "description": {
+        "en": "Digital tension maps and graded size specs shorten physical proto iterations from 4 rounds to 1–2 rounds.",
+        "zh": "通过数字化压力热图与跳码表，将实物打样轮次由 4 轮压缩至 1–2 轮。"
+      },
+      "verifiedSource": "velaire-factory-audit-2026.pdf#p4"
+    },
+    {
+      "title": {
+        "en": "PFAS-Free Waterproof Membrane Library",
+        "zh": "无氟（PFAS-Free）防水透湿面料库"
+      },
+      "description": {
+        "en": "Over 160 stocked recycled nylon, merino-blend, and C0 DWR laminated shells ready for immediate salesman sample cutting.",
+        "zh": "常备 160+ 款再生尼龙、美利奴混纺与 C0 无氟防泼水三层复合现货面料，支持快速调版裁剪。"
+      },
+      "verifiedSource": "velaire-lookbook-aw26.pdf#p3"
+    }
+  ],
+  "partnerBrands": [
+    {
+      "name": "FjordTrail Collective",
+      "verifiedSource": "velaire-factory-audit-2026.pdf#p9"
+    },
+    {
+      "name": "Cadence Cycling Club",
+      "verifiedSource": "velaire-factory-audit-2026.pdf#p9"
+    },
+    {
+      "name": "Kurokawa Active",
+      "verifiedSource": "velaire-factory-audit-2026.pdf#p9"
+    }
+  ],
+  "processSteps": [
+    {
+      "title": {
+        "en": "1. Tech Pack & Swatch Curation",
+        "zh": "1. 工艺单评审与面料色卡配对"
+      },
+      "description": {
+        "en": "Share sketches or reference garments; our merchandisers return BOM costing and fabric handfeel cards within 72 hours.",
+        "zh": "提供草图或参考样衣后，业务与版师团队 72 小时内回复 BOM 核价与现货面料手卡。"
+      },
+      "verifiedSource": "velaire-odm-playbook.pdf#p2"
+    },
+    {
+      "title": {
+        "en": "2. 7-Day Proto & Hydrostatic Lab Test",
+        "zh": "2. 7 天头版打样与静水压测试"
+      },
+      "description": {
+        "en": "Physical prototypes undergo seam-tape wash durability, Martindale abrasion, and colorfastness lab verification.",
+        "zh": "实物样衣同步通过压胶水洗耐受、马丁代尔耐磨与色牢度实验室检测。"
+      },
+      "verifiedSource": "velaire-odm-playbook.pdf#p4"
+    },
+    {
+      "title": {
+        "en": "3. Bulk Cut-Sew & AQL 2.5 Packing",
+        "zh": "3. 大货智造与 AQL 2.5 验货出运"
+      },
+      "description": {
+        "en": "35–45 day bulk lead time with custom woven labels, recycled polybags, and barcode carton manifests.",
+        "zh": "大货交期 35–45 天，支持定制织唛、环保降解袋与国际条码装箱清单。"
+      },
+      "verifiedSource": "velaire-odm-playbook.pdf#p6"
+    }
+  ],
+  "stories": [
+    {
+      "id": "pfaf-free-shell-atelier",
+      "eyebrow": {
+        "en": "TEXTILE CRAFT",
+        "zh": "面料工艺"
+      },
+      "title": {
+        "en": "13 mm Micro-Seam Taping Meets PFAS-Free C0 DWR Shells",
+        "zh": "13 mm 超窄压胶工艺与无氟 C0 防泼水三层壳体"
+      },
+      "body": {
+        "en": "Every alpine jacket pattern minimizes curved seam bulk by pairing ultrasonic hem bonding with 13 mm tricot-backed waterproof tape rated to 20,000 mm hydrostatic head after 20 home washes.",
+        "zh": "每款高海拔硬壳外套均采用超声波下摆贴合与 13 mm 轻薄三层针织底防水胶条，经 20 次水洗后静水压仍达 20,000 mm。"
+      },
+      "highlights": [
+        {
+          "en": "20,000 mm hydrostatic head waterproof rating",
+          "zh": "20,000 mm 静水压防水等级"
+        },
+        {
+          "en": "GRS 4.0 certified 100% recycled nylon face fabric",
+          "zh": "GRS 4.0 认证 100% 再生尼龙表布"
+        }
+      ],
+      "image": {
+        "id": "vl-story-atelier",
+        "path": "/media/velaire-atelier.png",
+        "alt": {
+          "en": "Seam-taping technician inspecting 3-layer shell jacket interior",
+          "zh": "压胶技师检验三层硬壳冲锋衣内部压胶接缝"
+        },
+        "width": 1200,
+        "height": 800,
+        "isHero": false,
+        "mediaRole": "scene",
+        "provenance": "original",
+        "verifiedSource": "velaire-lookbook-aw26.pdf#p5"
+      },
+      "verifiedSource": "velaire-lookbook-aw26.pdf#p5"
+    }
+  ],
+  "categories": [
+    {
+      "slug": "waterproof-outerwear",
+      "names": {
+        "en": "3-Layer Seam-Sealed Outerwear",
+        "zh": "三层压胶户外冲锋衣"
+      },
+      "descriptions": {
+        "en": "Alpine hardshells, urban commuter parkas, and packable rain jackets with custom waterproof zippers and PFAS-free DWR.",
+        "zh": "涵盖高山硬壳、都市机能风衣与可收纳防雨夹克，支持定制防水拉链与无氟防泼水整理。"
+      }
+    },
+    {
+      "slug": "seamless-activewear",
+      "names": {
+        "en": "Seamless Knit & Merino Base Layers",
+        "zh": "无缝针织与美利奴打底系列"
+      },
+      "descriptions": {
+        "en": "Santoni body-mapped seamless tops, compression tights, and superfine 17.5 µm merino wool thermal layers.",
+        "zh": "圣东尼分区透气无缝针织上衣、压缩紧身裤及 17.5 µm 超细美利奴羊毛保暖打底。"
+      }
+    }
+  ],
+  "products": [
+    {
+      "verifiedSource": "velaire-lookbook-aw26.pdf#p6",
+      "slug": "vl-301-alpine-3l-shell",
+      "sku": "VL-301",
+      "categorySlug": "waterproof-outerwear",
+      "names": {
+        "en": "VL-301 3-Layer Recycled Nylon Alpine Hardshell Jacket",
+        "zh": "VL-301 再生尼龙三层压胶高山硬壳冲锋衣"
+      },
+      "summaries": {
+        "en": "148 GSM 3-layer PFAS-free waterproof shell engineered with YKK AquaGuard zippers, 13 mm micro-tape seams, and articulated gusseted sleeves.",
+        "zh": "148 GSM 无氟三层防水硬壳外套，配 YKK AquaGuard 防水拉链、13 mm 超窄压胶与立体插片衣袖。"
+      },
+      "specs": [
+        {
+          "key": "fabric_weight",
+          "label": {
+            "en": "Fabric Weight",
+            "zh": "面料克重"
+          },
+          "value": "148",
+          "unit": "GSM",
+          "verifiedSource": "velaire-lookbook-aw26.pdf#p6"
+        },
+        {
+          "key": "waterproof_rating",
+          "label": {
+            "en": "Hydrostatic Waterproofness",
+            "zh": "静水压防水指数"
+          },
+          "value": "20,000",
+          "unit": "mm H₂O",
+          "verifiedSource": "velaire-lookbook-aw26.pdf#p6"
+        },
+        {
+          "key": "breathability",
+          "label": {
+            "en": "Moisture Vapor Permeability",
+            "zh": "透湿透气指数"
+          },
+          "value": "20,000",
+          "unit": "g/m²/24h",
+          "verifiedSource": "velaire-lookbook-aw26.pdf#p7"
+        },
+        {
+          "key": "moq",
+          "label": {
+            "en": "ODM Minimum Order",
+            "zh": "ODM 起订量"
+          },
+          "value": "300",
+          "unit": "pcs/color",
+          "verifiedSource": "velaire-lookbook-aw26.pdf#p7"
+        }
+      ],
+      "attributes": [
+        {
+          "key": "composition",
+          "label": {
+            "en": "Shell Composition",
+            "zh": "面料成分"
+          },
+          "value": {
+            "en": "100% GRS Recycled 40D Nylon 3L + ePTFE-Free Membrane",
+            "zh": "100% GRS 再生 40D 尼龙三层复合 + 无氟透湿膜"
+          },
+          "verifiedSource": "velaire-lookbook-aw26.pdf#p6"
+        },
+        {
+          "key": "seam_craft",
+          "label": {
+            "en": "Seam Construction",
+            "zh": "接缝工艺"
+          },
+          "value": {
+            "en": "13 mm Micro-Seam Taped + Ultrasonic Hem",
+            "zh": "13 mm 超窄压胶 + 超声波无痕下摆"
+          },
+          "verifiedSource": "velaire-lookbook-aw26.pdf#p7"
+        },
+        {
+          "key": "size_range",
+          "label": {
+            "en": "Graded Size Range",
+            "zh": "全尺码跳码"
+          },
+          "value": {
+            "en": "XS – 3XL (EU / US Fit Blocks)",
+            "zh": "XS – 3XL（欧码 / 美码版型库）"
+          },
+          "verifiedSource": "velaire-lookbook-aw26.pdf#p7"
+        }
+      ],
+      "applications": [
+        "Alpine mountaineering collections",
+        "All-weather urban commuting outerwear",
+        "Nordic outdoor retail brands"
+      ],
+      "mediaAssets": [
+        {
+          "id": "vl-301-front",
+          "path": "/media/vl-shell-301.png",
+          "alt": {
+            "en": "VL-301 3-layer recycled nylon alpine hardshell jacket editorial view",
+            "zh": "VL-301 再生尼龙三层压胶高山硬壳冲锋衣正面展示"
+          },
+          "width": 900,
+          "height": 600,
+          "isHero": true,
+          "mediaRole": "cutout",
+          "provenance": "original",
+          "verifiedSource": "velaire-lookbook-aw26.pdf#p6"
+        }
+      ],
+      "faqs": [
+        {
+          "question": {
+            "en": "Can VL-301 be customized with custom Pantone dye lots and branded pulls?",
+            "zh": "VL-301 是否支持潘通定制染缸色与品牌定制拉链头？"
+          },
+          "answer": {
+            "en": "Yes. Custom Pantone lab dips start at 600 pcs per shade, while stocked shades start at 300 pcs with custom silicone or metal zipper pulls.",
+            "zh": "支持。定制潘通染缸色 600 件起订，现货色卡 300 件即可起订并配套定制硅胶或金属拉头。"
+          },
+          "verifiedSource": "velaire-lookbook-aw26.pdf#p7"
+        }
+      ]
+    },
+    {
+      "verifiedSource": "velaire-lookbook-aw26.pdf#p10",
+      "slug": "vl-215-packable-wind-anorak",
+      "sku": "VL-215",
+      "categorySlug": "waterproof-outerwear",
+      "names": {
+        "en": "VL-215 Ultralight Ripstop Packable Wind Anorak",
+        "zh": "VL-215 超轻格子布可收纳防风套头衫"
+      },
+      "summaries": {
+        "en": "62 GSM mechanical-stretch 20D nylon ripstop windbreaker with laser-perforated underarm ventilation and self-stowing chest pocket.",
+        "zh": "62 GSM 20D 机械弹力格子尼龙防风衣，腋下激光冲孔透气并可整衣收纳至胸袋。"
+      },
+      "specs": [
+        {
+          "key": "fabric_weight",
+          "label": {
+            "en": "Fabric Weight",
+            "zh": "面料克重"
+          },
+          "value": "62",
+          "unit": "GSM",
+          "verifiedSource": "velaire-lookbook-aw26.pdf#p10"
+        },
+        {
+          "key": "garment_mass",
+          "label": {
+            "en": "Size M Garment Weight",
+            "zh": "M 码成衣克重"
+          },
+          "value": "118",
+          "unit": "g",
+          "verifiedSource": "velaire-lookbook-aw26.pdf#p10"
+        },
+        {
+          "key": "moq",
+          "label": {
+            "en": "ODM Minimum Order",
+            "zh": "ODM 起订量"
+          },
+          "value": "300",
+          "unit": "pcs/color",
+          "verifiedSource": "velaire-lookbook-aw26.pdf#p11"
+        }
+      ],
+      "attributes": [
+        {
+          "key": "composition",
+          "label": {
+            "en": "Shell Composition",
+            "zh": "面料成分"
+          },
+          "value": {
+            "en": "100% Recycled 20D Ripstop Nylon with C0 DWR",
+            "zh": "100% 再生 20D 格子尼龙 + C0 无氟防泼水"
+          },
+          "verifiedSource": "velaire-lookbook-aw26.pdf#p10"
+        },
+        {
+          "key": "ventilation",
+          "label": {
+            "en": "Ventilation Detail",
+            "zh": "透气工艺"
+          },
+          "value": {
+            "en": "Laser-Cut Underarm Micro-Perforation",
+            "zh": "腋下激光微孔透气"
+          },
+          "verifiedSource": "velaire-lookbook-aw26.pdf#p11"
+        }
+      ],
+      "applications": [
+        "Trail running capsule lines",
+        "Travel packable outerwear",
+        "Cycling commuter shells"
+      ],
+      "mediaAssets": [
+        {
+          "id": "vl-215-front",
+          "path": "/media/vl-anorak-215.png",
+          "alt": {
+            "en": "VL-215 ultralight ripstop packable wind anorak",
+            "zh": "VL-215 超轻格子布可收纳防风套头衫"
+          },
+          "width": 900,
+          "height": 600,
+          "isHero": true,
+          "mediaRole": "cutout",
+          "provenance": "original",
+          "verifiedSource": "velaire-lookbook-aw26.pdf#p10"
+        }
+      ],
+      "faqs": [
+        {
+          "question": {
+            "en": "What is the proto sample turnaround for VL-215?",
+            "zh": "VL-215 的开发头版打样需要多长时间？"
+          },
+          "answer": {
+            "en": "7 calendar days using our stocked 20D ripstop palette, including custom reflective heat-transfer logo placement.",
+            "zh": "采用现货 20D 格子布色卡 7 个自然日即可出样，含定制反光烫印标位打样。"
+          },
+          "verifiedSource": "velaire-lookbook-aw26.pdf#p11"
+        }
+      ]
+    },
+    {
+      "verifiedSource": "velaire-lookbook-aw26.pdf#p14",
+      "slug": "vl-108-seamless-knit-base",
+      "sku": "VL-108",
+      "categorySlug": "seamless-activewear",
+      "names": {
+        "en": "VL-108 Body-Mapped Santoni Seamless Training Top",
+        "zh": "VL-108 圣东尼分区透气无缝针织训练上衣"
+      },
+      "summaries": {
+        "en": "Zero-side-seam 210 GSM nylon-elastane circular knit engineered with zoned spine mesh and 4-way recovery.",
+        "zh": "无侧缝 210 GSM 锦氨一体圆机针织训练上衣，背部人体工学网眼排汗与四面高弹回复。"
+      },
+      "specs": [
+        {
+          "key": "fabric_weight",
+          "label": {
+            "en": "Knit Weight",
+            "zh": "针织克重"
+          },
+          "value": "210",
+          "unit": "GSM",
+          "verifiedSource": "velaire-lookbook-aw26.pdf#p14"
+        },
+        {
+          "key": "gauge",
+          "label": {
+            "en": "Santoni Machine Gauge",
+            "zh": "圣东尼针距规格"
+          },
+          "value": "28",
+          "unit": "GG",
+          "verifiedSource": "velaire-lookbook-aw26.pdf#p14"
+        },
+        {
+          "key": "moq",
+          "label": {
+            "en": "ODM Minimum Order",
+            "zh": "ODM 起订量"
+          },
+          "value": "500",
+          "unit": "pcs/color",
+          "verifiedSource": "velaire-lookbook-aw26.pdf#p15"
+        }
+      ],
+      "attributes": [
+        {
+          "key": "composition",
+          "label": {
+            "en": "Yarn Composition",
+            "zh": "纱线成分"
+          },
+          "value": {
+            "en": "74% Recycled Polyamide, 18% Polyester, 8% Elastane",
+            "zh": "74% 再生锦纶 / 18% 涤纶 / 8% 氨纶"
+          },
+          "verifiedSource": "velaire-lookbook-aw26.pdf#p14"
+        },
+        {
+          "key": "fit_profile",
+          "label": {
+            "en": "Fit Profile",
+            "zh": "版型轮廓"
+          },
+          "value": {
+            "en": "Athletic Second-Skin Compression",
+            "zh": "运动贴身微压版型"
+          },
+          "verifiedSource": "velaire-lookbook-aw26.pdf#p15"
+        }
+      ],
+      "applications": [
+        "Studio fitness and pilates labels",
+        "Endurance running base layers",
+        "DTC activewear brands"
+      ],
+      "mediaAssets": [
+        {
+          "id": "vl-108-front",
+          "path": "/media/vl-seamless-108.png",
+          "alt": {
+            "en": "VL-108 seamless circular knit body-mapped training top",
+            "zh": "VL-108 圣东尼分区透气无缝针织训练上衣"
+          },
+          "width": 900,
+          "height": 600,
+          "isHero": true,
+          "mediaRole": "cutout",
+          "provenance": "original",
+          "verifiedSource": "velaire-lookbook-aw26.pdf#p14"
+        }
+      ],
+      "faqs": [
+        {
+          "question": {
+            "en": "Can jacquard brand wording be knitted directly into the waistband or hem?",
+            "zh": "是否支持在腰头或下摆直接织入品牌提花字样？"
+          },
+          "answer": {
+            "en": "Yes. Our 28-gauge Santoni SM8-TOP2S machines knit tonal or contrast jacquard logos directly during cylinder production with zero extra sew operations.",
+            "zh": "支持。圣东尼 SM8-TOP2S 28 针圆机可在织造工序直接一体提花同色或撞色品牌标识，免额外车缝。"
+          },
+          "verifiedSource": "velaire-lookbook-aw26.pdf#p15"
+        }
+      ]
+    },
+    {
+      "verifiedSource": "velaire-lookbook-aw26.pdf#p18",
+      "slug": "vl-402-merino-thermal-crew",
+      "sku": "VL-402",
+      "categorySlug": "seamless-activewear",
+      "names": {
+        "en": "VL-402 17.5 Micron Merino Wool Thermal Crewneck",
+        "zh": "VL-402 17.5 微米超细美利奴羊毛保暖圆领打底"
+      },
+      "summaries": {
+        "en": "230 GSM RWS-certified superfine merino wool interlock base layer finished with flatlock anti-chafe seams for alpine endurance.",
+        "zh": "230 GSM RWS 认证超细美利奴羊毛双面针织保暖内衣，四针六线防摩擦平缝工艺。"
+      },
+      "specs": [
+        {
+          "key": "fabric_weight",
+          "label": {
+            "en": "Fabric Weight",
+            "zh": "面料克重"
+          },
+          "value": "230",
+          "unit": "GSM",
+          "verifiedSource": "velaire-lookbook-aw26.pdf#p18"
+        },
+        {
+          "key": "fiber_micron",
+          "label": {
+            "en": "Merino Fiber Fineness",
+            "zh": "羊毛纤维细度"
+          },
+          "value": "17.5",
+          "unit": "µm",
+          "verifiedSource": "velaire-lookbook-aw26.pdf#p18"
+        },
+        {
+          "key": "moq",
+          "label": {
+            "en": "ODM Minimum Order",
+            "zh": "ODM 起订量"
+          },
+          "value": "300",
+          "unit": "pcs/color",
+          "verifiedSource": "velaire-lookbook-aw26.pdf#p19"
+        }
+      ],
+      "attributes": [
+        {
+          "key": "composition",
+          "label": {
+            "en": "Yarn Composition",
+            "zh": "纱线成分"
+          },
+          "value": {
+            "en": "88% RWS Merino Wool, 12% Core-Spun Nylon",
+            "zh": "88% RWS 认证美利奴羊毛 / 12% 包芯锦纶"
+          },
+          "verifiedSource": "velaire-lookbook-aw26.pdf#p18"
+        },
+        {
+          "key": "seam_craft",
+          "label": {
+            "en": "Seam Construction",
+            "zh": "缝制工艺"
+          },
+          "value": {
+            "en": "4-Needle 6-Thread Anti-Chafe Flatlock",
+            "zh": "四针六线防摩擦平缝"
+          },
+          "verifiedSource": "velaire-lookbook-aw26.pdf#p19"
+        }
+      ],
+      "applications": [
+        "Ski and winter backcountry base layers",
+        "Cold-weather cycling kits",
+        "Heritage outdoor apparel capsules"
+      ],
+      "mediaAssets": [
+        {
+          "id": "vl-402-front",
+          "path": "/media/vl-merino-402.png",
+          "alt": {
+            "en": "VL-402 superfine merino wool thermal crewneck base layer",
+            "zh": "VL-402 超细美利奴羊毛保暖圆领打底衫"
+          },
+          "width": 900,
+          "height": 600,
+          "isHero": true,
+          "mediaRole": "cutout",
+          "provenance": "original",
+          "verifiedSource": "velaire-lookbook-aw26.pdf#p18"
+        }
+      ],
+      "faqs": [
+        {
+          "question": {
+            "en": "Is RWS transaction certification provided for VL-402 shipments?",
+            "zh": "VL-402 大货交付是否可开具 RWS 羊毛交易证书（TC）？"
+          },
+          "answer": {
+            "en": "Yes. Each bulk order using our RWS merino yarn includes a verified Scope and Transaction Certificate traceable to non-mulesed farms.",
+            "zh": "支持。大货均配套可追溯至非割尾牧场的 RWS 范围证书与批次交易证书（TC）。"
+          },
+          "verifiedSource": "velaire-lookbook-aw26.pdf#p19"
+        }
+      ]
+    }
+  ]
+}

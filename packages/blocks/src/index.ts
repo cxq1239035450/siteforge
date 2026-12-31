@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { BlockLocalStyleSchema, type BlockLocalStyle } from "@siteforge/contracts";
+import {
+  BlockLocalStyleSchema,
+  EXPERIMENTAL_HERO_VARIANTS,
+  PUBLIC_HERO_VARIANTS,
+  type BlockLocalStyle,
+} from "@siteforge/contracts";
 
 export { BlockLocalStyleSchema, type BlockLocalStyle };
 
@@ -145,6 +150,26 @@ export const ProductShowcaseGridBlockPropsSchema = z.object({
           })
         )
         .default([]),
+      specs: z
+        .array(
+          z.object({
+            key: z.string().optional(),
+            label: z.string(),
+            value: z.string(),
+            unit: z.string().optional(),
+          })
+        )
+        .optional(),
+      attributes: z
+        .array(
+          z.object({
+            key: z.string().optional(),
+            label: z.string(),
+            value: z.string(),
+          })
+        )
+        .optional(),
+      certifications: z.array(z.string()).optional(),
     })
   ),
 });
@@ -630,30 +655,9 @@ export const REGISTERED_CORE_BLOCKS: CoreBlockType[] = [
   ...CORE_LAYOUT_BLOCK_NAMES,
 ];
 
-/** 核心高频区块支持的视觉变体白名单，供规划器、主题编译与校验器共用。 */
+/** 核心高频区块公开可用视觉变体白名单（零幽灵选项），供规划器、设计台与校验器共用。 */
 export const BLOCK_VARIANT_CATALOG: Record<string, readonly string[]> = {
-  HeroMetricsBlock: [
-    "split",
-    "centered",
-    "banner",
-    "editorial-fullbleed",
-    "bento-showcase",
-    "industrial-spec",
-    "industry-pathway",
-    "inline-rfq",
-    "asymmetric-proof",
-    "catalog-search",
-    "oem-dual-track",
-    "video-factory-tour",
-    "tabbed-category",
-    "lookbook-editorial",
-    "product-demo-split",
-    "carousel-fullbleed",
-    "carousel-thumbs",
-    "carousel-split-product",
-    "carousel-tradeshow-promo",
-    "split-video-carousel",
-  ],
+  HeroMetricsBlock: [...PUBLIC_HERO_VARIANTS],
   ProductShowcaseGridBlock: [
     "spec-cards",
     "lookbook-grid",
@@ -678,6 +682,32 @@ export const BLOCK_VARIANT_CATALOG: Record<string, readonly string[]> = {
     "product-spotlight",
   ],
 };
+
+/** 尚未落地独立前台 JSX 的实验性变体清单（显式与公开目录隔离，仅用于旧蓝图向后兼容校验）。 */
+export const EXPERIMENTAL_BLOCK_VARIANT_CATALOG: Record<string, readonly string[]> = {
+  HeroMetricsBlock: [...EXPERIMENTAL_HERO_VARIANTS],
+};
+
+/** 区块变体元数据条目，显式标记实验性状态以便治理与审计。 */
+export interface BlockVariantCatalogEntry {
+  id: string;
+  experimental: boolean;
+}
+
+/** 全量区块变体元数据表：公开变体标记 `experimental: false`，实验性未实现变体标记 `experimental: true`。 */
+export const BLOCK_VARIANT_CATALOG_META: Record<string, readonly BlockVariantCatalogEntry[]> =
+  Object.fromEntries(
+    Object.entries(BLOCK_VARIANT_CATALOG).map(([blockType, publicIds]) => {
+      const experimentalIds = EXPERIMENTAL_BLOCK_VARIANT_CATALOG[blockType] ?? [];
+      return [
+        blockType,
+        [
+          ...publicIds.map((id) => ({ id, experimental: false })),
+          ...experimentalIds.map((id) => ({ id, experimental: true })),
+        ],
+      ];
+    })
+  );
 
 export const BlockPresentationSchema = z.object({
   variant: z.string().trim().min(1).max(40).optional(),
@@ -737,10 +767,12 @@ export function validateBlockInstance(instance: BlockInstance): {
     };
   }
   const allowedVariants = BLOCK_VARIANT_CATALOG[instance.blockType];
+  const experimentalVariants = EXPERIMENTAL_BLOCK_VARIANT_CATALOG[instance.blockType] ?? [];
   if (
     instance.presentation?.variant &&
     allowedVariants &&
-    !allowedVariants.includes(instance.presentation.variant)
+    !allowedVariants.includes(instance.presentation.variant) &&
+    !experimentalVariants.includes(instance.presentation.variant)
   ) {
     return {
       valid: false,

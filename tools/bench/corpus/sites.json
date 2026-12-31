@@ -1,0 +1,214 @@
+{
+  "version": 1,
+  "description": "SiteForge 离线多行业基准测试语料清单（脱敏合成档案 + 差异化行业参考结构与视觉真值）",
+  "sites": [
+    {
+      "id": "industrial-valve",
+      "label": "多图工业品 · 高压管线阀门",
+      "industry": "industrial",
+      "subVertical": "industrial-valve",
+      "url": "https://ref-valve-bench.example.invalid",
+      "dossierPath": "industrial-valve/dossier.json",
+      "designTokenOverrides": {
+        "storefrontSkeleton": "industrial-precision",
+        "surfaceMood": "industrial-grid",
+        "headerLayout": "utility-industrial",
+        "footerLayout": "enterprise-4col",
+        "buttonStyle": "outline-mono"
+      },
+      "referenceCss": ":root { --primary-color: #10375C; --accent-color: #C84B14; } body { color: #0F172A; background: #F4F6F9; font-family: 'Inter', sans-serif; } header { background-color: #10375C; color: #FFFFFF; } header a { color: #FFFFFF; } h1, h2, h3 { font-family: 'Space Grotesk', sans-serif; } .btn-primary { background-color: #10375C; color: #FFFFFF; border-radius: 2px; } .card { border: 1px solid #CBD5E1; border-radius: 2px; box-shadow: none; }",
+      "referenceHtml": "<!doctype html><html lang=\"en\"><head><title>Synthetic Heavy Pipeline Flow Control Reference</title></head><body><header><nav><a href=\"/\">Home</a><a href=\"/products\">Products</a><a href=\"/cases\">Projects</a><a href=\"/about\">Factory</a><a href=\"/faq\">FAQ</a><a href=\"/contact\">Quote</a></nav></header><main><section class=\"hero split\"><h1>Synthetic Forged Pipeline Valve Engineering Reference</h1><p>High-pressure manifold isolation reference layout.</p><a class=\"btn-primary\" href=\"/contact\">Request Spec Sheet</a><img src=\"hero.jpg\" width=\"640\" height=\"420\" alt=\"reference\" /></section><section class=\"products\"><h2>Pipeline Valve Product Categories</h2><div class=\"card\">Class 600 Series</div><div class=\"card\">Class 900 Series</div><div class=\"card\">Class 1500 Series</div></section><section class=\"specs\"><h2>Pressure & Leakage Technical Parameters</h2><table><tr><th>Class</th><th>Rate</th></tr><tr><td>600</td><td>A</td></tr></table></section><section class=\"comparison\"><h2>Model Selection Comparison Matrix</h2></section><section class=\"cases\"><h2>Global Refinery Project Case Studies</h2></section><section class=\"certifications\"><h2>Quality Certifications & Testing Lab</h2></section><section class=\"faq\"><h2>Technical Engineering Frequently Asked Questions</h2></section><section class=\"contact\"><h2>Request Engineering Quote Form</h2></section></main></body></html>",
+      "oracle": {
+        "ok": true,
+        "title": "Synthetic Heavy Pipeline Flow Control Reference",
+        "bodyColor": "rgb(15, 23, 42)",
+        "bodyFont": "Inter, sans-serif",
+        "headings": ["Space Grotesk, sans-serif", "Space Grotesk, sans-serif", "Space Grotesk, sans-serif"],
+        "paras": ["Inter, sans-serif", "Inter, sans-serif"],
+        "header": {
+          "bg": "rgb(16, 55, 92)",
+          "effectiveBg": "rgb(16, 55, 92)",
+          "color": "rgb(255, 255, 255)",
+          "linkColor": "rgb(255, 255, 255)",
+          "position": "static"
+        },
+        "ctaBgs": [["rgb(16, 55, 92)", 12000], ["rgb(200, 75, 20)", 4200]],
+        "linkColors": [["rgb(16, 55, 92)", 8]],
+        "nav": ["Home", "Products", "Projects", "Factory", "FAQ", "Quote"],
+        "sections": [
+          { "headline": "Synthetic Forged Pipeline Valve Engineering Reference", "h": 540, "top": 80, "img": true },
+          { "headline": "Pipeline Valve Product Categories", "h": 420, "top": 620, "img": true },
+          { "headline": "Pressure & Leakage Technical Parameters", "h": 380, "top": 1040, "img": false },
+          { "headline": "Model Selection Comparison Matrix", "h": 360, "top": 1420, "img": false },
+          { "headline": "Global Refinery Project Case Studies", "h": 420, "top": 1780, "img": true },
+          { "headline": "Quality Certifications & Testing Lab", "h": 360, "top": 2200, "img": true },
+          { "headline": "Technical Engineering Frequently Asked Questions", "h": 320, "top": 2560, "img": false },
+          { "headline": "Request Engineering Quote Form", "h": 340, "top": 2880, "img": false }
+        ],
+        "buttonRadii": [2, 2, 2],
+        "cardStyles": [
+          { "shadow": false, "border": true, "radius": 2 },
+          { "shadow": false, "border": true, "radius": 2 },
+          { "shadow": false, "border": true, "radius": 2 }
+        ],
+        "hero": { "wideMedia": false, "sideMedia": true, "centered": false, "hasHeadline": true }
+      }
+    },
+    {
+      "id": "optical-sensor",
+      "label": "少图传感器 · 精密光学位移传感",
+      "industry": "components",
+      "subVertical": "optical-sensor",
+      "url": "https://ref-optics-bench.example.invalid",
+      "dossierPath": "optical-sensor/dossier.json",
+      "designTokenOverrides": {
+        "storefrontSkeleton": "conversion-landing",
+        "surfaceMood": "clean-white",
+        "headerLayout": "clean-floating",
+        "footerLayout": "compact-3col",
+        "buttonStyle": "solid"
+      },
+      "referenceCss": ":root { --primary-color: #37288C; --accent-color: #0284C7; } body { color: #111827; background: #F8FAFC; font-family: 'DM Sans', sans-serif; } header { background-color: #FFFFFF; color: #111827; } header a { color: #111827; } h1, h2, h3 { font-family: 'IBM Plex Sans', sans-serif; } .btn-primary { background-color: #37288C; color: #FFFFFF; border-radius: 6px; } .card { border: 0 none; border-radius: 8px; box-shadow: 0 10px 24px rgba(17, 24, 39, 0.08); }",
+      "referenceHtml": "<!doctype html><html lang=\"en\"><head><title>Synthetic Optical Metrology Instrumentation Reference</title></head><body><header><nav><a href=\"/\">Home</a><a href=\"/products\">Sensors</a><a href=\"/solutions\">Solutions</a><a href=\"/downloads\">Datasheets</a><a href=\"/about\">About</a><a href=\"/contact\">Inquiry</a></nav></header><main><section class=\"hero split\"><h1>Synthetic Inline Optical Displacement Reference</h1><p>High-speed precision triangulation sensor reference.</p><a class=\"btn-primary\" href=\"/contact\">Evaluate Sensor Kit</a><img src=\"sensor.jpg\" width=\"520\" height=\"360\" alt=\"reference\" /></section><section class=\"features\"><h2>Core Optical Technology Advantages</h2><div class=\"card\">405nm Stability</div><div class=\"card\">EtherCAT Sync</div><div class=\"card\">Thermal Compensation</div></section><section class=\"specs\"><h2>Sensor Linearity & Sampling Specifications</h2></section><section class=\"process\"><h2>Sample Testing & SDK Integration Workflow</h2></section><section class=\"products\"><h2>Optical Head Product Series</h2></section><section class=\"faq\"><h2>Optical Measurement Frequently Asked Questions</h2></section><section class=\"contact\"><h2>Engineering Inquiry & Sample Request</h2></section></main></body></html>",
+      "oracle": {
+        "ok": true,
+        "title": "Synthetic Optical Metrology Instrumentation Reference",
+        "bodyColor": "rgb(17, 24, 39)",
+        "bodyFont": "DM Sans, sans-serif",
+        "headings": ["IBM Plex Sans, sans-serif", "IBM Plex Sans, sans-serif"],
+        "paras": ["DM Sans, sans-serif", "DM Sans, sans-serif"],
+        "header": {
+          "bg": "rgb(255, 255, 255)",
+          "effectiveBg": "rgb(255, 255, 255)",
+          "color": "rgb(17, 24, 39)",
+          "linkColor": "rgb(17, 24, 39)",
+          "position": "static"
+        },
+        "ctaBgs": [["rgb(55, 40, 140)", 11000], ["rgb(2, 132, 199)", 3600]],
+        "linkColors": [["rgb(55, 40, 140)", 7]],
+        "nav": ["Home", "Sensors", "Solutions", "Datasheets", "About", "Inquiry"],
+        "sections": [
+          { "headline": "Synthetic Inline Optical Displacement Reference", "h": 500, "top": 72, "img": true },
+          { "headline": "Core Optical Technology Advantages", "h": 340, "top": 572, "img": false },
+          { "headline": "Sensor Linearity & Sampling Specifications", "h": 360, "top": 912, "img": false },
+          { "headline": "Sample Testing & SDK Integration Workflow", "h": 320, "top": 1272, "img": false },
+          { "headline": "Optical Head Product Series", "h": 380, "top": 1592, "img": false },
+          { "headline": "Optical Measurement Frequently Asked Questions", "h": 300, "top": 1972, "img": false },
+          { "headline": "Engineering Inquiry & Sample Request", "h": 320, "top": 2272, "img": false }
+        ],
+        "buttonRadii": [6, 6, 8],
+        "cardStyles": [
+          { "shadow": true, "border": false, "radius": 8 },
+          { "shadow": true, "border": false, "radius": 8 },
+          { "shadow": true, "border": false, "radius": 8 }
+        ],
+        "hero": { "wideMedia": false, "sideMedia": true, "centered": false, "hasHeadline": true }
+      }
+    },
+    {
+      "id": "apparel-odm",
+      "label": "服装 ODM · 机能户外与无缝针织",
+      "industry": "apparel",
+      "subVertical": "performance-apparel",
+      "url": "https://ref-apparel-bench.example.invalid",
+      "dossierPath": "apparel-odm/dossier.json",
+      "designTokenOverrides": {
+        "storefrontSkeleton": "brand-catalogue",
+        "surfaceMood": "warm-editorial",
+        "headerLayout": "centered-editorial",
+        "footerLayout": "minimal-editorial",
+        "heroVariant": "centered",
+        "buttonStyle": "pill"
+      },
+      "referenceCss": ":root { --primary-color: #8B2635; --accent-color: #B45309; } body { color: #1F1A17; background: #FDFBF7; font-family: 'Source Sans 3', sans-serif; } header { background-color: #FDFBF7; color: #1F1A17; } header a { color: #1F1A17; } h1, h2, h3 { font-family: 'Playfair Display', serif; } .hero { text-align: center; } .btn-primary { background-color: #8B2635; color: #FFFFFF; border-radius: 24px; } .card { border: 0 none; border-radius: 16px; box-shadow: none; background: #F5EFE6; }",
+      "referenceHtml": "<!doctype html><html lang=\"en\"><head><title>Synthetic Technical Apparel Atelier Reference</title></head><body><header><nav><a href=\"/\">Home</a><a href=\"/products\">Collections</a><a href=\"/services\">ODM Craft</a><a href=\"/about\">Atelier</a><a href=\"/contact\">Sampling</a></nav></header><main><section class=\"hero centered\" style=\"text-align:center\"><h1>Synthetic Performance Apparel Atelier Reference</h1><p>Editorial garment development and small-batch production reference.</p><a class=\"btn-primary\" href=\"/contact\">Book Sample Pack</a></section><section class=\"logos\"><h2>Trusted International Apparel Partners</h2></section><section class=\"process\"><h2>Tech Pack & Rapid Proto Sampling Steps</h2></section><section class=\"video\"><h2>Watch Seamless & Seam-Taping Craft Story</h2></section><section class=\"products\"><h2>Seasonal Apparel Collections & Styles</h2><div class=\"card\">Shell Series</div><div class=\"card\">Merino Series</div><div class=\"card\">Knit Series</div></section><section class=\"about\"><h2>Inside Our Audited Garment Atelier</h2></section><section class=\"contact\"><h2>Submit Tech Pack Inquiry</h2></section></main></body></html>",
+      "oracle": {
+        "ok": true,
+        "title": "Synthetic Technical Apparel Atelier Reference",
+        "bodyColor": "rgb(31, 26, 23)",
+        "bodyFont": "Source Sans 3, sans-serif",
+        "headings": ["Playfair Display, serif", "Playfair Display, serif"],
+        "paras": ["Source Sans 3, sans-serif", "Source Sans 3, sans-serif"],
+        "header": {
+          "bg": "rgb(253, 251, 247)",
+          "effectiveBg": "rgb(253, 251, 247)",
+          "color": "rgb(31, 26, 23)",
+          "linkColor": "rgb(31, 26, 23)",
+          "position": "static"
+        },
+        "ctaBgs": [["rgb(139, 38, 53)", 10500], ["rgb(180, 83, 9)", 3200]],
+        "linkColors": [["rgb(139, 38, 53)", 6]],
+        "nav": ["Home", "Collections", "ODM Craft", "Atelier", "Sampling"],
+        "sections": [
+          { "headline": "Synthetic Performance Apparel Atelier Reference", "h": 520, "top": 76, "img": false },
+          { "headline": "Trusted International Apparel Partners", "h": 220, "top": 596, "img": false },
+          { "headline": "Tech Pack & Rapid Proto Sampling Steps", "h": 340, "top": 816, "img": false },
+          { "headline": "Watch Seamless & Seam-Taping Craft Story", "h": 420, "top": 1156, "img": true },
+          { "headline": "Seasonal Apparel Collections & Styles", "h": 460, "top": 1576, "img": true },
+          { "headline": "Inside Our Audited Garment Atelier", "h": 360, "top": 2036, "img": true },
+          { "headline": "Submit Tech Pack Inquiry", "h": 320, "top": 2396, "img": false }
+        ],
+        "buttonRadii": [24, 24, 20],
+        "cardStyles": [
+          { "shadow": false, "border": false, "radius": 16 },
+          { "shadow": false, "border": false, "radius": 16 },
+          { "shadow": false, "border": false, "radius": 16 }
+        ],
+        "hero": { "wideMedia": false, "sideMedia": false, "centered": true, "hasHeadline": true }
+      }
+    },
+    {
+      "id": "cleanroom-medical",
+      "label": "医疗洁净设备 · GMP 无菌隔离与层流",
+      "industry": "industrial",
+      "subVertical": "cleanroom-medical",
+      "url": "https://ref-cleanroom-bench.example.invalid",
+      "dossierPath": "cleanroom-medical/dossier.json",
+      "designTokenOverrides": {
+        "storefrontSkeleton": "standard",
+        "surfaceMood": "clean-white",
+        "headerLayout": "split-enterprise",
+        "footerLayout": "cta-banded",
+        "heroVariant": "banner",
+        "buttonStyle": "solid"
+      },
+      "referenceCss": ":root { --primary-color: #0F6B5E; --accent-color: #0369A1; } body { color: #0F2421; background: #F4FAF8; font-family: 'Inter', sans-serif; } header { background-color: #0F6B5E; color: #FFFFFF; } header a { color: #FFFFFF; } h1, h2, h3 { font-family: 'Plus Jakarta Sans', sans-serif; } .btn-primary { background-color: #0F6B5E; color: #FFFFFF; border-radius: 8px; } .card { border: 1px solid #CCFBF1; border-radius: 10px; box-shadow: 0 8px 20px rgba(15, 107, 94, 0.08); }",
+      "referenceHtml": "<!doctype html><html lang=\"en\"><head><title>Synthetic GMP Cleanroom Containment Reference</title></head><body><header><nav><a href=\"/\">Home</a><a href=\"/products\">Systems</a><a href=\"/cases\">Validation Cases</a><a href=\"/downloads\">GMP Docs</a><a href=\"/about\">Compliance</a><a href=\"/contact\">URS Quote</a></nav></header><main><section class=\"hero banner\"><img src=\"cleanroom-wide.jpg\" width=\"1440\" height=\"560\" alt=\"reference\" /><h1>Synthetic Aseptic Containment Cleanroom Reference</h1><p>GMP Annex 1 isolation barrier reference layout.</p><a class=\"btn-primary\" href=\"/contact\">Submit URS Package</a></section><section class=\"about\"><h2>ISO 13485 & Annex 1 Quality Compliance</h2></section><section class=\"cases\"><h2>Validated Biopharma Cleanroom Installations</h2><div class=\"card\">Grade A Isolator</div><div class=\"card\">VHP Pass Box</div><div class=\"card\">ULPA Hood</div></section><section class=\"testimonials\"><h2>Quality Assurance Buyer Testimonials</h2></section><section class=\"products\"><h2>Cleanroom Containment Equipment Catalog</h2></section><section class=\"process\"><h2>URS, FAT & IQ/OQ Qualification Workflow</h2></section><section class=\"faq\"><h2>GMP Validation Frequently Asked Questions</h2></section><section class=\"contact\"><h2>Request Cleanroom Engineering Quote</h2></section></main></body></html>",
+      "oracle": {
+        "ok": true,
+        "title": "Synthetic GMP Cleanroom Containment Reference",
+        "bodyColor": "rgb(15, 36, 33)",
+        "bodyFont": "Inter, sans-serif",
+        "headings": ["Plus Jakarta Sans, sans-serif", "Plus Jakarta Sans, sans-serif"],
+        "paras": ["Inter, sans-serif", "Inter, sans-serif"],
+        "header": {
+          "bg": "rgb(15, 107, 94)",
+          "effectiveBg": "rgb(15, 107, 94)",
+          "color": "rgb(255, 255, 255)",
+          "linkColor": "rgb(255, 255, 255)",
+          "position": "static"
+        },
+        "ctaBgs": [["rgb(15, 107, 94)", 12500], ["rgb(3, 105, 161)", 3800]],
+        "linkColors": [["rgb(15, 107, 94)", 9]],
+        "nav": ["Home", "Systems", "Validation Cases", "GMP Docs", "Compliance", "URS Quote"],
+        "sections": [
+          { "headline": "Synthetic Aseptic Containment Cleanroom Reference", "h": 560, "top": 80, "img": true },
+          { "headline": "ISO 13485 & Annex 1 Quality Compliance", "h": 340, "top": 640, "img": true },
+          { "headline": "Validated Biopharma Cleanroom Installations", "h": 420, "top": 980, "img": true },
+          { "headline": "Quality Assurance Buyer Testimonials", "h": 320, "top": 1400, "img": false },
+          { "headline": "Cleanroom Containment Equipment Catalog", "h": 440, "top": 1720, "img": true },
+          { "headline": "URS, FAT & IQ/OQ Qualification Workflow", "h": 360, "top": 2160, "img": false },
+          { "headline": "GMP Validation Frequently Asked Questions", "h": 320, "top": 2520, "img": false },
+          { "headline": "Request Cleanroom Engineering Quote", "h": 340, "top": 2840, "img": false }
+        ],
+        "buttonRadii": [8, 8, 8],
+        "cardStyles": [
+          { "shadow": true, "border": true, "radius": 10 },
+          { "shadow": true, "border": true, "radius": 10 },
+          { "shadow": true, "border": true, "radius": 10 }
+        ],
+        "hero": { "wideMedia": true, "sideMedia": false, "centered": false, "hasHeadline": true }
+      }
+    }
+  ]
+}

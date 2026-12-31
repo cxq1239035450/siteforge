@@ -63,9 +63,21 @@ import {
 import { SiteLivePreviewCard } from "./mission-control/SiteLivePreviewCard";
 import { MissionControlKanbanBoard } from "./mission-control/MissionControlKanbanBoard";
 import { OperationsWall } from "./mission-control/OperationsWall";
-import { WallWorkspace, type WallWorkspaceMode } from "./mission-control/WallWorkspace";
+import {
+  WallWorkspace,
+  type WallWorkspaceMode,
+  type WallWorkspaceSiteStatus,
+} from "./mission-control/WallWorkspace";
+import { buildWallDemo } from "./mission-control/wall-demo";
+import { buildWallQueue } from "./mission-control/wall-queue";
+import {
+  buildOperatorModuleBanner,
+  buildOperatorModuleBriefs,
+  type OperatorModuleKey,
+  type OperatorNavBadge,
+} from "./mission-control/wall-operator-copy";
 import { PERIOD_DAYS } from "./analytics/lifecycle";
-import { hasServiceSample } from "./mission-control/wall-summary";
+import { groupWallIssues, hasServiceSample, wallFacts } from "./mission-control/wall-summary";
 import "./mission-control.css";
 
 export interface SiteMissionControlViewProps {
@@ -1357,15 +1369,60 @@ export function SiteMissionControlView({
     window.scrollTo({ top: 0, behavior: "instant" });
   }
 
+  /** 为单模块工作区顶栏与摘要条提供与运营总览同源的角标、站点状态与模块摘要。 */
+  const workspaceWallContext = useMemo(() => {
+    if (!onWall || !activeModule || !state) {
+      return null;
+    }
+    const useSample = state.slug === "bellmont-valves" && demoMode;
+    const sample = useSample ? buildWallDemo(state) : null;
+    const wallData = sample?.data ?? state;
+    const wallOrders = wallData.wallOrders ?? [];
+    const wallIssues = sample
+      ? buildWallQueue(sample.issues, wallOrders, wallData.wallSite, true)
+      : buildWallQueue(todayPriorityIssues, wallOrders, wallData.wallSite);
+    const { pending } = groupWallIssues(wallIssues);
+    const facts = wallFacts(wallData, wallData.wallSite ?? site);
+    const briefs = buildOperatorModuleBriefs(
+      SIX_BOARD_TILES,
+      facts,
+      wallData.analytics,
+      pending,
+      wallOrders,
+    );
+    const navBadges: Partial<Record<OperatorModuleKey, OperatorNavBadge>> = {};
+    for (const brief of briefs) {
+      if (brief.navBadge) navBadges[brief.key] = brief.navBadge;
+    }
+    const siteStatus: WallWorkspaceSiteStatus = {
+      label: facts.online
+        ? `已上线 · ${facts.pages} 页`
+        : facts.draft
+          ? "待上线 · 有草稿"
+          : `未上线 · ${facts.pages} 页`,
+      tone: facts.online ? "ok" : "warn",
+    };
+    const banner = buildOperatorModuleBanner(
+      activeModule,
+      facts,
+      wallData.analytics,
+      pending,
+    );
+    return { navBadges, siteStatus, banner };
+  }, [activeModule, demoMode, onWall, site, state, todayPriorityIssues]);
+
   if (onWall) {
     return <>
-      <OperationsWall data={state} title={siteTitle} issues={todayPriorityIssues} modules={SIX_BOARD_TILES}
+      {activeModule && <WallWorkspace key="wall-desk" siteName={siteTitle} active={activeModule} demo={demoMode}
+        modules={SIX_BOARD_TILES} onSelect={onSelectModule} onBack={showWall}
+        navBadges={workspaceWallContext?.navBadges}
+        siteStatus={workspaceWallContext?.siteStatus}
+        banner={workspaceWallContext?.banner}
+        extra={panelToolbarExtra} renderPanel={renderWorkspacePanel} />}
+      <OperationsWall key="ops-wall" data={state} title={siteTitle} issues={todayPriorityIssues} modules={SIX_BOARD_TILES}
         suspended={!!activeModule} site={site} demoMode={demoMode} onDemoChange={onDemoChange} onOpenAnalytics={onOpenAnalytics}
         loading={loading} error={error} refresh={loadCopilotState} openWorkspace={enterWorkspace}
         onSiteChanged={onSiteChanged} onMarkDone={handleMarkIssueDone} onReopen={handleReopenIssue} />
-      {activeModule && <WallWorkspace siteName={siteTitle} active={activeModule} demo={demoMode}
-        modules={SIX_BOARD_TILES} onSelect={onSelectModule} onBack={showWall}
-        extra={panelToolbarExtra} renderPanel={renderWorkspacePanel} />}
     </>;
   }
 

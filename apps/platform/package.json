@@ -24,6 +24,7 @@
     "antd": "5.29.3",
     "bullmq": "5.81.6",
     "echarts": "^6.1.0",
+    "exceljs": "^4.4.0",
     "lucide-react": "^1.96.0",
     "mammoth": "1",
     "motion": "^15.0.3",

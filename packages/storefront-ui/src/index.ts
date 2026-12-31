@@ -1,4 +1,5 @@
 export {
+  HERO_VARIANTS,
   SUPPORTED_GOOGLE_FONTS,
   TYPOGRAPHY_PRESETS,
   brandMonogram,
@@ -53,6 +54,19 @@ export {
   type StorefrontMotionEnter,
 } from "./MotionRevealClient";
 export {
+  ParametricFilterClient,
+  aggregateParametricFacets,
+  buildParametricRfqHref,
+  classifyParametricFacetKind,
+  filterParametricProducts,
+  type ParametricFacetGroup,
+  type ParametricFacetKind,
+  type ParametricFacetOption,
+  type ParametricFilterClientProps,
+  type ParametricProductItem,
+  type ParametricSpecEntry,
+} from "./ParametricFilterClient";
+export {
   StorefrontShell,
   extractProductChoices,
   formatWhatsappHref,
@@ -67,16 +81,27 @@ export {
 } from "./StorefrontShell";
 export {
   AddToBasketButton,
+  CaseStudyDossierClient,
   ComparisonFilter,
   HeroCarouselClient,
+  HeroCatalogSearchClient,
+  HeroInlineRfqClient,
+  HeroTabbedCategoryClient,
   NavDropdownClient,
   ProductCompareButton,
   ProductGalleryClient,
   ProductShowcaseFilter,
   QuoteBasketClient,
   RfqFormClient,
+  type CaseStudyDossierClientProps,
+  type CaseStudyDossierItem,
   type GalleryImageItem,
   type HeroCarouselSlide,
+  type HeroCatalogSearchClientProps,
+  type HeroInlineRfqClientProps,
+  type HeroSearchableProductItem,
+  type HeroTabbedCategoryClientProps,
+  type HeroTabbedCategoryItem,
   type QuoteBasketItem,
   type RfqFormClientProps,
   type RfqProductContext,

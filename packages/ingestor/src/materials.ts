@@ -1275,6 +1275,68 @@ export function buildDossierFromMaterials(
     return [{ title, description: fillLocales(step.description, locales) ?? title, verifiedSource: step.verifiedSource }];
   });
   const partnerBrands = input.partnerBrands.filter((b) => b.name.trim() && b.verifiedSource.trim());
+  const caseStudies = input.caseStudies.flatMap((cs) => {
+    const title = fillLocales(cs.title, locales);
+    const industry = fillLocales(cs.industry, locales);
+    const summary = fillLocales(cs.summary, locales);
+    const outcome = fillLocales(cs.outcome, locales);
+    if (!title || !industry || !summary || !outcome || !cs.verifiedSource.trim()) return [];
+    const metrics = cs.metrics?.flatMap((m) => {
+      const label = fillLocales(m.label, locales);
+      return label && m.value.trim() ? [{ label, value: m.value.trim() }] : [];
+    });
+    return [
+      {
+        ...cs,
+        title,
+        industry,
+        summary,
+        outcome,
+        ...(metrics?.length ? { metrics } : { metrics: undefined }),
+        ...(cs.image
+          ? { image: { ...cs.image, alt: fillLocales(cs.image.alt, locales) ?? title } }
+          : {}),
+      },
+    ];
+  });
+  const resources = input.resources.flatMap((res) => {
+    const title = fillLocales(res.title, locales);
+    if (!title || !res.href.trim() || !res.verifiedSource.trim()) return [];
+    const description = fillLocales(res.description, locales) ?? undefined;
+    return [{ ...res, title, ...(description ? { description } : { description: undefined }) }];
+  });
+  const testimonials = input.testimonials.flatMap((item) => {
+    const quote = fillLocales(item.quote, locales);
+    const role = fillLocales(item.role, locales);
+    if (!quote || !role || !item.author.trim() || !item.company.trim() || !item.verifiedSource.trim()) {
+      return [];
+    }
+    return [{ ...item, quote, role }];
+  });
+  const stories = input.stories.flatMap((story) => {
+    const title = fillLocales(story.title, locales);
+    const body = fillLocales(story.body, locales);
+    if (!title || !body || !story.verifiedSource.trim()) return [];
+    const eyebrow = fillLocales(story.eyebrow, locales) ?? undefined;
+    const ctaLabel = fillLocales(story.ctaLabel, locales) ?? undefined;
+    const highlightsList = story.highlights?.flatMap((h) => {
+      const filled = fillLocales(h, locales);
+      return filled ? [filled] : [];
+    });
+    return [
+      {
+        ...story,
+        title,
+        body,
+        ...(eyebrow ? { eyebrow } : { eyebrow: undefined }),
+        ...(ctaLabel ? { ctaLabel } : { ctaLabel: undefined }),
+        ...(highlightsList?.length ? { highlights: highlightsList } : { highlights: undefined }),
+        ...(story.image
+          ? { image: { ...story.image, alt: fillLocales(story.image.alt, locales) ?? title } }
+          : {}),
+      },
+    ];
+  });
   const defaultBrand = brandName[site.defaultLocale] ?? Object.values(brandName)[0] ?? site.tenantId;
   const heroMedia = input.heroMedia
     ? { ...input.heroMedia, alt: fillLocales(input.heroMedia.alt, locales) ?? sameForLocales(defaultBrand, locales) }
@@ -1287,6 +1349,7 @@ export function buildDossierFromMaterials(
   const dossier = EnterpriseDossierSchema.parse({
     tenantId: site.tenantId,
     ...(input.industry ? { industry: input.industry as IndustryKind } : {}),
+    ...(input.subVertical ? { subVertical: input.subVertical } : {}),
     brandName,
     legalName,
     foundedYear: input.foundedYear,
@@ -1298,6 +1361,10 @@ export function buildDossierFromMaterials(
     ...(factoryMedia.length ? { factoryMedia } : {}),
     ...(partnerBrands.length ? { partnerBrands } : {}),
     ...(processSteps.length ? { processSteps } : {}),
+    ...(caseStudies.length ? { caseStudies } : {}),
+    ...(resources.length ? { resources } : {}),
+    ...(testimonials.length ? { testimonials } : {}),
+    ...(stories.length ? { stories } : {}),
     valueProposition: headline
       ? { headline, subheadline: fillLocales(input.valueProposition?.subheadline, locales) ?? {} }
       : undefined,
@@ -1305,6 +1372,7 @@ export function buildDossierFromMaterials(
       email,
       phone,
       whatsapp: input.contact.whatsapp?.trim() || undefined,
+      ...(input.contact.socials?.length ? { socials: input.contact.socials } : {}),
       addresses,
     },
     trustSignals: {

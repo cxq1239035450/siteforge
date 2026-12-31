@@ -2,6 +2,9 @@
  * @file 参考站视觉与结构分析
  * @description 从参考页 HTML 与 CSS 中只提取颜色、字体、版式变体与区块类别。网页文字视为不可信输入，任何第三方文案都不会进入设计参数。
  */
+import { existsSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parse, HTMLElement } from "node-html-parser";
 import type { CoreBlockType } from "@siteforge/blocks";
 import type { DesignTokens, NavKind, ReferenceInsights, SectionPattern } from "@siteforge/contracts";
@@ -1531,4 +1534,1576 @@ function selectorInfoInline(context: string): SelectorInfo {
 /** 证据分数保留两位小数。 */
 function round(value: number): number {
   return Math.round(value * 100) / 100;
+}
+
+// ============================================================================
+// EXEC-05：6 大 B2B 垂直行业离线预设、WCAG AA 自动校准与 Playwright 渲染态 Design DNA 提取器
+// ============================================================================
+
+/** SiteForge 离线固化的 6 大 B2B 垂直行业枚举。 */
+export const B2B_INDUSTRY_VERTICALS = [
+  "industrial-sensors",
+  "valves-fluid-heavy",
+  "optics-semiconductor",
+  "medical-cleanroom",
+  "apparel-odm",
+  "new-energy-power",
+] as const;
+
+export type B2bIndustryVertical = (typeof B2B_INDUSTRY_VERTICALS)[number];
+
+/** W3C DTCG 颜色 Token 节点结构（含 OKLCH 与 WCAG AA 核验扩展元数据）。 */
+export interface DtcgColorToken {
+  $type: "color";
+  $value: string;
+  $description: string;
+  $extensions: {
+    siteforge: {
+      hex: string;
+      contrastOnWhite: number;
+      contrastOnSurface: number;
+      contrastOnCanvas?: number;
+    };
+  };
+}
+
+/** W3C DTCG 字体与维度 Token 节点结构。 */
+export interface DtcgPrimitiveToken<TType extends string, TValue> {
+  $type: TType;
+  $value: TValue;
+  $description: string;
+}
+
+/** 渲染态提取或离线预设产出的 W3C DTCG 语义令牌集合。 */
+export interface DesignDnaDtcgTokens {
+  color: {
+    primary: DtcgColorToken;
+    accent: DtcgColorToken;
+    support: DtcgColorToken;
+    surface: DtcgColorToken;
+    canvas: DtcgColorToken;
+    ink: DtcgColorToken;
+    mutedInk: DtcgColorToken;
+    border: DtcgColorToken;
+  };
+  typography: {
+    headingFamily: DtcgPrimitiveToken<"fontFamily", string[]>;
+    bodyFamily: DtcgPrimitiveToken<"fontFamily", string[]>;
+    monoFamily: DtcgPrimitiveToken<"fontFamily", string[]>;
+    h1Size: DtcgPrimitiveToken<"dimension", string>;
+    h2Size: DtcgPrimitiveToken<"dimension", string>;
+    bodySize: DtcgPrimitiveToken<"dimension", string>;
+    h1LineHeight: DtcgPrimitiveToken<"number", number>;
+    bodyLineHeight: DtcgPrimitiveToken<"number", number>;
+  };
+  dimension: {
+    radiusCard: DtcgPrimitiveToken<"dimension", string>;
+    radiusButton: DtcgPrimitiveToken<"dimension", string>;
+    heroSplitLeftPercent: DtcgPrimitiveToken<"number", number>;
+    heroSplitRightPercent: DtcgPrimitiveToken<"number", number>;
+  };
+}
+
+/** 单级排版计算指标（字族、计算字号、行高、字重与字距）。 */
+export interface TypographyMetric {
+  fontFamily: string;
+  fontSizePx: number;
+  lineHeightPx: number;
+  lineHeightRatio: number;
+  fontWeight: string;
+  letterSpacingPx: number;
+}
+
+/** 首屏几何分栏指标（仅含比例与像素盒尺寸，不含任何文案）。 */
+export interface HeroGeometryMetric {
+  layout: "split" | "banner" | "centered";
+  splitRatio: string;
+  leftPercent: number;
+  rightPercent: number;
+  heroHeightPx: number;
+  viewportCoverage: number;
+}
+
+/** 按钮与卡片圆角计算指标。 */
+export interface RadiusMetrics {
+  buttonRadiusPx: number;
+  cardRadiusPx: number;
+  token: DesignTokens["radius"];
+}
+
+/** WCAG 2.1 AA 对比度自动校准结果报告。 */
+export interface WcagCalibrationReport {
+  aaCompliant: boolean;
+  inkOnSurfaceRatio: number;
+  primaryOnWhiteRatio: number;
+  accentOnWhiteRatio: number;
+  primaryOnSurfaceRatio: number;
+  accentOnSurfaceRatio: number;
+  adjustments: string[];
+}
+
+/** 触发离线行业先验回退的标准原因码。 */
+export type DesignDnaFallbackReason =
+  | "http-403"
+  | "bot-challenge"
+  | "captcha"
+  | "timeout"
+  | "browser-unavailable"
+  | "invalid-url"
+  | "navigation-error";
+
+/** 结构化 design.json 输出契约（零参考站第三方文案）。 */
+export interface DesignDnaJson {
+  schemaVersion: 1;
+  sourceMode: "playwright-computed" | "static-html-css" | "offline-preset";
+  fallbackTriggered: boolean;
+  fallbackReason?: DesignDnaFallbackReason;
+  industryVertical: B2bIndustryVertical;
+  designTokens: DesignTokens;
+  dtcgTokens: DesignDnaDtcgTokens;
+  typographyMetrics: {
+    h1: TypographyMetric;
+    h2: TypographyMetric;
+    body: TypographyMetric;
+  };
+  radiusMetrics: RadiusMetrics;
+  heroGeometry: HeroGeometryMetric;
+  wcagReport: WcagCalibrationReport;
+  extractedAt: string;
+}
+
+/** 参考站 Design DNA 提取完整返回值（同时产出结构化 design.json 与精简 DESIGN.md）。 */
+export interface ReferenceDesignDnaResult {
+  designJson: DesignDnaJson;
+  designMarkdown: string;
+  sourceMode: DesignDnaJson["sourceMode"];
+  fallbackTriggered: boolean;
+  fallbackReason?: DesignDnaFallbackReason;
+  industryVertical: B2bIndustryVertical;
+  elapsedMs: number;
+}
+
+/** 离线行业视觉先验数据结构。 */
+export interface OfflineIndustryDesignPreset {
+  vertical: B2bIndustryVertical;
+  label: string;
+  presetFileName: string;
+  designTokens: DesignTokens;
+  supportHex: string;
+  canvasHex: string;
+  mutedInkHex: string;
+  borderHex: string;
+  monoFont: string;
+  typographyMetrics: DesignDnaJson["typographyMetrics"];
+  radiusMetrics: RadiusMetrics;
+  heroGeometry: HeroGeometryMetric;
+  antiSlopRules: readonly string[];
+}
+
+/** 反爬网关/人机校验探测结果。 */
+export interface BotGateDetectionResult {
+  blocked: boolean;
+  reason?: "http-403" | "bot-challenge" | "captcha";
+  detail?: string;
+}
+
+/** 从浏览器 getComputedStyle 采回的纯数值/色值快照（严禁回传任何页面正文或标题文案）。 */
+export interface PlaywrightComputedSnapshot {
+  backgroundHex: string | null;
+  canvasHex: string | null;
+  inkHex: string | null;
+  primaryHex: string | null;
+  accentHex: string | null;
+  headerBgHex: string | null;
+  h1: TypographyMetric | null;
+  h2: TypographyMetric | null;
+  body: TypographyMetric | null;
+  buttonRadiusPx: number | null;
+  cardRadiusPx: number | null;
+  cardHasShadow: boolean;
+  cardHasBorder: boolean;
+  heroGeometry: HeroGeometryMetric | null;
+  botGateBlocked: boolean;
+  captchaDetected: boolean;
+}
+
+/** Playwright 最小结构化适配接口，避免引入 any。 */
+interface PlaywrightPageResponseLike {
+  status(): number;
+  headers(): Record<string, string>;
+}
+
+interface PlaywrightPageLike {
+  goto(
+    url: string,
+    options?: { waitUntil?: "load" | "domcontentloaded" | "networkidle" | "commit"; timeout?: number }
+  ): Promise<PlaywrightPageResponseLike | null>;
+  evaluate<T>(pageFunction: string): Promise<T>;
+  close(): Promise<void>;
+}
+
+interface PlaywrightContextLike {
+  addInitScript(script: string): Promise<void>;
+  newPage(): Promise<PlaywrightPageLike>;
+  close(): Promise<void>;
+}
+
+interface PlaywrightBrowserLike {
+  newContext(options?: {
+    viewport?: { width: number; height: number };
+    serviceWorkers?: "allow" | "block";
+    acceptDownloads?: boolean;
+  }): Promise<PlaywrightContextLike>;
+  close(): Promise<void>;
+}
+
+interface PlaywrightLaunchOptionsLike {
+  headless?: boolean;
+  executablePath?: string;
+  channel?: string;
+  timeout?: number;
+  args?: string[];
+}
+
+interface PlaywrightChromiumLike {
+  launch(options?: PlaywrightLaunchOptionsLike): Promise<PlaywrightBrowserLike>;
+}
+
+/** 自定义浏览器启动钩子（供单测注入或复用外部浏览器实例）。 */
+export type ReferenceBrowserLauncher = (options: {
+  executablePath?: string;
+  timeoutMs: number;
+}) => Promise<PlaywrightBrowserLike>;
+
+/** 参考站 Design DNA 提取器入参配置。 */
+export interface ExtractReferenceDesignDnaOptions {
+  /** 目标行业提示或子行业名称；遇到 403/反爬/超时时据此精准回退对应行业离线先验。 */
+  industry?: string;
+  subVertical?: string;
+  keywords?: readonly string[];
+  /** 导航与提取总超时上限（默认 5000ms）。 */
+  timeoutMs?: number;
+  /** 显式指定本机 Edge/Chrome 可执行文件路径。 */
+  executablePath?: string;
+  /** 显式指定离线 `.design.md` 预设目录。 */
+  presetsDir?: string;
+  /** 强制禁用浏览器，直接走静态 HTML/CSS 降级或离线预设。 */
+  disableBrowser?: boolean;
+  /** 浏览器不可用时的静态 HTML/CSS 降级输入。 */
+  staticFallbackHtml?: string;
+  staticFallbackCss?: string[];
+  /** 可选自定义浏览器启动器（默认使用 playwright-core + 本机 Edge/Chrome 自动发现）。 */
+  browserLauncher?: ReferenceBrowserLauncher;
+}
+
+const DEFAULT_EXTRACTION_TIMEOUT_MS = 5_000;
+
+const VERTICAL_PATTERNS: ReadonlyArray<{ vertical: B2bIndustryVertical; pattern: RegExp }> = [
+  {
+    vertical: "valves-fluid-heavy",
+    pattern: /\b(?:valves?|ball[\s-]valves?|butterfly[\s-]valves?|gate[\s-]valves?|check[\s-]valves?|pumps?|flanges?|actuators?|hydraulics?|fluid[\s-]control|pipelines?|forged[\s-]steel|heavy[\s-]machinery|api[\s-]*6d|asme|petrochemical)\b|阀门|球阀|蝶阀|闸阀|调节阀|高压泵|流体|管件|法兰|液压|重工/i,
+  },
+  {
+    vertical: "medical-cleanroom",
+    pattern: /\b(?:medical|cleanroom|clean[\s-]room|surgical|clinical|sterile|hepa|ulpa|ivd|diagnostic|hospital|pharma(?:ceutical)?|gmp|biosafety|laminar[\s-]flow|iso[\s-]*13485|mdr|fda)\b|医疗|医用|洁净室|净化|无菌|手术|临床|体外诊断|制药|生物安全|医疗器械/i,
+  },
+  {
+    vertical: "new-energy-power",
+    pattern: /\b(?:new[\s-]energy|green[\s-]energy|energy[\s-]storage|bess|solar|photovoltaic|\bpv\b|inverter|battery[\s-]pack|lithium|ev[\s-]charg|charging[\s-]station|microgrid|switchgear|hydrogen|electrolyzer|power[\s-]grid|renewable|wind[\s-]turbine)\b|新能源|储能|光伏|逆变器|电池|锂电|充电桩|电力|微电网|氢能|风电|电气/i,
+  },
+  {
+    vertical: "optics-semiconductor",
+    pattern: /\b(?:optics?|optical|photonics?|lasers?|semiconductors?|wafers?|spectrometers?|interferomet|lenses?|lidar|fiber[\s-]optic|metrology|lithography|photodiodes?|wavelength|machine[\s-]vision)\b|光学|光电|激光|半导体|晶圆|镜头|透镜|光谱|光纤|视觉检测|计量仪器/i,
+  },
+  {
+    vertical: "apparel-odm",
+    pattern: /\b(?:apparel|garments?|textiles?|knitwear|activewear|sportswear|fashion|clothing|fabrics?|footwear|bags?|luggage|atelier|cut[\s-]and[\s-]sew|private[\s-]label|odm[\s-]apparel|oeko[\s-]tex)\b|服装|成衣|针织|面料|纺织|运动服|箱包|鞋服|服饰|制衣/i,
+  },
+  {
+    vertical: "industrial-sensors",
+    pattern: /\b(?:sensors?|photoelectric|inductive|capacitive|encoders?|plc\b|automation|io[\s-]link|transmitters?|proximity|load[\s-]cells?|flow[\s-]meters?|relays?|controllers?|industrial[\s-]iot|components?)\b|传感器|自动化|光电开关|编码器|变送器|工业控制|仪器仪表|元器件/i,
+  },
+];
+
+/** 将任意行业名称、子行业或关键词确定性归类为 6 大 B2B 垂直行业之一。 */
+export function resolveB2bIndustryVertical(
+  input: string | { industry?: string; subVertical?: string; keywords?: readonly string[] } | undefined
+): B2bIndustryVertical {
+  if (!input) return "industrial-sensors";
+  const subVertical = typeof input === "string" ? "" : (input.subVertical ?? "");
+  const industry = typeof input === "string" ? input : (input.industry ?? "");
+  const keywords = typeof input === "string" ? [] : (input.keywords ?? []);
+
+  const exactCandidates = [subVertical, industry, ...keywords]
+    .map((item) => item.trim().toLowerCase().replace(/[_\s]+/g, "-"))
+    .filter(Boolean);
+  for (const candidate of exactCandidates) {
+    if ((B2B_INDUSTRY_VERTICALS as readonly string[]).includes(candidate)) {
+      return candidate as B2bIndustryVertical;
+    }
+  }
+
+  // 优先基于显式 subVertical 判定，避免单个产品标题的次要词（如 Laser Photoelectric Sensor）反客为主。
+  if (subVertical.trim()) {
+    for (const { vertical, pattern } of VERTICAL_PATTERNS) {
+      if (pattern.test(subVertical)) return vertical;
+    }
+  }
+
+  const combined = [industry, ...keywords].join(" ");
+  let bestVertical: B2bIndustryVertical | null = null;
+  let bestHits = 0;
+  for (const { vertical, pattern } of VERTICAL_PATTERNS) {
+    const globalPattern = new RegExp(pattern.source, pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`);
+    const hits = combined.match(globalPattern)?.length ?? 0;
+    if (hits > bestHits) {
+      bestHits = hits;
+      bestVertical = vertical;
+    }
+  }
+  if (bestVertical) return bestVertical;
+
+  const primary = industry.trim().toLowerCase();
+  if (primary === "apparel") return "apparel-odm";
+  if (primary === "components") return "industrial-sensors";
+  if (primary === "industrial" || primary === "machinery") return "valves-fluid-heavy";
+  return "industrial-sensors";
+}
+
+/** 将 #RRGGBB 转换为规范的 OKLCH 字符串（oklch(L C H)）。 */
+export function hexToOklch(hex: string): string {
+  const rgb = parseColor(hex) ?? WHITE;
+  const linearize = (channel: number): number => {
+    const c = channel / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  const lr = linearize(rgb.r);
+  const lg = linearize(rgb.g);
+  const lb = linearize(rgb.b);
+  const lCbrt = Math.cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb);
+  const mCbrt = Math.cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb);
+  const sCbrt = Math.cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb);
+  const L = 0.2104542553 * lCbrt + 0.793617785 * mCbrt - 0.0040720468 * sCbrt;
+  const a = 1.9779984951 * lCbrt - 2.428592205 * mCbrt + 0.4505937099 * sCbrt;
+  const b = 0.0259040371 * lCbrt + 0.7827717662 * mCbrt - 0.808675766 * sCbrt;
+  const C = Math.hypot(a, b);
+  const H = C < 1e-4 ? 0 : (((Math.atan2(b, a) * 180) / Math.PI) + 360) % 360;
+  return `oklch(${Math.max(0, L).toFixed(4)} ${Math.max(0, C).toFixed(4)} ${H.toFixed(1)})`;
+}
+
+/** 计算两个颜色字符串的 WCAG 2.1 对比度（保留两位小数）。 */
+export function contrastRatioHex(colorA: string, colorB: string): number {
+  const rgbA = parseColor(colorA) ?? WHITE;
+  const rgbB = parseColor(colorB) ?? WHITE;
+  return round(contrast(rgbA, rgbB));
+}
+
+/** 将颜色规范化为大写 #RRGGBB；无法解析时返回回退色。 */
+function normalizeHexUpper(color: string | null | undefined, fallback: string): string {
+  const rgb = color ? parseColor(color) : null;
+  if (!rgb) return fallback.toUpperCase();
+  return toHex(rgb).toUpperCase();
+}
+
+/** 保持色相不变，调整亮度直至满足与目标背景色的最小对比度。 */
+function calibrateAgainstBg(rgb: Rgb, bg: Rgb, targetRatio: number, preferDarker: boolean): Rgb {
+  if (contrast(rgb, bg) >= targetRatio) return rgb;
+  const hsl = rgbToHsl(rgb);
+  if (preferDarker) {
+    let best = rgb;
+    for (let l = hsl.l; l >= 0.02; l -= 0.01) {
+      const candidate = hslToRgb({ ...hsl, l });
+      best = candidate;
+      if (contrast(candidate, bg) >= targetRatio) return candidate;
+    }
+    return contrast(best, bg) >= targetRatio ? best : { r: 15, g: 23, b: 42, a: 1 };
+  }
+  let best = rgb;
+  for (let l = hsl.l; l <= 0.98; l += 0.01) {
+    const candidate = hslToRgb({ ...hsl, l });
+    best = candidate;
+    if (contrast(candidate, bg) >= targetRatio) return candidate;
+  }
+  return contrast(best, bg) >= targetRatio ? best : { r: 248, g: 250, b: 252, a: 1 };
+}
+
+/**
+ * 对设计令牌执行 WCAG 2.1 AA 自动对比度校准：
+ * 保证主色/强调色在白底（以及浅色画布）下均 >= 4.5:1，正文墨色与表面对比度 >= 7.0:1（至少 >= 4.5:1）。
+ */
+export function calibrateDesignTokensWcagAA(tokens: DesignTokens): {
+  tokens: DesignTokens;
+  report: WcagCalibrationReport;
+} {
+  const adjustments: string[] = [];
+  const surfaceHex = normalizeHexUpper(tokens.surfaceColor, "#FFFFFF");
+  const surfaceRgb = parseColor(surfaceHex) ?? WHITE;
+  const isDarkSurface = luminance(surfaceRgb) < 0.18;
+
+  const rawPrimaryHex = normalizeHexUpper(tokens.primaryColor, "#0F172A");
+  let primaryRgb = parseColor(rawPrimaryHex) ?? { r: 15, g: 23, b: 42, a: 1 };
+  if (contrast(primaryRgb, WHITE) < 4.5) {
+    primaryRgb = calibrateAgainstBg(primaryRgb, WHITE, 4.5, true);
+  }
+  if (!isDarkSurface && contrast(primaryRgb, surfaceRgb) < 4.5) {
+    primaryRgb = calibrateAgainstBg(primaryRgb, surfaceRgb, 4.5, true);
+  }
+  const calibratedPrimaryHex = toHex(primaryRgb).toUpperCase();
+  if (calibratedPrimaryHex !== rawPrimaryHex) {
+    adjustments.push(`primaryColor ${rawPrimaryHex} -> ${calibratedPrimaryHex} (WCAG AA >= 4.5:1)`);
+  }
+
+  const rawAccentHex = normalizeHexUpper(tokens.accentColor, "#1D4ED8");
+  let accentRgb = parseColor(rawAccentHex) ?? { r: 29, g: 78, b: 216, a: 1 };
+  if (contrast(accentRgb, WHITE) < 4.5) {
+    accentRgb = calibrateAgainstBg(accentRgb, WHITE, 4.5, true);
+  }
+  if (!isDarkSurface && contrast(accentRgb, surfaceRgb) < 4.5) {
+    accentRgb = calibrateAgainstBg(accentRgb, surfaceRgb, 4.5, true);
+  }
+  const calibratedAccentHex = toHex(accentRgb).toUpperCase();
+  if (calibratedAccentHex !== rawAccentHex) {
+    adjustments.push(`accentColor ${rawAccentHex} -> ${calibratedAccentHex} (WCAG AA >= 4.5:1)`);
+  }
+
+  const rawInkHex = normalizeHexUpper(tokens.textColor, isDarkSurface ? "#F8FAFC" : "#0F172A");
+  let inkRgb = parseColor(rawInkHex) ?? (isDarkSurface ? { r: 248, g: 250, b: 252, a: 1 } : { r: 15, g: 23, b: 42, a: 1 });
+  if (contrast(inkRgb, surfaceRgb) < 7.0) {
+    inkRgb = calibrateAgainstBg(inkRgb, surfaceRgb, 7.0, !isDarkSurface);
+  }
+  const calibratedInkHex = toHex(inkRgb).toUpperCase();
+  if (calibratedInkHex !== rawInkHex) {
+    adjustments.push(`textColor ${rawInkHex} -> ${calibratedInkHex} (WCAG AAA/AA on ${surfaceHex})`);
+  }
+
+  const nextTokens: DesignTokens = {
+    ...tokens,
+    primaryColor: calibratedPrimaryHex,
+    accentColor: calibratedAccentHex,
+    surfaceColor: surfaceHex,
+    textColor: calibratedInkHex,
+  };
+
+  const inkOnSurfaceRatio = round(contrast(inkRgb, surfaceRgb));
+  const primaryOnWhiteRatio = round(contrast(primaryRgb, WHITE));
+  const accentOnWhiteRatio = round(contrast(accentRgb, WHITE));
+  const primaryOnSurfaceRatio = round(contrast(primaryRgb, surfaceRgb));
+  const accentOnSurfaceRatio = round(contrast(accentRgb, surfaceRgb));
+  const aaCompliant =
+    inkOnSurfaceRatio >= 4.5 &&
+    primaryOnWhiteRatio >= 4.5 &&
+    accentOnWhiteRatio >= 4.5 &&
+    (isDarkSurface || (primaryOnSurfaceRatio >= 4.5 && accentOnSurfaceRatio >= 4.5));
+
+  return {
+    tokens: nextTokens,
+    report: {
+      aaCompliant,
+      inkOnSurfaceRatio,
+      primaryOnWhiteRatio,
+      accentOnWhiteRatio,
+      primaryOnSurfaceRatio,
+      accentOnSurfaceRatio,
+      adjustments,
+    },
+  };
+}
+
+/** 6 大 B2B 垂直行业离线视觉预设（与 apps/platform/data/design-presets/*.design.md 一一对应）。 */
+export const OFFLINE_INDUSTRY_DESIGN_PRESETS: Readonly<Record<B2bIndustryVertical, OfflineIndustryDesignPreset>> = {
+  "industrial-sensors": {
+    vertical: "industrial-sensors",
+    label: "Industrial Sensors & Automation",
+    presetFileName: "industrial-sensors.design.md",
+    designTokens: {
+      primaryColor: "#111827",
+      accentColor: "#B91C1C",
+      surfaceColor: "#FFFFFF",
+      neutralPalette: "slate",
+      headingFont: "Space Grotesk",
+      bodyFont: "Inter",
+      monoFont: "JetBrains Mono",
+      textColor: "#0F172A",
+      radius: "sharp",
+      headerStyle: "light",
+      headerLayout: "utility-industrial",
+      footerLayout: "enterprise-4col",
+      heroVariant: "industrial-spec",
+      cardStyle: "bordered",
+      surfaceMood: "industrial-grid",
+      density: "compact",
+      sectionRhythm: "alternating-tint",
+      buttonStyle: "solid",
+      typographyMood: "technical-mono",
+    },
+    supportHex: "#0369A1",
+    canvasHex: "#F4F6F8",
+    mutedInkHex: "#475569",
+    borderHex: "#CBD5E1",
+    monoFont: "JetBrains Mono",
+    typographyMetrics: {
+      h1: { fontFamily: "Space Grotesk", fontSizePx: 48, lineHeightPx: 54, lineHeightRatio: 1.13, fontWeight: "700", letterSpacingPx: -1.4 },
+      h2: { fontFamily: "Space Grotesk", fontSizePx: 32, lineHeightPx: 39, lineHeightRatio: 1.22, fontWeight: "600", letterSpacingPx: -0.6 },
+      body: { fontFamily: "Inter", fontSizePx: 16, lineHeightPx: 25.6, lineHeightRatio: 1.6, fontWeight: "400", letterSpacingPx: 0 },
+    },
+    radiusMetrics: { buttonRadiusPx: 2, cardRadiusPx: 2, token: "sharp" },
+    heroGeometry: { layout: "split", splitRatio: "52/48", leftPercent: 52, rightPercent: 48, heroHeightPx: 600, viewportCoverage: 0.67 },
+    antiSlopRules: [
+      "No purple/cyan SaaS gradients, floating glassmorphism pills, or 24px consumer rounded cards.",
+      "Alternate tabular comparison matrices, numbered hairline process rails, and bordered hardware cards.",
+      "Enforce tabular-nums monospace formatting for sensing range, repeatability, IP rating, and response time.",
+    ],
+  },
+  "valves-fluid-heavy": {
+    vertical: "valves-fluid-heavy",
+    label: "Heavy Valves, Pumps & Fluid Control",
+    presetFileName: "valves-fluid-heavy.design.md",
+    designTokens: {
+      primaryColor: "#102C3C",
+      accentColor: "#C13922",
+      surfaceColor: "#FFFFFF",
+      neutralPalette: "slate",
+      headingFont: "IBM Plex Sans",
+      bodyFont: "Inter",
+      monoFont: "JetBrains Mono",
+      textColor: "#102C3C",
+      radius: "sharp",
+      headerStyle: "light",
+      headerLayout: "utility-industrial",
+      footerLayout: "cta-banded",
+      heroVariant: "banner",
+      cardStyle: "bordered",
+      surfaceMood: "industrial-grid",
+      density: "compact",
+      sectionRhythm: "alternating-tint",
+      buttonStyle: "solid",
+      typographyMood: "modern-sans",
+    },
+    supportHex: "#17668B",
+    canvasHex: "#F1F4F5",
+    mutedInkHex: "#475569",
+    borderHex: "#D1DBE0",
+    monoFont: "JetBrains Mono",
+    typographyMetrics: {
+      h1: { fontFamily: "IBM Plex Sans", fontSizePx: 48, lineHeightPx: 53, lineHeightRatio: 1.1, fontWeight: "700", letterSpacingPx: -1.6 },
+      h2: { fontFamily: "IBM Plex Sans", fontSizePx: 32, lineHeightPx: 38.4, lineHeightRatio: 1.2, fontWeight: "700", letterSpacingPx: -0.8 },
+      body: { fontFamily: "Inter", fontSizePx: 16, lineHeightPx: 26, lineHeightRatio: 1.63, fontWeight: "400", letterSpacingPx: 0 },
+    },
+    radiusMetrics: { buttonRadiusPx: 2, cardRadiusPx: 0, token: "sharp" },
+    heroGeometry: { layout: "banner", splitRatio: "42/58", leftPercent: 42, rightPercent: 58, heroHeightPx: 620, viewportCoverage: 0.69 },
+    antiSlopRules: [
+      "Avoid all-blue SaaS homogenization; lock a single warm forged-crimson CTA accent (#C13922).",
+      "Keep factory KPI rails and manufacturing process steps unboxed with crisp hairline dividers.",
+      "Never expose internal verifiedSource file paths inside buyer-facing pressure/metallurgy spec tables.",
+    ],
+  },
+  "optics-semiconductor": {
+    vertical: "optics-semiconductor",
+    label: "Precision Optics & Semiconductor Metrology",
+    presetFileName: "optics-semiconductor.design.md",
+    designTokens: {
+      primaryColor: "#0B1120",
+      accentColor: "#1D4ED8",
+      surfaceColor: "#FFFFFF",
+      neutralPalette: "slate",
+      headingFont: "Sora",
+      bodyFont: "Inter",
+      monoFont: "JetBrains Mono",
+      textColor: "#0F172A",
+      radius: "soft",
+      headerStyle: "light",
+      headerLayout: "split-enterprise",
+      footerLayout: "enterprise-4col",
+      heroVariant: "split",
+      cardStyle: "bordered",
+      surfaceMood: "dark-tech",
+      density: "balanced",
+      sectionRhythm: "high-contrast-bands",
+      buttonStyle: "solid",
+      typographyMood: "technical-mono",
+    },
+    supportHex: "#0E7490",
+    canvasHex: "#F4F6FA",
+    mutedInkHex: "#475569",
+    borderHex: "#D5DCE6",
+    monoFont: "JetBrains Mono",
+    typographyMetrics: {
+      h1: { fontFamily: "Sora", fontSizePx: 46, lineHeightPx: 52.5, lineHeightRatio: 1.14, fontWeight: "600", letterSpacingPx: -1.3 },
+      h2: { fontFamily: "Sora", fontSizePx: 30, lineHeightPx: 36.6, lineHeightRatio: 1.22, fontWeight: "600", letterSpacingPx: -0.7 },
+      body: { fontFamily: "Inter", fontSizePx: 16, lineHeightPx: 26, lineHeightRatio: 1.63, fontWeight: "400", letterSpacingPx: 0 },
+    },
+    radiusMetrics: { buttonRadiusPx: 6, cardRadiusPx: 6, token: "soft" },
+    heroGeometry: { layout: "split", splitRatio: "50/50", leftPercent: 50, rightPercent: 50, heroHeightPx: 580, viewportCoverage: 0.64 },
+    antiSlopRules: [
+      "Forbid neon cyberpunk glow shadows and purple laser gradients; prioritize calibrated laboratory contrast.",
+      "Maintain strict separation from heavy valve navy/crimson palettes.",
+      "Present wavelength, aperture, and micron tolerances in tabular monospace grids grounded in dossier facts.",
+    ],
+  },
+  "medical-cleanroom": {
+    vertical: "medical-cleanroom",
+    label: "Medical Devices & Cleanroom Systems",
+    presetFileName: "medical-cleanroom.design.md",
+    designTokens: {
+      primaryColor: "#0C4A52",
+      accentColor: "#0F766E",
+      surfaceColor: "#FFFFFF",
+      neutralPalette: "slate",
+      headingFont: "Plus Jakarta Sans",
+      bodyFont: "Source Sans 3",
+      monoFont: "IBM Plex Mono",
+      textColor: "#0F292E",
+      radius: "soft",
+      headerStyle: "light",
+      headerLayout: "utility-industrial",
+      footerLayout: "enterprise-4col",
+      heroVariant: "split",
+      cardStyle: "bordered",
+      surfaceMood: "clean-white",
+      density: "airy",
+      sectionRhythm: "alternating-tint",
+      buttonStyle: "solid",
+      typographyMood: "modern-sans",
+    },
+    supportHex: "#0E7490",
+    canvasHex: "#F4FAFB",
+    mutedInkHex: "#415F65",
+    borderHex: "#CFE4E7",
+    monoFont: "IBM Plex Mono",
+    typographyMetrics: {
+      h1: { fontFamily: "Plus Jakarta Sans", fontSizePx: 46, lineHeightPx: 53, lineHeightRatio: 1.15, fontWeight: "600", letterSpacingPx: -1.1 },
+      h2: { fontFamily: "Plus Jakarta Sans", fontSizePx: 30, lineHeightPx: 37.2, lineHeightRatio: 1.24, fontWeight: "600", letterSpacingPx: -0.6 },
+      body: { fontFamily: "Source Sans 3", fontSizePx: 16, lineHeightPx: 27, lineHeightRatio: 1.69, fontWeight: "400", letterSpacingPx: 0 },
+    },
+    radiusMetrics: { buttonRadiusPx: 8, cardRadiusPx: 10, token: "soft" },
+    heroGeometry: { layout: "split", splitRatio: "50/50", leftPercent: 50, rightPercent: 50, heroHeightPx: 560, viewportCoverage: 0.62 },
+    antiSlopRules: [
+      "Forbid alarmist warning-red CTAs and gloomy dark-mode themes that erode sterile clinical trust.",
+      "Never fabricate FDA, CE MDR, or ISO 13485 regulatory claims outside verified tenant records.",
+      "Preserve generous vertical spacing and calm ice-cyan surface contrast for compliance auditors.",
+    ],
+  },
+  "apparel-odm": {
+    vertical: "apparel-odm",
+    label: "Apparel, Textile & Accessories OEM/ODM",
+    presetFileName: "apparel-odm.design.md",
+    designTokens: {
+      primaryColor: "#1C1917",
+      accentColor: "#9A3412",
+      surfaceColor: "#FFFDF9",
+      neutralPalette: "stone",
+      headingFont: "Playfair Display",
+      bodyFont: "Plus Jakarta Sans",
+      monoFont: "IBM Plex Mono",
+      textColor: "#1C1917",
+      radius: "round",
+      headerStyle: "light",
+      headerLayout: "centered-editorial",
+      footerLayout: "minimal-editorial",
+      heroVariant: "editorial-fullbleed",
+      cardStyle: "flat",
+      surfaceMood: "warm-editorial",
+      density: "airy",
+      sectionRhythm: "alternating-tint",
+      buttonStyle: "pill",
+      typographyMood: "editorial-serif",
+    },
+    supportHex: "#57534E",
+    canvasHex: "#FAF7F2",
+    mutedInkHex: "#57534E",
+    borderHex: "#E2D9CE",
+    monoFont: "IBM Plex Mono",
+    typographyMetrics: {
+      h1: { fontFamily: "Playfair Display", fontSizePx: 50, lineHeightPx: 56, lineHeightRatio: 1.12, fontWeight: "600", letterSpacingPx: -1.0 },
+      h2: { fontFamily: "Playfair Display", fontSizePx: 34, lineHeightPx: 41, lineHeightRatio: 1.21, fontWeight: "600", letterSpacingPx: -0.5 },
+      body: { fontFamily: "Plus Jakarta Sans", fontSizePx: 16, lineHeightPx: 27.2, lineHeightRatio: 1.7, fontWeight: "400", letterSpacingPx: 0 },
+    },
+    radiusMetrics: { buttonRadiusPx: 999, cardRadiusPx: 12, token: "round" },
+    heroGeometry: { layout: "split", splitRatio: "48/52", leftPercent: 48, rightPercent: 52, heroHeightPx: 640, viewportCoverage: 0.71 },
+    antiSlopRules: [
+      "Forbid cold heavy-industrial navy palettes, sharp 0px tables, and harsh neon buttons.",
+      "Honor 4:5 portrait framing for garment silhouettes and lookbook imagery without heavy black overlays.",
+      "Ground all GSM fabric weights, MOQ tiers, and OEKO-TEX/BSCI certificates strictly in dossier records.",
+    ],
+  },
+  "new-energy-power": {
+    vertical: "new-energy-power",
+    label: "New Energy, BESS & Grid Power Systems",
+    presetFileName: "new-energy-power.design.md",
+    designTokens: {
+      primaryColor: "#063729",
+      accentColor: "#B45309",
+      surfaceColor: "#FFFFFF",
+      neutralPalette: "slate",
+      headingFont: "Plus Jakarta Sans",
+      bodyFont: "Inter",
+      monoFont: "JetBrains Mono",
+      textColor: "#0A241C",
+      radius: "soft",
+      headerStyle: "light",
+      headerLayout: "split-enterprise",
+      footerLayout: "cta-banded",
+      heroVariant: "split",
+      cardStyle: "bordered",
+      surfaceMood: "clean-white",
+      density: "balanced",
+      sectionRhythm: "alternating-tint",
+      buttonStyle: "solid",
+      typographyMood: "modern-sans",
+    },
+    supportHex: "#0F766E",
+    canvasHex: "#F2F8F5",
+    mutedInkHex: "#3D5A50",
+    borderHex: "#CCE0D6",
+    monoFont: "JetBrains Mono",
+    typographyMetrics: {
+      h1: { fontFamily: "Plus Jakarta Sans", fontSizePx: 48, lineHeightPx: 54, lineHeightRatio: 1.13, fontWeight: "700", letterSpacingPx: -1.4 },
+      h2: { fontFamily: "Plus Jakarta Sans", fontSizePx: 32, lineHeightPx: 39, lineHeightRatio: 1.22, fontWeight: "600", letterSpacingPx: -0.8 },
+      body: { fontFamily: "Inter", fontSizePx: 16, lineHeightPx: 26.2, lineHeightRatio: 1.64, fontWeight: "400", letterSpacingPx: 0 },
+    },
+    radiusMetrics: { buttonRadiusPx: 8, cardRadiusPx: 8, token: "soft" },
+    heroGeometry: { layout: "split", splitRatio: "45/55", leftPercent: 45, rightPercent: 55, heroHeightPx: 600, viewportCoverage: 0.67 },
+    antiSlopRules: [
+      "Differentiate cleanly from oil-and-gas navy themes and reject low-contrast neon green accents.",
+      "Cite only verified MW/MWh capacity, cycle life, and UL 9540 / IEC 62619 certifications from the dossier.",
+      "Alternate modular system cards with tabular electrical matrices and numbered commissioning rails.",
+    ],
+  },
+};
+
+/** 定位离线行业 DESIGN.md 预设目录（兼容工作区根目录与独立单测 cwd）。 */
+export function resolveDesignPresetsDir(customDir?: string): string {
+  if (customDir) return resolve(customDir);
+  const fromCwd = join(process.cwd(), "apps", "platform", "data", "design-presets");
+  if (existsSync(fromCwd)) return fromCwd;
+  const moduleDir = fileURLToPath(new URL(".", import.meta.url));
+  const fromRepo = resolve(moduleDir, "../../../apps/platform/data/design-presets");
+  return fromRepo;
+}
+
+/** 构造标准 W3C DTCG 语义颜色 Token 节点。 */
+function makeDtcgColorToken(hex: string, description: string, surfaceHex: string, canvasHex: string): DtcgColorToken {
+  const upper = normalizeHexUpper(hex, "#FFFFFF");
+  return {
+    $type: "color",
+    $value: hexToOklch(upper),
+    $description: description,
+    $extensions: {
+      siteforge: {
+        hex: upper,
+        contrastOnWhite: contrastRatioHex(upper, "#FFFFFF"),
+        contrastOnSurface: contrastRatioHex(upper, surfaceHex),
+        contrastOnCanvas: contrastRatioHex(upper, canvasHex),
+      },
+    },
+  };
+}
+
+/** 汇总构造 W3C DTCG 设计令牌集合。 */
+function buildDesignDnaDtcgTokens(input: {
+  tokens: DesignTokens;
+  supportHex: string;
+  canvasHex: string;
+  mutedInkHex: string;
+  borderHex: string;
+  monoFont: string;
+  typography: DesignDnaJson["typographyMetrics"];
+  radius: RadiusMetrics;
+  hero: HeroGeometryMetric;
+}): DesignDnaDtcgTokens {
+  const surfaceHex = normalizeHexUpper(input.tokens.surfaceColor, "#FFFFFF");
+  const canvasHex = normalizeHexUpper(input.canvasHex, "#F8FAFC");
+  return {
+    color: {
+      primary: makeDtcgColorToken(input.tokens.primaryColor, "Primary structural brand color (WCAG AA calibrated)", surfaceHex, canvasHex),
+      accent: makeDtcgColorToken(input.tokens.accentColor, "Primary high-contrast CTA accent (WCAG AA calibrated)", surfaceHex, canvasHex),
+      support: makeDtcgColorToken(input.supportHex, "Secondary telemetry and badge accent", surfaceHex, canvasHex),
+      surface: makeDtcgColorToken(surfaceHex, "Primary card and content surface", surfaceHex, canvasHex),
+      canvas: makeDtcgColorToken(canvasHex, "Alternating section canvas background", surfaceHex, canvasHex),
+      ink: makeDtcgColorToken(input.tokens.textColor, "Primary headline and body ink (WCAG AA/AAA)", surfaceHex, canvasHex),
+      mutedInk: makeDtcgColorToken(input.mutedInkHex, "Secondary caption and spec metadata ink", surfaceHex, canvasHex),
+      border: makeDtcgColorToken(input.borderHex, "Hairline structural border", surfaceHex, canvasHex),
+    },
+    typography: {
+      headingFamily: { $type: "fontFamily", $value: [input.tokens.headingFont, "sans-serif"], $description: "Heading font family" },
+      bodyFamily: { $type: "fontFamily", $value: [input.tokens.bodyFont, "system-ui", "sans-serif"], $description: "Body font family" },
+      monoFamily: { $type: "fontFamily", $value: [input.monoFont, "monospace"], $description: "Tabular numeric specification font family" },
+      h1Size: { $type: "dimension", $value: `${round(input.typography.h1.fontSizePx)}px`, $description: "H1 computed font size" },
+      h2Size: { $type: "dimension", $value: `${round(input.typography.h2.fontSizePx)}px`, $description: "H2 computed font size" },
+      bodySize: { $type: "dimension", $value: `${round(input.typography.body.fontSizePx)}px`, $description: "Body computed font size" },
+      h1LineHeight: { $type: "number", $value: round(input.typography.h1.lineHeightRatio), $description: "H1 line-height ratio" },
+      bodyLineHeight: { $type: "number", $value: round(input.typography.body.lineHeightRatio), $description: "Body line-height ratio" },
+    },
+    dimension: {
+      radiusCard: { $type: "dimension", $value: `${round(input.radius.cardRadiusPx)}px`, $description: "Card border radius" },
+      radiusButton: { $type: "dimension", $value: `${round(input.radius.buttonRadiusPx)}px`, $description: "CTA button border radius" },
+      heroSplitLeftPercent: { $type: "number", $value: Math.round(input.hero.leftPercent), $description: "Hero left column percentage" },
+      heroSplitRightPercent: { $type: "number", $value: Math.round(input.hero.rightPercent), $description: "Hero right column percentage" },
+    },
+  };
+}
+
+/** 将结构化 DesignDnaJson 渲染为 200 行以内的精简 DESIGN.md（严禁包含任何参考站文案）。 */
+export function buildDesignDnaMarkdown(dna: DesignDnaJson): string {
+  const preset = OFFLINE_INDUSTRY_DESIGN_PRESETS[dna.industryVertical];
+  const c = dna.dtcgTokens.color;
+  const lines: string[] = [
+    `# DESIGN.md — ${preset.label} (\`${dna.industryVertical}\`)`,
+    "",
+    `> Source Mode: \`${dna.sourceMode}\` · WCAG AA Compliant: \`${dna.wcagReport.aaCompliant ? "yes" : "no"}\` · Zero Reference Copy`,
+    ...(dna.fallbackTriggered && dna.fallbackReason
+      ? [`> Fallback Active: \`${dna.fallbackReason}\` -> offline industry preset applied cleanly without bypass.`]
+      : []),
+    "",
+    "## 1. Semantic Palette (OKLCH + WCAG AA Calibrated)",
+    "| Role | Hex | OKLCH | Contrast vs White | Contrast vs Surface |",
+    "| --- | --- | --- | --- | --- |",
+    `| Primary | \`${c.primary.$extensions.siteforge.hex}\` | \`${c.primary.$value}\` | ${c.primary.$extensions.siteforge.contrastOnWhite}:1 | ${c.primary.$extensions.siteforge.contrastOnSurface}:1 |`,
+    `| Accent | \`${c.accent.$extensions.siteforge.hex}\` | \`${c.accent.$value}\` | ${c.accent.$extensions.siteforge.contrastOnWhite}:1 | ${c.accent.$extensions.siteforge.contrastOnSurface}:1 |`,
+    `| Support | \`${c.support.$extensions.siteforge.hex}\` | \`${c.support.$value}\` | ${c.support.$extensions.siteforge.contrastOnWhite}:1 | ${c.support.$extensions.siteforge.contrastOnSurface}:1 |`,
+    `| Surface | \`${c.surface.$extensions.siteforge.hex}\` | \`${c.surface.$value}\` | ${c.surface.$extensions.siteforge.contrastOnWhite}:1 | 1.00:1 |`,
+    `| Canvas | \`${c.canvas.$extensions.siteforge.hex}\` | \`${c.canvas.$value}\` | ${c.canvas.$extensions.siteforge.contrastOnWhite}:1 | ${c.canvas.$extensions.siteforge.contrastOnSurface}:1 |`,
+    `| Body Ink | \`${c.ink.$extensions.siteforge.hex}\` | \`${c.ink.$value}\` | ${c.ink.$extensions.siteforge.contrastOnWhite}:1 | ${c.ink.$extensions.siteforge.contrastOnSurface}:1 |`,
+    `| Muted Ink | \`${c.mutedInk.$extensions.siteforge.hex}\` | \`${c.mutedInk.$value}\` | ${c.mutedInk.$extensions.siteforge.contrastOnWhite}:1 | ${c.mutedInk.$extensions.siteforge.contrastOnSurface}:1 |`,
+    `| Border | \`${c.border.$extensions.siteforge.hex}\` | \`${c.border.$value}\` | ${c.border.$extensions.siteforge.contrastOnWhite}:1 | ${c.border.$extensions.siteforge.contrastOnSurface}:1 |`,
+    "",
+    "## 2. Typography Metrics",
+    `- **Heading Font**: \`${dna.designTokens.headingFont}\``,
+    `- **Body Font**: \`${dna.designTokens.bodyFont}\``,
+    `- **Mono Spec Font**: \`${dna.designTokens.monoFont ?? preset.monoFont}\` (\`tabular-nums\` on quantitative specifications)`,
+    `- **H1**: \`${round(dna.typographyMetrics.h1.fontSizePx)}px\` / line-height \`${round(dna.typographyMetrics.h1.lineHeightRatio)}\` (\`${round(dna.typographyMetrics.h1.lineHeightPx)}px\`), weight \`${dna.typographyMetrics.h1.fontWeight}\``,
+    `- **H2**: \`${round(dna.typographyMetrics.h2.fontSizePx)}px\` / line-height \`${round(dna.typographyMetrics.h2.lineHeightRatio)}\` (\`${round(dna.typographyMetrics.h2.lineHeightPx)}px\`), weight \`${dna.typographyMetrics.h2.fontWeight}\``,
+    `- **Body**: \`${round(dna.typographyMetrics.body.fontSizePx)}px\` / line-height \`${round(dna.typographyMetrics.body.lineHeightRatio)}\` (\`${round(dna.typographyMetrics.body.lineHeightPx)}px\`), weight \`${dna.typographyMetrics.body.fontWeight}\``,
+    "",
+    "## 3. Hero Geometry & Surface Mechanics",
+    `- **Hero Layout**: \`${dna.heroGeometry.layout}\` (variant \`${dna.designTokens.heroVariant}\`, split ratio \`${dna.heroGeometry.splitRatio}\`, left \`${Math.round(dna.heroGeometry.leftPercent)}%\` / right \`${Math.round(dna.heroGeometry.rightPercent)}%\`)`,
+    `- **Hero Fold Budget**: \`${Math.round(dna.heroGeometry.heroHeightPx)}px\` desktop height (\`${Math.round(dna.heroGeometry.viewportCoverage * 100)}%\` of 900px viewport)`,
+    `- **Border Radius**: \`${dna.radiusMetrics.token}\` (button \`${round(dna.radiusMetrics.buttonRadiusPx)}px\`, card \`${round(dna.radiusMetrics.cardRadiusPx)}px\`)`,
+    `- **Surface & Card Style**: \`${dna.designTokens.cardStyle}\` cards · \`${dna.designTokens.headerStyle}\` header · \`${dna.designTokens.surfaceMood ?? "clean-white"}\` mood`,
+    "",
+    "## 4. WCAG AA Calibration Audit",
+    `- **Ink / Surface**: \`${dna.wcagReport.inkOnSurfaceRatio}:1\``,
+    `- **Primary / White**: \`${dna.wcagReport.primaryOnWhiteRatio}:1\``,
+    `- **Accent / White**: \`${dna.wcagReport.accentOnWhiteRatio}:1\``,
+    ...(dna.wcagReport.adjustments.length
+      ? dna.wcagReport.adjustments.map((adj) => `- Adjusted: ${adj}`)
+      : ["- All extracted contrast pairs satisfied WCAG AA without darkening overrides."]),
+    "",
+    "## 5. B2B Anti-Slop & Fact Grounding Rules",
+    ...preset.antiSlopRules.map((rule) => `- ${rule}`),
+    "- Zero third-party copy: all headings, claims, and specifications must come strictly from verified tenant dossier facts.",
+  ];
+  return lines.join("\n") + "\n";
+}
+
+/** 读取离线行业 `.design.md` 预设文件；若目录不可达则从内置行业基线实时生成。 */
+export function loadOfflineDesignPresetMarkdown(vertical: B2bIndustryVertical, presetsDir?: string): string {
+  const preset = OFFLINE_INDUSTRY_DESIGN_PRESETS[vertical];
+  const filePath = join(resolveDesignPresetsDir(presetsDir), preset.presetFileName);
+  if (existsSync(filePath)) {
+    return readFileSync(filePath, "utf8");
+  }
+  const fallback = buildOfflinePresetDesignDna(vertical, undefined, presetsDir);
+  return fallback.designMarkdown;
+}
+
+/** 基于离线行业先验构造完整的 Design DNA 结果（用于 403/反爬/超时/无浏览器时的干净降级）。 */
+export function buildOfflinePresetDesignDna(
+  vertical: B2bIndustryVertical,
+  fallbackReason?: DesignDnaFallbackReason,
+  presetsDir?: string
+): ReferenceDesignDnaResult {
+  const preset = OFFLINE_INDUSTRY_DESIGN_PRESETS[vertical];
+  const { tokens, report } = calibrateDesignTokensWcagAA({ ...preset.designTokens });
+  const dtcgTokens = buildDesignDnaDtcgTokens({
+    tokens,
+    supportHex: preset.supportHex,
+    canvasHex: preset.canvasHex,
+    mutedInkHex: preset.mutedInkHex,
+    borderHex: preset.borderHex,
+    monoFont: preset.monoFont,
+    typography: preset.typographyMetrics,
+    radius: preset.radiusMetrics,
+    hero: preset.heroGeometry,
+  });
+  const designJson: DesignDnaJson = {
+    schemaVersion: 1,
+    sourceMode: "offline-preset",
+    fallbackTriggered: Boolean(fallbackReason),
+    ...(fallbackReason ? { fallbackReason } : {}),
+    industryVertical: vertical,
+    designTokens: tokens,
+    dtcgTokens,
+    typographyMetrics: structuredClone(preset.typographyMetrics),
+    radiusMetrics: { ...preset.radiusMetrics },
+    heroGeometry: { ...preset.heroGeometry },
+    wcagReport: report,
+    extractedAt: new Date().toISOString(),
+  };
+  const filePath = join(resolveDesignPresetsDir(presetsDir), preset.presetFileName);
+  const designMarkdown = existsSync(filePath)
+    ? readFileSync(filePath, "utf8")
+    : buildDesignDnaMarkdown(designJson);
+  return {
+    designJson,
+    designMarkdown,
+    sourceMode: "offline-preset",
+    fallbackTriggered: Boolean(fallbackReason),
+    ...(fallbackReason ? { fallbackReason } : {}),
+    industryVertical: vertical,
+    elapsedMs: 0,
+  };
+}
+
+const CAPTCHA_MARKER_RE =
+  /challenges\.cloudflare\.com|cf-turnstile|turnstile|g-recaptcha|recaptcha\/api|hcaptcha\.com|h-captcha|px-captcha|arkoselabs|geetest|altcha|verify you are human|are you a robot|human verification|complete the captcha/i;
+const BOT_CHALLENGE_MARKER_RE =
+  /just a moment|attention required|checking your browser|enable javascript and cookies to continue|access denied|you have been blocked|sorry, you have been blocked|akamai|reference #[0-9a-f.]+|perimeterx|datadome|incapsula|ddos-guard|bot protection|cf-browser-verification|__cf_chl_/i;
+
+/**
+ * 严格合规的反爬/人机校验探测：命中 403、Cloudflare Turnstile、Akamai 拦截或 CAPTCHA 时立即返回阻断信号，
+ * 调用方须立即中止并回退至对应行业离线预设，绝不尝试绕过或等待验证。
+ */
+export function detectBotChallengeSignal(input: {
+  status?: number | null;
+  headers?: Record<string, string | undefined>;
+  title?: string;
+  bodySample?: string;
+  hasTurnstileIframe?: boolean;
+  hasCaptchaWidget?: boolean;
+}): BotGateDetectionResult {
+  const status = input.status ?? null;
+  const normalizedHeaders: Record<string, string> = {};
+  for (const [k, v] of Object.entries(input.headers ?? {})) {
+    if (typeof v === "string") normalizedHeaders[k.toLowerCase()] = v.toLowerCase();
+  }
+
+  if (input.hasTurnstileIframe || input.hasCaptchaWidget) {
+    return { blocked: true, reason: "captcha", detail: "Detected Turnstile or CAPTCHA challenge widget" };
+  }
+  if (normalizedHeaders["cf-mitigated"]?.includes("challenge")) {
+    return { blocked: true, reason: "bot-challenge", detail: "Cloudflare cf-mitigated challenge header" };
+  }
+  if (status === 403) {
+    return { blocked: true, reason: "http-403", detail: "HTTP 403 Forbidden" };
+  }
+  if (status === 429 || status === 451) {
+    return { blocked: true, reason: "bot-challenge", detail: `HTTP ${status} access restriction` };
+  }
+  const server = normalizedHeaders.server ?? "";
+  if (status !== null && status >= 500 && /cloudflare|akamai|ddos-guard|datadome|imperva|incapsula/i.test(server)) {
+    return { blocked: true, reason: "bot-challenge", detail: `HTTP ${status} from anti-bot gateway` };
+  }
+  if (normalizedHeaders["x-datadome"] || normalizedHeaders["x-px"] || normalizedHeaders["x-iinfo"]) {
+    if (status !== null && status >= 400) {
+      return { blocked: true, reason: "bot-challenge", detail: "Anti-bot middleware challenge response" };
+    }
+  }
+  const textSample = `${input.title ?? ""}\n${input.bodySample ?? ""}`;
+  if (textSample.trim()) {
+    if (CAPTCHA_MARKER_RE.test(textSample)) {
+      return { blocked: true, reason: "captcha", detail: "Detected CAPTCHA/Turnstile challenge page" };
+    }
+    if (BOT_CHALLENGE_MARKER_RE.test(textSample)) {
+      return { blocked: true, reason: "bot-challenge", detail: "Detected anti-bot interstitial challenge" };
+    }
+  }
+  return { blocked: false };
+}
+
+/** 自动发现本机可用的 Edge / Chrome 系统浏览器路径（跨 Windows / Linux / macOS）。 */
+export function discoverSystemBrowserExecutable(explicitPath?: string): string | null {
+  const localAppData = process.env.LOCALAPPDATA ?? "";
+  const candidates = [
+    explicitPath,
+    process.env.SITEFORGE_BROWSER_PATH,
+    process.env.BENCH_BROWSER,
+    "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
+    "C:/Program Files/Microsoft/Edge/Application/msedge.exe",
+    "C:/Program Files/Google/Chrome/Application/chrome.exe",
+    "C:/Program Files (x86)/Google/Chrome/Application/chrome.exe",
+    ...(localAppData
+      ? [
+          join(localAppData, "Google", "Chrome", "Application", "chrome.exe"),
+          join(localAppData, "Microsoft", "Edge", "Application", "msedge.exe"),
+        ]
+      : []),
+    "/usr/bin/google-chrome",
+    "/usr/bin/google-chrome-stable",
+    "/usr/bin/chromium",
+    "/usr/bin/chromium-browser",
+    "/usr/bin/microsoft-edge",
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+  ].filter((candidate): candidate is string => typeof candidate === "string" && candidate.trim().length > 0);
+
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
+/** 启动 playwright-core 无头浏览器，优先使用本机已发现的 Edge/Chrome，缺失时再尝试系统通道。 */
+async function launchSystemPlaywrightBrowser(options: {
+  executablePath?: string;
+  timeoutMs: number;
+}): Promise<PlaywrightBrowserLike> {
+  const pwModule = (await import("playwright-core")) as unknown as {
+    chromium?: PlaywrightChromiumLike;
+  };
+  const chromium = pwModule.chromium;
+  if (!chromium) {
+    throw new Error("playwright-core chromium launcher unavailable");
+  }
+  const executablePath = discoverSystemBrowserExecutable(options.executablePath);
+  const launchArgs = [
+    "--disable-gpu",
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-extensions",
+    "--mute-audio",
+  ];
+  if (executablePath) {
+    return chromium.launch({
+      headless: true,
+      executablePath,
+      timeout: Math.max(1500, options.timeoutMs),
+      args: launchArgs,
+    });
+  }
+  const channelOrder = process.env.BROWSER_CHANNEL
+    ? [process.env.BROWSER_CHANNEL]
+    : ["msedge", "chrome"];
+  let lastError: unknown = null;
+  for (const channel of channelOrder) {
+    try {
+      return await chromium.launch({
+        headless: true,
+        channel,
+        timeout: Math.max(1500, options.timeoutMs),
+        args: launchArgs,
+      });
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error("No local Edge/Chrome browser executable found");
+}
+
+/** 在浏览器上下文内运行的纯计算样式探测脚本：只回传色值、字号、圆角、首屏几何占比与反爬布尔位，绝不回传页面文案。 */
+const COMPUTED_DESIGN_DNA_PROBE_SCRIPT = `(() => {
+  const toHex = (value) => {
+    if (!value || value === "transparent") return null;
+    const m = /^rgba?\\(\\s*(\\d+(?:\\.\\d+)?)[,\\s]+(\\d+(?:\\.\\d+)?)[,\\s]+(\\d+(?:\\.\\d+)?)(?:[,\\s/]+(\\d*(?:\\.\\d+)?))?\\s*\\)$/i.exec(value.trim());
+    if (!m) return null;
+    const a = m[4] === undefined ? 1 : parseFloat(m[4]);
+    if (!Number.isFinite(a) || a < 0.35) return null;
+    const ch = (raw) => Math.max(0, Math.min(255, Math.round(parseFloat(raw)))).toString(16).padStart(2, "0");
+    return ("#" + ch(m[1]) + ch(m[2]) + ch(m[3])).toUpperCase();
+  };
+  const parsePx = (value, fallback) => {
+    const n = parseFloat(value || "");
+    return Number.isFinite(n) && n >= 0 ? n : fallback;
+  };
+  const visible = (el) => {
+    if (!el) return false;
+    const cs = getComputedStyle(el);
+    if (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity || "1") <= 0.05) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 4 && r.height > 4;
+  };
+  const typoOf = (el, fallbackSize) => {
+    if (!el) return null;
+    const cs = getComputedStyle(el);
+    const size = parsePx(cs.fontSize, fallbackSize);
+    const lhRaw = cs.lineHeight === "normal" ? size * 1.4 : parsePx(cs.lineHeight, size * 1.4);
+    const lsRaw = cs.letterSpacing === "normal" ? 0 : parseFloat(cs.letterSpacing || "0");
+    return {
+      fontFamily: String(cs.fontFamily || ""),
+      fontSizePx: Math.round(size * 100) / 100,
+      lineHeightPx: Math.round(lhRaw * 100) / 100,
+      lineHeightRatio: Math.round((lhRaw / Math.max(1, size)) * 100) / 100,
+      fontWeight: String(cs.fontWeight || "400"),
+      letterSpacingPx: Number.isFinite(lsRaw) ? Math.round(lsRaw * 100) / 100 : 0,
+    };
+  };
+  const isChromatic = (hex) => {
+    if (!hex || hex.length !== 7) return false;
+    const r = parseInt(hex.slice(1, 3), 16) / 255;
+    const g = parseInt(hex.slice(3, 5), 16) / 255;
+    const b = parseInt(hex.slice(5, 7), 16) / 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    const l = (max + min) / 2;
+    const d = max - min;
+    const s = d === 0 ? 0 : l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    return s >= 0.22 && d >= 0.14 && l >= 0.1 && l <= 0.88;
+  };
+  const isDarkTone = (hex) => {
+    if (!hex || hex.length !== 7) return false;
+    const r = parseInt(hex.slice(1, 3), 16) / 255;
+    const g = parseInt(hex.slice(3, 5), 16) / 255;
+    const b = parseInt(hex.slice(5, 7), 16) / 255;
+    return (Math.max(r, g, b) + Math.min(r, g, b)) / 2 < 0.42;
+  };
+
+  const titleAndBody = ((document.title || "") + "\\n" + (document.body ? document.body.innerText.slice(0, 1800) : "")).toLowerCase();
+  const hasTurnstileIframe = Boolean(document.querySelector('iframe[src*="challenges.cloudflare.com"], iframe[src*="hcaptcha.com"], iframe[src*="recaptcha"], .cf-turnstile, .g-recaptcha, .h-captcha, #px-captcha'));
+  const captchaDetected = hasTurnstileIframe || /cf-turnstile|challenges\\.cloudflare\\.com|verify you are human|are you a robot|complete the captcha|hcaptcha|g-recaptcha/.test(titleAndBody);
+  const botGateBlocked = captchaDetected || /just a moment|attention required|checking your browser|access denied|you have been blocked|perimeterx|datadome|incapsula|ddos-guard|akamai/.test(titleAndBody);
+
+  const bodyEl = document.body;
+  const htmlEl = document.documentElement;
+  const bgHex = toHex(bodyEl ? getComputedStyle(bodyEl).backgroundColor : "") || toHex(htmlEl ? getComputedStyle(htmlEl).backgroundColor : "") || "#FFFFFF";
+  const inkHex = toHex(bodyEl ? getComputedStyle(bodyEl).color : "") || "#0F172A";
+
+  const sections = Array.from(document.querySelectorAll("main section, section, [class*=section]")).filter(visible).slice(0, 20);
+  let canvasHex = null;
+  for (const sec of sections) {
+    const sbg = toHex(getComputedStyle(sec).backgroundColor);
+    if (sbg && sbg !== bgHex) {
+      canvasHex = sbg;
+      break;
+    }
+  }
+
+  const headerEl = document.querySelector("header, [role=banner], .header, #header");
+  const headerBgHex = headerEl && visible(headerEl) ? toHex(getComputedStyle(headerEl).backgroundColor) : null;
+
+  const ctaEls = Array.from(document.querySelectorAll("button, a[class*=btn], a[class*=cta], [role=button], input[type=submit]")).filter(visible).slice(0, 60);
+  const ctaColors = [];
+  const btnRadii = [];
+  for (const btn of ctaEls) {
+    const cs = getComputedStyle(btn);
+    const bHex = toHex(cs.backgroundColor);
+    if (bHex && bHex !== "#FFFFFF" && bHex !== "#000000") ctaColors.push(bHex);
+    const rad = parsePx(cs.borderTopLeftRadius, -1);
+    if (rad >= 0) btnRadii.push(rad);
+  }
+  const chromaticCtas = ctaColors.filter(isChromatic);
+  const darkCtas = ctaColors.filter((hex) => isDarkTone(hex) && !isChromatic(hex));
+  const accentHex = chromaticCtas[0] || ctaColors[0] || null;
+  const headerBrandHex = headerBgHex && (isChromatic(headerBgHex) || isDarkTone(headerBgHex)) ? headerBgHex : null;
+  const primaryHex = headerBrandHex || darkCtas[0] || chromaticCtas[1] || chromaticCtas[0] || ctaColors[0] || null;
+
+  const cardEls = Array.from(document.querySelectorAll("[class*=card], article, [class*=product], [class*=tile]")).filter(visible).slice(0, 40);
+  const cardRadii = [];
+  let shadowHits = 0;
+  let borderHits = 0;
+  for (const card of cardEls) {
+    const cs = getComputedStyle(card);
+    const rad = parsePx(cs.borderTopLeftRadius, -1);
+    if (rad >= 0) cardRadii.push(rad);
+    if (cs.boxShadow && cs.boxShadow !== "none") shadowHits++;
+    if (parsePx(cs.borderTopWidth, 0) > 0 && cs.borderTopStyle !== "none") borderHits++;
+  }
+  const median = (arr) => {
+    if (!arr.length) return null;
+    const sorted = arr.slice().sort((a, b) => a - b);
+    return Math.round(sorted[Math.floor(sorted.length / 2)] * 100) / 100;
+  };
+
+  const h1El = Array.from(document.querySelectorAll("h1")).find(visible) || null;
+  const h2El = Array.from(document.querySelectorAll("h2")).find(visible) || null;
+  const pEl = Array.from(document.querySelectorAll("main p, section p, p")).find((el) => visible(el) && (el.textContent || "").trim().length >= 24) || bodyEl;
+
+  let heroGeometry = null;
+  let heroRoot = h1El ? h1El.closest("section") : null;
+  if (!heroRoot && h1El) {
+    let cur = h1El.parentElement;
+    const mainEl = document.querySelector("main");
+    while (cur && cur !== document.body && cur !== document.documentElement) {
+      const cls = typeof cur.className === "string" ? cur.className.toLowerCase() : "";
+      const cr = cur.getBoundingClientRect();
+      if (cr.height > 180 && cr.height <= window.innerHeight * 1.8 && cr.width >= window.innerWidth * 0.6) {
+        if (/hero|banner|masthead|jumbotron/.test(cls) || cur.parentElement === mainEl || cur.parentElement === document.body) {
+          heroRoot = cur;
+        }
+      }
+      cur = cur.parentElement;
+    }
+  }
+  if (!heroRoot) heroRoot = sections[0] || (h1El ? h1El.parentElement : null);
+  if (heroRoot && visible(heroRoot)) {
+    const hr = heroRoot.getBoundingClientRect();
+    const heroHeightPx = Math.round(hr.height);
+    const viewportCoverage = Math.round((heroHeightPx / Math.max(1, window.innerHeight)) * 100) / 100;
+    const mediaEl = Array.from(heroRoot.querySelectorAll("img, picture, video, svg")).find(visible) || null;
+    let layout = "centered";
+    let leftPercent = 100;
+    let rightPercent = 0;
+    if (h1El && mediaEl) {
+      const h1r = h1El.getBoundingClientRect();
+      const mr = mediaEl.getBoundingClientRect();
+      const sideBySide = Math.abs(h1r.left - mr.left) > hr.width * 0.2 && mr.width < hr.width * 0.85 && h1r.width < hr.width * 0.85;
+      const fullBgMedia = mr.width >= hr.width * 0.85 && mr.height >= hr.height * 0.7;
+      if (sideBySide) {
+        layout = "split";
+        const copyWidth = Math.max(h1r.width, h1El.parentElement ? Math.min(hr.width * 0.75, h1El.parentElement.getBoundingClientRect().width) : h1r.width);
+        const total = Math.max(1, copyWidth + mr.width);
+        leftPercent = Math.max(30, Math.min(70, Math.round((copyWidth / total) * 100)));
+        rightPercent = 100 - leftPercent;
+      } else if (fullBgMedia) {
+        layout = "banner";
+        leftPercent = 45;
+        rightPercent = 55;
+      }
+    } else if (heroRoot && /url\\(|gradient\\(/i.test(getComputedStyle(heroRoot).backgroundImage || "")) {
+      layout = "banner";
+      leftPercent = 45;
+      rightPercent = 55;
+    }
+    const splitRatio = layout === "centered" ? "100/0" : leftPercent + "/" + rightPercent;
+    heroGeometry = { layout, splitRatio, leftPercent, rightPercent, heroHeightPx, viewportCoverage };
+  }
+
+  return {
+    backgroundHex: bgHex,
+    canvasHex,
+    inkHex,
+    primaryHex,
+    accentHex,
+    headerBgHex,
+    h1: typoOf(h1El, 44),
+    h2: typoOf(h2El, 30),
+    body: typoOf(pEl, 16),
+    buttonRadiusPx: median(btnRadii),
+    cardRadiusPx: median(cardRadii),
+    cardHasShadow: cardEls.length > 0 && shadowHits >= Math.ceil(cardEls.length / 3),
+    cardHasBorder: cardEls.length > 0 && borderHits >= Math.ceil(cardEls.length / 3),
+    heroGeometry,
+    botGateBlocked,
+    captchaDetected,
+  };
+})()`;
+
+/** 将圆角像素映射为设计令牌枚举。 */
+function radiusTokenFromPx(px: number): DesignTokens["radius"] {
+  if (px < 3) return "sharp";
+  if (px <= 10) return "soft";
+  return "round";
+}
+
+/** 清理浏览器计算字族串中的首个可用品牌字体，过滤图标与非法字体名。 */
+function sanitizeComputedFont(rawFamily: string | undefined, fallback: string): string {
+  if (!rawFamily) return fallback;
+  const cleaned = renderedFamily(rawFamily);
+  if (!cleaned || cleaned === "system-ui") return fallback;
+  return cleaned;
+}
+
+/** 将静态 HTML/CSS 分析结果转换为带 WCAG AA 校准与 DESIGN.md 的完整 Design DNA。 */
+export function buildStaticDesignDna(
+  html: string,
+  cssTexts: string[],
+  vertical: B2bIndustryVertical
+): ReferenceDesignDnaResult {
+  const started = Date.now();
+  const preset = OFFLINE_INDUSTRY_DESIGN_PRESETS[vertical];
+  const staticAnalysis = analyzeReferencePage(html, cssTexts);
+  const mergedTokens: DesignTokens = {
+    ...preset.designTokens,
+    ...staticAnalysis.designTokens,
+    headingFont:
+      staticAnalysis.tokenSources.headingFont !== "default"
+        ? staticAnalysis.designTokens.headingFont
+        : preset.designTokens.headingFont,
+    bodyFont:
+      staticAnalysis.tokenSources.bodyFont !== "default"
+        ? staticAnalysis.designTokens.bodyFont
+        : preset.designTokens.bodyFont,
+    primaryColor:
+      staticAnalysis.tokenSources.primaryColor !== "default"
+        ? staticAnalysis.designTokens.primaryColor
+        : preset.designTokens.primaryColor,
+    accentColor:
+      staticAnalysis.tokenSources.accentColor !== "default"
+        ? staticAnalysis.designTokens.accentColor
+        : preset.designTokens.accentColor,
+    surfaceColor:
+      staticAnalysis.tokenSources.surfaceColor !== "default"
+        ? staticAnalysis.designTokens.surfaceColor
+        : preset.designTokens.surfaceColor,
+    textColor:
+      staticAnalysis.tokenSources.textColor !== "default"
+        ? staticAnalysis.designTokens.textColor
+        : preset.designTokens.textColor,
+  };
+  const { tokens, report } = calibrateDesignTokensWcagAA(mergedTokens);
+  const radiusPxMap: Record<DesignTokens["radius"], number> = { sharp: 2, soft: 6, round: 14 };
+  const radiusMetrics: RadiusMetrics = {
+    buttonRadiusPx: radiusPxMap[tokens.radius],
+    cardRadiusPx: radiusPxMap[tokens.radius],
+    token: tokens.radius,
+  };
+  const heroLayout: HeroGeometryMetric["layout"] =
+    tokens.heroVariant === "banner" ? "banner" : tokens.heroVariant === "centered" ? "centered" : "split";
+  const heroGeometry: HeroGeometryMetric =
+    heroLayout === "centered"
+      ? { layout: "centered", splitRatio: "100/0", leftPercent: 100, rightPercent: 0, heroHeightPx: 580, viewportCoverage: 0.64 }
+      : { ...preset.heroGeometry, layout: heroLayout };
+
+  const typographyMetrics: DesignDnaJson["typographyMetrics"] = {
+    h1: { ...preset.typographyMetrics.h1, fontFamily: tokens.headingFont },
+    h2: { ...preset.typographyMetrics.h2, fontFamily: tokens.headingFont },
+    body: { ...preset.typographyMetrics.body, fontFamily: tokens.bodyFont },
+  };
+  const dtcgTokens = buildDesignDnaDtcgTokens({
+    tokens,
+    supportHex: preset.supportHex,
+    canvasHex: preset.canvasHex,
+    mutedInkHex: preset.mutedInkHex,
+    borderHex: preset.borderHex,
+    monoFont: tokens.monoFont ?? preset.monoFont,
+    typography: typographyMetrics,
+    radius: radiusMetrics,
+    hero: heroGeometry,
+  });
+  const designJson: DesignDnaJson = {
+    schemaVersion: 1,
+    sourceMode: "static-html-css",
+    fallbackTriggered: false,
+    industryVertical: vertical,
+    designTokens: tokens,
+    dtcgTokens,
+    typographyMetrics,
+    radiusMetrics,
+    heroGeometry,
+    wcagReport: report,
+    extractedAt: new Date().toISOString(),
+  };
+  return {
+    designJson,
+    designMarkdown: buildDesignDnaMarkdown(designJson),
+    sourceMode: "static-html-css",
+    fallbackTriggered: false,
+    industryVertical: vertical,
+    elapsedMs: Date.now() - started,
+  };
+}
+
+/** 将 Playwright 计算样式快照映射为 WCAG AA 校准后的 DesignDnaJson 与精简 DESIGN.md。 */
+function synthesizePlaywrightDesignDna(
+  snapshot: PlaywrightComputedSnapshot,
+  vertical: B2bIndustryVertical,
+  elapsedMs: number
+): ReferenceDesignDnaResult {
+  const preset = OFFLINE_INDUSTRY_DESIGN_PRESETS[vertical];
+  const headingFont = sanitizeComputedFont(snapshot.h1?.fontFamily ?? snapshot.h2?.fontFamily, preset.designTokens.headingFont);
+  const bodyFont = sanitizeComputedFont(snapshot.body?.fontFamily, preset.designTokens.bodyFont);
+  const buttonRadiusPx = snapshot.buttonRadiusPx ?? preset.radiusMetrics.buttonRadiusPx;
+  const cardRadiusPx = snapshot.cardRadiusPx ?? snapshot.buttonRadiusPx ?? preset.radiusMetrics.cardRadiusPx;
+  const radiusToken = radiusTokenFromPx((buttonRadiusPx + cardRadiusPx) / 2);
+  const heroGeometry = snapshot.heroGeometry ?? { ...preset.heroGeometry };
+  const heroVariant: DesignTokens["heroVariant"] =
+    heroGeometry.layout === "banner" ? "banner" : heroGeometry.layout === "centered" ? "centered" : "split";
+  const headerBgRgb = snapshot.headerBgHex ? parseColor(snapshot.headerBgHex) : null;
+  const headerStyle: DesignTokens["headerStyle"] = headerBgRgb ? headerStyleOf(headerBgRgb) : preset.designTokens.headerStyle;
+  const cardStyle: DesignTokens["cardStyle"] = snapshot.cardHasShadow
+    ? "elevated"
+    : snapshot.cardHasBorder
+      ? "bordered"
+      : preset.designTokens.cardStyle;
+
+  const surfaceColor = normalizeHexUpper(snapshot.backgroundHex, preset.designTokens.surfaceColor);
+  const primaryColor = normalizeHexUpper(snapshot.primaryHex, preset.designTokens.primaryColor);
+  const accentColor = normalizeHexUpper(snapshot.accentHex ?? snapshot.primaryHex, preset.designTokens.accentColor);
+  const textColor = normalizeHexUpper(snapshot.inkHex, preset.designTokens.textColor);
+  const canvasHex = normalizeHexUpper(snapshot.canvasHex, preset.canvasHex);
+
+  const rawTokens: DesignTokens = {
+    ...preset.designTokens,
+    primaryColor,
+    accentColor,
+    surfaceColor,
+    textColor,
+    headingFont,
+    bodyFont,
+    radius: radiusToken,
+    headerStyle,
+    heroVariant,
+    cardStyle,
+  };
+  const { tokens, report } = calibrateDesignTokensWcagAA(rawTokens);
+
+  const typographyMetrics: DesignDnaJson["typographyMetrics"] = {
+    h1: snapshot.h1
+      ? { ...snapshot.h1, fontFamily: headingFont }
+      : { ...preset.typographyMetrics.h1, fontFamily: headingFont },
+    h2: snapshot.h2
+      ? { ...snapshot.h2, fontFamily: headingFont }
+      : { ...preset.typographyMetrics.h2, fontFamily: headingFont },
+    body: snapshot.body
+      ? { ...snapshot.body, fontFamily: bodyFont }
+      : { ...preset.typographyMetrics.body, fontFamily: bodyFont },
+  };
+  const radiusMetrics: RadiusMetrics = {
+    buttonRadiusPx: round(buttonRadiusPx),
+    cardRadiusPx: round(cardRadiusPx),
+    token: radiusToken,
+  };
+  const dtcgTokens = buildDesignDnaDtcgTokens({
+    tokens,
+    supportHex: preset.supportHex,
+    canvasHex,
+    mutedInkHex: preset.mutedInkHex,
+    borderHex: preset.borderHex,
+    monoFont: tokens.monoFont ?? preset.monoFont,
+    typography: typographyMetrics,
+    radius: radiusMetrics,
+    hero: heroGeometry,
+  });
+
+  const designJson: DesignDnaJson = {
+    schemaVersion: 1,
+    sourceMode: "playwright-computed",
+    fallbackTriggered: false,
+    industryVertical: vertical,
+    designTokens: tokens,
+    dtcgTokens,
+    typographyMetrics,
+    radiusMetrics,
+    heroGeometry,
+    wcagReport: report,
+    extractedAt: new Date().toISOString(),
+  };
+
+  return {
+    designJson,
+    designMarkdown: buildDesignDnaMarkdown(designJson),
+    sourceMode: "playwright-computed",
+    fallbackTriggered: false,
+    industryVertical: vertical,
+    elapsedMs,
+  };
+}
+
+/** 校验参考站地址仅允许公网/本地 HTTP(S) 协议。 */
+function isSupportedHttpUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+/** 给异步浏览器操作施加严格总时长熔断，超时立即拒绝以便干净降级。 */
+function withHardTimeout<T>(task: Promise<T>, timeoutMs: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeoutPromise = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error("REFERENCE_DNA_TIMEOUT")), timeoutMs);
+  });
+  return Promise.race([task, timeoutPromise]).finally(() => {
+    if (timer !== undefined) clearTimeout(timer);
+  });
+}
+
+/**
+ * Playwright 渲染态 Design DNA 提取器（合规优先、零参考文案留存）：
+ * 1. 使用 playwright-core 启动本机 Edge/Chrome，在严格 5s 超时预算内采集真实 getComputedStyle 色彩、H1/H2/正文排版、圆角与首屏分栏几何；
+ * 2. 遇到 HTTP 403、Cloudflare Turnstile、Akamai 反爬、CAPTCHA 或超时立即停止并干净回退至对应行业离线 DESIGN.md，绝不绕过验证；
+ * 3. 浏览器不可用时保留静态 HTML/CSS 降级路径；输出 WCAG AA 自动校准后的 design.json 与精简 DESIGN.md。
+ */
+export async function extractReferenceDesignDna(
+  url: string,
+  options: ExtractReferenceDesignDnaOptions = {}
+): Promise<ReferenceDesignDnaResult> {
+  const started = Date.now();
+  const vertical = resolveB2bIndustryVertical({
+    industry: options.industry,
+    subVertical: options.subVertical,
+    keywords: options.keywords,
+  });
+  const timeoutMs = Math.max(250, Math.min(options.timeoutMs ?? DEFAULT_EXTRACTION_TIMEOUT_MS, 15_000));
+
+  const fallbackOffline = (reason: DesignDnaFallbackReason): ReferenceDesignDnaResult => {
+    const result = buildOfflinePresetDesignDna(vertical, reason, options.presetsDir);
+    return { ...result, elapsedMs: Date.now() - started };
+  };
+
+  if (!isSupportedHttpUrl(url)) {
+    if (options.staticFallbackHtml?.trim()) {
+      return buildStaticDesignDna(options.staticFallbackHtml, options.staticFallbackCss ?? [], vertical);
+    }
+    return fallbackOffline("invalid-url");
+  }
+
+  if (options.disableBrowser) {
+    if (options.staticFallbackHtml?.trim()) {
+      return buildStaticDesignDna(options.staticFallbackHtml, options.staticFallbackCss ?? [], vertical);
+    }
+    return fallbackOffline("browser-unavailable");
+  }
+
+  const launcher = options.browserLauncher ?? launchSystemPlaywrightBrowser;
+  let browser: PlaywrightBrowserLike | null = null;
+  try {
+    browser = await withHardTimeout(
+      launcher({ executablePath: options.executablePath, timeoutMs }),
+      timeoutMs
+    );
+  } catch (error) {
+    const isTimeout = error instanceof Error && error.message === "REFERENCE_DNA_TIMEOUT";
+    if (!isTimeout && options.staticFallbackHtml?.trim()) {
+      return buildStaticDesignDna(options.staticFallbackHtml, options.staticFallbackCss ?? [], vertical);
+    }
+    return fallbackOffline(isTimeout ? "timeout" : "browser-unavailable");
+  }
+
+  let context: PlaywrightContextLike | null = null;
+  let page: PlaywrightPageLike | null = null;
+  try {
+    const remaining = () => Math.max(200, timeoutMs - (Date.now() - started));
+    context = await withHardTimeout(
+      browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        serviceWorkers: "block",
+        acceptDownloads: false,
+      }),
+      remaining()
+    );
+    await context.addInitScript("globalThis.__name = globalThis.__name || function(fn) { return fn; };");
+    page = await withHardTimeout(context.newPage(), remaining());
+
+    const response = await withHardTimeout(
+      page.goto(url, { waitUntil: "domcontentloaded", timeout: remaining() }),
+      remaining()
+    );
+    const httpGate = detectBotChallengeSignal({
+      status: response?.status() ?? null,
+      headers: response?.headers() ?? {},
+    });
+    if (httpGate.blocked) {
+      return fallbackOffline(httpGate.reason ?? "bot-challenge");
+    }
+
+    const snapshot = await withHardTimeout(
+      page.evaluate<PlaywrightComputedSnapshot>(COMPUTED_DESIGN_DNA_PROBE_SCRIPT),
+      remaining()
+    );
+
+    if (snapshot.captchaDetected) {
+      return fallbackOffline("captcha");
+    }
+    if (snapshot.botGateBlocked) {
+      return fallbackOffline("bot-challenge");
+    }
+
+    return synthesizePlaywrightDesignDna(snapshot, vertical, Date.now() - started);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (message === "REFERENCE_DNA_TIMEOUT" || /timeout/i.test(message)) {
+      return fallbackOffline("timeout");
+    }
+    if (options.staticFallbackHtml?.trim()) {
+      return buildStaticDesignDna(options.staticFallbackHtml, options.staticFallbackCss ?? [], vertical);
+    }
+    return fallbackOffline("navigation-error");
+  } finally {
+    const closeQuietly = (fn?: () => Promise<void>) =>
+      fn ? Promise.race([fn().catch(() => undefined), new Promise<void>((r) => setTimeout(r, 1200))]) : Promise.resolve();
+    await closeQuietly(page ? () => page!.close() : undefined);
+    await closeQuietly(context ? () => context!.close() : undefined);
+    await closeQuietly(browser ? () => browser!.close() : undefined);
+  }
 }

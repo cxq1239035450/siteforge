@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join, resolve, sep } from "node:path";
 import {
@@ -71,7 +71,8 @@ import { republishLiveContentRelease } from "./content-release";
 import { deployment, pinLiveVersion } from "./release-store";
 import { countSiteSeoFixableProposals } from "./seo-self-optimizer";
 import { countPendingOpsProposals } from "./site-self-operate";
-import { readSiteBuildRun, runSiteBuild } from "./site-build-orchestrator";
+import { readLatestSiteBuildRun } from "./build-versions";
+import { runSiteBuild } from "./site-build-orchestrator";
 import {
   SITE_SLUG_PATTERN,
   assertSiteSlug,
@@ -644,13 +645,22 @@ export function summarizeWallMetrics(
   return { leads, content };
 }
 
+/** 安全读取文件修改时间作为缓存站点列表的更新时间回退值。 */
+function readFileUpdatedAtIso(filePath: string): string {
+  try {
+    return statSync(filePath).mtime.toISOString();
+  } catch {
+    return new Date().toISOString();
+  }
+}
+
 /** 在账号授权范围内读取全部或指定单站的汇总，单站损坏时隔离降级。 */
 export async function listAuthorizedSites(
   session: SessionProfile,
   onlySlug?: string
 ): Promise<TenantSiteItem[]> {
   const root = resolveWorkspaceRoot();
-  const auditor = new SeoGeoAuditor();
+  let auditor: SeoGeoAuditor | undefined;
   const allIds = listAllTenantIds();
   const allowedIds =
     session.role === "admin"
@@ -662,12 +672,129 @@ export async function listAuthorizedSites(
     if (onlySlug !== undefined && slug !== onlySlug) continue;
     const paths = resolveTenantWorkspacePaths(root, slug);
     try {
+      const published = deployment(paths);
+      const forge = published?.active ? undefined : forgeCandidate(slug);
+      const hasCompiledSiteJson = existsSync(paths.siteCompiledJsonFile);
+      const buildRun = readLatestSiteBuildRun(root, slug);
+
+      // 源码定制候选站无托管 site.json：跳过内存模板编译与无效 SEO/GEO 重算，直接读取缓存页数与档案事实
+      if (forge && !hasCompiledSiteJson) {
+        if (!existsSync(paths.dossierFile)) continue;
+        const dossier = loadTenantDossier(slug);
+        const inquiries = readSiteInquiriesWithCrm(slug);
+        const newInquiriesCount = inquiries.filter(
+          (item) => (item.status ?? "new") === "new"
+        ).length;
+        const pendingFaqDraftsCount = readFaqDraftProposals(slug, dossier).filter(
+          (d) => d.status === "draft_pending_review"
+        ).length;
+        const articles = readWorkspaceArticles(root, slug);
+        const publishedArticlesCount = articles.filter(
+          (article) => article.status === "published"
+        ).length;
+        let pendingOpsProposalsCount: number | undefined;
+        if (session.role === "admin") {
+          try {
+            pendingOpsProposalsCount = await countPendingOpsProposals(slug);
+          } catch {
+            pendingOpsProposalsCount = 0;
+          }
+        }
+        const standaloneReady = existsSync(join(paths.siteDir, "package.json"));
+        const customizedCount = standaloneReady
+          ? inspectCustomizedSiteFiles(paths.siteDir).length
+          : 0;
+        const supplement = readStoredSupplement(paths);
+        const skillQuality = readStoredSkillQuality(paths.artifactsDir);
+        const updatedAt =
+          buildRun?.finished_at ??
+          readFileUpdatedAtIso(join(paths.artifactsDir, "forge-candidate.json"));
+
+        items.push({
+          slug,
+          name:
+            dossier.brandName.zh ??
+            dossier.brandName[dossier.defaultLocale] ??
+            dossier.legalName,
+          legal_name: dossier.legalName,
+          domain: dossier.domain,
+          preview_url: `/sites/${slug}/${dossier.defaultLocale}`,
+          forge_candidate: forge.id,
+          ...(forge.visual_score !== undefined
+            ? { forge_visual_score: forge.visual_score }
+            : {}),
+          ...(session.role === "admin"
+            ? { forge_provider: candidateProvider(slug, forge) }
+            : {}),
+          locales: dossier.locales,
+          default_locale: dossier.defaultLocale,
+          status: "draft",
+          delivery_mode: "forge-candidate",
+          workspace_dir: `workspaces/${slug}`,
+          customized_files_count: customizedCount,
+          pages_count: forge.pages ?? 0,
+          products_count: dossier.products.length,
+          inquiries_count: inquiries.length,
+          geo_score: 0,
+          updated_at: updatedAt,
+          new_inquiries_count: newInquiriesCount,
+          pending_faq_drafts_count: pendingFaqDraftsCount,
+          seo_blockers_count: 0,
+          published_articles_count: publishedArticlesCount,
+          ...(onlySlug
+            ? {
+                draft_articles_count: articles.filter(
+                  (article) => article.status === "draft"
+                ).length,
+                inquiry_products_30d: summarizeInquiredProducts(dossier, inquiries),
+                wall_metrics: {
+                  ...summarizeWallMetrics(dossier, inquiries, articles),
+                  ...(buildRun
+                    ? {
+                        review: {
+                          score: buildRun.quality.total_score,
+                          open: buildRun.open_findings.length,
+                          blocking: buildRun.open_findings.filter(
+                            (item) =>
+                              item.resolution !== "closed" &&
+                              (item.status === "blocked" ||
+                                (!item.status && item.severity === "blocker"))
+                          ).length,
+                          finishedAt: buildRun.finished_at,
+                        },
+                      }
+                    : {}),
+                },
+              }
+            : {}),
+          seo_fixable_count: 0,
+          ...(pendingOpsProposalsCount !== undefined
+            ? { pending_ops_proposals_count: pendingOpsProposalsCount }
+            : {}),
+          ...(supplement
+            ? { pending_facts: supplement.gaps.map((gap) => gap.label) }
+            : {}),
+          ...(skillQuality ? { skill_quality: skillQuality } : {}),
+          published: false,
+          ...(buildRun?.candidate_hash &&
+          buildRun.run_id !== published?.active?.id &&
+          !published?.events.some(
+            (ev) => ev.action === "publish" && ev.id === buildRun.run_id
+          )
+            ? { candidate_id: buildRun.run_id }
+            : {}),
+          ...(buildRun ? { build_outcome: buildRun.outcome } : {}),
+        });
+        continue;
+      }
+
       const site = await loadCompiledTenantSite(slug);
       if (!site) {
         if (!existsSync(paths.dossierFile)) continue;
         throw new Error("编译站点清单缺失");
       }
       const dossier = loadTenantDossier(slug);
+      auditor ??= new SeoGeoAuditor();
       const audit = auditor.auditCompiledSite(site);
       const inquiries = readSiteInquiriesWithCrm(slug);
       const newInquiriesCount = inquiries.filter(
@@ -702,9 +829,6 @@ export async function listAuthorizedSites(
         : 0;
       const supplement = readStoredSupplement(paths);
       const skillQuality = readStoredSkillQuality(paths.artifactsDir);
-      const buildRun = readSiteBuildRun(root, slug);
-      const published = deployment(paths);
-      const forge = published?.active ? undefined : forgeCandidate(slug);
 
       items.push({
         slug,
@@ -719,7 +843,7 @@ export async function listAuthorizedSites(
           ...(session.role === "admin" ? { forge_provider: candidateProvider(slug, forge) } : {}) } : {}),
         locales: site.locales,
         default_locale: site.defaultLocale,
-        status: existsSync(paths.siteCompiledJsonFile) ? "compiled" : "draft",
+        status: hasCompiledSiteJson ? "compiled" : "draft",
         delivery_mode: forge ? "forge-candidate" : standaloneReady ? "dual-ready" : "fleet-hosted",
         workspace_dir: `workspaces/${slug}`,
         customized_files_count: customizedCount,
@@ -755,7 +879,7 @@ export async function listAuthorizedSites(
         ...(skillQuality ? { skill_quality: skillQuality } : {}),
         published: published
           ? !!published.active
-          : existsSync(paths.siteCompiledJsonFile),
+          : hasCompiledSiteJson,
         ...(buildRun?.candidate_hash &&
         buildRun.run_id !== published?.active?.id &&
         !published?.events.some(

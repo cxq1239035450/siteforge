@@ -232,8 +232,8 @@ describe("建站候选与发布", () => {
     const live = liveDirectory(root, slug)!;
     expect(loadPublishedSite(slug)?.brandName.en).toBe("Line Tools");
     for (const name of ["robots.txt", "sitemap.xml"]) expect(existsSync(join(live, "public", name))).toBe(true);
-    expect(serveStorefrontMedia(live, ["press.png"]).status).toBe(200);
-    expect(serveStorefrontMedia(live, ["..", "press.png"]).status).toBe(404);
+    expect((await serveStorefrontMedia(live, ["press.png"])).status).toBe(200);
+    expect((await serveStorefrontMedia(live, ["..", "press.png"])).status).toBe(404);
     const exported = exportApprovedSite(slug);
     expect(readFileSync(join(exported.output_dir, "src/data/site.json"))).toEqual(readFileSync(join(live, "src/data/site.json")));
     writeFileSync(join(exported.output_dir, "README.md"), "custom");
